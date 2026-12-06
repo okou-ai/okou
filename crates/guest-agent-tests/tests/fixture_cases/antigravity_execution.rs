@@ -1333,7 +1333,7 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
     assert!(!controller.sink_in_flight());
 
     let steered_calls = server
-        .requests()?
+        .into_requests()?
         .into_iter()
         .filter(|r| {
             r.path == format!("/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID}/steered")
@@ -1468,16 +1468,20 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let mut steer_server = common::ControlledHttpServer::start().await?;
     let masker = SecretMasker::from_raw("");
 
     let mode = "steer-multi-thought-then-cancel";
     let runtime = runtime(root.path(), &server.base_url, mode, None)?;
     let dir = root.path().join(mode);
-    let active_input = ActiveInputRuntime::new(
-        &runtime.config.run_id,
-        &runtime.config.prompt,
-        runtime.http.clone(),
-    );
+    let steer_http = HttpClient::with_api_config(
+        steer_server.base_url.clone(),
+        "fixture-token",
+        RUN,
+        Duration::ZERO,
+    )?;
+    let active_input =
+        ActiveInputRuntime::new(&runtime.config.run_id, &runtime.config.prompt, steer_http);
     let controller = active_input.controller();
     let payload_1 = guest_contracts::active_input::encode_active_input(
         STEER_EVENT_ID,
@@ -1501,45 +1505,47 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
         &runtime.paths,
         Instant::now(),
     );
-    let drive = async {
-        common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
-        assert_eq!(
-            controller.handle_control_payload(&payload_1),
-            ActiveInputControlOutcome::Accepted
-        );
-        assert_eq!(
-            controller.handle_control_payload(&payload_2),
-            ActiveInputControlOutcome::Accepted
-        );
-        // Wait until Steer 1 is declared steered from its `agent_thought_chunk`
-        // progress while Steer 2 remains queued behind it.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            let count = server
-                .requests()
-                .map_err(|err| std::io::Error::other(err.to_string()))?
-                .into_iter()
-                .filter(|r| r.path == steer_1_path)
-                .count();
-            if count > 0 {
-                break;
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::pin!(execute);
+        let drive = async {
+            common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+            assert_eq!(
+                controller.handle_control_payload(&payload_1),
+                ActiveInputControlOutcome::Accepted
+            );
+            assert_eq!(
+                controller.handle_control_payload(&payload_2),
+                ActiveInputControlOutcome::Accepted
+            );
+            // Wait deterministically for Steer 1's `/steered` declaration driven
+            // by its `agent_thought_chunk` progress while Steer 2 stays queued.
+            let confirmed = steer_server
+                .next_request(Duration::from_secs(5))
+                .await
+                .map_err(std::io::Error::other)?;
+            assert_eq!(confirmed.request.path, steer_1_path);
+            confirmed.respond(200).map_err(std::io::Error::other)?;
+            token.cancel();
+            Ok::<_, std::io::Error>(())
+        };
+        tokio::select! {
+            res = &mut execute => {
+                return Err(format!("execution finished before cancellation drive: {res:?}").into());
             }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(std::io::Error::other(
-                    "timed out waiting for steer 1 thought-progress confirmation",
-                ));
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            driven = drive => driven?,
         }
-        token.cancel();
-        Ok::<_, std::io::Error>(())
-    };
-    let (result, driven) = tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::join!(execute, drive)
+        loop {
+            tokio::select! {
+                res = &mut execute => return Ok::<_, Box<dyn std::error::Error>>(res?),
+                extra = steer_server.next_request(Duration::from_secs(10)) => {
+                    if let Ok(req) = extra {
+                        let _ = req.respond(200);
+                    }
+                }
+            }
+        }
     })
-    .await?;
-    driven?;
-    let result = result?;
+    .await??;
 
     assert_eq!(result.exit_code, 1);
     assert_eq!(
@@ -1549,7 +1555,7 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
     assert!(dir.join("checkpointed-session").exists());
     assert!(!controller.sink_in_flight());
 
-    let requests = server.requests()?;
+    let requests = steer_server.take_requests()?;
     assert_eq!(
         requests.iter().filter(|r| r.path == steer_1_path).count(),
         1,

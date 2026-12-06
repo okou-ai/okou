@@ -1782,6 +1782,106 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
         diagnostic.unwrap().failure_reason,
         Some(FailureReason::ProviderRateLimited)
     );
+
+    // Whitespace-only follow-up replies must NOT erase a prior standalone or
+    // executor prompt failure on end_turn.
+    for (prior_notice, expected_reason) in [
+        (
+            "⚠ You have exhausted your quota on this model.",
+            FailureReason::UsageLimit,
+        ),
+        (
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: boom, Status: INTERNAL, Details: []\n",
+            FailureReason::ProviderServerError,
+        ),
+    ] {
+        for whitespace_reply in ["", "   ", "\n"] {
+            let mut projector = EventProjector::new(MODEL, None, &masker);
+            projector.begin_session(SESSION_ID.into());
+            projector
+                .project_notification_with_progress(&agent_text(prior_notice))
+                .unwrap();
+            projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+            assert!(projector.has_terminal_prompt_failure());
+
+            if !whitespace_reply.is_empty() {
+                let projected = projector
+                    .project_notification_with_progress(&agent_text(whitespace_reply))
+                    .unwrap();
+                assert!(!projected.turn_progress);
+            }
+            projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+            assert!(
+                projector.has_terminal_prompt_failure(),
+                "whitespace follow-up {whitespace_reply:?} must not clear {prior_notice:?}"
+            );
+            let (_events, diagnostic) = projector.finish_settled();
+            assert_eq!(diagnostic.unwrap().failure_reason, Some(expected_reason));
+        }
+    }
+
+    // Genuine non-error prose held as a notice prefix candidate during streaming
+    // clears a prior prompt failure once end_turn proves it was not a notice.
+    for candidate_held_prose in [
+        "⚠ Individual quota",
+        "\n⚠ agent executor error: quoted example without trailing newline",
+    ] {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        projector
+            .project_notification(&agent_text(
+                "\n⚠ agent executor error: generating and executing: Error 500, Message: first, Status: INTERNAL, Details: []\n",
+            ))
+            .unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        assert!(projector.has_terminal_prompt_failure());
+
+        let projected = projector
+            .project_notification_with_progress(&agent_text(candidate_held_prose))
+            .unwrap();
+        assert!(
+            !projected.turn_progress,
+            "candidate prefix must stay held until end_turn: {candidate_held_prose:?}"
+        );
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        assert_eq!(flushed.len(), 1);
+        assert_eq!(
+            flushed[0]["message"]["content"][0]["text"],
+            candidate_held_prose
+        );
+        assert!(!projector.has_terminal_prompt_failure());
+        let (terminal, diagnostic) = projector.finish_settled();
+        assert!(diagnostic.is_none());
+        assert_eq!(terminal.last().unwrap()["subtype"], "success");
+    }
+
+    // Back-to-back failures with no intervening progress preserve the first
+    // unrecovered prompt failure regardless of notice shape.
+    for (first_notice, second_notice, expected_first) in [
+        (
+            "⚠ You have exhausted your quota on this model.",
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: boom, Status: INTERNAL, Details: []\n",
+            FailureReason::UsageLimit,
+        ),
+        (
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: boom, Status: INTERNAL, Details: []\n",
+            "⚠ You have exhausted your quota on this model.",
+            FailureReason::ProviderServerError,
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        projector
+            .project_notification(&agent_text(first_notice))
+            .unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        projector
+            .project_notification(&agent_text(second_notice))
+            .unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (_events, diagnostic) = projector.finish_settled();
+        assert_eq!(diagnostic.unwrap().failure_reason, Some(expected_first));
+    }
 }
 
 #[test]

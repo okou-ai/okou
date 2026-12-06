@@ -148,13 +148,14 @@ pub(super) struct EventProjector<'a> {
     active_tools: HashSet<String>,
     completed_tools: HashSet<String>,
     last_text: String,
-    /// Terminal quota/credit failure when the entire flushed block was a
-    /// standalone `⚠ ...` notice emitted without a leading newline.
-    ends_with_standalone_notice: Option<(Option<FailureReason>, &'static str)>,
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
     pending_notice: String,
-    settled_executor_failure: Option<(Option<FailureReason>, &'static str)>,
+    /// Terminal prompt failure latched from a settled `"\n⚠ ..."` prompt error
+    /// or a flushed standalone `"⚠ ..."` quota/credit notice, cleared only when
+    /// subsequent non-error progress or a non-error settled reply proves the
+    /// session recovered.
+    settled_prompt_failure: Option<(Option<FailureReason>, &'static str)>,
     usage: UsageTotals,
     completed_prompts: u64,
 }
@@ -175,9 +176,8 @@ impl<'a> EventProjector<'a> {
             active_tools: HashSet::new(),
             completed_tools: HashSet::new(),
             last_text: String::new(),
-            ends_with_standalone_notice: None,
             pending_notice: String::new(),
-            settled_executor_failure: None,
+            settled_prompt_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
         }
@@ -289,14 +289,16 @@ impl<'a> EventProjector<'a> {
     }
 
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
+        let stop_reason = result.get("stopReason").and_then(Value::as_str);
+        let mut settled_with_terminal_notice = false;
         let pending = std::mem::take(&mut self.pending_notice);
         if !pending.is_empty() {
-            let stop_reason = result.get("stopReason").and_then(Value::as_str);
             if stop_reason == Some("end_turn")
                 && let Some(detail) = terminal_notice_detail(&pending)
             {
-                self.settled_executor_failure
+                self.settled_prompt_failure
                     .get_or_insert_with(|| classify_executor_error(detail));
+                settled_with_terminal_notice = true;
             } else if stop_reason == Some("cancelled") && pending.starts_with("\n⚠") {
                 // Drop complete or truncated error notices racing with cancellation
                 // while preserving ordinary trailing `\n` prose.
@@ -305,7 +307,10 @@ impl<'a> EventProjector<'a> {
             }
         }
         let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
+        if let Some((text_event, non_error_prose)) = self.flush_active_text_with_status() {
+            if stop_reason == Some("end_turn") && !settled_with_terminal_notice && non_error_prose {
+                self.settled_prompt_failure = None;
+            }
             events.push(text_event);
         }
         if let Some(usage) = result.get("usage") {
@@ -316,12 +321,11 @@ impl<'a> EventProjector<'a> {
     }
 
     pub(super) fn has_terminal_prompt_failure(&self) -> bool {
-        self.settled_executor_failure.is_some() || self.ends_with_standalone_notice.is_some()
+        self.settled_prompt_failure.is_some()
     }
 
     fn clear_terminal_prompt_failure(&mut self) {
-        self.settled_executor_failure = None;
-        self.ends_with_standalone_notice = None;
+        self.settled_prompt_failure = None;
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -332,10 +336,7 @@ impl<'a> EventProjector<'a> {
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
-        let failure = self
-            .settled_executor_failure
-            .or(self.ends_with_standalone_notice);
-        if let Some((reason, message)) = failure {
+        if let Some((reason, message)) = self.settled_prompt_failure {
             let (result, diagnostic) = self.error_result(reason, message);
             events.push(result);
             return (events, Some(diagnostic));
@@ -406,12 +407,23 @@ impl<'a> EventProjector<'a> {
         (Value::Object(fields), diagnostic)
     }
 
-    pub(super) fn flush_active_text(&mut self) -> Option<Value> {
+    fn flush_active_text(&mut self) -> Option<Value> {
+        self.flush_active_text_with_status()
+            .map(|(event, _non_error_prose)| event)
+    }
+
+    fn flush_active_text_with_status(&mut self) -> Option<(Value, bool)> {
         let active = self.active_text.take()?;
         if active.text.is_empty() {
             return None;
         }
-        self.ends_with_standalone_notice = standalone_quota_or_credit_failure(&active.text);
+        let non_error_prose =
+            if let Some(failure) = standalone_quota_or_credit_failure(&active.text) {
+                self.settled_prompt_failure.get_or_insert(failure);
+                false
+            } else {
+                !active.text.trim().is_empty()
+            };
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -420,7 +432,7 @@ impl<'a> EventProjector<'a> {
                 json!(format!("{}:0", preview.finish())),
             );
         }
-        Some(event)
+        Some((event, non_error_prose))
     }
 
     fn project_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
