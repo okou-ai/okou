@@ -27,7 +27,7 @@ function startRelay(): Promise<{ url: string; close: () => Promise<void> }> {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const pipes = new Map<string, Map<string, RelaySocket>>();
   server.on("connection", (socket, request) => {
-    const url = new URL(request.url ?? "/", "ws://relay");
+    const url = new URL(request.url ?? "/", "http://relay");
     const role = url.searchParams.get("role") ?? "";
     const peers = pipes.get(url.pathname) ?? new Map<string, RelaySocket>();
     pipes.set(url.pathname, peers);
