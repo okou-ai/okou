@@ -472,7 +472,13 @@ export function ForYouPage() {
             aria-label={t(($) => {
               return $.chat.agentSuggestions.forYou.loading;
             })}
-            className={STACK_FRAME}
+            // The skeleton has no content to size from, so it reserves a
+            // typical card's height instead of collapsing to the deck's
+            // minimum. Loading suggestions then barely move the page.
+            className={cn(
+              STACK_FRAME,
+              "max-h-124 flex-1 @min-[32rem]/for-you:max-h-144",
+            )}
           >
             <Skeleton className="size-full rounded-surface" />
           </div>
