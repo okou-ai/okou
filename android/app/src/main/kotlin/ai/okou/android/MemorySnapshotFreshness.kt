@@ -3,7 +3,6 @@ package ai.okou.android
 import android.os.SystemClock
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.DurationUnit
 import kotlin.time.TimeMark
@@ -26,9 +25,6 @@ internal fun monotonicTimeSource(nowMillis: () -> Long): TimeSource =
         }
 
 /** Entry-time eligibility for a confirmed, scope-matched in-memory snapshot. */
-internal fun Long?.isFreshMemorySnapshot(nowMillis: Long): Boolean =
-    this != null && (nowMillis - this).milliseconds.isFreshMemorySnapshot()
-
 internal fun TimeMark?.isFreshMemorySnapshot(): Boolean =
     this != null && elapsedNow().isFreshMemorySnapshot()
 

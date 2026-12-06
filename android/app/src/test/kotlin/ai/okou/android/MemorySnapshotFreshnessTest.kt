@@ -22,18 +22,22 @@ import org.robolectric.shadows.ShadowSystemClock
 @Config(sdk = [35], application = TestOkouApplication::class)
 class MemorySnapshotFreshnessTest {
     @Test
-    fun bothTimestampFormsExpireAfterTenMinutesOfDeepSleep() {
-        val millis = MemorySnapshotClock.nowMillis()
+    fun memorySnapshotsExpireAfterTenMinutesOfDeepSleep() {
         val mark = MemorySnapshotClock.markNow()
+        val wrapped =
+            TimedMemorySnapshot(
+                "snapshot",
+                monotonicTimeSource { MemorySnapshotClock.nowMillis() }.markNow(),
+            )
         val uptime = SystemClock.uptimeMillis()
 
         ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(599_999))
-        assertTrue(millis.isFreshMemorySnapshot(MemorySnapshotClock.nowMillis()))
         assertTrue(mark.isFreshMemorySnapshot())
+        assertTrue(wrapped.isFresh())
 
         ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(1))
-        assertFalse(millis.isFreshMemorySnapshot(MemorySnapshotClock.nowMillis()))
         assertFalse(mark.isFreshMemorySnapshot())
+        assertFalse(wrapped.isFresh())
         assertEquals(uptime, SystemClock.uptimeMillis())
     }
 
