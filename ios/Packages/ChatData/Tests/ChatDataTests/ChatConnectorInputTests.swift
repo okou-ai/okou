@@ -11,10 +11,10 @@ final class ChatConnectorInputTests: XCTestCase {
   func testStripeStartsWithTheAppCallbackAndAddIntent() async throws {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/connector-catalog/stripe":
+      case "/api/connector-catalog/stripe" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           body: FixtureData.catalog(grantKind: "auth-code", slug: "stripe"))
-      case "/api/connectors/stripe/oauth/start":
+      case "/api/connectors/stripe/oauth/start" where request.httpMethod == "POST":
         XCTAssertEqual(request.httpMethod, "POST")
         let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
         XCTAssertEqual(
@@ -47,13 +47,13 @@ final class ChatConnectorInputTests: XCTestCase {
     for mode in ["test", "live"] {
       let fixture = ChatHTTPFixture { request in
         switch request.url?.path {
-        case "/api/connector-catalog/slack":
+        case "/api/connector-catalog/slack" where request.httpMethod == "GET":
           let option = """
             {"id":"mode","label":"Mode","required":true,"defaultValue":"test","options":[{"value":"test","label":"Test"},{"value":"live","label":"Live"}]}
             """
           return ChatHTTPResponse(
             body: FixtureData.catalog(grantKind: "device-auth", startOptionsJSON: "[\(option)]"))
-        case "/api/connectors/slack/oauth/device/sessions":
+        case "/api/connectors/slack/oauth/device/sessions" where request.httpMethod == "POST":
           let body =
             try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
           XCTAssertEqual(
@@ -78,7 +78,7 @@ final class ChatConnectorInputTests: XCTestCase {
   func testCustomReconnectSendsOnlyEditedFieldsAndPreservesVariableSpaces() async throws {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/custom-connectors/\(FixtureData.customID)":
+      case "/api/custom-connectors/\(FixtureData.customID)" where request.httpMethod == "GET":
         let fields = """
           [{"key":"saved","label":"Saved key","kind":"secret","required":true},
            {"key":"name","label":"Name","kind":"variable","required":true},
@@ -86,11 +86,11 @@ final class ChatConnectorInputTests: XCTestCase {
           """
         return ChatHTTPResponse(
           body: FixtureData.custom(mode: "manual", fieldsJSON: fields))
-      case "/api/connector-accounts/\(FixtureData.accountID)":
+      case "/api/connector-accounts/\(FixtureData.accountID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           body: FixtureData.account(
             custom: true, connected: false, missingRequiredFieldsJSON: #"["name"]"#))
-      case "/api/custom-connectors/\(FixtureData.customID)/values":
+      case "/api/custom-connectors/\(FixtureData.customID)/values" where request.httpMethod == "PUT":
         XCTAssertEqual(request.httpMethod, "PUT")
         let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
         XCTAssertEqual(
@@ -120,7 +120,13 @@ final class ChatConnectorInputTests: XCTestCase {
   func testAccountLookupPreservesPlusInSearchAndPagination() async throws {
     let fixture = ChatHTTPFixture { request in
       let url = try XCTUnwrap(request.url)
-      XCTAssertEqual(url.path, "/api/connector-accounts/connections")
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      guard request.httpMethod == "GET", url.path == "/api/connector-accounts/connections",
+        query.contains(URLQueryItem(name: "kind", value: "builtin")),
+        query.contains(URLQueryItem(name: "connectorSlug", value: "stripe")),
+        query.contains(URLQueryItem(name: "search", value: "user+team")),
+        query.contains(URLQueryItem(name: "cursor", value: "next+page"))
+      else { throw URLError(.unsupportedURL) }
       let encoded = try XCTUnwrap(
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
       XCTAssertTrue(encoded.contains("search=user%2Bteam"))

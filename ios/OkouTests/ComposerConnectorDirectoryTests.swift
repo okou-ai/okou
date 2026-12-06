@@ -14,10 +14,12 @@ final class ComposerConnectorDirectoryTests: XCTestCase {
     let gate = ModelResponseGate()
     let started = expectation(description: "Discovery reached HTTP")
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/connector-catalog/discovery")
+      guard request.httpMethod == "GET", request.url?.path == "/api/connector-catalog/discovery"
+      else { throw URLError(.unsupportedURL) }
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-      XCTAssertEqual(query?.first(where: { $0.name == "keyword" })?.value, "team chat")
-      XCTAssertNil(query?.first(where: { $0.name == "category" }))
+      guard query?.first(where: { $0.name == "keyword" })?.value == "team chat",
+        query?.contains(where: { $0.name == "category" }) != true
+      else { throw URLError(.unsupportedURL) }
       reads.withLock { $0 += 1 }
       started.fulfill()
       await gate.wait()
@@ -45,6 +47,8 @@ final class ComposerConnectorDirectoryTests: XCTestCase {
     let started = expectation(description: "Old search reached HTTP")
     let cancelled = expectation(description: "Original search HTTP was cancelled")
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET", request.url?.path == "/api/connector-catalog/discovery"
+      else { throw URLError(.unsupportedURL) }
       let keyword = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
         .queryItems?.first(where: { $0.name == "keyword" })?.value
       if keyword == "old" {
@@ -56,7 +60,7 @@ final class ComposerConnectorDirectoryTests: XCTestCase {
           cancelled.fulfill()
         }
       }
-      XCTAssertEqual(keyword, "new")
+      guard keyword == "new" else { throw URLError(.unsupportedURL) }
       return Self.discovery("New result")
     }
     let resources = makeResources(fixture)

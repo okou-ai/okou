@@ -26,6 +26,7 @@ final class ManagedConnectorActionTests: XCTestCase {
       let path = try XCTUnwrap(request.url?.path)
       switch path {
       case "/api/custom-connectors", "/api/custom-connectors/\(FixtureData.customID)":
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let isConnected = connected.withLock { $0 }
         let identifier = isConnected ? "\"\(FixtureData.accountID)\"" : "null"
         let connector = """
@@ -35,7 +36,8 @@ final class ManagedConnectorActionTests: XCTestCase {
           """
         let body = path == "/api/custom-connectors" ? "{\"connectors\":[\(connector)]}" : connector
         return ChatHTTPResponse(body: body)
-      case "/api/custom-connectors/\(FixtureData.customID)/oauth2/start":
+      case "/api/custom-connectors/\(FixtureData.customID)/oauth2/start"
+      where request.httpMethod == "POST":
         XCTAssertEqual(request.httpMethod, "POST")
         let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
         let intent =
@@ -46,7 +48,7 @@ final class ManagedConnectorActionTests: XCTestCase {
         connected.withLock { $0 = true }
         return ChatHTTPResponse(
           body: "{\"result\":\"connected\",\"connectionId\":\"\(receiptID)\"}")
-      case "/api/chat-threads/\(FixtureData.threadID)/metadata":
+      case "/api/chat-threads/\(FixtureData.threadID)/metadata" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: FixtureData.metadata)
       default:
         XCTFail("Unexpected managed connector request: \(path)")

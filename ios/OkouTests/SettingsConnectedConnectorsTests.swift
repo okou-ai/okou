@@ -19,13 +19,14 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
       let path = request.url!.path
       paths.withLock { $0.append(path) }
       switch path {
-      case "/api/connector-account-access":
+      case "/api/connector-account-access" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: FixtureData.managedOverview)
-      case "/api/connector-accounts/inspect":
+      case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
+        try FixtureData.validateManagedInspection(request)
         inspecting.fulfill()
         await response.wait()
         return ChatHTTPResponse(body: FixtureData.managedInspection())
-      case "/api/connector-catalog/slack":
+      case "/api/connector-catalog/slack" where request.httpMethod == "GET":
         return ChatHTTPResponse(
           body: """
             {"connector":{"slug":"slack","label":"Slack","description":"Work messages",
@@ -71,9 +72,10 @@ final class SettingsConnectedConnectorsTests: XCTestCase {
     let inspection = Mutex<String?>(FixtureData.managedInspection())
     let fixture = ChatHTTPFixture { request in
       switch request.url!.path {
-      case "/api/connector-account-access":
+      case "/api/connector-account-access" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: FixtureData.managedOverview)
-      case "/api/connector-accounts/inspect":
+      case "/api/connector-accounts/inspect" where request.httpMethod == "POST":
+        try FixtureData.validateManagedInspection(request)
         guard let body = inspection.withLock({ $0 }) else {
           return ChatHTTPResponse(
             status: 403, body: #"{"error":{"message":"Inspection unavailable"}}"#)

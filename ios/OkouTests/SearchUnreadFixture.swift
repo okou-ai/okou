@@ -125,6 +125,8 @@ final class SearchUnreadFixture: Sendable {
           )
         }
       case ("POST", "/api/chat-thread-unreads/mark-read"):
+        guard (try? JSONSerialization.jsonObject(with: chatRequestBody(request))) is [String: Any]
+        else { throw URLError(.unsupportedURL) }
         let gate = state.value.withLock { value -> SearchResponseGate? in
           let gate = value.bulkReadGate
           value.bulkReadGate = nil

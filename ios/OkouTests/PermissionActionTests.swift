@@ -111,9 +111,10 @@ final class PermissionActionTests: XCTestCase {
     let started = expectation(description: "Conversation refresh after accepted continuation")
     let synchronize = Mutex(false)
     let fixture = PermissionHTTPFixture { request in
-      if request.url!.path == "/api/chat/events" {
+      if request.httpMethod == "POST", request.url!.path == "/api/chat/events" {
         synchronize.withLock { $0 = true }
-      } else if request.url!.path.hasSuffix("/event-rows"),
+      } else if request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(PermissionHTTPFixture.threadID)/event-rows",
         synchronize.withLock({ pending in
           guard pending else { return false }
           pending = false

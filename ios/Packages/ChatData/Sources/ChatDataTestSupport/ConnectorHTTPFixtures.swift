@@ -41,7 +41,11 @@ public enum ConnectorHTTPFixtures {
     grantKind: String = "none", customMode: String = "none"
   ) -> ChatHTTPResponse? {
     let path = request.url?.path ?? ""
-    if path.hasSuffix("/metadata") { return ChatHTTPResponse(body: metadata) }
+    if request.httpMethod == "POST", path == "/api/chat/events" {
+      return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
+    }
+    guard request.httpMethod == "GET" else { return nil }
+    if path == "/api/chat-threads/\(threadID)/metadata" { return ChatHTTPResponse(body: metadata) }
     if path == "/api/connector-catalog/slack" {
       return ChatHTTPResponse(body: catalog(grantKind: grantKind))
     }
@@ -51,7 +55,9 @@ public enum ConnectorHTTPFixtures {
     if path == "/api/custom-connectors/\(customID)" {
       return ChatHTTPResponse(body: custom(mode: customMode))
     }
-    if path == "/api/connector-accounts/connections" {
+    if path == "/api/connector-accounts/connections"
+      || path == "/api/connector-accounts/\(accountID)"
+    {
       let query =
         request.url.flatMap {
           URLComponents(url: $0, resolvingAgainstBaseURL: false)
@@ -62,20 +68,14 @@ public enum ConnectorHTTPFixtures {
       let key = custom ? "customConnectorId" : "connectorSlug"
       guard query.first(where: { $0.name == key })?.value == (custom ? customID : "slack")
       else { return nil }
+      if path == "/api/connector-accounts/\(accountID)" {
+        return ChatHTTPResponse(body: account(custom: custom, connected: connected))
+      }
       let defaultAccount = connected ? account(custom: custom) : "null"
       return ChatHTTPResponse(
         body: """
           {"connections":\(connected ? "[\(defaultAccount)]" : "[]"),"nextCursor":null,"defaultConnection":\(defaultAccount)}
           """)
-    }
-    if path == "/api/connector-accounts/\(accountID)" {
-      let custom =
-        request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?
-        .contains { $0.name == "kind" && $0.value == "custom" } == true
-      return ChatHTTPResponse(body: account(custom: custom, connected: connected))
-    }
-    if path == "/api/chat/events" {
-      return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")
     }
     return nil
   }
@@ -96,6 +96,26 @@ public enum ConnectorHTTPFixtures {
      {"target":{"kind":"custom","customConnectorId":"\(customID)"},"label":"Custom","hasPermissions":false,
       "accounts":[]}]
     """
+
+  public static func matchesBuiltinRead(_ request: URLRequest, path: String, slug: String) -> Bool {
+    guard request.httpMethod == "GET", let url = request.url, url.path == path,
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    else { return false }
+    return query.first(where: { $0.name == "kind" })?.value == "builtin"
+      && query.first(where: { $0.name == "connectorSlug" })?.value == slug
+  }
+
+  public static func validateManagedInspection(_ request: URLRequest) throws {
+    struct Selection: Decodable {
+      let target: [String: String]
+      let connectionId: String
+    }
+    struct Body: Decodable { let selections: [Selection] }
+    let selections = try JSONDecoder().decode(Body.self, from: chatRequestBody(request)).selections
+    guard selections.count == 2, Set(selections.map(\.connectionId)) == [accountID, siblingID],
+      selections.allSatisfy({ $0.target == ["kind": "builtin", "connectorSlug": "slack"] })
+    else { throw URLError(.unsupportedURL) }
+  }
 
   public static func managedInspection(
     kind: String = "available", slug: String = "slack"

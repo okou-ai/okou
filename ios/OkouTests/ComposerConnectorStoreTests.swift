@@ -13,6 +13,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
   func testTransportCancellationRecoversConnectorAndRemoteReadsWithoutManualRefresh() async throws {
     let cancelledPaths = Mutex(Set(["/api/connector-account-access", "/api/vnc/connections"]))
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if cancelledPaths.withLock({ $0.remove(request.url!.path) != nil }) {
         throw URLError(.cancelled)
       }
@@ -180,6 +181,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     }
     let server = Mutex(Server())
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url!.path == "/api/connector-account-access" {
         server.withLock { $0.connectedReads += 1 }
       }
@@ -225,6 +227,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     let connectedResponse = ConnectorResponseGate()
     let remoteResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       if request.url!.path == "/api/connector-account-access" {
         connectedStarted.fulfill()
         await connectedResponse.wait()
@@ -265,6 +268,7 @@ final class ComposerConnectorStoreTests: XCTestCase {
     let connectedResponse = ConnectorResponseGate()
     let remoteResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url!.path
       let isOverview = ["/api/connector-account-access", "/api/remotes/overview"].contains(path)
       let isOld = old.withLock { $0 }
@@ -706,6 +710,7 @@ extension XCTestCase {
 
 private func composerResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
   typealias FixtureData = ConnectorHTTPFixtures
+  guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
   switch request.url!.path {
   case "/api/connector-account-access":
     return ChatHTTPResponse(body: "[]")

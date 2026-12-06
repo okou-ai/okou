@@ -49,6 +49,9 @@ final class ConnectorConnectEntryTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
       }
       if path == "/api/connector-accounts/\(FixtureData.accountID)" {
+        guard FixtureData.matchesBuiltinRead(request, path: path, slug: "slack") else {
+          throw URLError(.unsupportedURL)
+        }
         guard connected.withLock({ $0 }) else {
           return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Not connected\"}}")
         }
@@ -120,7 +123,10 @@ final class ConnectorConnectEntryTests: XCTestCase {
             "{\"authorizationUrl\":\"https://auth.example.invalid/start\",\"oauthAttemptId\":\"\(FixtureData.attemptID)\"}"
         )
       }
-      if path.contains("oauth-completions") {
+      if FixtureData.matchesBuiltinRead(
+        request, path: "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)",
+        slug: "slack")
+      {
         guard authorized.withLock({ $0 }) else {
           return ChatHTTPResponse(status: 404, body: "{}")
         }
@@ -184,13 +190,19 @@ final class ConnectorConnectEntryTests: XCTestCase {
     let scheduled = expectation(description: "Confirmed OAuth attempt is waiting")
     let clock = ConnectorPollingClock(didSchedule: { _ in scheduled.fulfill() })
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/connector-catalog/gmail" {
+      if request.httpMethod == "GET", request.url!.path == "/api/connector-catalog/gmail" {
         return ChatHTTPResponse(
           body: FixtureData.catalog(grantKind: "auth-code", slug: "gmail").replacingOccurrences(
             of: "\"connectNotice\":null",
             with: "\"connectNotice\":\"google-security-warning\""))
       }
-      if request.url!.path == "/api/connectors/gmail/oauth/start" {
+      if request.httpMethod == "POST", request.url!.path == "/api/connectors/gmail/oauth/start" {
+        let body =
+          try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any]
+        guard body?["account"] as? [String: String] == ["intent": "add"],
+          body?["authMethod"] as? String == "oauth", body?["callbackTarget"] as? String == "app",
+          body?["nativeCallback"] as? String == "ios-https"
+        else { throw URLError(.unsupportedURL) }
         XCTAssertTrue(confirmed.withLock { $0 })
         return ChatHTTPResponse(
           body:

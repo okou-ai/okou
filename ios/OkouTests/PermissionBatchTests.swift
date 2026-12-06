@@ -90,6 +90,7 @@ final class PermissionBatchTests: XCTestCase {
     await card.confirm()
     XCTAssertNil(card.error)
     let requests = fixture.state.withLock { $0.requests.filter { $0.httpMethod != "GET" } }
+    XCTAssertEqual(requests.compactMap(\.httpMethod), ["PUT", "POST"])
     XCTAssertEqual(
       requests.compactMap { $0.url?.path }, ["/api/connector-permissions", "/api/chat/events"])
     let write = try XCTUnwrap(requests.first)

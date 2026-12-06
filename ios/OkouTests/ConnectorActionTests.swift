@@ -208,7 +208,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
     let starts = Mutex(0)
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/connectors/slack/oauth/start" {
+      if request.httpMethod == "POST", request.url!.path == "/api/connectors/slack/oauth/start" {
         let index = starts.withLock { value in
           value += 1
           return value
@@ -219,7 +219,10 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
             "{\"authorizationUrl\":\"https://auth.example.invalid/start?attempt=\(index)\",\"oauthAttemptId\":\"\(id)\"}"
         )
       }
-      if request.url!.path.contains("oauth-completions") {
+      if FixtureData.matchesBuiltinRead(
+        request, path: "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)",
+        slug: "slack")
+      {
         reads.withLock { $0 += 1 }
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Pending\"}}")
       }
