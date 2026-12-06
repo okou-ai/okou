@@ -152,6 +152,7 @@ internal fun TimezonePicker(
     onSelect: ((String) -> Unit)?,
     visible: Boolean = true,
     fallbackFocus: FocusRequester? = null,
+    awaitFallbackFocus: Boolean = false,
 ) {
     val title = stringResource(R.string.settings_timezone)
     SettingsPickerRow(
@@ -161,6 +162,7 @@ internal fun TimezonePicker(
         enabled = current != null && onSelect != null,
         visible = visible,
         fallbackFocus = fallbackFocus,
+        awaitFallbackFocus = awaitFallbackFocus,
     ) { dismiss ->
         if (current == null || onSelect == null) return@SettingsPickerRow
         TimezoneSelectionSheet(current, title, dismiss, onSelect)

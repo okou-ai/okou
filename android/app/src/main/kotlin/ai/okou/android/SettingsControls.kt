@@ -367,12 +367,14 @@ internal fun SettingsPickerRow(
     enabled: Boolean = true,
     visible: Boolean = true,
     fallbackFocus: FocusRequester? = null,
+    awaitFallbackFocus: Boolean = false,
     sheet: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     SettingsTrigger(
         enabled = enabled,
         visible = visible,
         fallbackFocus = fallbackFocus,
+        awaitFallbackFocus = awaitFallbackFocus,
         content = sheet,
     ) { triggerModifier, open ->
         SettingsRow(
@@ -386,11 +388,14 @@ internal fun SettingsPickerRow(
     }
 }
 
+private class PendingFallbackFocus(var inputMode: InputMode? = null)
+
 @Composable
 internal fun SettingsTrigger(
     enabled: Boolean = true,
     visible: Boolean = true,
     fallbackFocus: FocusRequester? = null,
+    awaitFallbackFocus: Boolean = false,
     keepOpenWhenHidden: Boolean = false,
     content: @Composable (dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
@@ -398,10 +403,24 @@ internal fun SettingsTrigger(
     var open by rememberSettingsFlag()
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
+    val pendingFallback = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current.inputMode
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
-    // Resolve return focus before Compose detaches the hidden trigger.
-    val restoreRelatedFocus = !visible && (focused || restoreFocus)
+    // Latch return focus before Compose detaches the hidden trigger.
+    val triggerHadFocus = !visible && (focused || restoreFocus)
+    SideEffect {
+        if (
+            (pendingFallback.inputMode != null && pendingFallback.inputMode != inputMode) ||
+                (!visible && !showContent && fallbackFocus == null && !awaitFallbackFocus)
+        ) {
+            pendingFallback.inputMode = null
+        } else if (
+            !visible && !showContent && triggerHadFocus && pendingFallback.inputMode == null
+        ) {
+            pendingFallback.inputMode = inputMode
+        }
+    }
     if (visible) {
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
@@ -411,14 +430,38 @@ internal fun SettingsTrigger(
         }
     }
     if (showContent) content { open = false }
-    LaunchedEffect(open, enabled, visible, showContent) {
+    LaunchedEffect(
+        open,
+        enabled,
+        visible,
+        showContent,
+        fallbackFocus,
+        awaitFallbackFocus,
+        inputMode,
+    ) {
         if (!visible && !showContent) {
             open = false
             restoreFocus = false
-            if (restoreRelatedFocus) fallbackFocus?.requestFocus()
-        } else if (!open && enabled && restoreFocus) {
-            restoreFocus = false
-            focus.requestFocus()
+            val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
+            if (waitingMode == null) return@LaunchedEffect
+            if (waitingMode != inputMode) {
+                pendingFallback.inputMode = null
+            } else if (fallbackFocus != null) {
+                pendingFallback.inputMode = null
+                fallbackFocus.requestFocus()
+            } else {
+                pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
+            }
+        } else if (visible) {
+            val resumeOrigin = pendingFallback.inputMode == inputMode
+            pendingFallback.inputMode = null
+            val shouldRestore = restoreFocus || resumeOrigin
+            if (!open && enabled && shouldRestore) {
+                restoreFocus = false
+                focus.requestFocus()
+            } else if (resumeOrigin) {
+                restoreFocus = true
+            }
         }
     }
 }

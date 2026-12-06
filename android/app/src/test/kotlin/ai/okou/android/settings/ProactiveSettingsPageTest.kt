@@ -222,6 +222,8 @@ class ProactiveSettingsPageTest {
             openOverview()
             compose.onNodeWithText(title).performScrollTo().performClick()
             val trigger = compose.onNodeWithText("Time zone")
+            val morning = hasText("Morning Brief") and nativeSwitch
+            compose.waitUntilExactlyOneExists(morning, 10_000)
             compose.waitUntilExactlyOneExists(hasText("Time zone"), 10_000)
             trigger.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             trigger.performKeyInput { pressKey(Key.Enter) }
@@ -232,8 +234,44 @@ class ProactiveSettingsPageTest {
                 .performKeyInput { pressKey(Key.Enter) }
             compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
             compose.onNode(hasText("Suggestions") and nativeSwitch).assertDoesNotExist()
-            compose.onNode(hasText("Morning Brief") and nativeSwitch).assertIsFocused()
+            compose.onNode(morning).assertIsFocused()
         } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    @Test
+    fun confirmingTimezoneRestoresFocusWhenMorningBriefFinishesLoadingAfterSuggestionsDisappears() {
+        val fixture = app.proactive
+        val release = CountDownLatch(1)
+        fixture.suggestionsNeedsTimezone = true
+        fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            val trigger = compose.onNodeWithText("Time zone")
+            val morning = hasText("Morning Brief") and nativeSwitch
+            compose.waitUntilExactlyOneExists(hasText("Time zone"), 10_000)
+            compose.onNode(morning).assertDoesNotExist()
+            trigger.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            trigger.performKeyInput { pressKey(Key.Enter) }
+            fixture.suggestionsEligible = false
+            compose
+                .onNode(hasText("Shanghai (UTC+8)") and isSelectable())
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
+            compose.onNode(hasText("Suggestions") and nativeSwitch).assertDoesNotExist()
+            compose.onNode(morning).assertDoesNotExist()
+
+            release.countDown()
+            compose.waitUntilExactlyOneExists(morning, 10_000)
+            compose.onNode(morning).assertIsFocused()
+        } finally {
+            release.countDown()
             instrumentation.setInTouchMode(true)
         }
     }
