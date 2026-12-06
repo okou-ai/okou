@@ -29,7 +29,7 @@ interface ArtifactLibraryLayout {
 /** Keep every card's geometry, and mount its controls and cover on approach. */
 export function createArtifactLibraryViewport() {
   const layout$ = state<ArtifactLibraryLayout | null>(null);
-  const mounted$ = state<ReadonlySet<string> | null>(EMPTY_ITEMS);
+  const mounted$ = state<ReadonlySet<string>>(EMPTY_ITEMS);
   const measure$ = command(({ get, set }) => {
     const layout = get(layout$);
     if (!layout) {
@@ -38,8 +38,7 @@ export function createArtifactLibraryViewport() {
     const { viewport, items } = layout;
     const { top, bottom, height } = viewport.getBoundingClientRect();
     if (!height) {
-      // There is no window to measure when the layout has no extent.
-      set(mounted$, null);
+      // A preview can hide the viewport on narrow screens. Keep the existing window.
       return;
     }
     const start = firstArtifactPast(items, "bottom", top - height / 2);
@@ -49,7 +48,6 @@ export function createArtifactLibraryViewport() {
     });
     const mounted = get(mounted$);
     if (
-      mounted &&
       nearby.every((id) => {
         return mounted.has(id);
       })
@@ -57,7 +55,7 @@ export function createArtifactLibraryViewport() {
       return;
     }
     // Keep visited controls mounted so scrolling cannot tear down a live menu.
-    set(mounted$, new Set([...(mounted ?? EMPTY_ITEMS), ...nearby]));
+    set(mounted$, new Set([...mounted, ...nearby]));
   });
   return {
     mountedDetails$: computed((get) => {

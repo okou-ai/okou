@@ -10,7 +10,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import {
   click,
@@ -36,9 +36,11 @@ import {
   getCatalogViewport,
   getRadioByName,
   queryButtonByName,
+  mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
+beforeEach(mockArtifactCatalogViewport);
 const FIRST_ID = "a0000000-0000-4000-a000-000000000101";
 const SECOND_ID = "a0000000-0000-4000-a000-000000000102";
 const THIRD_ID = "a0000000-0000-4000-a000-000000000103";

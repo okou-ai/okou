@@ -253,7 +253,7 @@ function catalogArtifact(
 /** One page's entries, each created once with its own favorite status. */
 function createCatalogArtifacts(
   page: CatalogPageResponse,
-  mountedDetails$?: Computed<ReadonlySet<string> | null>,
+  mountedDetails$?: Computed<ReadonlySet<string>>,
 ): CatalogArtifactSignal[] {
   const favoriteStatuses$ = page.requestFavoriteStatuses$;
   const hasFavoriteStatus = Boolean(page.favoriteStatuses ?? favoriteStatuses$);
@@ -274,7 +274,7 @@ function createCatalogArtifacts(
           : page.favoriteStatuses?.[id];
       }),
       renderDetails$: computed((get) => {
-        return mountedDetails$ ? (get(mountedDetails$)?.has(id) ?? true) : true;
+        return mountedDetails$ ? get(mountedDetails$).has(id) : true;
       }),
     };
   };
@@ -690,7 +690,7 @@ function catalogFirstPageReader(
   identity: CatalogIdentity,
   createClient: ApiClientFactory,
   inLibrary: boolean,
-  mountedDetails$?: Computed<ReadonlySet<string> | null>,
+  mountedDetails$?: Computed<ReadonlySet<string>>,
 ) {
   return async (
     signal?: AbortSignal,
@@ -727,7 +727,7 @@ function createCatalogSource(
   library?: ReturnType<typeof createArtifactLibraryQuerySignals>,
   tab?: CatalogTabFilter & {
     readonly activation$: Computed<CatalogTabActivation | null>;
-    readonly mountedDetails$: Computed<ReadonlySet<string> | null>;
+    readonly mountedDetails$: Computed<ReadonlySet<string>>;
     readonly readFirstPage: (
       read: ReturnType<typeof catalogFirstPageReader>,
     ) => Promise<CatalogList>;

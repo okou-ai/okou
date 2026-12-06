@@ -7,7 +7,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import {
   click,
@@ -24,9 +24,11 @@ import {
   getCatalogViewport,
   getRadioByName,
   queryButtonByName,
+  mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
+beforeEach(mockArtifactCatalogViewport);
 const OWN_ID = "a0000000-0000-4000-a000-000000000001";
 const SHARED_ID = "a0000000-0000-4000-a000-000000000002";
 const UNAVAILABLE_ID = "a0000000-0000-4000-a000-000000000003";

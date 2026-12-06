@@ -5,7 +5,7 @@ import { artifactReferencesContract } from "@okouai/api-contracts/contracts/arti
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import {
   click,
   setupPage,
@@ -16,9 +16,11 @@ import {
   artifact,
   findArtifactAction,
   getButtonByName,
+  mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
+beforeEach(mockArtifactCatalogViewport);
 const ids = Object.freeze([
   "a0000000-0000-4000-a000-000000000101",
   "a0000000-0000-4000-a000-000000000102",
