@@ -4,8 +4,6 @@ use super::*;
 use guest_contracts::storage_manifest::{ArchiveReadiness, Manifest};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const MAX_LATE_INLINE_ARTIFACT_BYTES: usize = 64 * 1024;
-
 /// One transport phase. StoragePlan remains the only semantic planner.
 pub struct GuestStorageBatch {
     pub manifest: Manifest,
@@ -122,6 +120,7 @@ pub struct GuestApplication {
     pending: Option<ArchiveReadiness>,
     published: HashSet<usize>,
     blank_startup: bool,
+    retain_fresh_archives: bool,
     pending_archives: PendingGuestArchives,
 }
 
@@ -155,49 +154,71 @@ impl GuestApplication {
             pending: None,
             published: HashSet::new(),
             blank_startup: false,
+            retain_fresh_archives: false,
             pending_archives: PendingGuestArchives::default(),
         })
     }
 
-    /// Permit the late handoff to use the existing Blank inline archive path.
+    /// Permit early Blank warm inline handoff and late bounded fresh archive inlining.
     pub fn with_blank_startup(mut self) -> Self {
         self.blank_startup = true;
+        self.retain_fresh_archives = true;
         self
     }
 
-    pub(super) fn retain_small_fresh_artifact(
+    /// Permit late handoff to retain bounded fresh archives for inline delivery.
+    pub fn with_fresh_archive_inlining(mut self) -> Self {
+        self.retain_fresh_archives = true;
+        self
+    }
+
+    pub(super) fn retain_fresh_archives(
         &mut self,
         ready: &mut Vec<FreshArchiveResolved>,
         stage_metrics: &mut StorageCacheStageMetrics,
-    ) -> Option<(CacheTargetGroup, TargetOutcome)> {
-        let [entry] = ready.as_slice() else {
-            return None;
-        };
-        if !self.blank_startup
-            || !entry.group.representative.handle.is_artifact()
-            || !entry.group.additional_targets.is_empty()
-            || entry.archive.bytes.len() > MAX_LATE_INLINE_ARTIFACT_BYTES
+    ) -> Option<Vec<(CacheTargetGroup, TargetOutcome)>> {
+        if !self.retain_fresh_archives
+            || ready.is_empty()
+            || !self.pending_archives.is_empty()
+            || ready.len() > GUEST_STAGE_BATCH_MAX_FILES
         {
             return None;
         }
-        let FreshArchiveResolved {
-            group,
-            archive: FreshArchivePublished { bytes, permit },
-        } = ready.pop()?;
-        self.pending_archives.batch.push(
-            GuestStageWrite {
-                guest_path: guest_archive_path(
-                    &group.representative.name,
-                    &group.representative.version,
-                ),
-                bytes,
-            },
-            (),
-        );
-        self.pending_archives.fresh_permit = Some(permit);
-        // Include any late staging attempt in the same total as the ordinary writes.
+        let mut total_bytes = 0usize;
+        let mut guest_paths = Vec::with_capacity(ready.len());
+        for entry in ready.iter() {
+            let target = &entry.group.representative;
+            let guest_path = guest_archive_path(&target.name, &target.version);
+            if guest_paths.contains(&guest_path) {
+                return None;
+            }
+            total_bytes = total_bytes.checked_add(entry.archive.bytes.len())?;
+            if total_bytes > GUEST_STAGE_BATCH_MAX_BYTES {
+                return None;
+            }
+            guest_paths.push(guest_path);
+        }
+        guest_contracts::storage_files::inline_archives::encoded_payload_len(
+            guest_paths
+                .iter()
+                .zip(ready.iter())
+                .map(|(path, entry)| (path.as_str(), entry.archive.bytes.as_ref())),
+        )?;
+        let mut outcomes = Vec::with_capacity(ready.len());
+        for (guest_path, entry) in guest_paths.into_iter().zip(ready.drain(..)) {
+            let FreshArchiveResolved {
+                group,
+                archive: FreshArchivePublished { bytes, permit },
+            } = entry;
+            self.pending_archives
+                .batch
+                .push(GuestStageWrite { guest_path, bytes }, ());
+            self.pending_archives.fresh_permits.push(permit);
+            outcomes.push((group, TargetOutcome::Hit));
+        }
+        // Include any late staging attempt in the same total as earlier writes.
         self.pending_archives.stage_metrics = std::mem::take(stage_metrics);
-        Some((group, TargetOutcome::Hit))
+        Some(outcomes)
     }
 
     fn send(&mut self, mut input: GuestStorageInput) -> RunnerResult<()> {
