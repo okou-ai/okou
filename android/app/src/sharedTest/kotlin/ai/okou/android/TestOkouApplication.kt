@@ -29,6 +29,10 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.AndroidPushService
+import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.PushTokenResult
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -90,6 +94,44 @@ open class TestOkouApplication : OkouApplication() {
         }
 
     override fun startCrashReporting() = Unit
+
+    override fun startPushRegistration() = Unit
+
+    var pushRegistrarOverride: AndroidPushRegistrar? = null
+    override val pushRegistrar: AndroidPushRegistrar
+        get() = pushRegistrarOverride ?: super.pushRegistrar
+
+    override fun createPushRegistrar(): AndroidPushRegistrar {
+        val scope =
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+            )
+        return AndroidPushRegistrar(
+            authentication = authentication,
+            store =
+                AndroidPushStore.create(scope) {
+                    noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
+                },
+            service =
+                object : AndroidPushService {
+                    override suspend fun register(
+                        session: NativeSession,
+                        request: ai.okou.android.api.generated.RegisterAndroidPushRequest,
+                    ) = Unit
+
+                    override suspend fun unregister(
+                        session: NativeSession,
+                        request: ai.okou.android.api.generated.UnregisterAndroidPushRequest,
+                    ) = Unit
+                },
+            tokenProvider = { PushTokenResult.Unavailable },
+            apiOrigin = BuildConfig.API_ORIGIN,
+            applicationId = null,
+            notificationsEnabled = { false },
+            ensureChannel = {},
+            scope = scope,
+        )
+    }
 
     var updateService: UpdateService? = null
     var updateOwner: AppUpdates? = null

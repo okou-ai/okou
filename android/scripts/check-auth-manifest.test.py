@@ -39,6 +39,16 @@ def fixture(package):
             ET.SubElement(route, "category", {A + "name": "android.intent.category." + category})
         ET.SubElement(route, "data", {A + "scheme": "clerk", A + "host": package + "." + suffix})
     ET.SubElement(app, "receiver", {A + "name": policy["PROFILE"], A + "exported": "true", A + "permission": "android.permission.DUMP"})
+    fcm_receiver = ET.SubElement(app, "receiver", {
+        A + "name": policy["FCM_RECEIVER"],
+        A + "exported": "true",
+        A + "permission": "com.google.android.c2dm.permission.SEND",
+    })
+    fcm_filter = ET.SubElement(fcm_receiver, "intent-filter")
+    ET.SubElement(fcm_filter, "action", {A + "name": "com.google.android.c2dm.intent.RECEIVE"})
+    fcm_service = ET.SubElement(app, "service", {A + "name": policy["FCM_SERVICE"], A + "exported": "false"})
+    service_filter = ET.SubElement(fcm_service, "intent-filter")
+    ET.SubElement(service_filter, "action", {A + "name": "com.google.firebase.MESSAGING_EVENT"})
     ET.SubElement(app, "service", {A + "name": policy["REVOCATION"], A + "exported": "true", A + "permission": "com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION"})
     if package.endswith(".debug"):
         ET.SubElement(app, "activity", {A + "name": "androidx.activity.ComponentActivity", A + "exported": "true"})
@@ -97,6 +107,30 @@ class AuthenticationManifestTest(unittest.TestCase):
         changed = copy.deepcopy(base)
         share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
         changed.find("application").remove(share_activity)
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        ET.SubElement(changed.find("application"), "provider", {A + "name": policy["FIREBASE_INIT"], A + "exported": "false"})
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for receiver in changed.findall("application/receiver"):
+            if receiver.get(A + "name") == policy["FCM_RECEIVER"]:
+                receiver.attrib.pop(A + "permission")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for receiver in changed.findall("application/receiver"):
+            if receiver.get(A + "name") == policy["FCM_RECEIVER"]:
+                ET.SubElement(receiver.find("intent-filter"), "action", {A + "name": "android.intent.action.VIEW"})
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        for service in changed.findall("application/service"):
+            if service.get(A + "name") == policy["FCM_SERVICE"]:
+                service.set(A + "exported", "true")
+        mutations.append(changed)
+        changed = copy.deepcopy(base)
+        app_node = changed.find("application")
+        for service in list(app_node.findall("service")):
+            if service.get(A + "name") == policy["FCM_SERVICE"]:
+                app_node.remove(service)
         mutations.append(changed)
         for changed in mutations:
             with self.subTest(manifest=ET.tostring(changed)):

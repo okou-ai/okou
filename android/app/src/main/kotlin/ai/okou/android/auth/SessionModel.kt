@@ -30,6 +30,8 @@ import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.PreferenceChange
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -226,6 +228,8 @@ class SessionModel(
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
+    private val pushRegistrar: AndroidPushRegistrar? = null,
+    private val pushForeground: PushForegroundTracker? = null,
 ) : ViewModel() {
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
@@ -282,6 +286,7 @@ class SessionModel(
             }
         }
         generation++
+        pushForeground?.clearWorkspace(this)
         workspaceSetupReturn = null
         entrySelection = null
         workspaceSwitchJob?.cancel()
@@ -479,6 +484,11 @@ class SessionModel(
                             )
                         cached.chats.restoreStartupCache(checkNotNull(preparation))
                         preparation = null
+                        pushForeground?.setActiveWorkspace(
+                            this@SessionModel,
+                            preparedIdentity.userId,
+                            preparedIdentity.workspaceId,
+                        )
                         mutable.value = mutable.value.copy(opening = cached)
                         try {
                             val verified =
@@ -613,6 +623,12 @@ class SessionModel(
                         forYou,
                     )
                 entrySelection = null
+                pushForeground?.setActiveWorkspace(
+                    this@SessionModel,
+                    opened.identity.userId,
+                    opened.identity.workspaceId,
+                    warmThread = opened.chats.warming::warmThread,
+                )
                 mutable.value =
                     mutable.value.copy(
                         stage = SessionStage.LoadingWorkspace,
@@ -993,6 +1009,12 @@ class SessionModel(
                 )
                 .also { it.foreground(foreground.value) }
         }
+        pushForeground?.setActiveWorkspace(
+            this@SessionModel,
+            opened.identity.userId,
+            opened.identity.workspaceId,
+            warmThread = opened.chats.warming::warmThread,
+        )
         mutable.value =
             mutable.value.copy(
                 stage = SessionStage.Ready,
@@ -1075,6 +1097,8 @@ class SessionModel(
 
     fun foregroundChanged(active: Boolean) {
         foreground.value = active
+        pushForeground?.setForeground(this, active)
+        if (active) pushRegistrar?.onForeground()
         if (active && workspaceSetupReturn != null) {
             reconcile(authentication.state.value)
             workspaceSetupReturn?.let(::retry)
@@ -1273,6 +1297,9 @@ class SessionModel(
                     return@launch
                 }
                 try {
+                    val activeSession = before.session ?: session
+                    if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
+                    currentCoroutineContext().ensureActive()
                     authentication.signOut()
                     currentCoroutineContext().ensureActive()
                     // A signed-in request stays pending until Clerk publishes a session change.
@@ -1285,7 +1312,11 @@ class SessionModel(
                     throw cancelled
                 } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
-                    reconcile(authentication.state.value)
+                    val current = authentication.state.value
+                    reconcile(current)
+                    if (session != null && session.sameSignIn(current.session)) {
+                        pushRegistrar?.onForeground()
+                    }
                     if (signOutJob == currentCoroutineContext()[Job]) {
                         signOutJob = null
                         mutable.value =
@@ -1308,6 +1339,7 @@ class SessionModel(
     }
 
     override fun onCleared() {
+        pushForeground?.clearOwner(this)
         cancelSignOut()
         retire()
     }
