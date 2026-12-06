@@ -114,6 +114,13 @@ class MainActivityShareTest {
             }
     }
 
+    private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
+        compose.waitUntil(timeoutMillis) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+    }
+
     @Test
     fun coldStartShareShowsTextAndStagedAttachmentBeforeVerificationAndUploadsOnceReady() {
         val uploaded = CopyOnWriteArrayList<String>()
@@ -138,20 +145,19 @@ class MainActivityShareTest {
         val scenario =
             ActivityScenario.launch<MainActivity>(buildMainShareForwardIntent(app, share))
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasSetTextAction() and hasText("Explain this screenshot"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasContentDescription("screenshot.png"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitUntilIdle {
                 var staged = false
                 scenario.onActivity { activity ->
                     val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
@@ -173,10 +179,7 @@ class MainActivityShareTest {
             assertNull(app.incomingShares.pending.value)
 
             refreshGate.complete(Unit)
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                uploaded.contains("screenshot.png")
-            }
+            waitUntilIdle { uploaded.contains("screenshot.png") }
             assertEquals(listOf("screenshot.png"), uploaded)
         } finally {
             refreshGate.complete(Unit)
@@ -190,14 +193,14 @@ class MainActivityShareTest {
         app.sendGate.countDown()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
             }
             lateinit var initialSession: SessionModel
             scenario.onActivity { activity ->
                 initialSession = ViewModelProvider(activity)[SessionModel::class.java]
             }
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasContentDescription("More actions"))
                     .fetchSemanticsNodes()
@@ -209,7 +212,7 @@ class MainActivityShareTest {
 
             val share = IncomingShare(text = "Shared while in Settings")
             app.incomingShares.submit(share)
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasSetTextAction() and hasText("Shared while in Settings"))
                     .fetchSemanticsNodes()
@@ -229,26 +232,43 @@ class MainActivityShareTest {
         app.contextGate.countDown()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("New chat").performClick()
             compose.onNode(hasSetTextAction()).performTextInput("First question")
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasContentDescription("Send") and isEnabled())
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
             compose.onNodeWithContentDescription("Send").performClick()
+            waitUntilIdle {
+                var pending = false
+                scenario.onActivity { activity ->
+                    pending =
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer
+                            ?.uiState
+                            ?.value
+                            ?.entry(ComposerTarget())
+                            ?.pending != null
+                }
+                pending
+            }
 
             val share = IncomingShare(text = "Second shared question")
             app.incomingShares.submit(share)
             compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
             app.sendGate.countDown()
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasSetTextAction() and hasText("Second shared question"))
                     .fetchSemanticsNodes()
@@ -291,13 +311,13 @@ class MainActivityShareTest {
         val scenario =
             ActivityScenario.launch<MainActivity>(buildMainShareForwardIntent(app, share))
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose.onAllNodes(hasText("Workspace B")).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
             compose.onNodeWithText("Workspace B").performClick()
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasSetTextAction() and hasText("Deferred until workspace selected"))
                     .fetchSemanticsNodes()
@@ -339,7 +359,7 @@ class MainActivityShareTest {
         val scenario =
             ActivityScenario.launch<MainActivity>(buildMainShareForwardIntent(app, share))
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose.onAllNodes(hasText("Workspace B")).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(share.id, app.incomingShares.pending.value?.id)
@@ -348,7 +368,7 @@ class MainActivityShareTest {
                 val sessionModel = ViewModelProvider(activity)[SessionModel::class.java]
                 sessionModel.signOut(sessionModel.uiState.value.generation)
             }
-            compose.waitUntil(5_000) { app.incomingShares.pending.value == null }
+            waitUntilIdle { app.incomingShares.pending.value == null }
         } finally {
             scenario.close()
         }
@@ -367,7 +387,7 @@ class MainActivityShareTest {
         val scenario =
             ActivityScenario.launch<MainActivity>(buildMainShareForwardIntent(app, share))
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 var text: String? = null
                 scenario.onActivity { activity ->
                     val model = ViewModelProvider(activity)[SessionModel::class.java]
@@ -383,7 +403,7 @@ class MainActivityShareTest {
             }
             // MainActivity.onSaveInstanceState runs SavedStatePolicy.verify(outState) in Debug.
             scenario.recreate()
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 var restoredText: String? = null
                 scenario.onActivity { activity ->
                     val model = ViewModelProvider(activity)[SessionModel::class.java]
@@ -414,15 +434,14 @@ class MainActivityShareTest {
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasContentDescription("Switch workspace", substring = true))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
             app.incomingShares.submit(IncomingShare(text = "First", uris = listOf(uri)))
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitUntilIdle {
                 var readyAttachment = false
                 scenario.onActivity { activity ->
                     val attachment =
@@ -457,7 +476,7 @@ class MainActivityShareTest {
             }
 
             app.incomingShares.submit(IncomingShare(text = "Second wide share"))
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(
                         hasSetTextAction() and hasText("Second wide share", substring = true),
@@ -495,8 +514,7 @@ class MainActivityShareTest {
         app.incomingShares.submit(IncomingShare(text = "Compact share", uris = listOf(uri)))
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitUntilIdle {
                 var readyAttachment = false
                 scenario.onActivity { activity ->
                     val attachment =
@@ -525,7 +543,7 @@ class MainActivityShareTest {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
                 assertTrue(composer.attachmentFile(key).delete())
             }
-            compose.waitUntil(5_000) {
+            waitUntilIdle {
                 compose
                     .onAllNodes(hasContentDescription("Attachment count 1"))
                     .fetchSemanticsNodes()
@@ -535,15 +553,9 @@ class MainActivityShareTest {
             compose.onNodeWithText("Done").assertIsDisplayed()
             compose.onNodeWithContentDescription("note.txt").performClick()
 
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty()
-            }
+            waitUntilIdle { compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isNotEmpty()
-            }
+            waitUntilIdle { compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("note.txt").assertIsDisplayed()
         } finally {
             scenario.close()
