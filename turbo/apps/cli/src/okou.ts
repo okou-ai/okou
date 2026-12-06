@@ -85,6 +85,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   whoami: null,
   "phone-use": "phone-use:read",
   "computer-use": "computer-use:write",
+  pipe: "computer-use:shell:write",
   browser: ["browser:read", "browser:write"],
   intro: null,
   generate: null,
@@ -450,6 +451,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
       return helpRequested
         ? desktop.computerUseCommandForHelp()
         : desktop.computerUseCommand;
+    },
+  },
+  {
+    name: "pipe",
+    description:
+      "Stream files and ports between the sandbox and a Desktop computer",
+    load: async () => {
+      return (await import("./commands/pipe")).pipeCommand;
     },
   },
   {
