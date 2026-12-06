@@ -213,6 +213,7 @@ else
   done_fifo="${WORK_DIR}/done.fifo"
   mkfifo "$done_fifo"
   exec 9<>"$done_fifo"
+  rm -f "$done_fifo"
   done_fd_open=1
 
   launch_worker() {
@@ -227,31 +228,38 @@ else
     fi
     mkdir -p "$worker_dir"
     (
-      exec 9>&-
-      worker_done_fifo="$done_fifo"
       worker_slot="$worker_idx"
       worker_status_file="${worker_dir}/status"
       worker_ms_file="${worker_dir}/ms"
       worker_started_ns="$(date +%s%N)"
+      worker_child_pid=""
       printf '1\n' > "$worker_status_file"
       printf '0\n' > "$worker_ms_file"
       # shellcheck disable=SC2329 # Invoked indirectly by trap EXIT.
       notify_done() {
-        printf '%s\n' "$worker_slot" > "$worker_done_fifo"
+        printf '%s\n' "$worker_slot" >&9 2>/dev/null || true
+      }
+      # shellcheck disable=SC2329 # Invoked indirectly by trap TERM INT.
+      forward_signal() {
+        if [[ -n "$worker_child_pid" ]]; then
+          kill -TERM "$worker_child_pid" 2>/dev/null || true
+          wait "$worker_child_pid" 2>/dev/null || true
+        fi
+        exit 143
       }
       trap notify_done EXIT
+      trap forward_signal TERM INT
       set +e
       # Non-interactive background jobs (`&`) inherit SIG_IGN for SIGINT and
       # SIGQUIT under POSIX, preventing child bash scripts from trapping INT.
       # Restore SIG_DFL before exec so cancellation tests behave identically
-      # to foreground execution.
-      if command -v python3 >/dev/null 2>&1; then
-        python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
-          bash "$worker_path"
-      else
-        bash "$worker_path"
-      fi
+      # to foreground execution, and close the internal completion FD (9).
+      python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+        bash "$worker_path" 9>&- &
+      worker_child_pid=$!
+      wait "$worker_child_pid"
       worker_status=$?
+      worker_child_pid=""
       set -e
       worker_elapsed_ms=$((( $(date +%s%N) - worker_started_ns ) / 1000000))
       printf '%s\n' "$worker_elapsed_ms" > "$worker_ms_file"

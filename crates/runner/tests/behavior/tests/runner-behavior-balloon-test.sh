@@ -22,6 +22,8 @@ cleanup() {
   rm -rf "$fixture_root"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$fixture_root/bin"
 
 # Exercise the complete worker with controlled external Runner/Firecracker

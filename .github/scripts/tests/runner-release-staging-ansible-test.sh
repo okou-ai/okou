@@ -16,6 +16,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 python_bin="$(command -v python3)"
 cp /bin/true "$tmp/release-asset"
@@ -68,7 +70,10 @@ expect_rejected_isolated() {
     echo "expected staging to reject the asset ($case_name)" >&2
     exit 1
   fi
-  grep -q "$expected_err" "$case_dir/ansible.log"
+  grep -q "$expected_err" "$case_dir/ansible.log" || {
+    cat "$case_dir/ansible.log" >&2
+    exit 1
+  }
   [[ $(stat -c '%i' "$case_bin/runner") == "$old_inode" ]]
   [[ -z $(find "$case_bin" -name '.runner-stage-*' -print -quit) ]]
 }

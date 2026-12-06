@@ -518,15 +518,22 @@ def _resolve_internal_jobs() -> int:
     return max(1, min(4, os.cpu_count() or 1))
 
 
-def _run_single_test(test_name: str) -> tuple[str, bool, str]:
+def _run_single_test(args: tuple[str, bool]) -> tuple[str, bool, str]:
+    test_name, class_already_setup = args
+    if class_already_setup:
+        result = unittest.TestResult()
+        CollectorTest(test_name).run(result)
+        failures = [trace for _, trace in [*result.errors, *result.failures]]
+        return test_name, result.wasSuccessful(), "\n".join(failures)
     suite = unittest.TestSuite([CollectorTest(test_name)])
     stream = io.StringIO()
-    result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
-    return test_name, result.wasSuccessful(), stream.getvalue()
+    run_result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, run_result.wasSuccessful(), stream.getvalue()
 
 
 def _run_parallel() -> int:
     names = list(unittest.defaultTestLoader.getTestCaseNames(CollectorTest))
+    assert set(SLOW_TESTS_FIRST) <= set(names)
     priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
     names.sort(key=lambda name: (priority.get(name, len(priority)), name))
     workers = min(_resolve_internal_jobs(), len(names))
@@ -536,17 +543,23 @@ def _run_parallel() -> int:
 
     started = time.monotonic()
     failures: list[tuple[str, str]] = []
-    ctx = (
-        multiprocessing.get_context("fork")
-        if "fork" in multiprocessing.get_all_start_methods()
-        else None
-    )
-    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
-        futures = [pool.submit(_run_single_test, name) for name in names]
-        for future in as_completed(futures):
-            test_name, ok, output = future.result()
-            if not ok:
-                failures.append((test_name, output))
+    use_fork = "fork" in multiprocessing.get_all_start_methods()
+    ctx = multiprocessing.get_context("fork") if use_fork else None
+    if use_fork:
+        CollectorTest.setUpClass()
+    try:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+            futures = [
+                pool.submit(_run_single_test, (name, use_fork))
+                for name in names
+            ]
+            for future in as_completed(futures):
+                test_name, ok, output = future.result()
+                if not ok:
+                    failures.append((test_name, output))
+    finally:
+        if use_fork:
+            CollectorTest.tearDownClass()
 
     elapsed = time.monotonic() - started
     if failures:

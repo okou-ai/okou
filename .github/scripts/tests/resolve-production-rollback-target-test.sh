@@ -14,6 +14,8 @@ cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fake_bin="${tmp_dir}/bin"
 mkdir -p "$fake_bin"
 

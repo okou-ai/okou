@@ -15,6 +15,8 @@ cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail() {
   echo "FAIL: $1" >&2

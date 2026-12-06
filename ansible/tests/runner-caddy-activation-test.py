@@ -302,6 +302,10 @@ def main():
                 raise AssertionError(
                     "combined config and unit activation restarted Caddy"
                 )
+            unit_path.write_text(
+                unit_template.read_text().replace("{{ fixture_marker }}", "after")
+            )
+            unit_path.chmod(0o644)
             cases.append(
                 "combined config and process changes require separate deployment"
             )
@@ -310,6 +314,17 @@ def main():
                 occupied.bind(("127.0.0.1", 0))
                 occupied.listen()
                 occupied_port = occupied.getsockname()[1]
+                saved_config.write_bytes(confirmed_source)
+                saved_config.chmod(0o600)
+                os.chown(saved_config, 0, 0)
+                config.write_text(
+                    config_template.read_text()
+                    .replace("{{ fixture_port }}", str(occupied_port))
+                    .replace("{{ fixture_status }}", "410")
+                )
+                config.chmod(0o640)
+                os.chown(config, 0, identity.pw_gid)
+                assert config.read_bytes() != confirmed_source and http_status() == 418
                 try:
                     provision(marker="after", status=410, listen=occupied_port)
                 except subprocess.CalledProcessError:

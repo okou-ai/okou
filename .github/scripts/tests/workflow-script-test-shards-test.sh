@@ -249,4 +249,46 @@ if [[ -e "$queued_marker" ]]; then
   fail "parallel shard runner must not start queued tests after an earlier failure"
 fi
 
+# Verify SIGTERM cancellation retires active parallel child test processes
+# instead of leaving them orphaned.
+cancel_dir="${TEST_ROOT}/cancel-tests"
+cancel_manifest="${TEST_ROOT}/cancel-manifest"
+cancel_ready_fifo="${TEST_ROOT}/cancel-ready.fifo"
+cancel_pid_file="${TEST_ROOT}/cancel-child.pid"
+mkdir -p "$cancel_dir"
+mkfifo "$cancel_ready_fifo"
+cat > "${cancel_dir}/blocking-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$\$" > "${cancel_pid_file}"
+printf 'ready\n' > "${cancel_ready_fifo}"
+sleep 30 &
+child_sleep=\$!
+trap 'kill "\$child_sleep" 2>/dev/null || true; wait "\$child_sleep" 2>/dev/null || true; exit 143' TERM
+wait "\$child_sleep"
+SCRIPT
+cat > "$cancel_manifest" <<'MANIFEST'
+1 blocking-test.sh
+MANIFEST
+
+WORKFLOW_SCRIPT_TESTS_DIR="$cancel_dir" \
+  WORKFLOW_SCRIPT_TEST_MANIFEST="$cancel_manifest" \
+  WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
+  WORKFLOW_SCRIPT_TEST_JOBS=2 \
+  "$RUNNER" 1 >/dev/null 2>&1 &
+cancel_runner_pid=$!
+IFS= read -r ready_line < "$cancel_ready_fifo"
+[[ "$ready_line" == "ready" ]] || fail "blocking worker did not signal readiness"
+blocking_child_pid="$(<"$cancel_pid_file")"
+kill -TERM "$cancel_runner_pid"
+cancel_status=0
+wait "$cancel_runner_pid" || cancel_status=$?
+if [[ "$cancel_status" -ne 143 ]]; then
+  fail "SIGTERM on parallel shard runner must exit 143, got ${cancel_status}"
+fi
+if kill -0 "$blocking_child_pid" 2>/dev/null; then
+  kill -KILL "$blocking_child_pid" 2>/dev/null || true
+  fail "SIGTERM on parallel shard runner left child test process ${blocking_child_pid} orphaned"
+fi
+
 echo "workflow-script-test-shards-test: ok"

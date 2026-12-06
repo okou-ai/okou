@@ -12,6 +12,8 @@ cleanup() {
   rm -rf "$work_dir"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$work_dir/bin" "$work_dir/source"
 # Real Git history: incompatible -> Telegram reader -> pre-A02 release -> Slack
 # reader -> resource split -> compatible release -> later policy. The explicit

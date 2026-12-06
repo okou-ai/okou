@@ -284,9 +284,9 @@ gate_checks = [
 # Exercise representative failure/cancellation and skip classes dynamically
 # (deployed, ts_checks lint/test, file-size-check, test-migrate, runtime compat).
 for name in ['deploy-app', 'deploy-runner-start', 'cli-e2e-01-serial', 'lint-eslint', 'test-api', 'file-size-check', 'test-migrate', 'lint-runtime-api-compat']:
-    if name in gate_needs:
-        for failure in ['failure', 'cancelled']:
-            gate_checks.append((push | {f'needs.{name}.result': failure}, False))
+    assert name in gate_needs, f'ci-gate-turbo must depend on {name}'
+    for failure in ['failure', 'cancelled']:
+        gate_checks.append((push | {f'needs.{name}.result': failure}, False))
 for name in ['deploy-app', 'prepare-cli', 'cli-e2e-01-serial', 'select-runner-placement', 'deploy-runner-prepare', 'deploy-runner-start']:
     gate_checks.append((push | {f'needs.{name}.result': 'skipped'}, False))
 for name in finalizers:

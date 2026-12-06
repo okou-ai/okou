@@ -1879,6 +1879,7 @@ def _run_single_test(test_name: str) -> tuple[str, bool, str]:
 
 def _run_parallel() -> int:
     names = list(unittest.defaultTestLoader.getTestCaseNames(CleanupTests))
+    assert set(SLOW_TESTS_FIRST) <= set(names)
     priority = {name: index for index, name in enumerate(SLOW_TESTS_FIRST)}
     names.sort(key=lambda name: (priority.get(name, len(priority)), name))
     workers = min(_resolve_internal_jobs(), len(names))

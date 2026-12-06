@@ -15,6 +15,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 python_bin="$(command -v python3)"
 export ANSIBLE_CONFIG="$repo_root/ansible/ansible.cfg"

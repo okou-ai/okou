@@ -73,6 +73,8 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 python_bin="$(command -v python3)"
 test_home="$tmp/home"
@@ -188,12 +190,13 @@ fi
 prepare_case_data_dir() {
   local case_dir=$1
   cp -a "$base_data_dir" "$case_dir"
+  mkdir -p "$case_dir/home"
 }
 
 run_production_playbook() {
   local case_data_dir=$1 playbook=$2 output=$3
   shift 3
-  HOME="$test_home" \
+  HOME="$case_data_dir/home" \
     PATH="$case_data_dir/fake-bin:$PATH" \
     ANSIBLE_CONFIG="$ansible_config" \
     ANSIBLE_NOCOLOR=1 \
