@@ -1,5 +1,6 @@
-//! Host proxy, DNS, CA, and network log behavior for Runner.
+//! Host proxy, DNS, CA, network logs, and diagnostic delivery for Runner.
 
+pub mod axiom_ingest;
 pub mod ca;
 pub mod dns;
 mod error;
