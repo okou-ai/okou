@@ -352,24 +352,27 @@ final class ComposerWorkflowResourceTests: XCTestCase {
   func testNewChatWorkflowSurvivesReopenAndUsesTextProtocol() async throws {
     let fixture = workflowFixture()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    addTeardownBlock {
+      if FileManager.default.fileExists(atPath: directory.path) {
+        try FileManager.default.removeItem(at: directory)
+      }
+    }
     let storage = ChatDraftStorage(
       scope: ChatCacheScope(
         apiBaseURL: fixture.http.baseURL, userID: "user", workspaceID: "workspace"),
       directory: directory)
     let workspace = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { workspace.close() }
     workspace.setPhase(.active)
     await workspace.prepareWorkspaceComposer()
     workspace.newChatDraft = "Summarize /morning-brief "
     XCTAssertEqual(workspace.newChatDraft, "Summarize /morning-brief ")
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
     await workspace.newComposer.synchronize()
-    workspace.close()
+    await workspace.close().value
     let reopened = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, draftStorage: storage)
-    defer { reopened.close() }
+    addTeardownBlock { @MainActor in await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, "Summarize /morning-brief ")
     XCTAssertTrue(reopened.composerWorkflows.recentIDs().isEmpty)

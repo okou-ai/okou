@@ -99,11 +99,10 @@ final class StructuredMessageTests: XCTestCase {
       default: throw URLError(.unsupportedURL)
       }
     }
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = CacheTestDirectory(owner: self)
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "reader", workspaceID: "workspace")
-    let cache = ChatCache(scope: scope, directory: directory)
+    let cache = directory.cache(scope: scope)
     let history = try await ChatSync(client: fixture.client, cache: cache).history(threadID: thread)
     XCTAssertEqual(history.messages.count, 8)
     XCTAssertEqual(history.messages[0].userMessage?.annotation?.kind, "slack")
@@ -134,8 +133,8 @@ final class StructuredMessageTests: XCTestCase {
       "40000000-0000-4000-8000-000000000072")
 
     online.withLock { $0 = false }
-    let reopened = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    await cache.close()
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let cached = await reopened.cachedHistory(threadID: thread)
     XCTAssertEqual(cached?.messages, history.messages)
   }
