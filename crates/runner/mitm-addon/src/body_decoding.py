@@ -137,8 +137,17 @@ def _create_zlib_stream_decode_session(
     member_in_progress = False
     saw_input = False
 
+    def finish_failed_decode(error: str, pending_decoded: bytearray) -> Iterator[bytes]:
+        nonlocal decode_error, inspection_stopped
+        if pending_decoded:
+            yield bytes(pending_decoded)
+            if should_continue is not None and not should_continue():
+                inspection_stopped = True
+                return
+        decode_error = error
+
     def decode(chunk: bytes) -> Iterator[bytes]:
-        nonlocal compressed_bytes_seen, decode_error, decoded_bytes_emitted
+        nonlocal compressed_bytes_seen, decoded_bytes_emitted
         nonlocal inspection_stopped, member_in_progress, obj, saw_input
         if decode_error is not None or inspection_stopped:
             return
@@ -168,20 +177,10 @@ def _create_zlib_stream_decode_session(
             try:
                 decoded = obj.decompress(data, max_length=max_length)
             except zlib.error:
-                if pending_decoded:
-                    yield bytes(pending_decoded)
-                    if should_continue is not None and not should_continue():
-                        inspection_stopped = True
-                        return
-                decode_error = INVALID_COMPRESSED_BODY
+                yield from finish_failed_decode(INVALID_COMPRESSED_BODY, pending_decoded)
                 return
             if probing_for_additional_output and decoded:
-                if pending_decoded:
-                    yield bytes(pending_decoded)
-                    if should_continue is not None and not should_continue():
-                        inspection_stopped = True
-                        return
-                decode_error = DECODED_BODY_LIMIT_EXCEEDED
+                yield from finish_failed_decode(DECODED_BODY_LIMIT_EXCEEDED, pending_decoded)
                 return
             if decoded:
                 decoded_bytes_emitted += len(decoded)
