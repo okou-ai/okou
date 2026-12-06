@@ -1,3 +1,4 @@
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import {
   modelProviderSubscriptionCreditsSchema,
@@ -20,7 +21,7 @@ import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
-import { settle, tapError } from "../utils";
+import { settle, startUntrackedBestEffortCleanup, tapError } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   AntigravityAccountUnavailable,
@@ -357,6 +358,26 @@ const refreshClaudeCodeProvider$ = command(
   },
 );
 
+function unavailableAntigravityProviderResult(
+  provider: ModelProviderResponse,
+  error: unknown,
+): RefreshedProviderResult | null {
+  if (
+    error instanceof AntigravityAccountUnavailable &&
+    error.reason === "reconnect_required"
+  ) {
+    return {
+      provider: {
+        ...provider,
+        needsReconnect: true,
+        lastRefreshErrorCode: error.lastRefreshErrorCode ?? null,
+      },
+      cacheSnapshot: null,
+    };
+  }
+  return null;
+}
+
 const refreshAntigravityProvider$ = command(
   async (
     { set },
@@ -381,24 +402,75 @@ const refreshAntigravityProvider$ = command(
       ),
       signal,
     );
+    signal.throwIfAborted();
     if (!grant.ok) {
-      if (
-        grant.error instanceof AntigravityAccountUnavailable &&
-        grant.error.reason === "reconnect_required"
-      ) {
-        return {
-          provider: {
-            ...args.provider,
-            needsReconnect: true,
-            lastRefreshErrorCode: grant.error.lastRefreshErrorCode ?? null,
-          },
-          cacheSnapshot: null,
-        };
+      const unavailable = unavailableAntigravityProviderResult(
+        args.provider,
+        grant.error,
+      );
+      if (unavailable) {
+        return unavailable;
       }
       throw grant.error;
     }
+    const firstMetadata = await settle(
+      fetchAntigravitySubscriptionMetadata(
+        { accessToken: grant.value.accessToken },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (firstMetadata.ok) {
+      return {
+        provider: withSubscriptionMetadata(args.provider, firstMetadata.value),
+        cacheSnapshot: firstMetadata.value
+          ? buildUsageCacheSnapshot(firstMetadata.value)
+          : null,
+      };
+    }
+    if (firstMetadata.error instanceof HttpStatusError) {
+      startUntrackedBestEffortCleanup(
+        firstMetadata.error.response.body?.cancel() ?? Promise.resolve(),
+      );
+    }
+    if (
+      grant.value.refreshed ||
+      !(firstMetadata.error instanceof HttpStatusError) ||
+      firstMetadata.error.status !== 401
+    ) {
+      throw firstMetadata.error;
+    }
+    // Cached access token was rejected upstream: force one refresh against the
+    // current stored grant so an early revocation either recovers or surfaces
+    // needsReconnect immediately instead of waiting out the cached token TTL.
+    const retriedGrant = await settle(
+      set(
+        refreshAntigravityAccessToken$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          accountId: args.provider.id,
+          forceRefresh: true,
+          featureSwitchContext: args.featureSwitchContext,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!retriedGrant.ok) {
+      const unavailable = unavailableAntigravityProviderResult(
+        args.provider,
+        retriedGrant.error,
+      );
+      if (unavailable) {
+        return unavailable;
+      }
+      throw retriedGrant.error;
+    }
     const metadata = await fetchAntigravitySubscriptionMetadata(
-      { accessToken: grant.value.accessToken },
+      { accessToken: retriedGrant.value.accessToken },
       signal,
     );
     return {

@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
 import { literal, number, object, string } from "zod";
 import {
   modelProviderAccounts,
@@ -15,7 +15,10 @@ import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
-import { encryptStoredSecretValue } from "./crypto.utils";
+import {
+  decryptStoredSecretValue,
+  encryptStoredSecretValue,
+} from "./crypto.utils";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import {
   SubscriptionCredentialDecryptionError,
@@ -23,7 +26,6 @@ import {
   personalSubscriptionAccountAccessCondition,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionAccountCiphertextsReadPlan,
-  personalSubscriptionCredentialValues,
   type PersonalSubscriptionAccountCiphertexts,
 } from "./model-provider-account.service";
 
@@ -57,37 +59,34 @@ const ACCESS_TOKEN_DESCRIPTION =
   "Personal antigravity account secret: ANTIGRAVITY_ACCESS_TOKEN";
 
 const refreshResponseSchema = object({
-  access_token: string().min(1),
+  access_token: string().trim().min(1),
   expires_in: number().positive(),
 });
 const rejectedGrantSchema = object({ error: literal("invalid_grant") });
 
-function accessTokenNeedsRefresh(tokenExpiresAt: Date | null): boolean {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
+function accessTokenNeedsRefresh(tokenExpiresAt: Date): boolean {
   const expiresAtSeconds = Math.floor(tokenExpiresAt.getTime() / 1000);
   const nowSeconds = Math.floor(nowDate().getTime() / 1000);
   return expiresAtSeconds <= nowSeconds + ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS;
 }
 
 async function decryptAntigravitySecret(
-  secret: { readonly name: string; readonly encryptedValue: string },
+  encryptedValue: string,
   featureSwitchContext: FeatureSwitchContext,
   signal: AbortSignal,
-): Promise<string | undefined> {
-  const values = await settle(
-    personalSubscriptionCredentialValues([secret], featureSwitchContext),
+): Promise<string> {
+  const decrypted = await settle(
+    decryptStoredSecretValue(encryptedValue, featureSwitchContext),
     signal,
   );
   signal.throwIfAborted();
-  if (!values.ok) {
+  if (!decrypted.ok) {
     throw new SubscriptionCredentialDecryptionError(
       "antigravity",
-      values.error,
+      decrypted.error,
     );
   }
-  return values.value.get(secret.name);
+  return decrypted.value;
 }
 
 /**
@@ -276,7 +275,7 @@ const markAntigravityGrantRejected$ = command(
             modelProviderAccounts.id,
             db.select({ id: matchingGrant.accountId }).from(matchingGrant),
           ),
-          sql`(${db.select({ count: count() }).from(clearedAccessToken)}) >= 0`,
+          gte(db.select({ count: count() }).from(clearedAccessToken), 0),
         ),
       )
       .returning({
@@ -414,23 +413,25 @@ async function resolveCachedAntigravityAccessToken(
   readonly expiry: Date;
   readonly refreshed: false;
 } | null> {
-  if (args.forceRefresh === true) {
-    return null;
-  }
   const tokenExpiresAt = args.ciphertexts.account.tokenExpiresAt;
   const accessSecret = args.ciphertexts.secrets.find((row) => {
     return row.name === ACCESS_TOKEN_SECRET;
   });
-  if (!accessSecret || accessTokenNeedsRefresh(tokenExpiresAt)) {
+  if (
+    args.forceRefresh === true ||
+    !accessSecret ||
+    tokenExpiresAt === null ||
+    accessTokenNeedsRefresh(tokenExpiresAt)
+  ) {
     return null;
   }
   const cachedAccessToken = await decryptAntigravitySecret(
-    accessSecret,
+    accessSecret.encryptedValue,
     args.featureSwitchContext,
     signal,
   );
-  if (!cachedAccessToken?.trim() || tokenExpiresAt === null) {
-    return null;
+  if (!cachedAccessToken.trim()) {
+    throw new Error("Stored Google AI access token is empty");
   }
   return {
     accessToken: cachedAccessToken,
@@ -537,11 +538,11 @@ export const refreshAntigravityAccessToken$ = command(
       return cached;
     }
     const refreshToken = await decryptAntigravitySecret(
-      refreshSecret,
+      refreshSecret.encryptedValue,
       args.featureSwitchContext,
       signal,
     );
-    if (!refreshToken?.trim()) {
+    if (!refreshToken.trim()) {
       throw new AntigravityAccountUnavailable("missing");
     }
     const startedAt = nowDate().getTime();

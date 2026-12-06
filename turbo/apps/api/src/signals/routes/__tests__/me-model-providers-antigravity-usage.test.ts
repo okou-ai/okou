@@ -57,13 +57,18 @@ interface GoogleQuota {
 function mockGoogle(quota: GoogleQuota) {
   const quotaRequests: unknown[] = [];
   const refreshRequests: URLSearchParams[] = [];
+  let revokeRefreshGrant = false;
+  let minAcceptedRefreshGeneration = 1;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (form.get("grant_type") === "refresh_token") {
         refreshRequests.push(form);
+        if (revokeRefreshGrant) {
+          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+        }
         return HttpResponse.json({
-          access_token: "test-google-usage-access",
+          access_token: `test-google-usage-access-${refreshRequests.length}`,
           expires_in: 3599,
           token_type: "Bearer",
         });
@@ -80,10 +85,10 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
     }),
     http.post(LOAD_CODE_ASSIST, ({ request }) => {
-      if (
-        request.headers.get("authorization") !==
-        "Bearer test-google-usage-access"
-      ) {
+      const auth = request.headers.get("authorization") ?? "";
+      const match = /^Bearer test-google-usage-access-(\d+)$/.exec(auth);
+      const generation = match ? Number(match[1]) : 0;
+      if (generation < minAcceptedRefreshGeneration) {
         return new HttpResponse(null, { status: 401 });
       }
       return HttpResponse.json({
@@ -97,7 +102,16 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({ groups: quota.groups });
     }),
   );
-  return { quotaRequests, refreshRequests };
+  return {
+    quotaRequests,
+    refreshRequests,
+    invalidateAccessTokensBefore(generation: number) {
+      minAcceptedRefreshGeneration = generation;
+    },
+    revokeGrant() {
+      revokeRefreshGrant = true;
+    },
+  };
 }
 
 function authHeaders() {
@@ -269,11 +283,16 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("reuses the cached Google AI access token across usage cache expirations", async () => {
+  it("reuses cached access tokens across usage refreshes and forces refresh when a cached token returns 401", async () => {
     const baseTimeMs = Math.floor(now() / 1000) * 1000;
     mockNow(baseTimeMs);
     const resetAt = inHours(4);
-    const { quotaRequests, refreshRequests } = mockGoogle({
+    const {
+      quotaRequests,
+      refreshRequests,
+      invalidateAccessTokensBefore,
+      revokeGrant,
+    } = mockGoogle({
       tier: { id: "g1-pro-tier", name: "Google AI Pro" },
       groups: [
         {
@@ -293,6 +312,7 @@ describe("Google AI subscription usage", () => {
 
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
+      needsReconnect: false,
     });
     expect(quotaRequests).toHaveLength(1);
     expect(refreshRequests).toHaveLength(1);
@@ -301,8 +321,30 @@ describe("Google AI subscription usage", () => {
     mockNow(baseTimeMs + 6 * 60 * 1000);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "pro",
+      needsReconnect: false,
     });
     expect(quotaRequests).toHaveLength(2);
     expect(refreshRequests).toHaveLength(1);
+
+    // Early upstream revocation of the cached access token triggers one forced refresh and recovers.
+    mockNow(baseTimeMs + 12 * 60 * 1000);
+    invalidateAccessTokensBefore(2);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      needsReconnect: false,
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(2);
+
+    // Revoking the underlying refresh grant as well immediately surfaces needsReconnect.
+    mockNow(baseTimeMs + 18 * 60 * 1000);
+    invalidateAccessTokensBefore(3);
+    revokeGrant();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      needsReconnect: true,
+      lastRefreshErrorCode: "invalid_grant",
+    });
+    expect(quotaRequests).toHaveLength(3);
+    expect(refreshRequests).toHaveLength(3);
   });
 });
