@@ -1,5 +1,5 @@
 {
-  "id": "acfeff64-9b01-4896-a377-f847cdc32020",
+  "id": "73890b32-0388-440c-b751-01ce61aa2fdd",
   "prevId": "20894aa6-1149-4174-b267-bbffc5cb1617",
   "version": "7",
   "dialect": "postgresql",
@@ -34475,6 +34475,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "free_member_invitation_attempts": {
+          "name": "free_member_invitation_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",
