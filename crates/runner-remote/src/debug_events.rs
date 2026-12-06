@@ -5,11 +5,11 @@ mod reduce;
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::{Client, redirect::Policy};
+use runner_network::axiom_ingest::{AxiomIngest, IngestFailure};
 use runner_rpc_proto::debug_events::{MAX_BATCH_BYTES, MAX_BATCH_EVENTS, RPC_TIMEOUT, read_batch};
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::ids::RunId;
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
@@ -23,9 +23,7 @@ const QUEUE_BYTES: usize = 8 * MAX_BATCH_BYTES;
 const QUEUE_BATCHES: usize = 128;
 const INGEST_BYTES: usize = 4 * 1024 * 1024;
 const INGEST_EVENTS: usize = 50;
-const INGEST_RECEIPT_BYTES: usize = 64 * 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct Batch {
@@ -78,19 +76,17 @@ impl Sink {
     }
 
     pub(crate) fn start(url: String, token: String) -> Result<(Self, Guard), reqwest::Error> {
-        let client = Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .redirect(Policy::none())
-            .build()?;
-        let (queue, receiver) = mpsc::channel(QUEUE_BATCHES);
-        let close = CancellationToken::new();
-        let worker = AbortOnDropHandle::new(tokio::spawn(dispatcher(
-            client,
+        let ingest = AxiomIngest::new(
             url,
             token,
-            receiver,
-            close.clone(),
-        )));
+            INGEST_BYTES,
+            INGEST_EVENTS,
+            report_ingest_failure,
+        )?;
+        let (queue, receiver) = mpsc::channel(QUEUE_BATCHES);
+        let close = CancellationToken::new();
+        let worker =
+            AbortOnDropHandle::new(tokio::spawn(dispatcher(ingest, receiver, close.clone())));
         Ok((
             Self {
                 queue,
@@ -234,90 +230,31 @@ fn axiom_event(run_id: RunId, user_id: &str, event: &[u8]) -> Option<Vec<u8>> {
     .ok()
 }
 
-struct Ingest {
-    client: Client,
-    url: String,
-    token: String,
-    body: Vec<u8>,
-    events: usize,
-}
-
-#[derive(Deserialize)]
-struct IngestReceipt {
-    ingested: usize,
-    failed: usize,
-    #[serde(default)]
-    failures: Vec<IgnoredAny>,
-}
-
-async fn read_ingest_receipt(mut response: reqwest::Response) -> Option<IngestReceipt> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if chunk.len() > INGEST_RECEIPT_BYTES - body.len() {
-            return None;
+fn report_ingest_failure(failure: IngestFailure) {
+    match failure {
+        IngestFailure::Rejected(status) => {
+            tracing::warn!(status = %status, "debug event Axiom ingest rejected");
         }
-        body.extend_from_slice(&chunk);
-    }
-    serde_json::from_slice(&body).ok()
-}
-
-impl Ingest {
-    async fn push(&mut self, event: Vec<u8>) {
-        if self.body.len() + event.len() + 2 > INGEST_BYTES {
-            self.flush().await;
+        IngestFailure::Request { timeout } => {
+            tracing::warn!(timeout, "debug event Axiom ingest failed");
         }
-        if event.len() + 2 > INGEST_BYTES {
-            return;
-        }
-        self.body.push(if self.events == 0 { b'[' } else { b',' });
-        self.body.extend_from_slice(&event);
-        self.events += 1;
-        if self.events == INGEST_EVENTS {
-            self.flush().await;
-        }
-    }
-
-    async fn flush(&mut self) {
-        if self.events == 0 {
-            return;
-        }
-        let expected = std::mem::take(&mut self.events);
-        self.body.push(b']');
-        let result = self
-            .client
-            .post(&self.url)
-            .bearer_auth(&self.token)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(std::mem::take(&mut self.body))
-            .send()
-            .await;
-        let response = match result {
-            Ok(response) if response.status().is_success() => response,
-            Ok(response) => {
-                tracing::warn!(status = %response.status(), "debug event Axiom ingest rejected");
-                return;
-            }
-            Err(error) => {
-                tracing::warn!(
-                    timeout = error.is_timeout(),
-                    "debug event Axiom ingest failed"
-                );
-                return;
-            }
-        };
-        let Some(receipt) = read_ingest_receipt(response).await else {
+        IngestFailure::UnverifiedReceipt { expected } => {
             tracing::warn!(
                 expected,
                 "debug event Axiom ingest receipt could not be verified"
             );
-            return;
-        };
-        if receipt.ingested != expected || receipt.failed != 0 || !receipt.failures.is_empty() {
+        }
+        IngestFailure::IncompleteReceipt {
+            expected,
+            ingested,
+            failed,
+            failure_details,
+        } => {
             tracing::warn!(
                 expected,
-                ingested = receipt.ingested,
-                failed = receipt.failed,
-                failure_details = receipt.failures.len(),
+                ingested,
+                failed,
+                failure_details,
                 "debug event Axiom ingest receipt reported incomplete delivery"
             );
         }
@@ -325,19 +262,10 @@ impl Ingest {
 }
 
 async fn dispatcher(
-    client: Client,
-    url: String,
-    token: String,
+    mut ingest: AxiomIngest,
     mut queue: mpsc::Receiver<Batch>,
     close: CancellationToken,
 ) {
-    let mut ingest = Ingest {
-        client,
-        url,
-        token,
-        body: Vec::new(),
-        events: 0,
-    };
     let mut tick = interval(FLUSH_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut draining = false;
