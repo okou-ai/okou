@@ -17,12 +17,17 @@ when upgrading.
 
 ## Type, shape, and accessibility
 
-Use Geist with Android system fallback for missing glyphs. Register `Geist.ttf`'s
-`wght` variable axis explicitly for the four standard weights — Normal (400),
-Medium (500), SemiBold (600), and Bold (700) — and inherit Compose Material 3's
-default Type Scale sizes, line heights, letter spacing, and default weights
-across all 15 roles (injecting only `fontFamily`). Do not use non-standard
-weights (such as 550, 650, or 750) or ad-hoc font-size/line-height overrides.
+Use Geist with Android system fallback for missing glyphs. Author UI styles
+using only the four standard weights — Normal (400), Medium (500), SemiBold
+(600), and Bold (700) — and inherit Compose Material 3's default Type Scale
+sizes, line heights, letter spacing, and default weights across all 15 roles
+(injecting only `fontFamily`). Register `Geist.ttf`'s `wght` variable axis
+across `100–900` isolated to `Geist` itself while propagating the matching
+`FontStyle` weight to Android's untouched `"sans-serif"` system fallback chain,
+so static and OEM-calibrated variable CJK fallback fonts match requested weights
+and Android accessibility font-weight adjustment (`fontWeightAdjustment`)
+without fallback axis overrides. Do not use non-standard weights (such as 550,
+650, or 750) or ad-hoc font-size/line-height overrides.
 Use sp and Android font conversion for text and line height, dp for geometry.
 For a threshold expressed in multiples of the base font size, use the dp
 corresponding to scaled 16sp. Support 200% text sizing. Give long text room to
