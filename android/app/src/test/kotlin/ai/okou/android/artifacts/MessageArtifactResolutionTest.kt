@@ -33,6 +33,7 @@ class MessageArtifactResolutionTest {
             val payload = "quarterly-summary".toByteArray()
             val fileEndpoint = api.server.url("/downloads/report.txt").toString()
             val seenPaths = mutableListOf<String>()
+            val imageEndpoint = api.server.url("/downloads/architecture-diagram.png").toString()
             api.commandResponse = { request ->
                 val path = request.path.orEmpty()
                 seenPaths += path
@@ -42,6 +43,12 @@ class MessageArtifactResolutionTest {
                             .setHeader("Content-Type", "application/json")
                             .setBody(
                                 """{"url":"$fileEndpoint","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$fileEndpoint","publicUrl":null,"previewImageUrl":null}""",
+                            )
+                    path == "/api/web/file-url?file_id=file-bare-img" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"url":"$imageEndpoint?sig=1","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$imageEndpoint","publicUrl":null,"previewImageUrl":null}""",
                             )
                     path == "/downloads/report.txt" ->
                         MockResponse().setBody(payload.decodeToString())
@@ -59,6 +66,13 @@ class MessageArtifactResolutionTest {
             val output = ByteArrayOutputStream()
             api.service.artifacts.save(save) { output }
             assertArrayEquals(payload, output.toByteArray())
+
+            val bareImageInfo =
+                api.service.artifacts.info("/api/web/file-url?file_id=file-bare-img")
+            assertEquals("architecture-diagram.png", bareImageInfo.item.title)
+            assertEquals(ArtifactKind.Image, bareImageInfo.item.kind)
+            assertEquals("image/png", bareImageInfo.resolvedAccess?.type)
+
             assertTrue(seenPaths.any { it == "/api/web/file-url?file_id=file-42" })
             assertTrue(seenPaths.none { it.startsWith("/api/artifact-references") })
             assertTrue(seenPaths.none { it.startsWith("/api/host/sites") })

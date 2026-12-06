@@ -89,6 +89,8 @@ internal class ConversationFindVisit(
     val restoreActionsFocus: Boolean,
     imageNames: Flow<Map<String, String>>? = null,
     val threadId: String = rows.firstOrNull()?.threadId.orEmpty(),
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
     initialQuery: String = "",
     initialSelection: TextRange = TextRange(initialQuery.length),
     initialFirstVisibleItemIndex: Int = 0,
@@ -105,6 +107,7 @@ internal class ConversationFindVisit(
         val pendingInputIds: Set<String>,
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
+        val actionContext: ConversationActionContext?,
     )
 
     private var snapshot by
@@ -117,6 +120,11 @@ internal class ConversationFindVisit(
                     transcript?.pendingInputIds.orEmpty(),
                     artifactCards,
                     imageNames,
+                    threadId
+                        .takeIf { it.isNotEmpty() }
+                        ?.let {
+                            ConversationActionContext(it, actionOrgId, actionUserId)
+                        },
                 ),
         )
     private var resultImageNames: Map<String, String>? = null
@@ -162,6 +170,8 @@ internal class ConversationFindVisit(
         rows: List<HistoryEvent>,
         artifactCards: Boolean,
         imageNames: Flow<Map<String, String>>?,
+        actionOrgId: String? = null,
+        actionUserId: String? = null,
     ) {
         if (snapshot != null) return
         snapshot =
@@ -171,6 +181,11 @@ internal class ConversationFindVisit(
                 transcript?.pendingInputIds.orEmpty(),
                 artifactCards,
                 imageNames,
+                threadId
+                    .takeIf { it.isNotEmpty() }
+                    ?.let {
+                        ConversationActionContext(it, actionOrgId, actionUserId)
+                    },
             )
     }
 
@@ -224,6 +239,7 @@ internal class ConversationFindVisit(
                             names,
                             request.keyword,
                             textCache,
+                            loaded.actionContext,
                         )
                     }
                 if (input.composition != null) {
@@ -414,6 +430,7 @@ internal suspend fun conversationFindResults(
     imageNames: Map<String, String>,
     keyword: String,
     cache: ConversationFindTextCache = ConversationFindTextCache(),
+    actionContext: ConversationActionContext? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
     cache.forImageNames(imageNames)
@@ -427,7 +444,13 @@ internal suspend fun conversationFindResults(
 
         val indexed =
             if (keyword.isEmpty()) {
-                message.findText(artifactCards, imageNames, withPassages = false, context = context)
+                message.findText(
+                    artifactCards,
+                    imageNames,
+                    withPassages = false,
+                    context = context,
+                    actionContext = actionContext,
+                )
             } else {
                 cache.text(message.id) {
                     message.findText(
@@ -435,6 +458,7 @@ internal suspend fun conversationFindResults(
                         imageNames,
                         withPassages = true,
                         context = context,
+                        actionContext = actionContext,
                     )
                 }
             }
@@ -484,6 +508,7 @@ private fun HistoryMessage.findText(
     imageNames: Map<String, String>,
     withPassages: Boolean,
     context: CoroutineContext,
+    actionContext: ConversationActionContext? = null,
 ): FindText {
     val buffer = StringBuilder()
     val passages = buildList {
@@ -491,7 +516,13 @@ private fun HistoryMessage.findText(
             for ((bodyIndex, block) in blocks.withIndex()) {
                 if (block.kind != HistoryBlockKind.Text) continue
                 context.ensureActive()
-                val parts = conversationMarkdownFindPassages(block.text, artifactCards, imageNames)
+                val parts =
+                    conversationMarkdownFindPassages(
+                        block.text,
+                        artifactCards,
+                        imageNames,
+                        actionContext = actionContext,
+                    )
                 for (part in parts) {
                     val normalized = normalizeFindText(part.text)
                     if (normalized.isEmpty()) continue

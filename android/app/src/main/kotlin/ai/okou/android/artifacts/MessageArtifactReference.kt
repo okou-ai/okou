@@ -147,12 +147,7 @@ internal fun parseMessageArtifact(
     }
 
     // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
-    if (
-        path == ApiHeaders.CHAT_UPLOADED_FILE_PATH &&
-            (!explicitOrigin ||
-                TrustedPlatformUrls.originKey(url) in
-                    TrustedPlatformUrls.platformOriginKeys(webOrigin, apiOrigin))
-    ) {
+    if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi) {
         val fileId = url.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
         val filename = url.queryParameter("filename")?.takeIf { it.isNotBlank() }
         val displayName = filename ?: "File"

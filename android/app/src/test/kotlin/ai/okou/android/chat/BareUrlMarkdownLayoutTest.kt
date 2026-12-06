@@ -526,6 +526,46 @@ class BareUrlMarkdownLayoutTest {
                 mapOf(uploadedNamed to "diagram.png"),
             )
         assertEquals("Architecture", copied)
+
+        val linkedLegacyCopy =
+            conversationMarkdownForCopy(
+                "[![Cover](/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png)](/f/reader/id/report.pdf)",
+                "Image",
+                mapOf("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png" to "cover.png"),
+            )
+        assertEquals(
+            "Cover [https://cdn.vm0.io/artifacts/user_reader/id/report.pdf]",
+            linkedLegacyCopy,
+        )
+    }
+
+    @Test
+    fun inlineMarkdownActionLinkRetainsCustomLabelWhileStandaloneActionOmitsIt() {
+        val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val source =
+            "Please review [Approve GitHub]($retired) next.\n\n[Standalone label]($retired)"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "action-labels",
+                    artifactTurnKey = "action-labels",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
+        compose.onNodeWithText("Please review Approve GitHub").assertIsDisplayed()
+        compose.onNodeWithText("next.", substring = true).assertIsDisplayed()
+        compose.onAllNodes(hasText("Standalone label")).assertCountEquals(0)
     }
 
     @Test
