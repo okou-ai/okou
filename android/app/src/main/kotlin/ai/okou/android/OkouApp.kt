@@ -155,6 +155,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -199,6 +200,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -1933,7 +1935,19 @@ internal fun OkouApp(
     val projectSubtitle = projectId?.let { id ->
         list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
     }
-    val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
+    val useConversationTitleStyle = settings == null && target != WorkspaceTarget.ForYou
+    val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
+    val conversationTitleStyle =
+        remember(baseConversationTitleStyle) {
+            baseConversationTitleStyle.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                letterSpacing = 0.sp,
+            )
+        }
+    val titleLineHeight =
+        if (useConversationTitleStyle) conversationTitleStyle.lineHeight
+        else MaterialTheme.typography.titleLarge.lineHeight
     val subtitleLineHeight = MaterialTheme.typography.labelMedium.lineHeight
     val appBarHeight =
         with(LocalDensity.current) {
@@ -2220,6 +2234,9 @@ internal fun OkouApp(
                         Text(
                             title,
                             modifier = Modifier.padding(start = titleStartPadding),
+                            style =
+                                if (useConversationTitleStyle) conversationTitleStyle
+                                else LocalTextStyle.current,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

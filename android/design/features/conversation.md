@@ -3,11 +3,13 @@
 ## Transcript and app bar
 
 Use a shared small Material 3 `TopAppBar` with Back, title, optional Project
-subtitle via the native `subtitle` slot, and the end actions. Chat title uses
-default `titleLarge` (22/28sp, weight 400) and Project subtitle uses default
-`labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`). Keep each to one visible line with full accessible
-names. In an existing chat, More lists Find messages and Conversation resources
-before the divider and management actions.
+subtitle via the native `subtitle` slot, and the end actions. As an explicit
+conversation-only typography exception for dynamic chat titles, the chat title
+uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
+subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+Keep each to one visible line with full accessible names. In an existing chat,
+More lists Find messages and Conversation resources before the divider and
+management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on

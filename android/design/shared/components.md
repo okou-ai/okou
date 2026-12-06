@@ -39,7 +39,7 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `headlineLarge` | 32/40sp, 400 | Full-screen entry brand title |
 | `headlineMedium` | 28/36sp, 400 (`600` on entry/welcome titles) | Full-screen entry and new-chat welcome titles (regular height) |
 | `headlineSmall` | 24/32sp, 400 (`500` on Credits balance, `600` on detail titles) | Confirmation dialog titles, workflow/connector detail titles, Credits balance |
-| `titleLarge` | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1) | Small `TopAppBar` titles, adaptive panel titles (including app update detail), compact confirmation/entry/welcome titles, monospace device codes, Markdown H1 |
+| `titleLarge` | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1) | Small `TopAppBar` titles (except the conversation bar), adaptive panel titles (including app update detail), compact confirmation/entry/welcome titles, monospace device codes, Markdown H1 |
 | `titleMedium` | 16/24sp, 500 (`700` on Markdown H2–H6) | Markdown H2–H6 headings, failure/recovery card headings, empty/load-failure titles |
 | `titleSmall` | 14/20sp, 500 | Section and group headings across Settings, catalogs, workspace search, conversation Find, resources, and Chat Options |
 | `bodyLarge` | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, setting choices |
@@ -49,9 +49,14 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `labelMedium` | 12/16sp, 500 | Conversation `TopAppBar` Project subtitle, home tool shortcuts, swipe action labels, reading jump pill, compact slash-popup headings |
 | `labelSmall` | 11/16sp, 500 | Numeric `Badge` counts (For You unread and queue count) |
 
-Two deliberate geometric text-size exceptions apply where fixed circular bounds
-govern legibility: the home toolbar update download percentage (`12sp` Bold
-tabular cap with `0sp` tracking inside the 48dp button, see
+Three deliberate text-size exceptions apply beyond the 15 default roles: the
+conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
+keep dynamic chat titles compact beside the optional Project subtitle while
+other small `TopAppBar` screens remain on `titleLarge`; see
+[conversation](../features/conversation.md#transcript-and-app-bar)), plus two
+geometric exceptions where fixed circular bounds govern legibility: the home
+toolbar update download percentage (`12sp` Bold tabular cap with `0sp` tracking
+inside the 48dp button, see
 [app updates](../features/app-updates.md#entry-and-presentation)) and the
 circular workspace avatar monogram (`44%`/`50%` of tile diameter, SemiBold,
 `0sp` tracking, matching Web and iOS).
