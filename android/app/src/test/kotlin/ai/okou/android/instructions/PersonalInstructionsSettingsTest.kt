@@ -471,6 +471,10 @@ class PersonalInstructionsSettingsTest {
         assertEquals(initialCancel, cancel.getUnclippedBoundsInRoot())
         assertEquals(3, app.fixture.requests.count { it.method == "GET" })
 
+        compose.activityRule.scenario.recreate()
+        failureNode.assertIsDisplayed()
+        assertEquals(3, app.fixture.requests.count { it.method == "GET" })
+
         app.fixture.rejectRead = false
         compose.runOnIdle { model.refresh() }
         awaitRead(InstructionsRead.Ready)
@@ -510,6 +514,87 @@ class PersonalInstructionsSettingsTest {
         compose.onNodeWithText(app.getString(R.string.instructions_save_rejected)).assertExists()
         feedback.assertDoesNotExist()
         assertEquals(reads, app.fixture.requests.count { it.method == "GET" })
+    }
+
+    @Test
+    fun refreshFailureAnnouncesOnceAcrossWindowTransitionsAndReannouncesOnNextRound() {
+        val app = compose.activity.application as InstructionsApplication
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            compose.onNodeWithContentDescription("Chats").assertExists()
+            compose.openChatListSettings()
+            compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+            val model = compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready).instructions.also {
+                    editorJob = it.viewModelScope.coroutineContext[Job]
+                }
+            }
+            app.readGate.countDown()
+            fun awaitRead(read: InstructionsRead) {
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        model.uiState.value.let { !it.busy && it.read == read }
+                    }
+                }
+            }
+            awaitRead(InstructionsRead.Ready)
+
+            app.fixture.rejectRead = true
+            compose.runOnIdle { model.refresh() }
+            awaitRead(InstructionsRead.RefreshFailed)
+            val feedback =
+                compose.onNodeWithText(app.getString(R.string.instructions_refresh_failed))
+            feedback.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(5_500L)
+            feedback.assertDoesNotExist()
+
+            val readsBeforeResize = app.fixture.requests.count { it.method == "GET" }
+            RuntimeEnvironment.setQualifiers("en-rUS-w900dp-h800dp")
+            compose.activityRule.scenario.recreate()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle {
+                    model.uiState.value.read == InstructionsRead.RefreshFailed
+                }
+            }
+            compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
+            feedback.assertDoesNotExist()
+            assertEquals(readsBeforeResize, app.fixture.requests.count { it.method == "GET" })
+
+            compose.runOnIdle { model.refresh() }
+            compose.waitUntil(10_000) {
+                app.fixture.requests.count { it.method == "GET" } > readsBeforeResize &&
+                    compose.runOnIdle {
+                        !model.uiState.value.busy &&
+                            model.uiState.value.read == InstructionsRead.RefreshFailed
+                    }
+            }
+            feedback.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(5_500L)
+            feedback.assertDoesNotExist()
+
+            val backgroundGate = CountDownLatch(1)
+            val reopenGate = CountDownLatch(1)
+            try {
+                app.fixture.beforeRead = { backgroundGate.await() }
+                compose.runOnIdle { model.refresh() }
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNodeWithTag("instructions_editor").assertDoesNotExist()
+                backgroundGate.countDown()
+                awaitRead(InstructionsRead.RefreshFailed)
+
+                app.fixture.beforeRead = { reopenGate.await() }
+                compose.onNodeWithText("Personal Instructions").performScrollTo().performClick()
+                compose.onNodeWithTag("instructions_editor").assertIsDisplayed()
+                feedback.assertDoesNotExist()
+            } finally {
+                backgroundGate.countDown()
+                reopenGate.countDown()
+                app.fixture.beforeRead = {}
+            }
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
     }
 
     @After

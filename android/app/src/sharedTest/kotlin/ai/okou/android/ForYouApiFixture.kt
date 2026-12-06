@@ -32,6 +32,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var beforeDismiss: () -> Unit = {}
+    @Volatile var beforeFeedback: () -> Unit = {}
     @Volatile var firstSuggestionTitle = FIRST_SUGGESTION_TITLE
     @Volatile var nextSuggestionTitle = NEXT_SUGGESTION_TITLE
     @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
@@ -103,6 +104,7 @@ internal class ForYouApiFixture : Closeable {
                             jsonResponse("""{"readAt":"$CHAT_DATE"}""")
                         }
                         path.endsWith("/feedback") -> {
+                            beforeFeedback()
                             feedback +=
                                 Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
                             if (failFeedback) MockResponse().setResponseCode(503)

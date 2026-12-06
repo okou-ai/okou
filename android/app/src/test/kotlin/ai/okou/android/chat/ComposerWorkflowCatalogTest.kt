@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -213,6 +214,89 @@ class ComposerWorkflowCatalogTest {
             assertFalse(file.exists())
         } finally {
             store.close()
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun recentHistoryRetriesTransientFailuresWithBoundedDelays() = runTest {
+        val workflow = ComposerWorkflowsItem("release", "release-check", null, null)
+        val firstAttempt = CompletableDeferred<Unit>()
+        val attempts = mutableListOf<Long>()
+        coroutineScope {
+            val service =
+                Service(
+                    recent = {
+                        attempts += testScheduler.currentTime
+                        firstAttempt.complete(Unit)
+                        if (attempts.size <= 2) throw ApiFailure.Http(503, null, null, null)
+                        listOf(workflow.id)
+                    },
+                ) {
+                    listOf(workflow)
+                }
+            val catalog =
+                ComposerWorkflowCatalog(service, temporary.newFile(), this, { true }, { throw it })
+            catalog.refresh()
+            firstAttempt.await()
+            runCurrent()
+            assertEquals(listOf(0L), attempts)
+            assertEquals(emptyList<String>(), catalog.state.value.snapshot?.recent)
+            advanceTimeBy(3_000L)
+            runCurrent()
+            assertEquals(listOf(0L, 3_000L), attempts)
+            advanceTimeBy(3_000L)
+            runCurrent()
+            assertEquals(
+                listOf(workflow.id),
+                catalog.state.first { it.snapshot?.recent == listOf(workflow.id) }.snapshot?.recent,
+            )
+            assertEquals(listOf(0L, 3_000L, 6_000L), attempts)
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun acceptedCommandRunsDuringRecentHistoryRetryWithoutBeingOverwritten() = runTest {
+        val existing = ComposerWorkflowsItem("review", "review-changes", null, null)
+        val used = ComposerWorkflowsItem("release", "release-check", null, null)
+        val firstAttempt = CompletableDeferred<Unit>()
+        val recentAttempts = mutableListOf<Long>()
+        val writes = mutableListOf<List<String>>()
+        coroutineScope {
+            val service =
+                Service(
+                    recent = {
+                        recentAttempts += testScheduler.currentTime
+                        firstAttempt.complete(Unit)
+                        if (recentAttempts.size == 1) throw ApiFailure.Http(503, null, null, null)
+                        listOf(existing.id)
+                    },
+                    record = { ids ->
+                        writes += ids
+                        ids
+                    },
+                ) {
+                    listOf(existing, used)
+                }
+            val catalog =
+                ComposerWorkflowCatalog(service, temporary.newFile(), this, { true }, { throw it })
+            catalog.refresh()
+            firstAttempt.await()
+            runCurrent()
+            assertEquals(listOf(0L), recentAttempts)
+
+            catalog.accepted("/release-check")
+            assertEquals(
+                listOf(used.id),
+                catalog.state.first { it.snapshot?.recent == listOf(used.id) }.snapshot?.recent,
+            )
+            assertEquals(listOf(listOf(used.id)), writes)
+
+            advanceTimeBy(6_000L)
+            runCurrent()
+            assertEquals(listOf(0L), recentAttempts)
+            assertEquals(listOf(used.id), catalog.state.value.snapshot?.recent)
         }
     }
 

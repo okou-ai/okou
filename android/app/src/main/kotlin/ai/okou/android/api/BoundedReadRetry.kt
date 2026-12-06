@@ -29,13 +29,25 @@ internal fun continuousRetryDelayMillis(retries: Int, retryAfterSeconds: Long? =
 internal suspend fun <E : Throwable> retryBoundedRead(
     canRead: () -> Boolean,
     attempt: suspend () -> E?,
+): E? =
+    retryBoundedRead(
+        canRead = canRead,
+        retryDelay = { error, retries -> error.boundedApiRetryDelayMillis(retries) },
+        attempt = attempt,
+    )
+
+internal suspend fun <E : Throwable> retryBoundedRead(
+    canRead: () -> Boolean,
+    retryDelay: (E, Int) -> Long?,
+    attempt: suspend () -> E?,
 ): E? {
     var retries = 0
     if (!canRead()) return null
     while (true) {
         val error = attempt() ?: return null
         if (error is CancellationException) throw error
-        val wait = error.boundedApiRetryDelayMillis(retries) ?: return error
+        val wait = retryDelay(error, retries) ?: return error
+        if (!canRead()) return null
         delay(wait)
         currentCoroutineContext().ensureActive()
         if (!canRead()) return null
@@ -78,9 +90,19 @@ internal fun Throwable.boundedApiRetryDelayMillis(retries: Int): Long? =
 internal fun Throwable.isTransientApiFailure(): Boolean =
     when (this) {
         is ApiFailure.Network -> true
-        is ApiFailure.Http -> status == 408 || status == 429 || status in 500..599
+        is ApiFailure.Http -> isTransientHttpStatus(status)
         else -> false
     }
+
+internal fun IOException.boundedTransportRetryDelayMillis(retries: Int): Long? {
+    if (this is ResponseLimitExceeded) return null
+    val rejection = httpRejection()
+    if (rejection != null && !isTransientHttpStatus(rejection.status)) return null
+    return boundedRetryDelayMillis(retries, this)
+}
+
+private fun isTransientHttpStatus(status: Int): Boolean =
+    status == 408 || status == 429 || status in 500..599
 
 internal fun Throwable.canRetryUnexecutedWrite(): Boolean =
     this is ApiFailure.Network && connectionFailed || this is ApiFailure.Http && status == 429

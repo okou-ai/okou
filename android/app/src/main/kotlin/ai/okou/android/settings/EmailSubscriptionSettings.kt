@@ -9,7 +9,7 @@ import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import kotlin.time.TimeSource
+import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -159,7 +159,7 @@ internal class EmailSubscriptionSettings(
                         refreshing = before.read.isStale(nowMillis()),
                         refreshFailure = null,
                         initialReadStartedAt =
-                            if (before.read.value == null) TimeSource.Monotonic.markNow() else null,
+                            if (before.read.value == null) markContentReadStart() else null,
                     ),
             )
         try {

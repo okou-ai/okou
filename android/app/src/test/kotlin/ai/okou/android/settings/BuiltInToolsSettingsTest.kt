@@ -2,7 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
+import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.auth.WorkspaceIdentity
+import java.io.IOException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -108,6 +110,87 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
         assertEquals(fixture.families, settings.state.value.catalog.value)
         assertNull(settings.state.value.catalog.initialReadStartedAt)
+    }
+
+    @Test
+    fun catalogSkipsPermanentHttpAndSizeErrorsButRetriesNetworkIoWithoutSessionFailure() = runTest {
+        val fixture = ToolFixture()
+        var failure: () -> Nothing = { throw HttpRejection(400, null, null) }
+        val attempts = mutableListOf<Long>()
+        val sessionFailures = mutableListOf<Exception>()
+        var succeedAfter = Int.MAX_VALUE
+        val service =
+            object : BuiltInToolsService by fixture {
+                override suspend fun catalog(): List<DataToolFamily> {
+                    attempts += testScheduler.currentTime
+                    if (attempts.size >= succeedAfter) return fixture.families
+                    failure()
+                }
+            }
+        val settings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                service,
+                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
+                cache = null,
+                authorized = { true },
+                onSessionFailure = { sessionFailures += it },
+                notice = {},
+            )
+        settings.show()
+        runCurrent()
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(1, attempts.size)
+        assertTrue(settings.state.value.catalog.initialFailure)
+        assertTrue(sessionFailures.isEmpty())
+
+        attempts.clear()
+        failure = { throw ResponseLimitExceeded() }
+        settings.refresh()
+        runCurrent()
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertEquals(1, attempts.size)
+        assertTrue(settings.state.value.catalog.initialFailure)
+        assertTrue(sessionFailures.isEmpty())
+
+        attempts.clear()
+        succeedAfter = 2
+        failure = { throw HttpRejection(429, "1", null) }
+        settings.refresh()
+        runCurrent()
+        assertEquals(1, attempts.size)
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertEquals(2, attempts.size)
+        assertEquals(1_000L, attempts[1] - attempts[0])
+        assertEquals(fixture.families, settings.state.value.catalog.value)
+        assertTrue(sessionFailures.isEmpty())
+
+        settings.leaveSettings()
+        val staleSettings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                service,
+                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
+                cache = null,
+                authorized = { true },
+                onSessionFailure = { sessionFailures += it },
+                notice = {},
+            )
+        attempts.clear()
+        succeedAfter = 2
+        failure = { throw IOException("Catalog read timed out") }
+        staleSettings.show()
+        runCurrent()
+        assertEquals(1, attempts.size)
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(2, attempts.size)
+        assertEquals(3_000L, attempts[1] - attempts[0])
+        assertEquals(fixture.families, staleSettings.state.value.catalog.value)
+        assertTrue(sessionFailures.isEmpty())
     }
 
     @Test

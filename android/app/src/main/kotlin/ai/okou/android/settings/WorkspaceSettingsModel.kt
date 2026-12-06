@@ -2,25 +2,24 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -425,7 +424,7 @@ internal constructor(
         }
     }
 
-    private suspend fun <T> read(
+    private suspend fun <T : Any> read(
         resource: WorkspaceSettingsResource,
         serializer: KSerializer<T>,
         fetch: suspend () -> T,
@@ -442,64 +441,56 @@ internal constructor(
                 (if (before.initialFailure) SettingsRead() else before).copy(
                     refreshing = before.isStale(nowMillis()),
                     initialReadStartedAt =
-                        if (before.value == null) TimeSource.Monotonic.markNow() else null,
+                        if (before.value == null) markContentReadStart() else null,
                 ),
             )
             var checkAccess = beforeFetch
-            var retries = 0
-            while (canRead()) {
-                try {
-                    if (checkAccess?.invoke() == false) return
-                    // A billing retry can reuse the role confirmed for this visible refresh.
-                    checkAccess = null
-                    val data = fetch()
-                    currentCoroutineContext().ensureActive()
-                    if (authorized()) {
-                        val readAt = nowMillis()
-                        publish(SettingsRead(data, readAt = readAt))
-                        cache?.save(
-                            identity,
-                            resource.cacheKey,
-                            serializer,
-                            ConfirmedSetting(data, readAt),
-                        )
-                    }
-                    return
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    reportSessionFailure(error)
-                    if (!authorized()) return
-                    val wait = error.boundedApiRetryDelayMillis(retries++)
-                    if (wait != null) {
-                        delay(wait)
-                        currentCoroutineContext().ensureActive()
-                        continue
-                    }
-                    val current = state()
-                    val accessDenied = error is ApiFailure.Http && error.status == 403
-                    if (accessDenied) cache?.save(identity, resource.cacheKey, serializer, null)
-                    val value = current.value.takeUnless { accessDenied }
-                    val refreshFailure =
-                        if (
-                            value != null &&
-                                resource == WorkspaceSettingsResource.Accounts &&
-                                visible == SettingsDestination.ModelAccounts
-                        )
-                            SettingsRefreshFailure()
-                        else null
-                    publish(
-                        SettingsRead(
-                            value,
-                            unavailable = true,
-                            readAt = current.readAt.takeIf { value != null },
-                            refreshFailure = refreshFailure,
-                        ),
+            try {
+                val data =
+                    readWithBoundedRetry(::canRead) {
+                        if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
+                        // A billing retry can reuse the role confirmed for this visible refresh.
+                        checkAccess = null
+                        fetch()
+                    } ?: return
+                currentCoroutineContext().ensureActive()
+                if (authorized()) {
+                    val readAt = nowMillis()
+                    publish(SettingsRead(data, readAt = readAt))
+                    cache?.save(
+                        identity,
+                        resource.cacheKey,
+                        serializer,
+                        ConfirmedSetting(data, readAt),
                     )
-                    if (value != null) onCachedFailure()
-                    return
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                reportSessionFailure(error)
+                if (!authorized()) return
+                val current = state()
+                val accessDenied = error is ApiFailure.Http && error.status == 403
+                if (accessDenied) cache?.save(identity, resource.cacheKey, serializer, null)
+                val value = current.value.takeUnless { accessDenied }
+                val refreshFailure =
+                    if (
+                        value != null &&
+                            resource == WorkspaceSettingsResource.Accounts &&
+                            visible == SettingsDestination.ModelAccounts
+                    )
+                        SettingsRefreshFailure()
+                    else null
+                publish(
+                    SettingsRead(
+                        value,
+                        unavailable = true,
+                        readAt = current.readAt.takeIf { value != null },
+                        refreshFailure = refreshFailure,
+                    ),
+                )
+                if (value != null) onCachedFailure()
             }
         } finally {
             if (refreshTokens[resource] === token) {

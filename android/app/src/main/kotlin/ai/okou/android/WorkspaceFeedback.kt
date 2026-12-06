@@ -89,18 +89,18 @@ private val feedbackEndPadding = 8.dp
 private val feedbackVerticalPadding = 14.dp
 private const val feedbackDurationMillis = 5_000L
 
-private data class ChatFeedbackContent(
+internal data class ChatFeedbackContent(
     val message: String,
     val actionLabel: String?,
     val enabled: Boolean,
     val showDismiss: Boolean,
 )
 
-private class UndoSnackbarTime {
+internal class UndoSnackbarTime {
     var remainingMillis: Long? = null
 }
 
-private class ChatFeedbackSnackbar(
+internal class ChatFeedbackSnackbar(
     val content: State<ChatFeedbackContent>,
     val undoTime: UndoSnackbarTime? = null,
     val undoThreadId: String? = null,
@@ -712,15 +712,12 @@ private fun ChatRowFailureFeedback(
 }
 
 @Composable
-internal fun WorkspaceFeedbackTimeout(
-    state: SnackbarHostState,
-    showDismissAction: Boolean = false,
-) {
+internal fun WorkspaceFeedbackTimeout(state: SnackbarHostState) {
     val accessibility = LocalAccessibilityManager.current
     val current = state.currentSnackbarData
     val undoTime = (current?.visuals as? ChatFeedbackSnackbar)?.undoTime
     val timed = undoTime != null || current?.visuals?.withDismissAction == false
-    LaunchedEffect(current, timed, accessibility, showDismissAction) {
+    LaunchedEffect(current, timed, accessibility) {
         if (current != null && timed) {
             val duration =
                 undoTime?.remainingMillis
@@ -728,8 +725,7 @@ internal fun WorkspaceFeedbackTimeout(
                         feedbackDurationMillis,
                         containsText = true,
                         containsControls =
-                            showDismissAction ||
-                                current.visuals.actionLabel != null ||
+                            current.visuals.actionLabel != null ||
                                 current.visuals.withDismissAction,
                     )
                     ?: feedbackDurationMillis
@@ -753,10 +749,9 @@ internal fun WorkspaceFeedbackHost(
     modifier: Modifier,
     manageTimeout: Boolean = true,
     surfaceModifier: Modifier = Modifier,
-    showDismissAction: Boolean = false,
     restorePaneFocus: ((String?) -> Unit)? = null,
 ) {
-    if (manageTimeout) WorkspaceFeedbackTimeout(state, showDismissAction)
+    if (manageTimeout) WorkspaceFeedbackTimeout(state)
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
     val current = state.currentSnackbarData
@@ -773,7 +768,7 @@ internal fun WorkspaceFeedbackHost(
     }
     SnackbarHost(state) { data ->
         val visuals = data.visuals
-        val dismissible = visuals.withDismissAction || showDismissAction
+        val dismissible = visuals.withDismissAction
         val style = MaterialTheme.typography.bodyMedium
         Surface(
             modifier =
