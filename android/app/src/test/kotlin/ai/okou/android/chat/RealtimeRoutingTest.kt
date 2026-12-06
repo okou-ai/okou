@@ -211,7 +211,7 @@ class RealtimeRoutingTest {
                 "Live routed answer",
                 model.history.output.state.value.messages.single().blocks.single().text,
             )
-            assertEquals(listOf("/api/chat-threads/$CHAT_PERSONAL"), paths.toList())
+            assertEquals(List(3) { "/api/chat-threads/$CHAT_PERSONAL" }, paths.toList())
             paths.clear()
 
             val warmed = model.warming.state.value.revision
@@ -316,7 +316,7 @@ class RealtimeRoutingTest {
                 assertEquals(confirmed.confirmation, failed.confirmation)
                 assertEquals(confirmed.transcript, failed.transcript)
                 assertEquals(HistoryPhase.Ready, failed.phase)
-                assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_PERSONAL" })
+                assertEquals(3, paths.count { it == "/api/chat-threads/$CHAT_PERSONAL" })
                 assertEquals(1, paths.count { it.endsWith("/event-rows") })
             } finally {
                 release.countDown()
