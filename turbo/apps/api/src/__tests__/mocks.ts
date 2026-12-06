@@ -1,4 +1,9 @@
-import type { S3ClientConfig } from "@aws-sdk/client-s3";
+import type {
+  DeleteObjectsCommandInput,
+  HeadObjectCommandInput,
+  S3Client as RealS3Client,
+  S3ClientConfig,
+} from "@aws-sdk/client-s3";
 import type {
   BatchPublishFailureResult,
   BatchPublishSpec,
@@ -201,6 +206,7 @@ export interface ApiTestMocks {
   };
   readonly s3: {
     readonly send: AsyncMock;
+    readonly useRealHeadAndDelete: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
     readonly requestConfig: SyncMock;
@@ -644,6 +650,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     clerk,
     s3: {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      useRealHeadAndDelete: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
@@ -828,7 +835,8 @@ export function browserUseCdpHandler(
   });
 }
 
-vi.mock("@aws-sdk/client-s3", () => {
+vi.mock("@aws-sdk/client-s3", (importOriginal) => {
+  type RequestOptions = { readonly abortSignal?: AbortSignal };
   class AbortMultipartUploadCommand {
     readonly input: unknown;
 
@@ -870,9 +878,9 @@ vi.mock("@aws-sdk/client-s3", () => {
   }
 
   class HeadObjectCommand {
-    readonly input: unknown;
+    readonly input: HeadObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: HeadObjectCommandInput) {
       this.input = input;
     }
   }
@@ -902,9 +910,9 @@ vi.mock("@aws-sdk/client-s3", () => {
   }
 
   class DeleteObjectsCommand {
-    readonly input: unknown;
+    readonly input: DeleteObjectsCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: DeleteObjectsCommandInput) {
       this.input = input;
     }
   }
@@ -919,9 +927,14 @@ vi.mock("@aws-sdk/client-s3", () => {
 
   class S3Client {
     readonly config: unknown;
-    readonly destroy = vi.fn<() => void>();
+    readonly #sdkConfig: S3ClientConfig;
+    #httpClient: RealS3Client | undefined;
+    readonly destroy = vi.fn<() => void>(() => {
+      this.#httpClient?.destroy();
+    });
 
     constructor(config: S3ClientConfig) {
+      this.#sdkConfig = config;
       this.config = {
         ...config,
         requestHandler: config.requestHandler ?? {
@@ -933,9 +946,38 @@ vi.mock("@aws-sdk/client-s3", () => {
       apiTestMocks.s3.clientConfig(config);
     }
 
-    send(...args: unknown[]): Promise<unknown> {
+    send(
+      ...args: [command: unknown, options?: RequestOptions]
+    ): Promise<unknown> {
       apiTestMocks.s3.requestConfig(this.config);
+      const [command, options] = args;
+      if (
+        (command instanceof HeadObjectCommand ||
+          command instanceof DeleteObjectsCommand) &&
+        apiTestMocks.s3.useRealHeadAndDelete()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
       return apiTestMocks.s3.send(...args);
+    }
+
+    async #sendStorageHttp(
+      command: HeadObjectCommand | DeleteObjectsCommand,
+      options?: RequestOptions,
+    ) {
+      const actual =
+        await importOriginal<typeof import("@aws-sdk/client-s3")>();
+      this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
+      if (command instanceof HeadObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.HeadObjectCommand(command.input),
+          options,
+        );
+      }
+      return await this.#httpClient.send(
+        new actual.DeleteObjectsCommand(command.input),
+        options,
+      );
     }
   }
 
@@ -1666,6 +1708,7 @@ export function resetApiTestMocks(): void {
     { data: [], totalCount: 0 },
   );
   apiTestMocks.s3.send.mockReset();
+  apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
     (_client: unknown, command: unknown) => {
