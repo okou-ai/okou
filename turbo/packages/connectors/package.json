@@ -111,6 +111,10 @@
     "./auth-providers/oauth/error": {
       "import": "./src/auth-providers/oauth/error.ts",
       "types": "./src/auth-providers/oauth/error.ts"
+    },
+    "./auth-providers/oauth/google": {
+      "import": "./src/auth-providers/oauth/google.ts",
+      "types": "./src/auth-providers/oauth/google.ts"
     }
   },
   "scripts": {

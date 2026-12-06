@@ -264,6 +264,12 @@ async function transientRecovery(kind: "unknown" | "outage") {
   );
   const reason =
     kind === "unknown" ? "reconnect_required" : "upstream_provider";
+  if (kind === "outage") {
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
+  }
   const attempts: (string | null)[] = [];
   refreshWith((key) => {
     attempts.push(key);
@@ -280,7 +286,18 @@ async function transientRecovery(kind: "unknown" | "outage") {
   expect((await inject(headers, account.id, true, 502)).body).toMatchObject(
     failure(reason),
   );
-  expect(attempts).toStrictEqual(["initial-refresh", "initial-refresh"]);
+  expect(attempts).toStrictEqual(
+    kind === "unknown"
+      ? ["initial-refresh", "initial-refresh"]
+      : [
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+        ],
+  );
   await expect(
     connections.readBuiltinConnectorAccount(actor, slug, account.id),
   ).resolves.toMatchObject({ reconnectReason: null });
