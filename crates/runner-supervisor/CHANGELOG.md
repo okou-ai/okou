@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.27...runner-supervisor-v0.32.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
 ## [0.31.27](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.31.26...runner-supervisor-v0.31.27) (2026-12-06)
 
 

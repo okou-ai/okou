@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.90.1](https://github.com/okou-ai/okou/compare/android-v0.90.0...android-v0.90.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **android:** align safe write retries with retry-after and remove extra manual retries ([#54517](https://github.com/okou-ai/okou/issues/54517)) ([6ca1a3a](https://github.com/okou-ai/okou/commit/6ca1a3a3c8f1fb2c41e5d8a71763210bf6c9ca0f))
+* **android:** prevent duplicate main activity launches from launcher ([#54569](https://github.com/okou-ai/okou/issues/54569)) ([2c42171](https://github.com/okou-ai/okou/commit/2c42171a8a5c54148b714a01ea83e9d3f726d65e))
+* **android:** render structured feedback quotes, notes, suggestion context, and inline references ([#54575](https://github.com/okou-ai/okou/issues/54575)) ([ae15239](https://github.com/okou-ai/okou/commit/ae152397776d5246d35edcf626faed6550a75e9d))
+
+
+### Refactoring
+
+* **android:** converge typography on material 3 defaults and geist weights ([#54509](https://github.com/okou-ai/okou/issues/54509)) ([2745de3](https://github.com/okou-ai/okou/commit/2745de33d9940881ee03e1040d611fe0f8000c29))
+* **android:** finish shared read timing, bounded reads, and pane feedback ([#54580](https://github.com/okou-ai/okou/issues/54580)) ([2274334](https://github.com/okou-ai/okou/commit/2274334b8bccc9c3a841850f89c734a7e79900ea))
+
 ## [0.90.0](https://github.com/okou-ai/okou/compare/android-v0.89.1...android-v0.90.0) (2026-12-06)
 
 

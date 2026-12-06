@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.25.1...runner-provider-v0.26.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
 ## [0.25.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.25.0...runner-provider-v0.25.1) (2026-12-06)
 
 ## [0.25.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.24.19...runner-provider-v0.25.0) (2026-12-05)

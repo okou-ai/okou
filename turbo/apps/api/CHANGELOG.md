@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.179.0](https://github.com/okou-ai/okou/compare/api-v2.178.5...api-v2.179.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+
+### Bug Fixes
+
+* **api:** retain antigravity run credentials, cache oauth tokens, and classify decryption errors ([#54602](https://github.com/okou-ai/okou/issues/54602)) ([807320a](https://github.com/okou-ai/okou/commit/807320adb85030e5e10a0f1afabc149bb3ed7fde))
+
+
+### Performance Improvements
+
+* **api:** retain multiple warm db pool connections ([#54590](https://github.com/okou-ai/okou/issues/54590)) ([5edd5a2](https://github.com/okou-ai/okou/commit/5edd5a233d1e7a978462f1d9bd219db706e1c181))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.168.0
+    * @okouai/core bumped to 8.916.1
+    * @okouai/db bumped to 2.83.5
+    * @okouai/pi-agent-runtime bumped to 1.52.171
+
 ## [2.178.5](https://github.com/okou-ai/okou/compare/api-v2.178.4...api-v2.178.5) (2026-12-06)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.117.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.2...guest-agent-v0.117.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **antigravity:** handle terminal tool_call events and stabilize behavior tests ([#54568](https://github.com/okou-ai/okou/issues/54568)) ([9c84167](https://github.com/okou-ai/okou/commit/9c84167183c57f85cc9c028ac87881c9497df25e))
+* **guest-agent:** harden antigravity error parsing, env, and cancel flushing ([#54605](https://github.com/okou-ai/okou/issues/54605)) ([d6dc7ea](https://github.com/okou-ai/okou/commit/d6dc7ea17a428f53f387a4d9f81b2200b9091eac))
+
+
+### Refactoring
+
+* **guest-agent:** share scheduled tick lag calculation ([#54588](https://github.com/okou-ai/okou/issues/54588)) ([1fbb88a](https://github.com/okou-ai/okou/commit/1fbb88a074849c6470e61459d7909ac71f886c4f))
+
 ## [0.117.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.1...guest-agent-v0.117.2) (2026-12-06)
 
 
