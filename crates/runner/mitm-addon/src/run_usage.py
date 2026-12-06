@@ -329,6 +329,12 @@ def finish(flow: http.HTTPFlow, *, interrupted: bool = False) -> None:
     state.finished = True
 
 
+def observe_terminal_http(flow: http.HTTPFlow, *, interrupted: bool = False) -> None:
+    """Record the final HTTP usage before finishing its observation."""
+    observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
+    finish(flow, interrupted=interrupted)
+
+
 def snapshot(run_id: str) -> dict[str, object]:
     with _lock:
         _prune(time.monotonic())
