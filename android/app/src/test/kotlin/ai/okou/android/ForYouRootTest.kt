@@ -143,13 +143,13 @@ abstract class ForYouRootFixture {
 
     @After fun close() = application.close(compose)
 
-    protected fun openFeed() {
+    protected fun openFeed(expectedTitle: String = FIRST_SUGGESTION_TITLE) {
         application.releaseSummary.countDown()
         compose.waitUntil(10_000) {
             compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull() != null
         }
         compose.onNodeWithTag("for_you_entry").performClick()
-        awaitText(FIRST_SUGGESTION_TITLE)
+        awaitText(expectedTitle)
     }
 
     protected fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
@@ -841,8 +841,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.missingSource = true
         fixture.failConsume = false
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
-        openFeed()
-        awaitText("Updated interview follow-up")
+        openFeed("Updated interview follow-up")
         compose.waitUntil(10_000) {
             compose.runOnIdle {
                 val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
