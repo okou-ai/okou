@@ -71,7 +71,10 @@ object PushNotificationRenderer {
 
         val launchIntent =
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags =
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
         val contentIntent =
             PendingIntent.getActivity(
@@ -102,7 +105,11 @@ object PushNotificationRenderer {
                 .setContentIntent(contentIntent)
                 .addExtras(extras)
                 .build()
-        manager.notify(payload.notificationId, NOTIFICATION_ID_CHAT_RUN, notification)
-        return true
+        return try {
+            manager.notify(payload.notificationId, NOTIFICATION_ID_CHAT_RUN, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }

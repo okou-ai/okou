@@ -13,6 +13,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -269,6 +270,16 @@ class OkouFirebaseMessagingServiceTest {
             first.extras.getString(PushNotificationRenderer.EXTRA_NOTIFICATION_ID),
         )
         assertNotNull(first.contentIntent)
+        val launchFlags = shadowOf(first.contentIntent).savedIntent.flags
+        assertEquals(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            launchFlags and
+                (Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
         assertNotNull(
             shadowNm.getNotification(
                 "run-2:completed",
