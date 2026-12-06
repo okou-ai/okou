@@ -13,6 +13,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -190,6 +192,13 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         check { service, store, model ->
             service.enableAttachments()
             val unreadable = Uri.parse("content://com.external.missing/gone.pdf")
+            shadowOf(store.contentResolver)
+                .registerInputStream(
+                    unreadable,
+                    object : InputStream() {
+                        override fun read(): Int = throw IOException("The file is unreadable")
+                    },
+                )
             val oversized = Uri.parse("content://com.external.big/video.mp4")
             ShadowContentResolver.registerProviderInternal(
                 "com.external.big",

@@ -130,6 +130,8 @@ internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): 
                     throw AttachmentSourceUnavailable(error)
                 } catch (error: SecurityException) {
                     throw AttachmentSourceUnavailable(error)
+                } catch (error: IllegalArgumentException) {
+                    throw AttachmentSourceUnavailable(error)
                 }
             val size = source.use { input ->
                 copying.outputStream().buffered().use { output ->
