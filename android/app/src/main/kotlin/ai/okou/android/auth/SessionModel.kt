@@ -1008,12 +1008,6 @@ class SessionModel(
                 )
                 .also { it.foreground(foreground.value) }
         }
-        pushForeground?.setActiveWorkspace(
-            this@SessionModel,
-            opened.identity.userId,
-            opened.identity.workspaceId,
-            warmThread = opened.chats.warming::warmThread,
-        )
         mutable.value =
             mutable.value.copy(
                 stage = SessionStage.Ready,

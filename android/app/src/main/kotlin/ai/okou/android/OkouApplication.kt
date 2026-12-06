@@ -163,9 +163,8 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     open fun createAuthentication(): Authentication = ClerkAuthentication(this)
 
     protected open fun createPushRegistrar(): AndroidPushRegistrar {
-        val storageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store =
-            AndroidPushStore.create(storageScope) {
+            AndroidPushStore.create(applicationScope) {
                 noBackupFilesDir.resolve("android-push-registration.preferences_pb")
             }
         return AndroidPushRegistrar(

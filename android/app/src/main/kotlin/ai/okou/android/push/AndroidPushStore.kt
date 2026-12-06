@@ -131,7 +131,7 @@ internal constructor(
         apiOrigin: String,
         userId: String,
         sessionId: String,
-        atLeastRevision: Long = 0L,
+        atLeastRevision: Long,
     ) {
         access.withLock {
             try {
@@ -143,7 +143,7 @@ internal constructor(
                             confirmed.apiOrigin == apiOrigin &&
                             confirmed.userId == userId &&
                             confirmed.sessionId == sessionId &&
-                            (atLeastRevision == 0L || confirmed.revision <= atLeastRevision)
+                            confirmed.revision <= atLeastRevision
                     ) {
                         prefs.remove(CONFIRMED)
                     }
