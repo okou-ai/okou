@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.181.0](https://github.com/okou-ai/okou/compare/api-v2.180.0...api-v2.181.0) (2026-12-06)
+
+
+### Features
+
+* **api:** deliver android run notifications over fcm http v1 with workload identity ([#54653](https://github.com/okou-ai/okou/issues/54653)) ([a55a79c](https://github.com/okou-ai/okou/commit/a55a79cd66832325e0611be299c51ef67baf0632))
+
+
+### Bug Fixes
+
+* **api:** align antigravity web-search env and model catalog/selection routing ([#54670](https://github.com/okou-ai/okou/issues/54670)) ([2db3ea9](https://github.com/okou-ai/okou/commit/2db3ea933d2913b2aff5b54458b76284cfc97425))
+* **api:** stop auto-continuing chats after account or model changes ([#54656](https://github.com/okou-ai/okou/issues/54656)) ([397180a](https://github.com/okou-ai/okou/commit/397180ae2bf8c1167af50191d69f2778cfcc429c))
+
+
+### Refactoring
+
+* **db:** drop retired run storage and stop run link writes ([#54678](https://github.com/okou-ai/okou/issues/54678)) ([ac326a2](https://github.com/okou-ai/okou/commit/ac326a2991aad8a51a25f67272612fe6192ecd00))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.1
+    * @okouai/core bumped to 8.916.3
+    * @okouai/db bumped to 2.84.1
+    * @okouai/pi-agent-runtime bumped to 1.52.173
+
 ## [2.180.0](https://github.com/okou-ai/okou/compare/api-v2.179.0...api-v2.180.0) (2026-12-06)
 
 

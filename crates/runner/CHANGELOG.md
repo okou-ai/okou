@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.257.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.1...runner-rs-v0.257.2) (2026-12-06)
+
+
+### Refactoring
+
+* **runner:** share native transition request capture validation ([#54675](https://github.com/okou-ai/okou/issues/54675)) ([2795c09](https://github.com/okou-ai/okou/commit/2795c09d2480f6b1edd0f4b64e6f7654af06a74e))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.257.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.0...runner-rs-v0.257.1) (2026-12-06)
 
 

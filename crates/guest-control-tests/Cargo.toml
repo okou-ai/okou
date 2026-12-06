@@ -1,6 +1,6 @@
 [package]
 name = "guest-control-tests"
-version = "0.12.277"
+version = "0.12.278"
 edition.workspace = true
 
 [dependencies]

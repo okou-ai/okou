@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.1...runner-storage-v0.13.2) (2026-12-06)
+
+
+### Performance Improvements
+
+* **runner:** inline bounded fresh storage archives across eligible starts ([#54642](https://github.com/okou-ai/okou/issues/54642)) ([5d6667e](https://github.com/okou-ai/okou/commit/5d6667e0322fd262a5fe4893046be287fc053a38))
+
 ## [0.13.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.0...runner-storage-v0.13.1) (2026-12-06)
 
 ## [0.13.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.12.75...runner-storage-v0.13.0) (2026-12-06)

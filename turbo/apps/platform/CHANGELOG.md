@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1230.2](https://github.com/okou-ai/okou/compare/app-v0.1230.1...app-v0.1230.2) (2026-12-06)
+
+
+### Performance Improvements
+
+* **app:** speed up artifact project and favorites switching ([#54669](https://github.com/okou-ai/okou/issues/54669)) ([7069161](https://github.com/okou-ai/okou/commit/70691611dd306545bf881871537de799f755d987))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.169.1
+    * @okouai/core bumped to 8.916.3
+    * @okouai/ui bumped to 1.25.18
+
 ## [0.1230.1](https://github.com/okou-ai/okou/compare/app-v0.1230.0...app-v0.1230.1) (2026-12-06)
 
 

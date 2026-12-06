@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.29.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.1...runner-executor-v0.29.2) (2026-12-06)
+
+
+### Refactoring
+
+* **runner-network:** share bounded axiom diagnostic ingestion ([#54659](https://github.com/okou-ai/okou/issues/54659)) ([1a35d76](https://github.com/okou-ai/okou/commit/1a35d76bd503bdd418c60a2cc7788cd8d65d1154)) [#54654](https://github.com/okou-ai/okou/issues/54654)
+
+
+### Performance Improvements
+
+* **runner:** inline bounded fresh storage archives across eligible starts ([#54642](https://github.com/okou-ai/okou/issues/54642)) ([5d6667e](https://github.com/okou-ai/okou/commit/5d6667e0322fd262a5fe4893046be287fc053a38))
+
 ## [0.29.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.0...runner-executor-v0.29.1) (2026-12-06)
 
 ## [0.29.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.28.27...runner-executor-v0.29.0) (2026-12-06)
