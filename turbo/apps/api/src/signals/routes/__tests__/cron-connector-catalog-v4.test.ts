@@ -315,6 +315,19 @@ describe("connector catalog v4 preparation", () => {
     "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronConnectorCatalogRoutes,
+          isolatePg: true,
+        })
+      )(cronConnectorCatalogContract);
+      const manualGrant = setupApp({
+        context,
+        routes: builtinConnectorsRoutes,
+      })(builtinConnectorManualGrantContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+
       const fixture = createChatEventsFixture(context);
       const bdd = createBddApi(context);
       const actor = bdd.user();
@@ -324,15 +337,6 @@ describe("connector catalog v4 preparation", () => {
       fixture.api.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
-
-      const manualGrant = setupApp({
-        context,
-        routes: builtinConnectorsRoutes,
-      })(builtinConnectorManualGrantContract);
-      const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
-        cronConnectorCatalogContract,
-      );
-      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
 
       createRouteMocks(context).clerk.session(
         actor.userId,

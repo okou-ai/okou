@@ -121,9 +121,9 @@ function currentCatalogEntryMatch(slugs: readonly ConnectorSlug[]) {
 }
 
 function requireSupportedCapture(
-  captured: ImmutableConnectorCatalogCapture | undefined,
+  captured: ImmutableConnectorCatalogCapture | null | undefined,
 ): ImmutableConnectorCatalogCapture {
-  if (captured === undefined) {
+  if (captured === undefined || captured === null) {
     throw new Error("Immutable connector catalog current is missing");
   }
   if (captured.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION) {
@@ -387,21 +387,25 @@ function populateGenerationCacheFromRows(args: {
 }): void {
   const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
     args;
-  const fetchedEntries: ConnectorCatalogExecutionConnector[] = [];
-  const fetchedSkillBySlug = new Map<
-    ConnectorSlug,
-    CatalogSkillPublication | null
-  >();
-  for (const { entry, skillPublication } of fetchedRows) {
+  const materializedRows = fetchedRows.map(({ entry, skillPublication }) => {
     const execution = materializeConnectorCatalogExecutionRow(entry);
-    fetchedEntries.push(execution);
-    fetchedSkillBySlug.set(
-      execution.slug,
-      skillPublication.sourceVersionId !== null ? skillPublication : null,
-    );
-  }
+    return {
+      execution,
+      skillPublication:
+        skillPublication.sourceVersionId !== null ? skillPublication : null,
+    };
+  });
+  const fetchedSlugs = new Set<ConnectorSlug>(
+    materializedRows.map(({ execution }) => {
+      return execution.slug;
+    }),
+  );
   const filtered = evaluateConnectorCatalogCompatibility({
-    artifact: { connectors: fetchedEntries },
+    artifact: {
+      connectors: materializedRows.map(({ execution }) => {
+        return execution;
+      }),
+    },
     capability,
   });
   const filteredMethodKeys = new Set(
@@ -409,8 +413,7 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const execution of fetchedEntries) {
-    const skillPublication = fetchedSkillBySlug.get(execution.slug) ?? null;
+  for (const { execution, skillPublication } of materializedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
       runtimeConnector: materializeConnectorRuntimeConnector({
@@ -427,7 +430,7 @@ function populateGenerationCacheFromRows(args: {
   }
   for (const slug of missingSlugs) {
     if (
-      !fetchedSkillBySlug.has(slug) &&
+      !fetchedSlugs.has(slug) &&
       !generation.entries.has(slug) &&
       generation.absentCount < MAX_CACHED_ABSENT_SLUGS
     ) {
@@ -477,8 +480,6 @@ function assembleRunCatalogSelection(args: {
   const selection = materializeConnectorRuntimeLookup({
     catalogIdentity,
     connectors: entries,
-    catalogDetailForConnector: connectorRuntimeCatalogDetail,
-    filteredMethodKeys: new Set<string>(),
     prematerializedRuntimeConnectors,
     runtimeConnectorSlugs: uniqueSortedConnectorSlugs(
       args.runtimeConnectorSlugs,
@@ -501,9 +502,7 @@ export function createRunConnectorCatalogCapture(
     if (!requested) {
       return null;
     }
-    const capturedCatalog = requireSupportedCapture(
-      requested.capturedCatalog ?? undefined,
-    );
+    const capturedCatalog = requireSupportedCapture(requested.capturedCatalog);
     const { runtimeConnectorSlugs, metadataConnectorSlugs } = requested;
     const slugs = uniqueSortedConnectorSlugs([
       ...runtimeConnectorSlugs,
@@ -540,7 +539,7 @@ export function createRunConnectorCatalogCapture(
         .where(
           and(
             eq(connectorCatalogEntries.hash, capturedCatalog.hash),
-            catalogEntrySlugIsIn(missingSlugs),
+            inArray(connectorCatalogEntries.slug, missingSlugs),
           ),
         );
       fetchedRows = await withPgPoolAcquisitionCapture(pool, () => {
