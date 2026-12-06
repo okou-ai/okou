@@ -246,6 +246,12 @@ async function repairsAuthorization(subtype: "invalid_rapt" | undefined) {
 }
 
 async function transientRecovery(kind: "unknown" | "outage") {
+  if (kind === "outage") {
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
+  }
   const owner = await publicChatActor(context, { stripeTransport: "http" });
   const { actor } = owner;
   const account = await link(
@@ -280,7 +286,18 @@ async function transientRecovery(kind: "unknown" | "outage") {
   expect((await inject(headers, account.id, true, 502)).body).toMatchObject(
     failure(reason),
   );
-  expect(attempts).toStrictEqual(["initial-refresh", "initial-refresh"]);
+  expect(attempts).toStrictEqual(
+    kind === "unknown"
+      ? ["initial-refresh", "initial-refresh"]
+      : [
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+          "initial-refresh",
+        ],
+  );
   await expect(
     connections.readBuiltinConnectorAccount(actor, slug, account.id),
   ).resolves.toMatchObject({ reconnectReason: null });

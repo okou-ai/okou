@@ -60,6 +60,7 @@ import {
 } from "@okouai/connectors/auth-providers/model-provider-auth";
 import { isChatgptRefreshError } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
+import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oauth/google";
 import {
   isProviderHttpError,
   isProviderResponseError,
@@ -118,7 +119,7 @@ import type { FirewallAuth } from "../../types/auth";
 import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import { db$, writeDb$ } from "../external/db";
 import { recordSandboxOperations } from "../external/sandbox-op-log";
-import { safeSync, settle, settleIncludingAbort } from "../utils";
+import { safeSync, settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   markConnectorCredentialNeedsReconnectAfterRefreshFailure$,
   persistConnectorRefresh$,
@@ -2390,8 +2391,8 @@ const resolveRefreshPublicationLost$ = command(
 
 // Refresh-failure diagnostics follow one rule: a `reconnect_required` outcome
 // is already visible as persisted reconnect state, so it writes no log. An
-// `upstream_provider` outcome is logged only after bounded recovery finishes,
-// as an error for Google Sheets and a warning for other sources.
+// `upstream_provider` outcome is logged as one warning after bounded recovery
+// finishes.
 function refreshFailureUpdate(
   args: RefreshAccessTokenArgs,
   retry: {
@@ -2423,12 +2424,7 @@ function refreshFailureUpdate(
   }
   const { errorCode, failureReason } = classifyRefreshFailure(error);
   if (failureReason === "upstream_provider") {
-    const logFailure =
-      args.sourceType === "connector" &&
-      args.accessSourceKey === "google-sheets"
-        ? L.error
-        : L.warn;
-    logFailure(`${args.accessSourceKey} token refresh failed`, {
+    L.warn(`${args.accessSourceKey} token refresh failed`, {
       accessSourceKey: args.accessSourceKey,
       orgId: args.orgId,
       userId: args.userId,
@@ -2721,25 +2717,23 @@ const refreshStoredAccessToken$ = command(
   },
 );
 
+const GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS = 3;
+
 async function refreshPreparedAccessTokenWithRecovery(
   args: {
     readonly sourceType: StorageSecretSource;
     readonly accessSourceKey: string;
-    readonly isGoogleSheetsRefresh: boolean;
     readonly prepared: PreparedRefreshTokenContext;
     readonly inputs: Readonly<Record<string, string>>;
   },
   signal: AbortSignal,
 ) {
-  let maxAttempts = 1;
-  if (args.isGoogleSheetsRefresh) {
-    maxAttempts = 3;
-  } else if (
+  const isGoogleOAuthConnector =
     args.sourceType === "connector" &&
-    args.accessSourceKey === "gmail"
-  ) {
-    maxAttempts = 2;
-  }
+    isGoogleOAuthConnectorSlug(args.accessSourceKey);
+  const maxAttempts = isGoogleOAuthConnector
+    ? GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS
+    : 1;
   let attemptCount = 1;
   let firstProviderStatus: number | null = null;
   let refreshResult = await settle(
@@ -2753,17 +2747,23 @@ async function refreshPreparedAccessTokenWithRecovery(
     attemptCount < maxAttempts &&
     !signal.aborted &&
     (isRetryableOAuthRefreshResponse(refreshResult.error) ||
-      (args.isGoogleSheetsRefresh && isFetchNetworkError(refreshResult.error)))
+      (isGoogleOAuthConnector && isFetchNetworkError(refreshResult.error)))
   ) {
     if (attemptCount === 1 && isOAuthProviderHttpError(refreshResult.error)) {
       firstProviderStatus = refreshResult.error.status;
     }
-    const retryDelay = await settleIncludingAbort(async () => {
-      await delay(250 * attemptCount, { signal: signal });
-      signal.throwIfAborted();
-    });
+    const retryDelay = await settle(delay(250 * attemptCount, { signal }));
     if (!retryDelay.ok) {
-      refreshResult = retryDelay;
+      if (isProviderTimeoutError(retryDelay.error)) {
+        refreshResult = retryDelay;
+      }
+      break;
+    }
+    if (signal.aborted) {
+      throwIfAbort(signal.reason);
+      if (isProviderTimeoutError(signal.reason)) {
+        refreshResult = { ok: false, error: signal.reason };
+      }
       break;
     }
     attemptCount += 1;
@@ -2794,15 +2794,11 @@ const refreshPreparedStoredAccessToken$ = command(
       accessSourceKey: refreshArgs.accessSourceKey,
       state,
     });
-    const isGoogleSheetsRefresh =
-      refreshArgs.sourceType === "connector" &&
-      refreshArgs.accessSourceKey === "google-sheets";
     const { refreshResult, retryAttempted, attemptCount, firstProviderStatus } =
       await refreshPreparedAccessTokenWithRecovery(
         {
           sourceType: refreshArgs.sourceType,
           accessSourceKey: refreshArgs.accessSourceKey,
-          isGoogleSheetsRefresh,
           prepared,
           inputs,
         },
@@ -2833,21 +2829,17 @@ const refreshPreparedStoredAccessToken$ = command(
       result: refreshResult.value,
     });
     if (!outputValidation.ok) {
-      const logFailure = isGoogleSheetsRefresh ? L.error : L.warn;
-      logFailure(
-        `${refreshArgs.accessSourceKey} token refresh output invalid`,
-        {
-          accessSourceKey: refreshArgs.accessSourceKey,
-          orgId: refreshArgs.orgId,
-          userId: refreshArgs.userId,
-          errorCode: null,
-          failureReason: "upstream_provider",
-          errorKind: "provider_response",
-          providerStatus: null,
-          retryAttempted,
-          attemptCount,
-        },
-      );
+      L.warn(`${refreshArgs.accessSourceKey} token refresh output invalid`, {
+        accessSourceKey: refreshArgs.accessSourceKey,
+        orgId: refreshArgs.orgId,
+        userId: refreshArgs.userId,
+        errorCode: null,
+        failureReason: "upstream_provider",
+        errorKind: "provider_response",
+        providerStatus: null,
+        retryAttempted,
+        attemptCount,
+      });
       await set(markRefreshFailure$, refreshArgs, prepared, state, {
         errorCode: null,
         failureReason: "upstream_provider",
@@ -2865,15 +2857,6 @@ const refreshPreparedStoredAccessToken$ = command(
     );
     if (returnedSecretValues === null) {
       return set(resolveRefreshPublicationLost$, refreshArgs, prepared);
-    }
-    if (retryAttempted && refreshArgs.accessSourceKey === "gmail") {
-      L.info("gmail token refresh recovered", {
-        accessSourceKey: "gmail",
-        orgId: refreshArgs.orgId,
-        userId: refreshArgs.userId,
-        firstProviderStatus,
-        retryAttempted: true,
-      });
     }
     const refreshedSecrets = runtimeSecretsFromRefreshResult({
       accessSourceKey: refreshArgs.accessSourceKey,

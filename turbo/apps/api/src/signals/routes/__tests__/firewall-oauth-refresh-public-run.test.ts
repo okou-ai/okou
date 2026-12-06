@@ -1,16 +1,74 @@
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { expect, onTestFinished, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import { server } from "../../../mocks/server";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createPublicFirewallConnections } from "./helpers/public-firewall-connections";
 
 const context = testContext();
+const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+function settleRetryDelaysImmediately() {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
+
+function googleFirewallAuthRequest(
+  slug: "google-ads" | "gmail",
+  accountId: string,
+) {
+  const secretName = slug === "google-ads" ? "GOOGLE_ADS_TOKEN" : "GMAIL_TOKEN";
+  return {
+    authHeaders: {
+      Authorization: `Bearer ${secretTemplate(secretName)}`,
+    },
+    secretConnectorMap: { [secretName]: slug },
+    secretConnectorMetadataMap: {
+      [secretName]: {
+        sourceType: "connector" as const,
+        sourceId: accountId,
+      },
+    },
+  };
+}
+
+function mockGoogleRefreshResponses(
+  respond: (attempt: number, refreshToken: string | null) => Response,
+) {
+  let attempts = 0;
+  server.use(
+    http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      if (form.get("grant_type") !== "refresh_token") {
+        return HttpResponse.json(
+          { error: "unsupported_grant_type" },
+          { status: 400 },
+        );
+      }
+      attempts += 1;
+      return respond(attempts, form.get("refresh_token"));
+    }),
+  );
+  return () => {
+    return attempts;
+  };
+}
+
+function googleTokenResponse(accessToken: string) {
+  return HttpResponse.json({
+    access_token: accessToken,
+    token_type: "Bearer",
+    expires_in: 3600,
+  });
+}
 
 async function verifyRefreshWinner(lateOutcome: "success" | "invalid_grant") {
   const connections = createPublicFirewallConnections(context);
@@ -115,6 +173,320 @@ test(
   async () => {
     await expect(verifyRefreshWinner("invalid_grant")).resolves.toMatchObject({
       headers: { Authorization: "Bearer current-access" },
+    });
+  },
+);
+
+test(
+  "pf-291 retries transient HTTP 5xx and fetch network failures across Google OAuth connectors",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    settleRetryDelaysImmediately();
+    const connections = createPublicFirewallConnections(context);
+    onTestFinished(() => {
+      return connections.cleanup();
+    });
+    const { actor, headers } = await connections.run();
+    await connections.googleOAuth(actor, "google-ads", {
+      accessToken: "expired-ads-access",
+      refreshToken: "ads-refresh",
+      expiresIn: -60,
+    });
+    await connections.googleOAuth(actor, "gmail", {
+      accessToken: "expired-gmail-access",
+      refreshToken: "gmail-refresh",
+      expiresIn: -60,
+    });
+    const connectorsApi = createConnectorBddApi(context);
+    const [adsAccount, gmailAccount] = await Promise.all([
+      connectorsApi.readDefaultBuiltinAccount(actor, "google-ads"),
+      connectorsApi.readDefaultBuiltinAccount(actor, "gmail"),
+    ]);
+
+    let adsAttempts = 0;
+    let gmailAttempts = 0;
+    const getTotalAttempts = mockGoogleRefreshResponses(
+      (_attempt, refreshToken) => {
+        if (refreshToken === "ads-refresh") {
+          adsAttempts += 1;
+          return adsAttempts === 1
+            ? HttpResponse.json(
+                { error: "temporarily_unavailable" },
+                { status: 503 },
+              )
+            : googleTokenResponse("ads-recovered-access");
+        }
+        if (refreshToken === "gmail-refresh") {
+          gmailAttempts += 1;
+          if (gmailAttempts === 1) {
+            return HttpResponse.error();
+          }
+          if (gmailAttempts === 2) {
+            return HttpResponse.json(
+              { error: "server_error" },
+              { status: 500 },
+            );
+          }
+          return googleTokenResponse("gmail-recovered-access");
+        }
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      },
+    );
+
+    const firewall = createFirewallApi(context);
+    const adsResponse = await firewall.requestFirewallAuth(
+      headers,
+      googleFirewallAuthRequest("google-ads", adsAccount.id),
+      [200],
+    );
+    expect(adsResponse.body).toMatchObject({
+      headers: { Authorization: "Bearer ads-recovered-access" },
+      refreshedConnectors: ["google-ads"],
+    });
+
+    const gmailResponse = await firewall.requestFirewallAuth(
+      headers,
+      googleFirewallAuthRequest("gmail", gmailAccount.id),
+      [200],
+    );
+    expect(gmailResponse.body).toMatchObject({
+      headers: { Authorization: "Bearer gmail-recovered-access" },
+      refreshedConnectors: ["gmail"],
+    });
+    expect(adsAttempts).toBe(2);
+    expect(gmailAttempts).toBe(3);
+    expect(getTotalAttempts()).toBe(5);
+  },
+);
+
+test(
+  "pf-292 exhausts bounded Google Ads refresh retries without marking credentials reconnect-required",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    settleRetryDelaysImmediately();
+    const connections = createPublicFirewallConnections(context);
+    onTestFinished(() => {
+      return connections.cleanup();
+    });
+    const { actor, headers } = await connections.run();
+    await connections.googleOAuth(actor, "google-ads", {
+      accessToken: "expired-ads-access",
+      refreshToken: "ads-outage-refresh",
+      expiresIn: -60,
+    });
+    const connectorsApi = createConnectorBddApi(context);
+    const account = await connectorsApi.readDefaultBuiltinAccount(
+      actor,
+      "google-ads",
+    );
+    const request = googleFirewallAuthRequest("google-ads", account.id);
+
+    let unavailable = true;
+    const getAttempts = mockGoogleRefreshResponses((_attempt, refreshToken) => {
+      expect(refreshToken).toBe("ads-outage-refresh");
+      return unavailable
+        ? HttpResponse.json(
+            { error: "temporarily_unavailable" },
+            { status: 503 },
+          )
+        : googleTokenResponse("ads-after-outage");
+    });
+
+    const firewall = createFirewallApi(context);
+    const exhausted = await firewall.requestFirewallAuth(
+      headers,
+      request,
+      [502],
+    );
+    expect(exhausted.body).toMatchObject({
+      error: {
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "upstream_provider",
+        connectors: ["google-ads"],
+      },
+    });
+    expect(getAttempts()).toBe(3);
+    await expect(
+      connectorsApi.readBuiltinConnectorAccount(
+        actor,
+        "google-ads",
+        account.id,
+      ),
+    ).resolves.toMatchObject({
+      connectionStatus: "connected",
+      reconnectReason: null,
+    });
+
+    unavailable = false;
+    const recovered = await firewall.requestFirewallAuth(
+      headers,
+      request,
+      [200],
+    );
+    expect(recovered.body).toMatchObject({
+      headers: { Authorization: "Bearer ads-after-outage" },
+      refreshedConnectors: ["google-ads"],
+    });
+    expect(getAttempts()).toBe(4);
+  },
+);
+
+test(
+  "pf-293 stops Google Ads refresh without exhausting retries on 429, invalid_grant, or malformed output",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    settleRetryDelaysImmediately();
+    const connections = createPublicFirewallConnections(context);
+    onTestFinished(() => {
+      return connections.cleanup();
+    });
+    const { actor, headers } = await connections.run();
+    await connections.googleOAuth(actor, "google-ads", {
+      accessToken: "expired-ads-access",
+      refreshToken: "ads-nonretry-refresh",
+      expiresIn: -60,
+    });
+    const connectorsApi = createConnectorBddApi(context);
+    const account = await connectorsApi.readDefaultBuiltinAccount(
+      actor,
+      "google-ads",
+    );
+    const request = googleFirewallAuthRequest("google-ads", account.id);
+    const firewall = createFirewallApi(context);
+
+    let phase: "rate-limit" | "transient-then-invalid-grant" | "malformed" =
+      "rate-limit";
+    let phaseAttempts = 0;
+    const getTotalAttempts = mockGoogleRefreshResponses(() => {
+      phaseAttempts += 1;
+      if (phase === "rate-limit") {
+        return HttpResponse.json(
+          { error: "temporarily_unavailable" },
+          { status: 429 },
+        );
+      }
+      if (phase === "transient-then-invalid-grant") {
+        return phaseAttempts === 1
+          ? HttpResponse.json({ error: "server_error" }, { status: 503 })
+          : HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return HttpResponse.json({});
+    });
+
+    const rateLimited = await firewall.requestFirewallAuth(
+      headers,
+      request,
+      [502],
+    );
+    expect(rateLimited.body).toMatchObject({
+      error: {
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "upstream_provider",
+        connectors: ["google-ads"],
+      },
+    });
+    expect(phaseAttempts).toBe(1);
+    await expect(
+      connectorsApi.readBuiltinConnectorAccount(
+        actor,
+        "google-ads",
+        account.id,
+      ),
+    ).resolves.toMatchObject({
+      connectionStatus: "connected",
+      reconnectReason: null,
+    });
+
+    phase = "transient-then-invalid-grant";
+    phaseAttempts = 0;
+    const revoked = await firewall.requestFirewallAuth(headers, request, [502]);
+    expect(revoked.body).toMatchObject({
+      error: {
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "reconnect_required",
+        connectors: ["google-ads"],
+      },
+    });
+    expect(phaseAttempts).toBe(2);
+    await expect(
+      connectorsApi.readBuiltinConnectorAccount(
+        actor,
+        "google-ads",
+        account.id,
+      ),
+    ).resolves.toMatchObject({
+      connectionStatus: "reconnect-required",
+      reconnectReason: "authorization_expired_or_revoked",
+    });
+
+    phase = "malformed";
+    phaseAttempts = 0;
+    const malformed = await firewall.requestFirewallAuth(
+      headers,
+      request,
+      [502],
+    );
+    expect(malformed.body).toMatchObject({
+      error: {
+        code: "TOKEN_REFRESH_FAILED",
+        connectors: ["google-ads"],
+      },
+    });
+    expect(phaseAttempts).toBe(1);
+    expect(getTotalAttempts()).toBe(4);
+  },
+);
+
+test(
+  "pf-294 stops retrying Google Ads refresh when a timeout interrupts backoff without marking credentials reconnect-required",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    context.mocks.signalTimers.delay.mockRejectedValue(
+      new DOMException("Timed out", "TimeoutError"),
+    );
+    const connections = createPublicFirewallConnections(context);
+    onTestFinished(() => {
+      return connections.cleanup();
+    });
+    const { actor, headers } = await connections.run();
+    await connections.googleOAuth(actor, "google-ads", {
+      accessToken: "expired-ads-access",
+      refreshToken: "ads-timeout-refresh",
+      expiresIn: -60,
+    });
+    const connectorsApi = createConnectorBddApi(context);
+    const account = await connectorsApi.readDefaultBuiltinAccount(
+      actor,
+      "google-ads",
+    );
+    const request = googleFirewallAuthRequest("google-ads", account.id);
+    const getAttempts = mockGoogleRefreshResponses(() => {
+      return HttpResponse.json({ error: "server_error" }, { status: 503 });
+    });
+
+    const firewall = createFirewallApi(context);
+    const timedOut = await firewall.requestFirewallAuth(
+      headers,
+      request,
+      [502],
+    );
+    expect(timedOut.body).toMatchObject({
+      error: {
+        code: "TOKEN_REFRESH_FAILED",
+        failureReason: "upstream_provider",
+        connectors: ["google-ads"],
+      },
+    });
+    expect(getAttempts()).toBe(1);
+    await expect(
+      connectorsApi.readBuiltinConnectorAccount(
+        actor,
+        "google-ads",
+        account.id,
+      ),
+    ).resolves.toMatchObject({
+      connectionStatus: "connected",
+      reconnectReason: null,
     });
   },
 );
