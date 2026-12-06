@@ -826,7 +826,6 @@ private fun ConnectorDisconnectDialog(
         confirmEnabled = canModify && count != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
-        keepActionsVisible = true,
         pendingConfirmLabel = stringResource(R.string.connector_submitting),
         confirmPending = action?.busy == true,
         actionStatus = { ConnectorActionFeedback(action?.takeUnless { it.busy }) },
@@ -930,4 +929,4 @@ internal fun ConnectorButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     treatment: ConnectorButtonTreatment = ConnectorButtonTreatment.Primary,
-) = OkouActionButton(label, onClick, modifier, enabled, treatment, useMaterialButtonDefaults = true)
+) = OkouActionButton(label, onClick, modifier, enabled, treatment)

@@ -238,7 +238,6 @@ class MainActivity : AppCompatActivity() {
                         onDismiss = { updateInstall.dismissExplanation(attempt) },
                         onConfirm = { authorizeUpdate(attempt) },
                         dismissLabel = stringResource(R.string.updates_later),
-                        keepActionsVisible = true,
                     ) {
                         Text(stringResource(R.string.updates_permission))
                     }

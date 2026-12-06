@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -148,6 +150,7 @@ internal fun PersonalInstructionsSettings(
         }
     var closeAfterSave by rememberSettingsFlag()
     var discardRevision by remember(model) { mutableStateOf<Long?>(null) }
+    var restoreFocusAfterDiscard by remember(model) { mutableStateOf(false) }
     var editorFocused by rememberSettingsFlag()
     var editorKeyboardVisible by rememberSettingsFlag()
     fun closeSheet() {
@@ -224,8 +227,12 @@ internal fun PersonalInstructionsSettings(
     fun requestDismiss() {
         if (confirmDismiss()) closeSheet()
     }
+    fun cancelDiscard() {
+        discardRevision = null
+        restoreFocusAfterDiscard = true
+    }
     BackHandler {
-        if (discardRevision != null) discardRevision = null else requestDismiss()
+        if (discardRevision != null) cancelDiscard() else requestDismiss()
     }
     fun save() {
         acceptNativeInput()
@@ -254,6 +261,8 @@ internal fun PersonalInstructionsSettings(
                 val focus = remember { FocusRequester() }
                 val restoreFocus = remember { editorFocused }
                 val restoreKeyboard = remember { editorKeyboardVisible }
+                var retainedSelection by
+                    remember(editing) { mutableStateOf(editing.field.selection) }
                 val keyboardVisible = WindowInsets.isImeVisible
                 SideEffect {
                     if (editorFocused && lifecycle.currentState == Lifecycle.State.RESUMED) {
@@ -262,6 +271,26 @@ internal fun PersonalInstructionsSettings(
                 }
                 LaunchedEffect(focus) {
                     if (restoreFocus) focus.requestFocus()
+                }
+                LaunchedEffect(editing) {
+                    snapshotFlow { editing.field.selection.takeIf { editorFocused } }
+                        .filterNotNull()
+                        .collect { retainedSelection = it }
+                }
+                LaunchedEffect(editing, restoreFocusAfterDiscard, discardRevision) {
+                    if (restoreFocusAfterDiscard && discardRevision == null) {
+                        restoreFocusAfterDiscard = false
+                        val selection = retainedSelection
+                        if (focus.requestFocus() && editing.field.selection != selection) {
+                            editing.field.edit {
+                                this.selection =
+                                    TextRange(
+                                        selection.start.coerceAtMost(length),
+                                        selection.end.coerceAtMost(length),
+                                    )
+                            }
+                        }
+                    }
                 }
                 val colors = MaterialTheme.colorScheme
                 val message = fieldError ?: requestFeedback
@@ -357,7 +386,7 @@ internal fun PersonalInstructionsSettings(
     }
     discardRevision?.let { revision ->
         OkouConfirmationDialog(
-            onDismiss = { discardRevision = null },
+            onDismiss = ::cancelDiscard,
             title = stringResource(R.string.instructions_discard),
             confirm = stringResource(R.string.instructions_discard),
             onConfirm = {

@@ -1,8 +1,17 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.api.generated.WorkflowAutomationVariant11
+import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfig
+import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfigEvent
+import ai.okou.android.api.generated.WorkflowAutomationVariant11EventConfigProvider
+import ai.okou.android.api.generated.WorkflowAutomationVariant11EventType
+import ai.okou.android.api.generated.WorkflowAutomationVariant11Kind
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1Type
+import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.WorkflowDetailVisibility
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -126,5 +135,71 @@ class WorkflowRulesTest {
             InstructionsFields(title = "Release review", purpose = "Check copy", instruction = "")
                 .valid,
         )
+    }
+
+    @Test
+    fun calendarRuleSessionPreservesWhitespaceEditsAcrossReadbacks() {
+        fun detail(calendarId: String): WorkflowDetail {
+            val automation =
+                WorkflowAutomationVariant11(
+                    id = "cal-rule",
+                    ownerUserId = "user-1",
+                    enabled = false,
+                    chatThreadId = null,
+                    nextRunAt = null,
+                    lastRunAt = null,
+                    official = null,
+                    kind = WorkflowAutomationVariant11Kind.EVENT,
+                    eventType = WorkflowAutomationVariant11EventType.GOOGLE_CALENDAR_EVENT_CREATED,
+                    eventConfig =
+                        WorkflowAutomationVariant11EventConfig(
+                            provider =
+                                WorkflowAutomationVariant11EventConfigProvider.GOOGLE_CALENDAR,
+                            event = WorkflowAutomationVariant11EventConfigEvent.EVENT_CREATED,
+                            calendarId = calendarId,
+                        ),
+                    schedule = JsonNull,
+                    scheduleSummary = JsonNull,
+                )
+            return WorkflowDetail(
+                id = "wf-1",
+                name = "release-check",
+                displayName = "Release check",
+                description = null,
+                visibility = WorkflowDetailVisibility.PRIVATE,
+                ownerUserId = "user-1",
+                createdAt = "2026-01-01T00:00:00Z",
+                canManage = true,
+                canPublish = false,
+                official = null,
+                importSource = null,
+                createdByUserId = "user-1",
+                updatedByUserId = "user-1",
+                updatedAt = "2026-01-01T00:00:00Z",
+                instruction = "Run checks",
+                files = null,
+                fileContents = null,
+                automations = listOf(automation),
+            )
+        }
+
+        val initial = checkNotNull(detail("primary").automations.single().editableRule("UTC"))
+        val session = WorkflowEditSession.Rule(initial)
+        session.calendarId.edit { replace(0, length, "  primary  ") }
+        assertFalse(session.draft.changed)
+        assertFalse(session.draft.canSave)
+        assertTrue(session.draft.hasRawInputChange)
+
+        assertTrue(session.receiveConfirmed(detail("team@group.calendar.google.com")))
+        assertEquals("  primary  ", session.calendarId.text.toString())
+        assertEquals("team@group.calendar.google.com", session.draft.original.calendarId)
+        assertTrue(session.draft.changed)
+        assertTrue(session.draft.canSave)
+
+        session.calendarId.edit { replace(0, length, "team@group.calendar.google.com") }
+        assertFalse(session.draft.hasRawInputChange)
+        assertTrue(session.receiveConfirmed(detail("ops@group.calendar.google.com")))
+        assertEquals("ops@group.calendar.google.com", session.calendarId.text.toString())
+        assertFalse(session.draft.canSave)
     }
 }

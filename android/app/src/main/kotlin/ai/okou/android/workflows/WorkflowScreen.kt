@@ -1213,7 +1213,6 @@ private fun WorkflowUseBar(
                 { onUse(actionFocus.keyboardFocused) },
                 enabled = enabled && !pending,
                 retainDisabledFocus = enabled && pending,
-                useMaterialButtonDefaults = true,
                 modifier =
                     actionFocus.modifier
                         .updateFocusOutline(

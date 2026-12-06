@@ -790,7 +790,6 @@ internal fun ChatComposerField(
                 else dismissAttachmentConfirmation()
             },
             confirmEnabled = sendEnabled && request.skip == currentSkip,
-            keepActionsVisible = true,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val files = request.skip.attachments

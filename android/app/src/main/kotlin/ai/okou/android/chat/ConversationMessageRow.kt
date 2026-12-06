@@ -271,7 +271,7 @@ private fun OutgoingMessageBubble(
                         else Modifier,
                     ),
             shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceVariant,
+            color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
         ) {
             Column(

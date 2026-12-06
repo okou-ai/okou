@@ -21,7 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -195,17 +194,10 @@ internal fun OkouActionButton(
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     layoutLabels: List<String> = emptyList(),
     retainDisabledFocus: Boolean = false,
-    useMaterialButtonDefaults: Boolean = false,
 ) {
-    val size =
-        if (useMaterialButtonDefaults) modifier
-        else modifier.minimumInteractiveComponentSize().heightIn(min = 48.dp)
     val padding =
-        when {
-            !useMaterialButtonDefaults -> PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-            treatment == OkouActionTreatment.Text -> ButtonDefaults.TextButtonContentPadding
-            else -> ButtonDefaults.ContentPadding
-        }
+        if (treatment == OkouActionTreatment.Text) ButtonDefaults.TextButtonContentPadding
+        else ButtonDefaults.ContentPadding
     val style = MaterialTheme.typography.labelLarge
     val text: @Composable () -> Unit = {
         if (layoutLabels.isEmpty()) Text(label, style = style, textAlign = TextAlign.Center)
@@ -226,7 +218,7 @@ internal fun OkouActionButton(
         OkouActionTreatment.Text ->
             TextButton(
                 onClick,
-                size,
+                modifier,
                 enabled,
                 contentPadding = padding,
                 content = { text() },
@@ -234,7 +226,7 @@ internal fun OkouActionButton(
         OkouActionTreatment.Outline ->
             OutlinedButton(
                 onClick,
-                size,
+                modifier,
                 enabled,
                 contentPadding = padding,
                 content = { text() },
@@ -245,11 +237,11 @@ internal fun OkouActionButton(
                 onClick = { if (enabled) onClick() },
                 modifier =
                     if (retainDisabledFocus)
-                        size.semantics {
+                        modifier.semantics {
                             disabled()
                             liveRegion = LiveRegionMode.Polite
                         }
-                    else size,
+                    else modifier,
                 enabled = enabled || retainDisabledFocus,
                 colors =
                     if (retainDisabledFocus)
@@ -277,7 +269,6 @@ internal fun OkouFormActions(
     confirmLayoutLabels: List<String> = emptyList(),
     confirmMinWidth: Dp = 0.dp,
     keepConfirmFocusWhilePending: Boolean = false,
-    useMaterialButtonDefaults: Boolean = false,
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     FlowRow(
@@ -290,7 +281,6 @@ internal fun OkouFormActions(
             cancel,
             enabled = cancelEnabled,
             treatment = OkouActionTreatment.Text,
-            useMaterialButtonDefaults = useMaterialButtonDefaults,
         )
         secondaryAction?.invoke()
         if (confirmLabel != null) {
@@ -301,7 +291,6 @@ internal fun OkouFormActions(
                 enabled = confirmEnabled,
                 layoutLabels = confirmLayoutLabels,
                 retainDisabledFocus = keepConfirmFocusWhilePending,
-                useMaterialButtonDefaults = useMaterialButtonDefaults,
             )
         }
     }

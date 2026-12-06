@@ -2375,6 +2375,24 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithText("Delete chat").performClick()
         compose.onNodeWithText("Delete chat").performClick()
     }
+
+    @Test
+    fun cancellingDiscardRestoresFocusToEditedScheduleControl() = withHardwareKeyboard {
+        openWorkflowDetail()
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        compose
+            .onNode(hasText("Edit") and hasAnyAncestor(hasTestTag("workflow_rule_weekday")))
+            .performClick()
+        val frequency = compose.onNodeWithContentDescription("Frequency")
+        frequency.performClick()
+        val inMenu = hasAnyAncestor(hasTestTag("workspace_popup"))
+        compose.onNode(hasText("Daily") and inMenu).performClick()
+        frequency.assertTextContains("Daily")
+
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Keep editing").assertIsDisplayed().performClick()
+        frequency.assertIsFocused()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

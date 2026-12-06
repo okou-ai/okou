@@ -19,11 +19,7 @@ internal class RenameDraft(
     private var confirmed by mutableStateOf(initialName)
 
     private val pristine: Boolean
-        get() =
-            canAdoptConfirmedForm(
-                normalizedRenameName(input.text) != normalizedRenameName(confirmed),
-                input,
-            )
+        get() = canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 
     fun receive(name: String, readOnly: Boolean = false): Boolean {
         if (name == confirmed) return false

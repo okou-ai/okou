@@ -1,15 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.settingsRowRipple
 import ai.okou.android.updates.updateFocusOutline
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,13 +37,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -343,12 +338,6 @@ internal fun ConversationTextAction(
     content: @Composable (Color) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val interactions = remember { MutableInteractionSource() }
-    val hovered by interactions.collectIsHoveredAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val keyboardFocused = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    val active = hovered || keyboardFocused
-    val foreground = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier.layout { measurable, constraints ->
@@ -361,19 +350,18 @@ internal fun ConversationTextAction(
             .then(modifier)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .background(if (active) colors.secondaryContainer else Color.Transparent)
             .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
             .clickable(
                 enabled = enabled,
                 role = role,
-                interactionSource = interactions,
-                indication = ChatPressRipple,
+                interactionSource = null,
+                indication = settingsRowRipple,
                 onClick = onClick,
             )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        content(foreground)
+        content(colors.onSurfaceVariant)
     }
 }
 

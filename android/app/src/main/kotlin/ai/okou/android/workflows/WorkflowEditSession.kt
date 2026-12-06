@@ -12,19 +12,43 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.text.TextRange
 
+internal sealed interface WorkflowRuleControl {
+    data class Trigger(val mode: TriggerMode) : WorkflowRuleControl
+
+    data object EventSource : WorkflowRuleControl
+
+    data object Frequency : WorkflowRuleControl
+
+    data class Weekday(val day: Int) : WorkflowRuleControl
+
+    data object DayOfMonth : WorkflowRuleControl
+
+    data object Time : WorkflowRuleControl
+
+    data object Timezone : WorkflowRuleControl
+}
+
 /** Retains the native input across window changes and connector visits during one edit. */
 internal sealed class WorkflowEditSession {
     abstract val draft: WorkflowEdit
 
     abstract fun receiveConfirmed(detail: WorkflowDetail): Boolean
 
-    data class FieldSelection(val field: TextFieldState, val range: TextRange)
+    sealed interface FocusTarget {
+        data class Field(val field: TextFieldState, val range: TextRange) : FocusTarget
 
-    var fieldSelection: FieldSelection? = null
+        data class Control(val control: WorkflowRuleControl) : FocusTarget
+    }
+
+    var focusTarget: FocusTarget? = null
         private set
 
     fun rememberSelection(field: TextFieldState, range: TextRange) {
-        fieldSelection = FieldSelection(field, range)
+        focusTarget = FocusTarget.Field(field, range)
+    }
+
+    fun rememberControl(control: WorkflowRuleControl) {
+        focusTarget = FocusTarget.Control(control)
     }
 
     class Instructions(initial: WorkflowEdit.Instructions) : WorkflowEditSession() {
@@ -90,7 +114,8 @@ internal sealed class WorkflowEditSession {
         override fun receiveConfirmed(detail: WorkflowDetail): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
-                val keepInput = !canAdoptConfirmedForm(current.changed, subject, calendarId)
+                val keepInput =
+                    !canAdoptConfirmedForm(current.hasRawInputChange, subject, calendarId)
                 val latest =
                     current.updateConfirmed(detail, keepInput) as? WorkflowEdit.Rule
                         ?: return@withMutableSnapshot false

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -409,6 +411,19 @@ class PersonalInstructionsSettingsTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         discard.assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        discard.assertDoesNotExist()
+        input.assertIsFocused()
+        assertEquals(
+            TextRange(13),
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        compose.onNodeWithText("Cancel").performClick()
+        discard.assertIsDisplayed()
+        compose
+            .onNode(
+                hasText("Cancel") and hasAnyAncestor(hasAnyDescendant(hasText("Discard changes"))),
+            )
+            .performClick()
         discard.assertDoesNotExist()
         input.assertIsFocused()
         assertEquals(

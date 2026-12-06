@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatThreadMetadata
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Looper
 import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -17,11 +19,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -41,6 +45,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -956,6 +961,51 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.waitUntil(10_000) { fixture.composer.inputs.isNotEmpty() }
         val sent = fixture.composer.inputs.values.single()
         assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+    fun pagerBarUsesTopDividerLabelLargeTextAndBoundaryChevrons() {
+        openFeed()
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val pager = compose.onNodeWithTag("for_you_pager").assertIsDisplayed()
+        pager.assertHeightIsAtLeast(57.dp)
+        val pagerPixels = pager.captureToImage().toPixelMap()
+        val topDivider = pagerPixels[pagerPixels.width / 2, 0]
+        assertTrue(
+            "Expected outlineVariant ${colors.outlineVariant} top divider, got $topDivider",
+            kotlin.math.abs(topDivider.red - colors.outlineVariant.red) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.green - colors.outlineVariant.green) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.blue - colors.outlineVariant.blue) <= 1.5f / 255,
+        )
+
+        val position =
+            compose
+                .onNodeWithTag("for_you_pager_position", useUnmergedTree = true)
+                .assertIsDisplayed()
+        compose
+            .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
+            .assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        position.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val style = layouts.single().layoutInput.style
+        assertEquals(OkouTypography.labelLarge.fontSize, style.fontSize)
+        assertEquals(OkouTypography.labelLarge.lineHeight, style.lineHeight)
+        assertEquals(OkouTypography.labelLarge.fontWeight, style.fontWeight)
+        assertEquals(colors.onSurfaceVariant, style.color)
+        val positionPixels = position.captureToImage().toPixelMap()
+        val edge = positionPixels[0, 0]
+        assertTrue(
+            "Position label should not sit inside a Primary badge (got $edge vs ${colors.primary})",
+            edge != colors.primary,
+        )
+
+        val previous = compose.onNodeWithContentDescription(label(R.string.for_you_previous))
+        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
+        previous.assertIsNotEnabled()
+        next.assertIsEnabled().performClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        previous.assertIsEnabled()
     }
 
     private fun reloadFeed() {

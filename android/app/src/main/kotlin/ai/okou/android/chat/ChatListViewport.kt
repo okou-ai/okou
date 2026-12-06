@@ -211,7 +211,7 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
 internal fun ChatSkeletonBlock(modifier: Modifier, cornerRadius: Dp = 8.dp) {
     Box(
         modifier.background(
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
             RoundedCornerShape(cornerRadius),
         ),
     )

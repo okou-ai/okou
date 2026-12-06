@@ -370,11 +370,11 @@ visible label or parent semantics.
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Filter, Search, Settings, More                                            | `filter_list`, `search`, `settings`, `more_horiz`                                            |
 | Insert, Photo/video, File, Remove                                         | `add`, `image`, `folder`, `close`                                                            |
-| Back or previous card, New chat, Send, Latest, Source chat or next card   | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
+| Back, New chat, Send, Latest, Source chat                                 | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                  | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                   | `mark_chat_read`, `mark_chat_unread`                                                         |
 | Inbox, Unread, Archived, Muted filters                                    | `inbox`, `mail`, `archive`, `notifications_off`                                              |
-| Compact draft attachment count, Rename/Edit, Delete, Disclosure chevrons  | `folder_open`, `edit`, `delete`, `chevron_right`, `expand_more`                              |
+| Compact draft attachment count, Rename/Edit, Delete, Pager/Disclosure chevrons | `folder_open`, `edit`, `delete`, `chevron_left`, `chevron_right`, `expand_more`         |
 | Draft, New Project, closed/open Project                                   | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
 | Reply actions, Copy, Share                                                | `more_vert`, `content_copy`, `share`                                                         |
 | Stop, Stopped, Follow-up, Selected choice                                 | `stop_circle`, `stop`, `lightbulb`, `check`                                                  |

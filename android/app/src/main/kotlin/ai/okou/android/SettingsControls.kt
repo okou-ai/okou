@@ -57,6 +57,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -287,19 +288,21 @@ internal fun SettingsSwitchRow(
     supportingText: String? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(12.dp)
     val action =
         if (checked == null) {
             Modifier.semantics(mergeDescendants = true) { disabled() }
         } else {
-            Modifier.updateFocusOutline(
-                    RoundedCornerShape(12.dp),
+            Modifier.clip(shape)
+                .updateFocusOutline(
+                    shape,
                     MaterialTheme.colorScheme.onSurface,
                     keyboardOnly = true,
                 )
                 .toggleable(
                     checked,
                     interactionSource = interactions,
-                    indication = null,
+                    indication = settingsRowRipple,
                     enabled = onCheckedChange != null,
                     role = Role.Switch,
                     onValueChange = { onCheckedChange?.invoke(it) },
@@ -337,18 +340,22 @@ internal fun SettingsSwitchRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OkouSwitch(
     checked: Boolean,
     enabled: Boolean,
     interactionSource: MutableInteractionSource,
 ) {
-    Switch(
-        checked = checked,
-        enabled = enabled,
-        onCheckedChange = null,
-        interactionSource = interactionSource,
-    )
+    // The owning row supplies the single press/hover ripple while Switch keeps thumb press motion.
+    CompositionLocalProvider(LocalRippleConfiguration provides null) {
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = null,
+            interactionSource = interactionSource,
+        )
+    }
 }
 
 @Composable
@@ -1199,7 +1206,6 @@ internal fun OkouConfirmationDialog(
     dismissEnabled: Boolean = true,
     destructive: Boolean = false,
     dismissLabel: String = stringResource(R.string.settings_cancel),
-    keepActionsVisible: Boolean = false,
     pendingConfirmLabel: String? = null,
     confirmPending: Boolean = false,
     actionStatus: (@Composable () -> Unit)? = null,
@@ -1320,9 +1326,7 @@ internal fun OkouConfirmationDialog(
                             titleSpace -
                             actionSpace
                     // Let the whole dialog scroll if there is too little room for the body.
-                    val minimumBodyHeight =
-                        if (keepActionsVisible) bodyStyle.fontSize.toDp().roundToPx()
-                        else bodyStyle.lineHeight.toDp().roundToPx() * 2
+                    val minimumBodyHeight = bodyStyle.lineHeight.toDp().roundToPx() * 2
                     val body =
                         children[1].measure(
                             loose.copy(
@@ -1406,6 +1410,7 @@ internal fun SettingsChoicePanel(
     isAvailable: (String) -> Boolean,
     snackbar: SnackbarHostState? = null,
     selectionPending: Boolean = false,
+    fullScreenInShortWindow: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
     val focusedKey = rememberSettingsChoiceFocus()
@@ -1414,6 +1419,7 @@ internal fun SettingsChoicePanel(
         title,
         dismiss,
         scroll = SettingsSheetScroll.None,
+        fullScreenInShortWindow = fullScreenInShortWindow,
         dismissible = !selectionPending,
         snackbar = snackbar,
         manageSnackbarTimeout = false,
@@ -1482,56 +1488,58 @@ internal fun SettingsRadioRow(
     val radioColor = MaterialTheme.colorScheme.primary
     val disabledColor = colors.onSurface.copy(alpha = 0.38f)
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-            .clip(shape)
-            .updateFocusOutline(shape, foreground, keyboardOnly = true)
-            .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-            .selectable(
-                selected,
-                interactionSource = null,
-                indication = settingsRowRipple,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = if (enabled) foreground else foreground.copy(alpha = 0.38f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            supportingText?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
+                .clip(shape)
+                .updateFocusOutline(shape, foreground, keyboardOnly = true)
+                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                .selectable(
+                    selected,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onClick,
                 )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = if (enabled) foreground else foreground.copy(alpha = 0.38f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                supportingText?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
+            RadioButton(
+                selected,
+                onClick = null,
+                enabled = enabled,
+                colors =
+                    RadioButtonDefaults.colors(
+                        selectedColor = radioColor,
+                        unselectedColor = colors.onSurfaceVariant,
+                        disabledSelectedColor = disabledColor,
+                        disabledUnselectedColor = disabledColor,
+                    ),
+            )
         }
-        RadioButton(
-            selected,
-            onClick = null,
-            enabled = enabled,
-            colors =
-                RadioButtonDefaults.colors(
-                    selectedColor = radioColor,
-                    unselectedColor = colors.onSurfaceVariant,
-                    disabledSelectedColor = disabledColor,
-                    disabledUnselectedColor = disabledColor,
-                ),
-        )
     }
 }
 
-private val settingsRowRipple = ripple(enableFocusIndication = false)
+internal val settingsRowRipple = ripple(enableFocusIndication = false)
 
 @Composable
 internal fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
@@ -1553,21 +1561,19 @@ internal fun SettingsChoiceRow(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leading: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
+    leadingGap: Dp = 8.dp,
     trailing: @Composable (Color) -> Unit = {},
     selectionIndicator: (@Composable (Color) -> Unit)? = null,
+    selectable: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
+    val leadingColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
     val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(shape)
-            .updateFocusOutline(shape, foreground, keyboardOnly = true)
-            .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
-            .selectable(
+    val interaction =
+        if (selectable) {
+            Modifier.selectable(
                 selected,
                 interactionSource = null,
                 indication = settingsRowRipple,
@@ -1575,27 +1581,54 @@ internal fun SettingsChoiceRow(
                 role = Role.RadioButton,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        Text(
-            label,
-            Modifier.weight(1f),
-            color = foreground,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        trailing(foreground)
-        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (selectionIndicator != null) selectionIndicator(foreground)
-            else if (selected)
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = foreground,
-                )
+        } else {
+            Modifier.clickable(
+                interactionSource = null,
+                indication = settingsRowRipple,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+        }
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(shape)
+                .updateFocusOutline(shape, foreground, keyboardOnly = true)
+                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                .then(interaction)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                Box(Modifier.padding(end = (leadingGap - 8.dp).coerceAtLeast(0.dp))) {
+                    CompositionLocalProvider(LocalContentColor provides leadingColor) {
+                        leading()
+                    }
+                }
+            }
+            Text(
+                label,
+                Modifier.weight(1f),
+                color = foreground,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            trailing(foreground)
+            if (selectable || selectionIndicator != null) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    if (selectionIndicator != null) selectionIndicator(foreground)
+                    else if (selected)
+                        Icon(
+                            painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = foreground,
+                        )
+                }
+            }
         }
     }
 }

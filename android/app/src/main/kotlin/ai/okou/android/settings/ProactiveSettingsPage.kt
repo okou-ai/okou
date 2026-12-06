@@ -1,11 +1,11 @@
 package ai.okou.android.settings
 
 import ai.okou.android.R
+import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
-import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -196,37 +198,47 @@ private fun SuggestionsRow(
     val partial = state.confirmed?.takeIf { it.partial && state.pending == null }
     SettingsTrigger(
         content = { dismiss ->
-            SettingsSheet(title, dismiss) {
+            val initialKey = if (partial == null && state.enabled == false) "disable" else "enable"
+            SettingsChoicePanel(
+                title = title,
+                dismiss = dismiss,
+                initialKey = initialKey,
+                isAvailable = { it == "enable" || it == "disable" },
+            ) { position ->
                 val note =
                     when (partial?.enabled) {
                         true -> R.string.settings_suggestions_hourly_only
                         false -> R.string.settings_suggestions_cards_only
                         null -> R.string.settings_suggestions_detail
                     }
-                SettingsSheetDescription(stringResource(note))
-                val first = remember { FocusRequester() }
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    SettingsChoiceRow(
-                        stringResource(R.string.settings_suggestions_enable_both),
-                        selected = partial == null && state.enabled == true,
-                        enabled = select != null && state.canChoose,
-                        onClick = {
-                            dismiss()
-                            select?.invoke(true)
-                        },
-                        modifier = Modifier.focusRequester(first),
-                    )
-                    SettingsChoiceRow(
-                        stringResource(R.string.settings_suggestions_disable_both),
-                        selected = partial == null && state.enabled == false,
-                        enabled = select != null && state.canChoose,
-                        onClick = {
-                            dismiss()
-                            select?.invoke(false)
-                        },
-                    )
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsSheetDescription(stringResource(note))
+                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        SettingsChoiceRow(
+                            stringResource(R.string.settings_suggestions_enable_both),
+                            selected = partial == null && state.enabled == true,
+                            enabled = select != null && state.canChoose,
+                            onClick = {
+                                dismiss()
+                                select?.invoke(true)
+                            },
+                            modifier = position("enable"),
+                        )
+                        SettingsChoiceRow(
+                            stringResource(R.string.settings_suggestions_disable_both),
+                            selected = partial == null && state.enabled == false,
+                            enabled = select != null && state.canChoose,
+                            onClick = {
+                                dismiss()
+                                select?.invoke(false)
+                            },
+                            modifier = position("disable"),
+                        )
+                    }
                 }
-                LaunchedEffect(first) { first.requestFocus() }
             }
         },
     ) { triggerModifier, open ->
@@ -307,7 +319,7 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
 private fun PlaceholderBlock(modifier: Modifier, radius: Int = 4) {
     Box(
         modifier.background(
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
             RoundedCornerShape(radius.dp),
         ),
     )
