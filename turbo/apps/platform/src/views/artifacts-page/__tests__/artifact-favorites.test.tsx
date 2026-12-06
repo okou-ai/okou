@@ -7,7 +7,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import {
   click,
@@ -24,9 +24,11 @@ import {
   getCatalogViewport,
   getRadioByName,
   queryButtonByName,
+  mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
 const context = testContext();
+beforeEach(mockArtifactCatalogViewport);
 const OWN_ID = "a0000000-0000-4000-a000-000000000001";
 const SHARED_ID = "a0000000-0000-4000-a000-000000000002";
 const UNAVAILABLE_ID = "a0000000-0000-4000-a000-000000000003";
@@ -845,7 +847,9 @@ test("Favorites preserves category and search filters and lets an empty filtered
 
 test("Switching collections shows the loading skeleton until the new collection answers, and Favorites disables sorting", async () => {
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
+  const favoritesRequested = context.mocks.deferred<void>();
   const favoritesAnswered = context.mocks.deferred<void>();
+  let favoriteReads = 0;
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [document], nextCursor: "next-page" });
   });
@@ -853,6 +857,8 @@ test("Switching collections shows the loading skeleton until the new collection 
     return respond(200, { favorites: { [OWN_ID]: false } });
   });
   context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
+    favoriteReads += 1;
+    favoritesRequested.resolve();
     await favoritesAnswered.promise;
     return respond(200, {
       favorites: [
@@ -868,6 +874,7 @@ test("Switching collections shows the loading skeleton until the new collection 
   ).toBeEnabled();
   expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
 
+  await favoritesRequested.promise;
   click(favoritesToggle());
 
   // Neither the previous collection nor a premature empty state stands in
@@ -892,6 +899,7 @@ test("Switching collections shows the loading skeleton until the new collection 
     screen.queryByRole("status", { name: "Loading artifacts" }),
   ).not.toBeInTheDocument();
   expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
+  expect(favoriteReads).toBe(1);
 
   click(favoritesToggle());
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
