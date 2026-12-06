@@ -11,6 +11,14 @@ const MAX_SHELL_COMMAND_LENGTH = 64_000;
 const STARTED_MARKER = "okou-pipe-host-ready-42";
 const STARTED_ECHO = 'echo "okou-pipe-host-ready-$((40 + 2))"';
 
+// Starts the host in its own session (setsid via `detached`): closing the
+// Desktop Shell session kills its process group, including `nohup … &` jobs.
+const DETACHED_LAUNCHER = [
+  'if(typeof WebSocket!=="function"){console.error("okou pipe: Node.js 22 or newer is required on this computer");process.exit(3)}',
+  'const log=require("node:fs").openSync(process.argv[3],"a")',
+  'require("node:child_process").spawn(process.execPath,[process.argv[1],process.argv[2]],{detached:true,stdio:["ignore",log,log]}).unref()',
+].join(";");
+
 /**
  * Builds the Desktop Shell command that writes the self-contained host
  * script and starts it detached, so the pipe outlives the Shell session.
@@ -30,10 +38,9 @@ export function buildHostLaunchCommand(
   const directory = '"$HOME/.okou/pipe"';
   const script = `"$HOME/.okou/pipe/host-${digest}.mjs"`;
   const command = [
-    `node -e 'if(typeof WebSocket!=="function"){console.error("okou pipe: Node.js 22 or newer is required on this computer");process.exit(3)}'`,
     `mkdir -p ${directory}`,
     `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${script}`,
-    `( nohup node ${script} '${pipeUrl}' < /dev/null >> "$HOME/.okou/pipe/host.log" 2>&1 & )`,
+    `node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' "$HOME/.okou/pipe/host.log"`,
     STARTED_ECHO,
   ].join(" && ");
   if (command.length > MAX_SHELL_COMMAND_LENGTH) {
