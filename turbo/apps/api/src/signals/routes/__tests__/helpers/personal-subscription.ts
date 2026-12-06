@@ -7,8 +7,8 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./api-bdd-auth-device";
 
-/** Add through provider authentication; switching uses the same endpoint as Settings and CLI. */
-export async function addRecoverySubscription(
+/** Connect a personal subscription through provider authentication, as Settings and the CLI do. */
+export async function addPersonalSubscription(
   context: TestContext,
   actor: ApiTestUser,
   type:
@@ -16,7 +16,7 @@ export async function addRecoverySubscription(
 ) {
   if (type === "claude-code-oauth-token") {
     mockClaudeCodeTokenEndpoint({
-      accountEmail: `recovery-${randomUUID()}@example.com`,
+      accountEmail: `subscription-${randomUUID()}@example.com`,
     });
     const device = createAuthDeviceApiActions(context);
     const started = await device.requestClaudeCodeStart(
@@ -43,7 +43,7 @@ export async function addRecoverySubscription(
     }
     return completed.body.provider.id;
   }
-  mockCodexDeviceAuthProvider({ accountId: `recovery-${randomUUID()}` });
+  mockCodexDeviceAuthProvider({ accountId: `subscription-${randomUUID()}` });
   const device = createAuthDeviceApiActions(context);
   const started = await device.requestCodexStart(actor, "personal", [200], {
     mode: "add",

@@ -1181,7 +1181,7 @@ describe("personal subscription usage guidance for integrations", () => {
     },
   );
 
-  it("explains automatic continuation after switching subscription accounts", () => {
+  it("asks the member to continue after switching subscription accounts", () => {
     const result = formatPersonalSubscriptionUsageLimitForExternalSurface({
       failureReason: "usage_limit",
       modelProviderType: "codex-oauth-token",
@@ -1190,7 +1190,7 @@ describe("personal subscription usage guidance for integrations", () => {
     expect(result).toContain("Wait for your subscription allowance to reset");
     expect(result).toContain("switch to an available subscription account");
     expect(result).toContain(
-      "Switching accounts automatically continues this conversation.",
+      'After switching accounts or once the allowance resets, reply "continue" here.',
     );
     expect(result).not.toContain("choose a different model");
   });

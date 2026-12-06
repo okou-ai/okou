@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
 import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import {
-  personalModelProviderAccountsByIdContract,
-  personalModelProvidersByTypeContract,
-} from "@okouai/api-contracts/contracts/personal-model-providers";
+import { personalModelProvidersByTypeContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { array, object, string, unknown as zUnknown } from "zod";
@@ -15,7 +12,6 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { slackEventsRoutes } from "../slack-events";
 import { slackInteractiveRoutes } from "../slack-interactive";
@@ -23,7 +19,6 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
-  mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -78,7 +73,7 @@ function slackStatuses() {
 
 async function complete(
   execution: RunnerExecutionInput,
-  reason?: "invalid_credentials" | "usage_limit",
+  reason?: "usage_limit",
 ) {
   const cliAgentType = execution.cliAgentType;
   if (!cliAgentType) {
@@ -107,50 +102,7 @@ async function complete(
   await flushWaitUntilForTest();
 }
 
-async function authorizeClaude(
-  actor: ApiTestUser,
-  options: { readonly primary?: boolean; readonly reconnectId?: string } = {},
-) {
-  mockClaudeCodeTokenEndpoint({
-    accountEmail: options.primary
-      ? "primary-recovery@example.test"
-      : "alternate-recovery@example.test",
-  });
-  const started = await auth.requestClaudeCodeStart(
-    actor,
-    "personal",
-    [200],
-    options.reconnectId
-      ? { mode: "reconnect", modelProviderId: options.reconnectId }
-      : { mode: "add" },
-  );
-  if (started.status !== 200) {
-    throw new Error("Expected the member's Claude OAuth session");
-  }
-  const completed = await auth.requestClaudeCodeComplete(
-    actor,
-    started.body.sessionToken,
-    "claude-recovery-authorization",
-    [200],
-  );
-  if (completed.status !== 200) {
-    throw new Error("Expected the member to grant Claude access");
-  }
-  await flushWaitUntilForTest();
-  return completed.body.provider.id;
-}
-
-async function activate(actor: ApiTestUser, id: string) {
-  await accept(
-    setupApp({ context, routes: meModelProviderAccountRoutes })(
-      personalModelProviderAccountsByIdContract,
-    ).activate({ params: { id }, headers: session(actor), body: {} }),
-    [200],
-  );
-  await flushWaitUntilForTest();
-}
-
-async function slackInbox(proveAccount = false) {
+async function slackInbox() {
   const views = context.mocks.slack.views;
   function mockProvider() {
     context.mocks.slack.apiCall.mockResolvedValue({ ok: true });
@@ -173,19 +125,8 @@ async function slackInbox(proveAccount = false) {
   const owner = await publicChatActor(context, {
     restoreEnvironment: mockProvider,
   });
-  async function proveSubscription() {
-    if (!proveAccount) {
-      return owner.providerId;
-    }
-    const id = await authorizeClaude(owner.actor, { primary: true });
-    await activate(owner.actor, id);
-    return id;
-  }
   slack.configureSlackAppMocks();
-  const [primaryId, home] = await Promise.all([
-    proveSubscription(),
-    slack.installSlackWorkspace(owner.actor),
-  ]);
+  const home = await slack.installSlackWorkspace(owner.actor);
   const user = home.installerSlackUserId;
   mockProvider();
   mockSlackIdentityLookup(context, {
@@ -352,10 +293,8 @@ async function slackInbox(proveAccount = false) {
   }
   return {
     owner,
-    primaryId,
     first,
     threadId,
-    root,
     next,
     deliver,
     events,
@@ -365,114 +304,16 @@ async function slackInbox(proveAccount = false) {
   };
 }
 
-async function failedInbox(
-  reason: "invalid_credentials" | "usage_limit" = "usage_limit",
-  proveAccount = false,
-) {
-  const inbox = await slackInbox(proveAccount);
-  await complete(inbox.first, reason);
+async function failedInbox() {
+  const inbox = await slackInbox();
+  await complete(inbox.first, "usage_limit");
   const failed = await runs.readRun(inbox.owner.actor, inbox.first.runId);
-  expect(failed).toMatchObject({ status: "failed", failureReason: reason });
+  expect(failed).toMatchObject({
+    status: "failed",
+    failureReason: "usage_limit",
+  });
   return inbox;
 }
-
-test(
-  "integration-model-recovery-slack-001 recovering with another Slack subscription continues exactly once",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = await slackInbox();
-    const { actor } = inbox.owner;
-    const [replacement] = await Promise.all([
-      authorizeClaude(actor),
-      complete(inbox.first, "usage_limit"),
-    ]);
-    const [failed, before] = await Promise.all([
-      runs.readRun(actor, inbox.first.runId),
-      inbox.runIds(),
-    ]);
-    expect(failed).toMatchObject({
-      status: "failed",
-      failureReason: "usage_limit",
-    });
-    expect(before).toStrictEqual([inbox.first.runId]);
-    await activate(actor, replacement);
-    const continued = await inbox.next();
-    expect(continued.prompt).toContain("continue");
-    expect(threadOf(continued)).toBe(inbox.threadId);
-    expect(slackStatuses()).toContainEqual(
-      expect.objectContaining({
-        channel_id: channel,
-        thread_ts: inbox.root,
-        status: "processing",
-      }),
-    );
-    await activate(actor, replacement);
-    await complete(continued);
-    expect(slackStatuses().at(-1)).toMatchObject({
-      channel_id: channel,
-      thread_ts: inbox.root,
-      status: "active",
-    });
-    await expect(inbox.runIds()).resolves.toStrictEqual(
-      [inbox.first.runId, continued.runId].sort(),
-    );
-  },
-);
-
-test(
-  "integration-model-recovery-slack-004 reauthorizing a Slack subscription leaves an exhausted account alone",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = await failedInbox("usage_limit", true);
-    await expect(
-      authorizeClaude(inbox.owner.actor, {
-        primary: true,
-        reconnectId: inbox.primaryId,
-      }),
-    ).resolves.toBe(inbox.primaryId);
-    await expect(inbox.runIds()).resolves.toStrictEqual([inbox.first.runId]);
-  },
-);
-
-test(
-  "integration-model-recovery-slack-003 reauthorizing the failed Slack subscription continues the Chat once",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = await slackInbox(true);
-    const { actor } = inbox.owner;
-    mockClaudeCodeTokenEndpoint({
-      accountEmail: "primary-recovery@example.test",
-    });
-    await complete(inbox.first, "invalid_credentials");
-    const started = await auth.requestClaudeCodeStart(
-      actor,
-      "personal",
-      [200],
-      { mode: "reconnect", modelProviderId: inbox.primaryId },
-    );
-    if (started.status !== 200) {
-      throw new Error("Expected the member's Claude reconnect session");
-    }
-    const authorized = await auth.requestClaudeCodeComplete(
-      actor,
-      started.body.sessionToken,
-      "claude-recovery-authorization",
-      [200],
-    );
-    if (authorized.status !== 200) {
-      throw new Error("Expected the member to grant Claude access");
-    }
-    await flushWaitUntilForTest();
-    const reconnected = authorized.body.provider.id;
-    const continued = await inbox.next();
-    const [runIds] = await Promise.all([inbox.runIds(), complete(continued)]);
-
-    expect(reconnected).toBe(inbox.primaryId);
-    expect(continued.prompt).toContain("continue");
-    expect(threadOf(continued)).toBe(inbox.threadId);
-    expect(runIds).toStrictEqual([inbox.first.runId, continued.runId].sort());
-  },
-);
 
 test(
   "integration-model-recovery-slack-012 continues the failed DM on GPT Luna without changing the Astra default",
@@ -533,22 +374,6 @@ test(
     );
     expect(replayed.status).toBe(200);
     expect(runIds).toStrictEqual([inbox.first.runId, continued.runId].sort());
-  },
-);
-
-test(
-  "integration-model-recovery-slack-009 activating another subscription leaves an archived Slack conversation alone",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = await failedInbox();
-    const { actor } = inbox.owner;
-    await chat.requestSetThreadArchived(actor, inbox.threadId, true, [204]);
-    const replacement = await authorizeClaude(actor);
-    await activate(actor, replacement);
-    await expect(inbox.metadata()).resolves.toMatchObject({
-      body: { archived: true },
-    });
-    await expect(inbox.runIds()).resolves.toStrictEqual([inbox.first.runId]);
   },
 );
 
@@ -713,30 +538,5 @@ test(
     expect(replies).toContain("?settings=model");
     expect(replies).toContain('reply "continue"');
     expect(replies).not.toContain(failure);
-  },
-);
-
-test(
-  "integration-model-recovery-slack-010 leaves the manual Slack continuation alone when a member switches subscriptions",
-  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const inbox = await failedInbox();
-    const prompt = "Continue manually with the rollout plan";
-    await inbox.deliver(prompt, true);
-    const manual = await inbox.next();
-    expect(manual.prompt).toContain(prompt);
-    expect(threadOf(manual)).toBe(inbox.threadId);
-    await complete(manual);
-
-    const { actor } = inbox.owner;
-    const replacement = await authorizeClaude(actor);
-    expect(replacement).not.toBe(inbox.primaryId);
-    await activate(actor, replacement);
-    await expect(inbox.runIds()).resolves.toStrictEqual(
-      [inbox.first.runId, manual.runId].sort(),
-    );
-    expect(runs.unobservedDispatches(inbox.owner.runnerGroup)).toStrictEqual(
-      [],
-    );
   },
 );

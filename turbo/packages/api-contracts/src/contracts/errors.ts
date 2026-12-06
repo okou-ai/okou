@@ -1081,6 +1081,6 @@ export function formatPersonalSubscriptionUsageLimitForExternalSurface(params: {
     `Your ${subscription} subscription has reached its usage limit.`,
     "Wait for your subscription allowance to reset, or switch to an available subscription account.",
     `Manage subscriptions: ${params.modelProvidersUrl}`,
-    'Switching accounts automatically continues this conversation. If you wait for the allowance to reset, reply "continue" here.',
+    'After switching accounts or once the allowance resets, reply "continue" here.',
   ].join("\n\n");
 }

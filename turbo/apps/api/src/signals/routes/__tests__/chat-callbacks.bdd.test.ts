@@ -29,7 +29,7 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
-import { addRecoverySubscription } from "./helpers/subscription-recovery";
+import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import {
   mockGoogleText,
@@ -333,7 +333,7 @@ describe("CHAT-02: failed chat callbacks", () => {
         {
           model: "gpt-6-astra",
           beforeSend: async (owner) => {
-            await addRecoverySubscription(
+            await addPersonalSubscription(
               context,
               owner.actor,
               "codex-oauth-token",
@@ -2434,7 +2434,7 @@ async function expectPresentedRunFailure(
 ) {
   const owner = await publicChatActor(context);
   if (model) {
-    await addRecoverySubscription(context, owner.actor, "codex-oauth-token");
+    await addPersonalSubscription(context, owner.actor, "codex-oauth-token");
   }
   fixture.chatCallbacks.enableVapid();
   await fixture.chatCallbacks.registerPushSubscription(owner.actor);

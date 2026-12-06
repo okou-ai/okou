@@ -14,8 +14,7 @@ import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-downl
 import { integrationsAgentPhoneGroupRoutes } from "../integrations-agentphone-groups";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { webFileUrlRoutes } from "../web-file-url";
-import { addRecoverySubscription } from "./helpers/subscription-recovery";
-import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
@@ -2175,11 +2174,11 @@ async function setupLinkedPhoneRun(
     await runs.ensurePersonalSubscriptionModel(actor);
   }
   if (options.personalCodex) {
-    await addRecoverySubscription(context, actor, "codex-oauth-token");
+    await addPersonalSubscription(context, actor, "codex-oauth-token");
     await suite.integrations.updateUserModelPreference(actor, "gpt-6-astra");
   }
   if (options.personalClaude) {
-    await addRecoverySubscription(context, actor, "claude-code-oauth-token");
+    await addPersonalSubscription(context, actor, "claude-code-oauth-token");
     await suite.integrations.updateUserModelPreference(
       actor,
       "claude-fable-5-1",
@@ -2714,14 +2713,12 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
   );
 
   it(
-    "agentphone.bdd-078 explains the ChatGPT subscription limit and continues after a switch",
+    "agentphone.bdd-078 explains the ChatGPT subscription limit",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ personalCodex: true });
-      const [{ execution, messageId }, alternateAccountId] = await Promise.all([
-        phone.sendPrompt("Finish my report"),
-        addRecoverySubscription(context, phone.actor, "codex-oauth-token"),
-      ]);
+      const { execution, messageId } =
+        await phone.sendPrompt("Finish my report");
       const providerMessage = "Native usage limit details from the sandbox";
       await phone.complete(execution, {
         error: providerMessage,
@@ -2739,17 +2736,6 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(reply?.body).toContain("?settings=model");
       expect(reply?.body).toContain('reply "continue"');
       expect(reply?.body).not.toContain(providerMessage);
-
-      const priorTyping = phone.sends.typing.length;
-      mockNow(now() + 2 * 1000);
-      await createAuthDeviceSupportApi(
-        context,
-      ).activatePersonalModelProviderAccount(phone.actor, alternateAccountId);
-      const resumed = await phone.nextRun();
-      expect(resumed.prompt).toBe("continue");
-      expect(phone.sends.typing.slice(priorTyping)).toContain(
-        phone.conversationId,
-      );
     },
   );
 
@@ -3386,18 +3372,12 @@ describe("AgentPhone run reactions and group addressing", () => {
   );
 
   it(
-    "agentphone.bdd-079 explains the Claude subscription limit and continues after a switch",
+    "agentphone.bdd-079 explains the Claude subscription limit",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ personalClaude: true });
-      const [{ execution, messageId }, alternateAccountId] = await Promise.all([
-        phone.sendPrompt("Finish my report"),
-        addRecoverySubscription(
-          context,
-          phone.actor,
-          "claude-code-oauth-token",
-        ),
-      ]);
+      const { execution, messageId } =
+        await phone.sendPrompt("Finish my report");
       const providerMessage = "Native usage limit details from the sandbox";
       await phone.complete(execution, {
         error: providerMessage,
@@ -3415,17 +3395,6 @@ describe("AgentPhone run reactions and group addressing", () => {
       expect(reply?.body).toContain("?settings=model");
       expect(reply?.body).toContain('reply "continue"');
       expect(reply?.body).not.toContain(providerMessage);
-
-      const priorTyping = phone.sends.typing.length;
-      mockNow(now() + 2 * 1000);
-      await createAuthDeviceSupportApi(
-        context,
-      ).activatePersonalModelProviderAccount(phone.actor, alternateAccountId);
-      const resumed = await phone.nextRun();
-      expect(resumed.prompt).toBe("continue");
-      expect(phone.sends.typing.slice(priorTyping)).toContain(
-        phone.conversationId,
-      );
     },
   );
 });
