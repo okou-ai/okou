@@ -9,7 +9,7 @@ import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/use
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,6 +42,8 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
 import { useSecretKmsProbe } from "./helpers/secret-kms-probe";
 
@@ -804,6 +806,24 @@ describe("new chat event member defaults", () => {
       const { actor, runnerGroup } = await setupFreeMemberWithSubscriptions({
         claude: true,
       });
+      const restoreRunEnvironment = captureConnectorExternalState(context);
+      let restoreTestEnvironment: (() => void) | undefined;
+      onTestFinished(() => {
+        restoreTestEnvironment?.();
+      });
+      const owner = publicRunOwner(context, actor, {
+        restoreEnvironment: () => {
+          restoreTestEnvironment ??= captureConnectorExternalState(context);
+          restoreRunEnvironment();
+        },
+      });
+      const sendOwned = (body: Parameters<typeof sendPromptAndClaim>[2]) => {
+        return owner.run(async () => {
+          const sent = await sendPromptAndClaim(actor, runnerGroup, body);
+          owner.rememberExecution(sent.runId, sent.execution.sandboxToken);
+          return sent;
+        });
+      };
 
       signIn(actor);
       await accept(
@@ -821,7 +841,7 @@ describe("new chat event member defaults", () => {
         model: "claude-fable-5-1",
       });
 
-      const reply = await sendPromptAndClaim(actor, runnerGroup, {
+      const reply = await sendOwned({
         threadId: earlier.id,
         prompt: "Reply in an earlier chat on its own model",
         model: "claude-fable-5-1",
@@ -839,10 +859,15 @@ describe("new chat event member defaults", () => {
         [200],
       );
 
-      const next = await sendPromptAndClaim(actor, runnerGroup, {
+      const next = await sendOwned({
         prompt: "Start the next chat",
       });
       const nextMetadata = await chat.readThreadMetadata(actor, next.threadId);
+      await completeNativeRun({
+        runId: next.runId,
+        sandboxToken: next.execution.sandboxToken,
+        cliAgentType: "claude-code",
+      });
 
       expect(replyMetadata).toMatchObject({
         selectedModel: "claude-fable-5-1",

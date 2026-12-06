@@ -1,19 +1,23 @@
-import { DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { cronPruneMemoryVersionsContract } from "@okouai/api-contracts/contracts/cron";
+import { escapeUTF8 } from "entities";
+import { DomUtils, parseDocument } from "htmlparser2";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockEnv } from "../../../lib/env";
+import { env, mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, joinAll } from "../../utils";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
 
 const context = testContext();
 const CRON_SECRET = "memory-retention-cron-secret";
+const R2_ENDPOINT = "https://memory-retention.r2.example.com";
 const HOUR_MS = 60 * 60 * 1000;
 const CHECKLIST = "Launch checklist.";
 const ROLLOUT = "Launch checklist and rollout owner.";
@@ -37,26 +41,48 @@ function storedObjects(memory: RunnerMemory, versionId: string) {
     .sort();
 }
 
-/** Remove deleted objects from the fixture's R2, optionally after a gate. */
-function deleteStoredObjects(memory: RunnerMemory, gate?: Promise<void>) {
-  const send = context.mocks.s3.send.getMockImplementation();
-  const started = createDeferredPromise<void>(context.signal);
-  context.mocks.s3.send.mockImplementation(async (command: unknown) => {
-    if (!(command instanceof DeleteObjectsCommand)) {
-      return await send?.(command);
-    }
-    if (!started.settled()) {
-      started.resolve();
-    }
-    await gate;
-    for (const entry of command.input.Delete?.Objects ?? []) {
-      if (entry.Key) {
-        memory.objects.delete(entry.Key);
+/** Serve the case's uploaded objects at the R2 HTTP boundary. */
+function mockR2Storage(
+  memory: RunnerMemory,
+  beforeDelete?: (keys: readonly string[]) => Promise<void>,
+) {
+  mockEnv("S3_ENDPOINT", R2_ENDPOINT);
+  mockEnv("S3_FORCE_PATH_STYLE", "true");
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  const bucketPath = `/${bucket}`;
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  server.use(
+    http.head(`${R2_ENDPOINT}${bucketPath}/*`, ({ request }) => {
+      const path = new URL(request.url).pathname;
+      const key = decodeURIComponent(path.slice(bucketPath.length + 1));
+      const bytes = memory.objects.get(key);
+      return bytes
+        ? new HttpResponse(null, {
+            headers: { "Content-Length": String(bytes.length) },
+          })
+        : new HttpResponse(null, { status: 404 });
+    }),
+    http.post(`${R2_ENDPOINT}${bucketPath}`, async ({ request }) => {
+      expect(new URL(request.url).searchParams.has("delete")).toBeTruthy();
+      const body = parseDocument(await request.text(), { xmlMode: true });
+      const keys = DomUtils.getElementsByTagName("Key", body.children).map(
+        (node) => {
+          return DomUtils.textContent(node);
+        },
+      );
+      expect(keys.length).toBeGreaterThan(0);
+      await beforeDelete?.(keys);
+      for (const key of keys) {
+        memory.objects.delete(key);
       }
-    }
-    return {};
-  });
-  return { started: started.promise };
+      const deleted = keys.map((key) => {
+        return `<Deleted><Key>${escapeUTF8(key)}</Key></Deleted>`;
+      });
+      return HttpResponse.xml(
+        `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${deleted.join("")}</DeleteResult>`,
+      );
+    }),
+  );
 }
 
 test(
@@ -80,11 +106,23 @@ test(
       );
     };
     const memory = createPublicRunnerMemory(context);
+    const deletionStarted = createDeferredPromise<readonly string[]>(
+      context.signal,
+    );
+    const deletionGate = createDeferredPromise<void>(context.signal);
+    mockR2Storage(memory, async (keys) => {
+      if (!deletionStarted.settled()) {
+        deletionStarted.resolve(keys);
+      }
+      await deletionGate.promise;
+    });
     await memory.run(async () => {
       await memory.initializeNative();
       memory.installObjects();
       const first = await memory.startExecution("Write the launch checklist");
       const checklist = await memory.publish(first, notes(CHECKLIST));
+      const checklistObjects = storedObjects(memory, checklist);
+      expect(checklistObjects).toHaveLength(2);
       const second = await memory.startExecution("Add the rollout owner");
       const rollout = await memory.publish(second, notes(ROLLOUT));
       const reviver = await memory.startExecution("Bring back the checklist");
@@ -104,23 +142,33 @@ test(
       });
 
       await flushWaitUntilForTest();
-      const deletionGate = createDeferredPromise<void>(context.signal);
-      const deletion = deleteStoredObjects(memory, deletionGate.promise);
       const sweeping = hoursLater(48, prune);
-      await deletion.started;
-      // The fenced version cannot be reused while its objects are deleted.
-      await memory.webhooks.requestAgentStorageCommit(
-        {
-          ...writeback,
-          parentVersionId: rollout,
-          versionId: checklist,
-          files,
-        },
-        reviver.headers,
-        [409],
-      );
-      deletionGate.resolve();
-      await sweeping;
+      const committing = (async () => {
+        const keys = await Promise.race([
+          deletionStarted.promise,
+          sweeping.then(() => {
+            throw new Error("Expected the sweep to reach the R2 deletion");
+          }),
+        ]);
+        expect(keys).toStrictEqual(expect.arrayContaining(checklistObjects));
+        // The fenced version cannot be reused while its objects are deleted.
+        await memory.webhooks.requestAgentStorageCommit(
+          {
+            ...writeback,
+            parentVersionId: rollout,
+            versionId: checklist,
+            files,
+          },
+          reviver.headers,
+          [409],
+        );
+      })().finally(() => {
+        if (!deletionGate.settled()) {
+          deletionGate.resolve();
+        }
+      });
+      await joinAll([committing, sweeping]);
+      expect(storedObjects(memory, checklist)).toStrictEqual([]);
     });
   },
 );
@@ -146,10 +194,10 @@ test(
       );
     };
     const memory = createPublicRunnerMemory(context);
+    mockR2Storage(memory);
     await memory.run(async () => {
       await memory.initializeNative();
       memory.installObjects();
-      deleteStoredObjects(memory);
       const first = await memory.startExecution("Write the launch checklist");
       const checklist = await memory.publish(first, notes(CHECKLIST));
       const second = await memory.startExecution("Add the rollout owner");
@@ -159,7 +207,7 @@ test(
       expect(storedObjects(memory, rollout)).toHaveLength(2);
       await flushWaitUntilForTest();
 
-      // A Run that captured the checklist before it left HEAD may still merge from it.
+      // The replaced HEAD stays available during the one-day retention window.
       await hoursLater(12, prune);
       expect(storedObjects(memory, checklist)).toStrictEqual(checklistObjects);
 
