@@ -679,10 +679,16 @@ impl ActiveInputController {
             .state
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if let Some(delivery) = state.deliveries_by_id.get_mut(uuid)
+        let transitioned = if let Some(delivery) = state.deliveries_by_id.get_mut(uuid)
             && delivery.state == DeliveryState::Writing
         {
             delivery.state = DeliveryState::AwaitingConfirmation;
+            true
+        } else {
+            false
+        };
+        if !transitioned {
+            return;
         }
         let still_writing = state.has_writing_delivery();
         drop(state);

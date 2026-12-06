@@ -1347,24 +1347,42 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
     Ok(())
 }
 
-#[tokio::test]
-async fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
+#[test]
+fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
 -> Result<(), Box<dyn std::error::Error>> {
+    use httpmock::prelude::*;
+    use serde_json::json;
+
     let root = tempfile::tempdir()?;
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let server = MockServer::start();
+    let steered = server.mock(|when, then| {
+        when.method(POST).path(format!(
+            "/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID}/steered"
+        ));
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .json_body(json!({ "outcome": "steered" }));
+    });
     let masker = SecretMasker::from_raw("");
 
+    // Keep the execution runtime offline so virtual-time jumps never race HTTP
+    // event delivery, while the steered-declaration worker uses its own real-time
+    // runtime against MockServer.
     let mode = "steer-timeout-pending";
-    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
+    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
     let dir = root.path().join(mode);
-    let active_input = ActiveInputRuntime::new(
-        &runtime.config.run_id,
-        &runtime.config.prompt,
-        runtime.http.clone(),
-    );
+    let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let steer_http =
+        HttpClient::with_api_config(server.base_url(), "fixture-token", RUN, Duration::ZERO)?;
+    let active_input = receipt_runtime.block_on(async {
+        ActiveInputRuntime::new(&runtime.config.run_id, &runtime.config.prompt, steer_http)
+    });
     let controller = active_input.controller();
     let payload = guest_contracts::active_input::encode_active_input(
         STEER_EVENT_ID,
@@ -1379,39 +1397,48 @@ async fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
         Duration::from_secs(10),
     )];
 
-    let execute = common::execute_with_virtual_time_checkpoints(
-        execute_cli_with_controls_for_config_started_at(
-            &masker,
-            common::spawn_dummy_heartbeat(),
-            runtime.http.clone(),
-            CliExecutionControls::new(active_input.into_writer(), CancellationToken::new(), None),
-            &runtime.config,
-            &runtime.paths,
-            Instant::now(),
-        ),
-        &checkpoints,
-    );
-    let feed_steer = async {
-        common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
-        assert_eq!(
-            controller.handle_control_payload(&payload),
-            ActiveInputControlOutcome::Accepted
+    let test_runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = test_runtime.block_on(async {
+        let execute = common::execute_with_virtual_time_checkpoints(
+            execute_cli_with_controls_for_config_started_at(
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                runtime.http.clone(),
+                CliExecutionControls::new(
+                    active_input.into_writer(),
+                    CancellationToken::new(),
+                    None,
+                ),
+                &runtime.config,
+                &runtime.paths,
+                Instant::now(),
+            ),
+            &checkpoints,
         );
-        common::wait_for_path(&dir.join("steer-received"), Duration::from_secs(5)).await?;
-        controller
-            .wait_for_sink_idle()
-            .await
-            .map_err(|err| std::io::Error::other(err.to_string()))?;
-        assert!(!controller.sink_in_flight());
-        fs::write(&steer_settled, "steer-settled\n")?;
-        Ok::<_, std::io::Error>(())
-    };
-    let (executed, fed) = tokio::time::timeout(Duration::from_secs(20), async {
-        tokio::join!(execute, feed_steer)
-    })
-    .await?;
-    fed?;
-    let result = executed??;
+        let feed_steer = async {
+            common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+            assert_eq!(
+                controller.handle_control_payload(&payload),
+                ActiveInputControlOutcome::Accepted
+            );
+            common::wait_for_path(&dir.join("steer-received"), Duration::from_secs(5)).await?;
+            controller
+                .wait_for_sink_idle()
+                .await
+                .map_err(|err| std::io::Error::other(err.to_string()))?;
+            assert!(!controller.sink_in_flight());
+            fs::write(&steer_settled, "steer-settled\n")?;
+            Ok::<_, std::io::Error>(())
+        };
+        let (executed, fed) = tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(execute, feed_steer)
+        })
+        .await?;
+        fed?;
+        Ok::<_, Box<dyn std::error::Error>>(executed??)
+    })?;
 
     assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
     assert_eq!(
@@ -1428,17 +1455,7 @@ async fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
     );
     assert!(!controller.sink_in_flight());
 
-    let steered_calls = server
-        .requests()?
-        .into_iter()
-        .filter(|r| {
-            r.path == format!("/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID}/steered")
-        })
-        .count();
-    assert_eq!(
-        steered_calls, 0,
-        "unconfirmed steer must never be declared steered after execution timeout fired"
-    );
+    steered.assert_calls(0);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
 }
