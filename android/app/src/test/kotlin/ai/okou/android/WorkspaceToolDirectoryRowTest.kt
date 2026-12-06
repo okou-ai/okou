@@ -1,16 +1,23 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -19,21 +26,25 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -207,5 +218,80 @@ class WorkspaceToolDirectoryRowTest {
         val last = compose.onNodeWithTag("filter_Presentations").getUnclippedBoundsInRoot()
         assertTrue(compose.onNodeWithTag("filter_All").getUnclippedBoundsInRoot().left < 0.dp)
         assertEquals(320.dp - 16.dp, last.right)
+    }
+
+    @Test
+    fun trailingPlaceholderContinuesSegmentedInnerCornersAndClearShowsKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(false) {
+                    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                        WorkspaceSearchInput(
+                            value = TextFieldValue("Launch"),
+                            onValueChange = {},
+                            label = "Search workspace",
+                            onClear = {},
+                            leadingAction = { WorkspaceSearchBackButton({}) },
+                            containerModifier =
+                                Modifier.padding(horizontal = 16.dp).testTag("search_bar"),
+                        )
+                        WorkspaceToolDirectoryRow(
+                            title = "Loaded item",
+                            selected = false,
+                            onClick = {},
+                            modifier = Modifier.testTag("segmented_loaded"),
+                            segmented = SegmentedRowPosition(0, 2),
+                            topOffset = 8.dp,
+                            leading = {},
+                        ) {
+                            Text("Details")
+                        }
+                        ArtifactRowPlaceholder(
+                            segmented = SegmentedRowPosition(1, 2),
+                            chatResources = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val loadedNode = compose.onNodeWithTag("segmented_loaded").assertIsDisplayed()
+        val skeletonNode = compose.onNodeWithTag("artifact_row_skeleton").assertIsDisplayed()
+        val loadedBounds = loadedNode.getUnclippedBoundsInRoot()
+        val skeletonBounds = skeletonNode.getUnclippedBoundsInRoot()
+        assertEquals(2.dp, skeletonBounds.top - loadedBounds.bottom)
+
+        val loadedPixels = loadedNode.captureToImage().toPixelMap()
+        val skeletonPixels = skeletonNode.captureToImage().toPixelMap()
+        assertEquals(colors.background.toArgb(), loadedPixels[2, 2].toArgb())
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            loadedPixels[3, loadedPixels.height - 3].toArgb(),
+        )
+        assertEquals(colors.surfaceContainerLow.toArgb(), skeletonPixels[3, 3].toArgb())
+        assertEquals(
+            colors.background.toArgb(),
+            skeletonPixels[2, skeletonPixels.height - 2].toArgb(),
+        )
+
+        val barNode = compose.onNodeWithTag("search_bar").assertIsDisplayed()
+        val unfocusedBar = barNode.captureToImage().toPixelMap()
+        val clear = compose.onNodeWithContentDescription("Clear search")
+        clear.performSemanticsAction(SemanticsActions.RequestFocus)
+        clear.assertIsFocused()
+        val focusedBar = barNode.captureToImage().toPixelMap()
+        val clearCenterX = focusedBar.width - 28
+        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 6].toArgb())
+        assertNotEquals(
+            colors.surfaceContainerHigh.toArgb(),
+            focusedBar[clearCenterX, 6].toArgb(),
+        )
     }
 }

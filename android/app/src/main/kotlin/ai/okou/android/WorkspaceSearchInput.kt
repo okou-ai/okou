@@ -227,7 +227,11 @@ private fun SearchInputPlaceholderBox(
 
 @Composable
 private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabled: Boolean) {
-    IconButton(onClick = onClear, enabled = enabled) {
+    IconButton(
+        onClick = onClear,
+        enabled = enabled,
+        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
+    ) {
         Icon(
             painterResource(R.drawable.ic_close),
             clearLabel,

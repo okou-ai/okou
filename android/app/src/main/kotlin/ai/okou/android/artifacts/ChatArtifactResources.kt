@@ -480,6 +480,11 @@ internal fun ChatArtifactResources(
                         )
                     }
                 }
+                val loadingMoreArtifacts =
+                    reading == ArtifactCatalogRead.More &&
+                        failure != ArtifactCatalogFailure.More &&
+                        artifacts.isNotEmpty()
+                val artifactSegmentCount = artifacts.size + if (loadingMoreArtifacts) 1 else 0
                 itemsIndexed(artifacts, key = { _, it -> it.id }) { index, item ->
                     val focusModifier =
                         when {
@@ -506,7 +511,7 @@ internal fun ChatArtifactResources(
                             dates.timestamp(checkNotNull(item.createdAt), showDay = true),
                         ),
                         item.kind.icon(),
-                        SegmentedRowPosition(index, artifacts.size),
+                        SegmentedRowPosition(index, artifactSegmentCount),
                         focusModifier,
                     ) {
                         recordOpeningRow(item.id)
@@ -526,10 +531,17 @@ internal fun ChatArtifactResources(
                 if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
                     item(key = "resource-page-feedback") {
                         ArtifactRowPlaceholder(
+                            segmented =
+                                if (loadingMoreArtifacts) {
+                                    SegmentedRowPosition(artifacts.size, artifactSegmentCount)
+                                } else {
+                                    SegmentedRowPosition(0, 1)
+                                },
                             chatResources = true,
                             pageFailed = failure == ArtifactCatalogFailure.More,
-                            segmented = SegmentedRowPosition(0, 1),
-                            topOffset = ListItemDefaults.SegmentedGap,
+                            topOffset =
+                                if (loadingMoreArtifacts || artifacts.isEmpty()) 0.dp
+                                else ListItemDefaults.SegmentedGap,
                         )
                     }
                 }
@@ -606,7 +618,8 @@ internal fun ChatArtifactResources(
                         ResourceHeading(R.string.chat_resources_related)
                     }
                     val relatedOffset = if (forwarded != null) 1 else 0
-                    val relatedCount = relatedOffset + relatedRows.size
+                    val relatedCount =
+                        relatedOffset + relatedRows.size + if (showRelatedSkeleton) 1 else 0
                     if (forwarded != null) {
                         val key = "related:${forwarded.threadId}"
                         item(key = key) {
@@ -649,11 +662,13 @@ internal fun ChatArtifactResources(
                     if (showRelatedSkeleton)
                         item(key = "related-loading") {
                             ArtifactRowPlaceholder(
+                                segmented =
+                                    SegmentedRowPosition(
+                                        relatedOffset + relatedRows.size,
+                                        relatedCount,
+                                    ),
                                 chatResources = true,
                                 hasSubtitle = false,
-                                segmented = SegmentedRowPosition(0, 1),
-                                topOffset =
-                                    if (forwarded != null) ListItemDefaults.SegmentedGap else 0.dp,
                             )
                         }
                     if (relatedError != null)

@@ -16,10 +16,10 @@ aligned with the 16dp card edge, with 8dp bottom padding before segmented cards,
 search uses one unheaded segmented result list starting 8dp below the filter
 strip, ordered descending with date or relative time. Initial loading
 placeholders use a 4-row segmented skeleton starting 8dp below the filter strip;
-a trailing paging placeholder starts `SegmentedGap` (2dp) below the last loaded
-card. Clearing search restores date groups for the selected filter. Show
-available thumbnails or type symbols in the same slot. Back restores query,
-filter, position and source focus.
+a trailing paging placeholder continues the last segmented group `SegmentedGap`
+(2dp) below the last loaded card. Clearing search restores date groups for the
+selected filter. Show available thumbnails or type symbols in the same slot.
+Back restores query, filter, position and source focus.
 
 `All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
 `Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`

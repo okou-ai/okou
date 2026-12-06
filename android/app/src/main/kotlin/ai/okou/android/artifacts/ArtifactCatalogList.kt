@@ -62,7 +62,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -281,6 +280,10 @@ internal fun ArtifactCatalogList(
                         )
                     }
                 }
+                val loadingMoreInLastGroup =
+                    failure != ArtifactCatalogFailure.More &&
+                        reading == ArtifactCatalogRead.More &&
+                        groups.isNotEmpty()
                 groups.entries.forEachIndexed { index, (day, rows) ->
                     if (day != ArtifactDay.Search) {
                         item(key = day.name) {
@@ -291,6 +294,8 @@ internal fun ArtifactCatalogList(
                             )
                         }
                     }
+                    val segmentCount =
+                        rows.size + if (loadingMoreInLastGroup && index == groups.size - 1) 1 else 0
                     itemsIndexed(rows, key = { _, it -> it.id }) { rowIndex, item ->
                         val focusModifier =
                             when {
@@ -318,7 +323,7 @@ internal fun ArtifactCatalogList(
                                 ),
                             selected = item.id == selectedId,
                             model = model,
-                            segmented = SegmentedRowPosition(rowIndex, rows.size),
+                            segmented = SegmentedRowPosition(rowIndex, segmentCount),
                             topOffset = if (day == ArtifactDay.Search) 8.dp else 0.dp,
                             modifier = focusModifier,
                         ) {
@@ -336,12 +341,21 @@ internal fun ArtifactCatalogList(
                         page?.items?.isEmpty() == true && page.nextCursor != null
                 ) {
                     item(key = "catalog-page-feedback") {
+                        val lastRowsSize = groups.values.lastOrNull()?.size ?: 0
                         ArtifactRowPlaceholder(
                             pageFailed = failure == ArtifactCatalogFailure.More,
-                            segmented = SegmentedRowPosition(0, 1),
+                            segmented =
+                                if (loadingMoreInLastGroup) {
+                                    SegmentedRowPosition(lastRowsSize, lastRowsSize + 1)
+                                } else {
+                                    SegmentedRowPosition(0, 1)
+                                },
                             topOffset =
-                                if (page?.items.isNullOrEmpty()) 8.dp
-                                else ListItemDefaults.SegmentedGap,
+                                when {
+                                    loadingMoreInLastGroup -> 0.dp
+                                    page?.items.isNullOrEmpty() -> 8.dp
+                                    else -> ListItemDefaults.SegmentedGap
+                                },
                         )
                     }
                 }
@@ -490,10 +504,10 @@ private fun ArtifactThumbnail(
 
 @Composable
 internal fun ArtifactRowPlaceholder(
+    segmented: SegmentedRowPosition,
     chatResources: Boolean = false,
     hasSubtitle: Boolean = true,
     pageFailed: Boolean = false,
-    segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
 ) {
     val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
@@ -507,11 +521,8 @@ internal fun ArtifactRowPlaceholder(
         ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
     val textHeight = titleSlot + if (hasSubtitle) subtitleSlot else 0.dp
     val extraVerticalPadding =
-        if (segmented == null) 0.dp
-        else {
-            (if (segmented.index == 0) topOffset else 0.dp) +
-                (if (segmented.index < segmented.count - 1) ListItemDefaults.SegmentedGap else 0.dp)
-        }
+        (if (segmented.index == 0) topOffset else 0.dp) +
+            (if (segmented.index < segmented.count - 1) ListItemDefaults.SegmentedGap else 0.dp)
     val bounds =
         Modifier.fillMaxWidth()
             .heightIn(
@@ -536,28 +547,18 @@ internal fun ArtifactRowPlaceholder(
     }
     val skeleton = Modifier.testTag("artifact_row_skeleton")
     if (chatResources) {
-        if (segmented != null) {
-            SegmentedListItem(
-                shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
-                colors = workspaceSegmentedListItemColors(),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .workspaceSegmentedRowPadding(segmented, topOffset)
-                        .then(skeleton),
-                leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
-                trailingContent = { Box(Modifier.size(24.dp)) },
-                supportingContent = subtitle.takeIf { hasSubtitle },
-                content = title,
-            )
-        } else {
-            ListItem(
-                modifier = skeleton.fillMaxWidth(),
-                leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
-                trailingContent = { Box(Modifier.size(24.dp)) },
-                supportingContent = subtitle.takeIf { hasSubtitle },
-                content = title,
-            )
-        }
+        SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
+            colors = workspaceSegmentedListItemColors(),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .workspaceSegmentedRowPadding(segmented, topOffset)
+                    .then(skeleton),
+            leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
+            trailingContent = { Box(Modifier.size(24.dp)) },
+            supportingContent = subtitle.takeIf { hasSubtitle },
+            content = title,
+        )
     } else {
         WorkspaceToolDirectoryRowSkeleton(
             skeleton,
