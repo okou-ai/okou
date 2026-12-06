@@ -887,12 +887,18 @@ async fn run_start_observed(
     if let Some(telemetry) = host_telemetry {
         telemetry.flush().await;
     }
-    if let Some((_, guard)) = debug_events {
-        guard.shutdown().await;
-    }
-    if let Some((_, guard)) = run_context_mounts {
-        guard.shutdown().await;
-    }
+    tokio::join!(
+        async {
+            if let Some((_, guard)) = debug_events {
+                guard.shutdown().await;
+            }
+        },
+        async {
+            if let Some((_, guard)) = run_context_mounts {
+                guard.shutdown().await;
+            }
+        },
+    );
     run_result
 }
 

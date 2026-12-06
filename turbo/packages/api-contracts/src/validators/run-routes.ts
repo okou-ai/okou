@@ -16,15 +16,6 @@ import {
   networkPoliciesSchema,
 } from "@okouai/connectors/firewall-contracts";
 
-/**
- * Run context snapshot — launch-time execution context for debugging.
- * Environment secret values are redacted. Firewall auth retains the prepared
- * execution templates, including secret references, but never resolves them.
- * Diagnostic values come from Axiom; the database only authorizes the read and
- * supplies query-time anchors. Vars are the original admitted launch variables,
- * before prepared-context overrides, with known secret values redacted.
- * Null vars means no capture; an empty object means captured empty variables.
- */
 const runContextStorageMountKindSchema = zEnum([
   "memory",
   "instructions",
@@ -82,6 +73,15 @@ const runContextFirewallSchema = union([
   runContextSanitizedFirewallSchema,
 ]);
 
+/**
+ * Run context snapshot — launch-time execution context for debugging.
+ * Environment secret values are redacted. Firewall auth retains the prepared
+ * execution templates, including secret references, but never resolves them.
+ * Diagnostic values come from Axiom; the database only authorizes the read and
+ * supplies query-time anchors. Vars are the original admitted launch variables,
+ * before prepared-context overrides, with known secret values redacted.
+ * Null vars means no capture; an empty object means captured empty variables.
+ */
 export const runContextResponseSchema = object({
   prompt: string(),
   appendSystemPrompt: string().nullable(),

@@ -35,7 +35,7 @@ const MAX_RECORD_BYTES: usize = 512 * 1024;
 const INGEST_BYTES: usize = 2 * 1024 * 1024;
 const INGEST_EVENTS: usize = 20;
 const INGEST_RECEIPT_BYTES: usize = 64 * 1024;
-const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
+const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -265,9 +265,15 @@ fn outcome_for_planned_action(
 ) -> MountOutcome {
     match action {
         PlannedMountAction::ReuseExisting => MountOutcome::Reused,
-        PlannedMountAction::PrepareEmpty { .. } => match settlement {
+        PlannedMountAction::PrepareEmpty { cached } => match settlement {
             StorageSettlement::Applied => MountOutcome::Empty,
-            StorageSettlement::SkippedReusedHome => MountOutcome::Skipped,
+            StorageSettlement::SkippedReusedHome => {
+                if cached {
+                    MountOutcome::Empty
+                } else {
+                    MountOutcome::Skipped
+                }
+            }
             StorageSettlement::Failed => MountOutcome::Failed,
         },
         PlannedMountAction::Download => match settlement {
@@ -657,6 +663,27 @@ mod tests {
         assert_eq!(skipped.storage_mounts[0].outcome, MountOutcome::Skipped);
         assert_eq!(skipped.storage_mounts[1].outcome, MountOutcome::Skipped);
         assert_eq!(skipped.storage_mounts[2].outcome, MountOutcome::Skipped);
+
+        let mut cached_empty_planned = planned.clone();
+        cached_empty_planned.entries[0].action = PlannedMountAction::PrepareEmpty { cached: true };
+        let skipped_cached_empty = StorageMountsObservation::from_planned(
+            "codex",
+            cached_empty_planned,
+            StorageSettlement::SkippedReusedHome,
+            InstructionStage::Reused,
+        );
+        assert_eq!(
+            skipped_cached_empty.storage_mounts[0].outcome,
+            MountOutcome::Empty
+        );
+        assert_eq!(
+            skipped_cached_empty.storage_mounts[1].outcome,
+            MountOutcome::Reused
+        );
+        assert_eq!(
+            skipped_cached_empty.storage_mounts[2].outcome,
+            MountOutcome::Skipped
+        );
 
         let failed = StorageMountsObservation::from_planned(
             "codex",

@@ -764,10 +764,13 @@ impl StoragePlan {
             .map(|entry| entry.mount_path.as_str())
             .chain(self.artifacts.iter().map(|entry| entry.mount_path.as_str()))
             .collect();
+        let mut seen_cleanup = HashSet::new();
         let cleanup_paths = self
             .cleanup_paths
             .iter()
-            .filter(|path| !current_mounts.contains(path.as_str()))
+            .filter(|path| {
+                !current_mounts.contains(path.as_str()) && seen_cleanup.insert(path.as_str())
+            })
             .cloned()
             .collect();
         PlannedMountInventory {

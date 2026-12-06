@@ -336,11 +336,11 @@ function SkillsMountGroup({
   });
 
   return (
-    <div className="mt-3 rounded-md border">
+    <div className="rounded-md border">
       <button
         type="button"
         aria-expanded={expanded}
-        aria-controls={panelId}
+        aria-controls={expanded ? panelId : undefined}
         onClick={() => {
           toggleExpanded(runId);
         }}
@@ -510,14 +510,14 @@ function StorageSection({ context }: { context: RunContextResponse }) {
           })}
         </p>
       ) : (
-        <>
+        <div className="flex flex-col gap-3">
           {primaryMounts.length > 0 && (
             <StorageTable items={primaryMounts} showKind />
           )}
           {skillMounts.length > 0 && (
             <SkillsMountGroup runId={context.runId} items={skillMounts} />
           )}
-        </>
+        </div>
       )}
     </section>
   );

@@ -1,8 +1,11 @@
 import type { PreparedExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import {
-  runContextStorageMountSchema,
-  type RunContextResponse,
-  type RunContextStorageMount,
+  normalizeRunContextCleanupPaths,
+  normalizeRunContextStorageMounts,
+} from "@okouai/api-contracts/contracts/run-context-archive";
+import type {
+  RunContextResponse,
+  RunContextStorageMount,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
   executionFirewallBuiltinEntrySchema,
@@ -476,35 +479,6 @@ function firewallsFromUnknown(value: unknown): RunContextResponse["firewalls"] {
   return firewalls;
 }
 
-function storageMountsFromUnknown(value: unknown): RunContextStorageMount[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.flatMap((item) => {
-    // Axiom can pad omitted optional properties inside object arrays as null.
-    const candidate =
-      isRecord(item) && item.archiveBytes === null
-        ? Object.fromEntries(
-            Object.entries(item).filter(([key]) => {
-              return key !== "archiveBytes";
-            }),
-          )
-        : item;
-    const parsed = runContextStorageMountSchema.safeParse(candidate);
-    return parsed.success ? [parsed.data] : [];
-  });
-}
-
-function cleanupPathsFromUnknown(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
-  const paths = value.filter((item): item is string => {
-    return typeof item === "string" && item.length > 0;
-  });
-  return paths.length > 0 ? paths : undefined;
-}
-
 function featureFlagsFromEntries(
   value: unknown,
 ): Record<string, boolean> | null {
@@ -641,10 +615,10 @@ export function normalizeRunContextSnapshots(
     return row.recordType === RUNNER_STORAGE_MOUNTS_RECORD_TYPE;
   });
   const storageMounts = mountsRow
-    ? storageMountsFromUnknown(mountsRow.storageMounts)
+    ? normalizeRunContextStorageMounts(mountsRow.storageMounts)
     : [];
   const cleanupPaths = mountsRow
-    ? cleanupPathsFromUnknown(mountsRow.cleanupPaths)
+    ? normalizeRunContextCleanupPaths(mountsRow.cleanupPaths)
     : undefined;
   return {
     runId: stringValue(apiRow.runId),

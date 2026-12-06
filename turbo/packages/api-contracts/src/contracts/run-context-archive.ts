@@ -1,4 +1,4 @@
-import { array, string, unknown as zUnknown } from "zod";
+import { unknown as zUnknown } from "zod";
 
 import {
   runContextResponseSchema,
@@ -6,11 +6,14 @@ import {
   type RunContextStorageMount,
 } from "../validators/run-routes";
 
-function parseArchiveStorageMounts(value: unknown): RunContextStorageMount[] {
+export function normalizeRunContextStorageMounts(
+  value: unknown,
+): RunContextStorageMount[] {
   if (!Array.isArray(value)) {
     return [];
   }
   return value.flatMap((entry) => {
+    // Axiom can pad omitted optional properties inside object arrays as null.
     const candidate =
       typeof entry === "object" &&
       entry !== null &&
@@ -28,9 +31,20 @@ function parseArchiveStorageMounts(value: unknown): RunContextStorageMount[] {
   });
 }
 
-function parseArchiveCleanupPaths(value: unknown): string[] | undefined {
-  const parsed = array(string()).safeParse(value);
-  return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
+export function normalizeRunContextCleanupPaths(
+  value: unknown,
+): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const paths = [
+    ...new Set(
+      value.filter((item): item is string => {
+        return typeof item === "string" && item.length > 0;
+      }),
+    ),
+  ];
+  return paths.length > 0 ? paths : undefined;
 }
 
 export const runContextArchiveSchema = runContextResponseSchema
@@ -45,10 +59,10 @@ export const runContextArchiveSchema = runContextResponseSchema
       cleanupPaths: rawCleanupPaths,
       ...canonical
     } = context;
-    const cleanupPaths = parseArchiveCleanupPaths(rawCleanupPaths);
+    const cleanupPaths = normalizeRunContextCleanupPaths(rawCleanupPaths);
     return {
       ...canonical,
-      storageMounts: parseArchiveStorageMounts(rawStorageMounts),
+      storageMounts: normalizeRunContextStorageMounts(rawStorageMounts),
       ...(cleanupPaths === undefined ? {} : { cleanupPaths }),
     };
   });

@@ -38,11 +38,20 @@ describe("Run context archive Storage observations", () => {
     featureFlags: null,
   };
 
-  it("retains unified runner mounts and cleanup paths", () => {
+  it("retains unified runner mounts and deduplicated cleanup paths", () => {
     const context = runContextArchiveSchema.parse({
       ...baseContext,
-      storageMounts: [memoryMount, skillMount],
-      cleanupPaths: ["/home/user/.gemini/skills/removed"],
+      storageMounts: [
+        memoryMount,
+        { ...skillMount, archiveBytes: null },
+        { malformed: true },
+      ],
+      cleanupPaths: [
+        "",
+        "/home/user/.gemini/skills/removed",
+        "/home/user/.gemini/skills/removed",
+        42,
+      ],
     });
     expect(context.storageMounts).toStrictEqual([memoryMount, skillMount]);
     expect(context.cleanupPaths).toStrictEqual([
@@ -50,9 +59,10 @@ describe("Run context archive Storage observations", () => {
     ]);
   });
 
-  it("degrades missing or legacy mount entries safely to an empty array", () => {
+  it("degrades missing or invalid mount lists safely to an empty array", () => {
     for (const storage of [
       {},
+      { storageMounts: null, cleanupPaths: [] },
       {
         storageMounts: [
           {
@@ -62,14 +72,6 @@ describe("Run context archive Storage observations", () => {
             writeback: true,
           },
         ],
-      },
-      {
-        volumes: [],
-        artifact: {
-          vasStorageName: "memory",
-          vasVersionId: "v1",
-          mountPath: "/memory",
-        },
       },
     ]) {
       const context = runContextArchiveSchema.parse({
