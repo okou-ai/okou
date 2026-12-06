@@ -868,7 +868,9 @@ function PlanPrice({
   const lowestPackage = paidPackages.find((item) => {
     return item.priceUsd === lowestPackageUsd;
   });
-  const lowestPackageCredits = lowestPackage?.totalCredits;
+  if (!lowestPackage) {
+    throw new Error("Usage pack catalog has no paid packages");
+  }
   const usdWholeFormat = useGet(usdWholeFormat$);
   const numberFormat = useGet(numberFormat$);
   return (
@@ -884,17 +886,15 @@ function PlanPrice({
           {i18n.t(($) => {
             return $.billing.plans.perMonth;
           })}
-          {lowestPackageCredits === undefined
-            ? null
-            : ` · ${i18n.t(
-                ($) => {
-                  return $.billing.plans.usagePacks.packCredits;
-                },
-                { credits: numberFormat.format(lowestPackageCredits) },
-              )}`}
+          {` · ${i18n.t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            { credits: numberFormat.format(lowestPackage.totalCredits) },
+          )}`}
         </span>
       </p>
-      {tier === "pro" && lowestPackage && (
+      {tier === "pro" && (
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
           {i18n.t(
             ($) => {
