@@ -194,11 +194,11 @@ pub(super) async fn prepare_mixed(
                         && fresh.is_empty()
                         && matches!(&ordinary, OrdinaryPreparation::Staged(_))
                         && let Some(early) = early.as_mut()
-                        && let Some(outcome) = early
+                        && let Some(retained) = early
                             .application
-                            .retain_small_fresh_artifact(&mut ready, stage.metrics)
+                            .retain_fresh_archives(&mut ready, stage.metrics)
                     {
-                        fresh.push(outcome);
+                        fresh.extend(retained);
                     } else {
                         let staged =
                             stage_fresh_archives(std::mem::take(&mut ready), stage).await?;

@@ -1424,6 +1424,16 @@ fn record_storage_plan_state(
     }
 }
 
+fn can_retain_inline_archives(startup_path: SandboxStartupPath, plan: &StoragePlan) -> bool {
+    matches!(
+        startup_path,
+        SandboxStartupPath::Blank | SandboxStartupPath::Cold
+    ) || (matches!(
+        startup_path,
+        SandboxStartupPath::Home | SandboxStartupPath::Sandbox
+    ) && plan.can_retain_home_archives())
+}
+
 async fn populate_storage_plan(
     plan: &mut StoragePlan,
     fresh_delivery: Option<&mut crate::storage_cache::FreshArchiveDelivery>,
@@ -1434,14 +1444,7 @@ async fn populate_storage_plan(
     startup_path: SandboxStartupPath,
 ) -> RunnerResult<(Option<DeferredBackgroundFill>, PendingGuestArchives)> {
     let cache_started = started.unwrap_or_else(Instant::now);
-    let result = if matches!(
-        startup_path,
-        SandboxStartupPath::Blank | SandboxStartupPath::Cold
-    ) || (matches!(
-        startup_path,
-        SandboxStartupPath::Home | SandboxStartupPath::Sandbox
-    ) && plan.can_retain_home_archives())
-    {
+    let result = if can_retain_inline_archives(startup_path, plan) {
         crate::storage_cache::populate_cache_retaining_warm_archives(
             plan,
             sandbox,
@@ -1531,6 +1534,8 @@ async fn apply_prepared_storage(
     )?;
     let handoff = if startup_path == SandboxStartupPath::Blank {
         handoff.with_blank_startup()
+    } else if can_retain_inline_archives(startup_path, &prepared.plan) {
+        handoff.with_fresh_archive_inlining()
     } else {
         handoff
     };

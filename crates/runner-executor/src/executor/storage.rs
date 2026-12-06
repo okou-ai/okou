@@ -223,10 +223,9 @@ async fn download_storages_with_files_inner(
     let has_cleanup = !manifest.cleanup_paths.is_empty();
     let allow_inline =
         !pending_archives.is_empty() && PendingGuestArchives::mounts_allow_inline(&manifest);
-    let allow_warm_inline = allow_inline
-        && cancel.is_none()
-        && !pending_archives.is_fresh()
-        && manifest.archive_readiness.is_none();
+    let allow_direct_inline = allow_inline && manifest.archive_readiness.is_none();
+    let allow_multi_batch_inline =
+        allow_direct_inline && cancel.is_none() && !pending_archives.is_fresh();
     let delivery = prepare_delivery(manifest, files);
     telemetry.record(
         "runner_storage_manifest_batch_prepare",
@@ -258,7 +257,7 @@ async fn download_storages_with_files_inner(
             manifest,
             files: prepared_files,
         } => {
-            if allow_warm_inline {
+            if allow_direct_inline {
                 let mixed_started = Instant::now();
                 if let Some(bytes) = pending_archives.inline_mixed_input(&prepared_files) {
                     let input = StorageInput::Files {
@@ -278,15 +277,12 @@ async fn download_storages_with_files_inner(
                         has_cleanup,
                     )
                     .await;
+                    drop(input);
                     if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
+                        let action = inline_archive_telemetry_action(pending_archives.is_fresh());
                         pending_archives.finish_without_staging(telemetry);
                         if result.is_ok() {
-                            telemetry.record(
-                                "storage_cache_warm_archives_inlined",
-                                Duration::ZERO,
-                                true,
-                                None,
-                            );
+                            telemetry.record(action, Duration::ZERO, true, None);
                         }
                         record_storage_batch_count(telemetry, 1);
                         return result.map(|_| ());
@@ -297,6 +293,10 @@ async fn download_storages_with_files_inner(
                         true,
                         None,
                     );
+                    if cancel.is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+                        pending_archives.finish_without_staging(telemetry);
+                        return Err(RunnerError::Cancelled);
+                    }
                     pending_archives.stage(sandbox, telemetry).await?;
                     return apply_ordinary_batches(
                         sandbox,
@@ -339,16 +339,26 @@ async fn download_storages_with_files_inner(
         InlineDeliveryPolicy {
             has_cleanup,
             allow_inline,
-            allow_warm_inline,
+            allow_direct_inline,
+            allow_multi_batch_inline,
         },
     )
     .await
 }
 
+fn inline_archive_telemetry_action(is_fresh: bool) -> &'static str {
+    if is_fresh {
+        "storage_cache_fresh_delivery_inlined"
+    } else {
+        "storage_cache_warm_archives_inlined"
+    }
+}
+
 struct InlineDeliveryPolicy {
     has_cleanup: bool,
     allow_inline: bool,
-    allow_warm_inline: bool,
+    allow_direct_inline: bool,
+    allow_multi_batch_inline: bool,
 }
 
 struct StorageApplyTarget<'a> {
@@ -387,7 +397,7 @@ async fn apply_partitioned_with_archives<'a>(
 
     if policy.allow_inline {
         // 1. Try single-RPC ordered pair when ordinary + decoded fits 15 MiB.
-        if policy.allow_warm_inline
+        if policy.allow_direct_inline
             && sources_ready
             && let [decoded_batch] = decoded.as_slice()
         {
@@ -408,6 +418,7 @@ async fn apply_partitioned_with_archives<'a>(
                     policy.has_cleanup,
                 )
                 .await;
+                drop(input);
                 if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
                     return stage_and_replay_partitioned(
                         StorageApplyTarget {
@@ -423,6 +434,7 @@ async fn apply_partitioned_with_archives<'a>(
                     )
                     .await;
                 }
+                let action = inline_archive_telemetry_action(pending_archives.is_fresh());
                 pending_archives.finish_without_staging(telemetry);
                 if result.is_ok() {
                     telemetry.record(
@@ -431,12 +443,7 @@ async fn apply_partitioned_with_archives<'a>(
                         true,
                         None,
                     );
-                    telemetry.record(
-                        "storage_cache_warm_archives_inlined",
-                        Duration::ZERO,
-                        true,
-                        None,
-                    );
+                    telemetry.record(action, Duration::ZERO, true, None);
                 }
                 record_storage_batch_count(telemetry, 1);
                 return result.map(|_| ());
@@ -458,6 +465,7 @@ async fn apply_partitioned_with_archives<'a>(
                 policy.has_cleanup,
             )
             .await;
+            drop(input);
             if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
                 return stage_and_replay_partitioned(
                     StorageApplyTarget {
@@ -473,11 +481,7 @@ async fn apply_partitioned_with_archives<'a>(
                 )
                 .await;
             }
-            let action = if pending_archives.is_fresh() {
-                "storage_cache_fresh_delivery_inlined"
-            } else {
-                "storage_cache_warm_archives_inlined"
-            };
+            let action = inline_archive_telemetry_action(pending_archives.is_fresh());
             pending_archives.finish_without_staging(telemetry);
             if result.is_ok() {
                 telemetry.record(action, Duration::ZERO, true, None);
@@ -499,7 +503,7 @@ async fn apply_partitioned_with_archives<'a>(
 
         // 3. Try multi-batch inline archive delivery (<= 15 MiB per batch) when
         // warm archives exceed one 15 MiB frame.
-        if policy.allow_warm_inline {
+        if policy.allow_multi_batch_inline {
             let planned = match plan_multi_batch_archives(&ordinary, &pending_archives) {
                 Ok(planned) => planned,
                 Err(error) => {
@@ -544,6 +548,13 @@ async fn stage_and_replay_partitioned<'a>(
         true,
         None,
     );
+    if target
+        .cancel
+        .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+    {
+        pending_archives.finish_without_staging(target.telemetry);
+        return Err(RunnerError::Cancelled);
+    }
     pending_archives
         .stage(target.sandbox, target.telemetry)
         .await?;

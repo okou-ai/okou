@@ -1320,3 +1320,205 @@ async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
     assert_eq!(mounts[0]["mountPath"], "/home/user/.gemini/memory");
     assert_eq!(mounts[0]["outcome"], "failed");
 }
+
+#[tokio::test]
+async fn fresh_archives_inline_across_home_sandbox_and_cold_starts_and_decline_cleanly() {
+    use guest_contracts::storage_files::inline_archives;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let mut medium = extracted_archive();
+    medium.resize(96 * 1024, 0x2A);
+
+    let cases = [
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Sandbox,
+            HomeReuseResult::SandboxReused,
+            true,
+            "fresh-sandbox",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Cold,
+            HomeReuseResult::NotConfigured,
+            false,
+            "fresh-cold",
+            "/home/user/artifact",
+            0,
+            true,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home-custom",
+            "/mnt/custom",
+            0,
+            false,
+        ),
+        (
+            SandboxStartupPath::Home,
+            HomeReuseResult::Reused,
+            true,
+            "fresh-home-decline",
+            "/home/user/artifact",
+            inline_archives::STAGING_REQUIRED_EXIT_CODE,
+            true,
+        ),
+    ];
+
+    for (
+        startup_path,
+        home_reuse_result,
+        reused,
+        name,
+        mount,
+        first_exit,
+        expected_inline_attempt,
+    ) in cases
+    {
+        let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response(
+            "200 OK", &medium,
+        ))])
+        .await;
+        let previous = reused.then(|| {
+            let old = StorageManifest {
+                storages: vec![],
+                artifacts: vec![
+                    api_artifact(
+                        "kept-skill",
+                        "/home/user/skills/kept",
+                        "kept-id",
+                        "v1",
+                        "https://r2.example/kept",
+                    ),
+                    api_artifact(name, mount, "fresh-id", "old", "https://r2.example/old"),
+                ],
+            };
+            StorageFingerprints::from_manifest(&old)
+        });
+        let mut fresh_artifact = api_artifact(name, mount, "fresh-id", "next", &server.url());
+        fresh_artifact.archive_size = Some(medium.len() as u64);
+        let mut artifacts = Vec::new();
+        if reused {
+            artifacts.push(api_artifact(
+                "kept-skill",
+                "/home/user/skills/kept",
+                "kept-id",
+                "v1",
+                "https://r2.example/kept",
+            ));
+        }
+        artifacts.push(fresh_artifact);
+
+        let mut ctx = minimal_context();
+        ctx.storage_manifest = Some(StorageManifest {
+            storages: vec![],
+            artifacts,
+        });
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        if first_exit != 0 {
+            overrides.push_storage_manifest_result(Ok(ExecResult::new(
+                first_exit,
+                Vec::new(),
+                Vec::new(),
+            )));
+        }
+        let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+        let mut telemetry = test_telemetry(&config, &ctx);
+        let mut controls = RunControls::new(tokio_util::sync::CancellationToken::new(), None);
+        controls.prepared_storage = crate::executor::sandbox_run::prepare_storage(
+            &ctx,
+            previous.as_ref(),
+            &config,
+            &controls.cancel,
+            &mut telemetry,
+        )
+        .await
+        .unwrap();
+        assert!(controls.prepared_storage.is_some());
+
+        run_in_sandbox(
+            sandbox.as_ref(),
+            &ctx,
+            &config,
+            RunStart {
+                sandbox_startup_path: startup_path,
+                restore_guest_state: false,
+                reuse_result: SandboxReuseResult::PoolMiss,
+                home_reuse_result,
+                prev_storage: previous.as_ref(),
+            },
+            &mut telemetry,
+            controls,
+        )
+        .await
+        .unwrap();
+        server.assert_finished().await;
+
+        let declined = first_exit == inline_archives::STAGING_REQUIRED_EXIT_CODE;
+        let calls = overrides.storage_manifest_calls();
+        assert_eq!(calls.len(), if declined { 2 } else { 1 });
+
+        let ops = telemetry.pending_ops_snapshot();
+        if expected_inline_attempt {
+            let (json, payload) = storage_files::split_input(&calls[0].manifest_json).unwrap();
+            let manifest: Manifest = serde_json::from_slice(json).unwrap();
+            let artifact = manifest
+                .artifacts
+                .iter()
+                .find(|entry| entry.mount_path == mount)
+                .expect("fresh artifact present");
+            let source = artifact
+                .archive_url
+                .as_deref()
+                .unwrap()
+                .strip_prefix("file://")
+                .unwrap();
+            let sources = inline_archives::decode(payload).unwrap();
+            assert_eq!(sources.get(source), Some(&medium.as_slice()));
+            if declined {
+                assert_eq!(overrides.write_files_calls().len(), 1);
+                assert_eq!(overrides.write_files_calls()[0].files[0].path, source);
+                assert_eq!(overrides.write_files_calls()[0].files[0].content, medium);
+                assert!(
+                    !calls[1]
+                        .manifest_json
+                        .starts_with(storage_files::INPUT_MAGIC)
+                );
+                assert_successful_action_once(&ops, "storage_cache_fresh_delivery_staged");
+                assert_no_action(&ops, "storage_cache_fresh_delivery_inlined");
+            } else {
+                assert!(overrides.write_files_calls().is_empty());
+                assert_successful_action_once(&ops, "storage_cache_fresh_delivery_inlined");
+                assert_no_action(&ops, "storage_cache_fresh_delivery_staged");
+            }
+        } else {
+            assert!(
+                !calls[0]
+                    .manifest_json
+                    .starts_with(storage_files::INPUT_MAGIC)
+            );
+            assert_eq!(overrides.write_files_calls().len(), 1);
+            assert_eq!(overrides.write_files_calls()[0].files[0].content, medium);
+            assert_successful_action_once(&ops, "storage_cache_fresh_delivery_staged");
+            assert_no_action(&ops, "storage_cache_fresh_delivery_inlined");
+        }
+        assert_eq!(overrides.start_agent_process_calls().len(), 1);
+    }
+
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+    config.fresh_archive_delivery.shutdown().await;
+}

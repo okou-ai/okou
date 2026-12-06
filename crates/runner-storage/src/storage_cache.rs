@@ -1062,7 +1062,7 @@ impl<Ownership> Default for GuestStageBatch<Ownership> {
 #[derive(Default)]
 pub struct PendingGuestArchives {
     batch: GuestStageBatch,
-    fresh_permit: Option<FreshArchivePermit>,
+    fresh_permits: Vec<FreshArchivePermit>,
     stage_metrics: StorageCacheStageMetrics,
 }
 
@@ -1112,7 +1112,7 @@ impl PendingGuestArchives {
         self.batch.is_empty()
     }
 
-    /// Number of retained warm archive sources.
+    /// Number of retained archive sources.
     pub fn source_count(&self) -> usize {
         self.batch.writes().len()
     }
@@ -1125,9 +1125,9 @@ impl PendingGuestArchives {
             .map(|write| write.bytes.as_ref())
     }
 
-    /// Whether this batch owns admission for a published fresh body.
+    /// Whether this batch owns admission for one or more published fresh bodies.
     pub fn is_fresh(&self) -> bool {
-        self.fresh_permit.is_some()
+        !self.fresh_permits.is_empty()
     }
 
     /// Try attaching the held sources within the existing binary input limit.
@@ -1223,7 +1223,7 @@ impl PendingGuestArchives {
     pub fn finish_without_staging(self, telemetry: &mut JobTelemetry) {
         let metrics = self.stage_metrics;
         drop(self.batch);
-        drop(self.fresh_permit);
+        drop(self.fresh_permits);
         metrics.record_total(telemetry);
     }
 
@@ -1244,13 +1244,15 @@ impl PendingGuestArchives {
         )
         .await;
         self.stage_metrics.record_total(telemetry);
-        if result.is_ok() && self.is_fresh() {
-            telemetry.record(
-                STORAGE_CACHE_FRESH_DELIVERY_STAGED,
-                Duration::ZERO,
-                true,
-                None,
-            );
+        if result.is_ok() {
+            for _ in 0..self.fresh_permits.len() {
+                telemetry.record(
+                    STORAGE_CACHE_FRESH_DELIVERY_STAGED,
+                    Duration::ZERO,
+                    true,
+                    None,
+                );
+            }
         }
         result
     }
@@ -2007,8 +2009,16 @@ async fn populate_cache_inner(
                 outcomes.extend(prepared.ordinary);
                 return Ok(outcomes);
             }
-            let resolved = delivery.resolve(home, stage.telemetry).await?;
-            stage_fresh_archives(resolved, &mut stage).await?
+            let mut resolved = delivery.resolve(home, stage.telemetry).await?;
+            if target_groups.is_empty()
+                && let Some(application) = application.as_deref_mut()
+                && let Some(retained) =
+                    application.retain_fresh_archives(&mut resolved, stage.metrics)
+            {
+                retained
+            } else {
+                stage_fresh_archives(resolved, &mut stage).await?
+            }
         } else {
             Vec::new()
         };
