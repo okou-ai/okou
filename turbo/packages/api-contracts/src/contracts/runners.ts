@@ -422,13 +422,16 @@ export const artifactMissingRootPolicySchema = zEnum([
 ]);
 
 /**
- * Canonical resolved Storage mount emitted to runners.
+ * Canonical resolved Storage mount prepared by the API before direct dispatch.
+ * Ownership is API-only metadata and is intentionally omitted from the Runner
+ * wire representation; Runner owns sandbox mount placement.
  */
-export const storageMountEntrySchema = object({
+export const storedStorageMountEntrySchema = object({
+  orgId: string(),
+  userId: string(),
   name: string(),
   storageId: string(),
   versionId: string(),
-  mountPath: string(),
   archiveUrl: string().optional(),
   archiveSize: archiveSizeSchema.optional(),
   empty: boolean().optional(),
@@ -460,30 +463,20 @@ export const storageMountEntrySchema = object({
   }
 });
 
-/**
- * Canonical resolved Storage mount prepared by the API before direct dispatch.
- * Ownership is API-only metadata and is intentionally
- * omitted from the Runner wire representation.
- */
-export const storedStorageMountEntrySchema = storageMountEntrySchema.extend({
-  orgId: string(),
-  userId: string(),
-});
-
-function uniqueStorageMountPaths<T extends { readonly mountPath: string }>(
+function uniqueStorageMountNames<T extends { readonly name: string }>(
   mounts: readonly T[],
   ctx: RefinementCtx,
 ): void {
-  const mountPaths = new Set<string>();
+  const names = new Set<string>();
   for (const [index, mount] of mounts.entries()) {
-    if (mountPaths.has(mount.mountPath)) {
+    if (names.has(mount.name)) {
       ctx.addIssue({
         code: ZodIssueCode.custom,
-        path: [index, "mountPath"],
-        message: `Duplicate Storage mount path "${mount.mountPath}"`,
+        path: [index, "name"],
+        message: `Duplicate Storage mount name "${mount.name}"`,
       });
     }
-    mountPaths.add(mount.mountPath);
+    names.add(mount.name);
   }
 }
 
@@ -836,7 +829,7 @@ export const integrationHeartbeatConfigSchema = object({
  */
 const preparedExecutionContextObjectSchema = object({
   storageMounts: array(storedStorageMountEntrySchema).superRefine(
-    uniqueStorageMountPaths,
+    uniqueStorageMountNames,
   ),
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
@@ -1295,7 +1288,6 @@ export type RunnerBuiltinFirewallCatalogResponse = zInfer<
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema
 >;
-export type StorageMountEntry = zInfer<typeof storageMountEntrySchema>;
 export type StoredStorageMountEntry = zInfer<
   typeof storedStorageMountEntrySchema
 >;

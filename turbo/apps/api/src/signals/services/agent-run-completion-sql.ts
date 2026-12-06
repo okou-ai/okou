@@ -92,16 +92,18 @@ function normalizedResult(value: SQL) {
       FROM ${arrayElements(sql`${value}->'storageOutputs'`)} WITH ORDINALITY AS entry(item,ord))) ELSE '{}'::jsonb END)`;
 }
 
+function storageOutputIdentity(value: SQL) {
+  return sql`(SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
+    || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
+  FROM ${arrayElements(value)} WITH ORDINALITY AS entry(item,ord))`;
+}
+
 function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
   // Runner owns local placement. Bind outputs to the unique captured writable
-  // identity. Surface: DB vs API. Read persisted mount->'mountPath' ahead of
-  // requested mountPath while pre-#54573 active runs (up to 2h guest runtime +
-  // bounded finalization) still hold agent_runs.storage_mounts[].mountPath so
-  // #54410 exact-retry matching stays unchanged; remove mount->'mountPath'
-  // after #54573 deploys and pre-#54573 active runs finish draining.
-  const resolvedMountPath = sql`COALESCE(NULLIF(mount->'mountPath','null'::jsonb),NULLIF(requested->'mountPath','null'::jsonb))`;
+  // identity and retain Guest-reported mountPath when present.
+  const resolvedMountPath = sql`NULLIF(requested->'mountPath','null'::jsonb)`;
   return sql`SELECT r.*,
     EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
       WHERE (SELECT ${count()} FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
@@ -148,7 +150,7 @@ function outputDecision(input: CompletionPublicationInput) {
   const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
     AND r.existing_valid AND r.result ? 'storageOutputs'
     AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}
-    AND r.existing_result->'storageOutputs' = r.output_storage`;
+    AND ${storageOutputIdentity(sql`r.existing_result->'storageOutputs'`)} = ${storageOutputIdentity(sql`r.output_storage`)}`;
   return sql`SELECT r.*, ${exactRetry} AS exact_retry,
     (CASE WHEN ${exactRetry} THEN r.existing_result ELSE jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}

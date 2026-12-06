@@ -1347,33 +1347,45 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(runAfterComplete.status).toBe("completed");
       expect(runAfterComplete.framework).toBe("claude-code");
 
-      const replayed = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: completionBody,
-        }),
-        [200],
-      );
-      expect(replayed.body).toStrictEqual({
-        success: true,
-        status: "completed",
-      });
-      const changedReplay = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers,
-          body: {
-            ...completionBody,
-            completion: {
-              ...completionBody.completion,
-              storageOutputs: reportedStorageOutputs.map((output) => {
-                return { ...output, version: memory.versionId };
-              }),
+      for (const storageOutputs of [
+        reportedStorageOutputs,
+        expectedStorageOutputs,
+      ]) {
+        const replayed = await accept(
+          webhooksAgentCompleteApi.complete({
+            headers,
+            body: {
+              ...completionBody,
+              completion: { ...completionBody.completion, storageOutputs },
             },
-          },
+          }),
+          [200],
+        );
+        expect(replayed.body).toStrictEqual({
+          success: true,
+          status: "completed",
+        });
+      }
+      for (const storageOutputs of [
+        reportedStorageOutputs.map((output) => {
+          return { ...output, version: memory.versionId };
         }),
-        [400],
-      );
-      expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+        reportedStorageOutputs.map((output) => {
+          return { ...output, missingRootPolicy: "fail" as const };
+        }),
+      ]) {
+        const changedReplay = await accept(
+          webhooksAgentCompleteApi.complete({
+            headers,
+            body: {
+              ...completionBody,
+              completion: { ...completionBody.completion, storageOutputs },
+            },
+          }),
+          [400],
+        );
+        expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+      }
       await expect(setup.readRun(launched.runId)).resolves.toStrictEqual(
         runAfterComplete,
       );

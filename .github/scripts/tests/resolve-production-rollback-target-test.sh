@@ -39,6 +39,7 @@ agent_connector_schema_floor=$(<"${repo_root}/.github/rollback-floors/agent-conn
 agent_api_profile_floor=$(<"${repo_root}/.github/rollback-floors/agent-api-profile-independent-api")
 connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
+optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -329,6 +330,12 @@ case "${1:-}" in
         [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
       else
         [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
+      fi
+    elif [ "${3:-}" = "$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR" ]; then
+      if [ "${4:-}" = "origin/main" ]; then
+        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_ON_MAIN:-1}" = "1" ]
+      else
+        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID:-1}" = "1" ]
       fi
     elif [ "${3:-}" = "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR" ]; then
       if [ "${4:-}" = "origin/main" ]; then
@@ -672,6 +679,11 @@ case "${1:-}" in
       printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
       exit 0
     fi
+    if [ "${2:-}" = "origin/main:.github/rollback-floors/optional-storage-mount-path-completion-reader" ]; then
+      [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE:-1}" = "1" ] || exit 128
+      printf '%s\n' "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT-$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR}"
+      exit 0
+    fi
     if [ "${2:-}" = "origin/main:.github/rollback-floors/member-memory-dual-writer" ]; then
       [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
       printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -845,6 +857,7 @@ run_resolver() {
     MOCK_AGENT_API_PROFILE_FLOOR="$agent_api_profile_floor" \
     MOCK_CONNECTOR_SKILL_VIEW_FLOOR="$connector_skill_view_floor" \
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
+    MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -2829,6 +2842,20 @@ for member_connector_policy_case in \
   [ ! -s "${tmp_dir}/member-connector-policy.output" ] || fail "invalid member Connector account policy floor must not publish outputs"
   if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
     fail "Member Connector account policy floor must reject before provider or host access"
+  fi
+done
+
+for optional_storage_mount_path_case in \
+  "MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE=0|Cannot read the optional storage mountPath completion reader rollback floor from main" \
+  "MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT=invalid|Missing or invalid optional storage mountPath completion reader rollback floor" \
+  "MOCK_OPTIONAL_STORAGE_MOUNT_PATH_ON_MAIN=0|Optional storage mountPath completion reader rollback floor is not on main" \
+  "MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID=0|Rollback API target predates optional storage mountPath completion reads"; do
+  : >"${tmp_dir}/boundaries.log"
+  assert_failure "${optional_storage_mount_path_case#*|}" \
+    run_resolver "${tmp_dir}/optional-storage-mount-path.output" "${optional_storage_mount_path_case%%|*}"
+  [ ! -s "${tmp_dir}/optional-storage-mount-path.output" ] || fail "invalid optional storage mountPath floor must not publish outputs"
+  if grep -Eq '^(curl|ssh) ' "${tmp_dir}/boundaries.log"; then
+    fail "Optional storage mountPath floor must reject before provider or host access"
   fi
 done
 

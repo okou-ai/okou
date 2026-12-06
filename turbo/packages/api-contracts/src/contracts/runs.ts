@@ -102,8 +102,8 @@ export const runStorageOutputSchema = object({
   missingRootPolicy: zEnum(["fail", "preserveParentVersion"]).optional(),
 });
 
-// Persisted Run results accept optional mountPath ahead of #54573 retiring
-// API-side agent_runs.storage_mounts[].mountPath writes.
+// Persisted Run results retain Guest-reported mountPath when present and omit
+// it when absent (API no longer persists mountPath on agent_runs.storage_mounts).
 const persistedRunStorageOutputSchema = runStorageOutputSchema.extend({
   mountPath: string().optional(),
 });

@@ -29,14 +29,12 @@ export interface AcceptedMemoryMount {
 export function buildMemberMemoryMount(
   owner: MemberMemoryOwner,
   head: MemberMemoryHead,
-  mountPath: string,
 ): AcceptedMemoryMount {
   const mount = {
     ...owner,
     name: MEMORY_ARTIFACT_NAME,
     storageId: head.storageId,
     version: head.versionId,
-    mountPath,
     writeback: true as const,
     missingRootPolicy: "preserveParentVersion" as const,
   };
@@ -69,7 +67,7 @@ export function executionMemoryMount(
   };
 }
 
-/** Prepare the selected archive before the runner mount path is known. */
+/** Prepare the selected Memory archive for direct dispatch. */
 export const prepareExecutionMemoryArchive$ = command(
   async (
     { get },

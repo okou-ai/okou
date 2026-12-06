@@ -20,7 +20,7 @@ import {
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
-  storageMountEntrySchema,
+  storedStorageMountEntrySchema,
   preparedExecutionContextSchema,
   homeReuseResultSchema as runnersHomeReuseResultSchema,
   runnerPreferenceSchema,
@@ -946,60 +946,90 @@ describe("connector runtime synchronization contract", () => {
   });
 });
 
-describe("runner storage manifest contract", () => {
-  it("accepts canonical read-only and writeback mounts", () => {
+describe("prepared storage mount contract", () => {
+  it("accepts canonical read-only and writeback mounts without mountPath", () => {
     expect(
-      storageMountEntrySchema.parse({
+      storedStorageMountEntrySchema.parse({
+        orgId: "org_1",
+        userId: "user_1",
         name: "workspace",
         storageId: "storage-id-1",
         versionId: "version-1",
-        mountPath: "/workspace",
         archiveUrl: "https://storage.example/workspace.tar.gz",
       }),
     ).toMatchObject({
+      orgId: "org_1",
+      userId: "user_1",
       name: "workspace",
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
     });
 
     expect(
-      storageMountEntrySchema.parse({
+      storedStorageMountEntrySchema.parse({
+        orgId: "org_1",
+        userId: "user_1",
         name: "memory",
         storageId: "storage-id-2",
         versionId: "version-2",
-        mountPath: "/memory",
         empty: true,
         writeback: true,
+        missingRootPolicy: "preserveParentVersion",
       }),
     ).toMatchObject({
       name: "memory",
       empty: true,
       writeback: true,
+      missingRootPolicy: "preserveParentVersion",
     });
   });
 
   it("rejects canonical mounts that cannot preserve current behavior", () => {
     const base = {
+      orgId: "org_1",
+      userId: "user_1",
       name: "workspace",
       storageId: "storage-id-1",
       versionId: "version-1",
-      mountPath: "/workspace",
     };
 
-    expect(storageMountEntrySchema.safeParse(base).success).toBe(false);
+    expect(storedStorageMountEntrySchema.safeParse(base).success).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      storedStorageMountEntrySchema.safeParse({
         ...base,
         archiveUrl: "https://storage.example/workspace.tar.gz",
         empty: true,
       }).success,
     ).toBe(false);
     expect(
-      storageMountEntrySchema.safeParse({
+      storedStorageMountEntrySchema.safeParse({
         ...base,
         archiveUrl: "https://storage.example/workspace.tar.gz",
         missingRootPolicy: "fail",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects duplicate Storage mount names on prepared execution context", () => {
+    const memoryMount = {
+      orgId: "org_1",
+      userId: "user_1",
+      name: "memory",
+      storageId: "storage-id-2",
+      versionId: "version-2",
+      empty: true,
+      writeback: true,
+    };
+    expect(
+      preparedExecutionContextSchema.safeParse({
+        ...preparedExecutionContextFixture(),
+        storageMounts: [memoryMount],
+      }).success,
+    ).toBe(true);
+    expect(
+      preparedExecutionContextSchema.safeParse({
+        ...preparedExecutionContextFixture(),
+        storageMounts: [memoryMount, memoryMount],
       }).success,
     ).toBe(false);
   });

@@ -303,7 +303,6 @@ export {
   type RunnersHeartbeatContract,
   type ExecutionContext,
   type SecretConnectorMetadata,
-  type StorageMountEntry,
   type RunnerRealtimeTokenContract,
   type PlatformRealtimeTokenContract,
   type LogsByIdContract,

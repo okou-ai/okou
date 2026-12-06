@@ -2153,8 +2153,7 @@ export function createThreadClaimRunObjects(
         ),
         automation ? get(threadContext.automationTarget$) : null,
       ]);
-    const { mounts, memoryMountPath } = prepareRunPackageMounts({
-      framework: route.framework,
+    const mounts = prepareRunPackageMounts({
       sources: startupSources,
     });
     const selected = selectExecutionPackages(
@@ -2165,11 +2164,8 @@ export function createThreadClaimRunObjects(
       return conflict(selected.error);
     }
     return {
-      memoryMountPath,
-      packages: {
-        mounts,
-        bundles: selectExecutionContentBundles(selected, mounts),
-      },
+      mounts,
+      bundles: selectExecutionContentBundles(selected, mounts),
     };
   });
   const executionBundles$ = computed(async (get) => {
@@ -2199,7 +2195,7 @@ export function createThreadClaimRunObjects(
       }
     }
     const packagePlan = await get(runnerPackages$);
-    return isRouteError(packagePlan) ? null : packagePlan.packages.bundles;
+    return isRouteError(packagePlan) ? null : packagePlan.bundles;
   });
   const executionBundleCache$ = createExecutionBundleCache(executionBundles$);
   /** The run token makes runner input a command; its result is passed on. */
@@ -2218,16 +2214,13 @@ export function createThreadClaimRunObjects(
         return packagePlan;
       }
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
-      return {
-        launch: prepareRunnerLaunch({
-          args,
-          okouToken,
-          disabledPaidTools,
-          limitsPresentationSlides:
-            presentationPlan?.planKey === "limited-free-1",
-        }),
-        memoryMountPath: packagePlan.memoryMountPath,
-      };
+      return prepareRunnerLaunch({
+        args,
+        okouToken,
+        disabledPaidTools,
+        limitsPresentationSlides:
+          presentationPlan?.planKey === "limited-free-1",
+      });
     },
   );
   const preparedCallbacks$ = computed(async (get) => {
@@ -2284,12 +2277,8 @@ export function createThreadClaimRunObjects(
         throw new Error("Member Memory has no HEAD after initialization");
       }
       return {
-        ...input.launch,
-        memoryMount: buildMemberMemoryMount(
-          memoryOwner,
-          head,
-          input.memoryMountPath,
-        ),
+        ...input,
+        memoryMount: buildMemberMemoryMount(memoryOwner, head),
       };
     },
   );
