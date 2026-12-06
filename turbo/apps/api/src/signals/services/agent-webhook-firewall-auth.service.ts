@@ -2721,19 +2721,16 @@ const GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS = 3;
 
 async function refreshPreparedAccessTokenWithRecovery(
   args: {
-    readonly sourceType: StorageSecretSource;
-    readonly accessSourceKey: string;
     readonly prepared: PreparedRefreshTokenContext;
     readonly inputs: Readonly<Record<string, string>>;
   },
   signal: AbortSignal,
 ) {
-  const isGoogleOAuthConnector =
-    args.sourceType === "connector" &&
-    isGoogleOAuthConnectorSlug(args.accessSourceKey);
-  const maxAttempts = isGoogleOAuthConnector
-    ? GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS
-    : 1;
+  const maxAttempts =
+    args.prepared.sourceType === "connector" &&
+    isGoogleOAuthConnectorSlug(args.prepared.connectorSlug)
+      ? GOOGLE_OAUTH_REFRESH_MAX_ATTEMPTS
+      : 1;
   let attemptCount = 1;
   let firstProviderStatus: number | null = null;
   let refreshResult = await settle(
@@ -2747,15 +2744,19 @@ async function refreshPreparedAccessTokenWithRecovery(
     attemptCount < maxAttempts &&
     !signal.aborted &&
     (isRetryableOAuthRefreshResponse(refreshResult.error) ||
-      (isGoogleOAuthConnector && isFetchNetworkError(refreshResult.error)))
+      isFetchNetworkError(refreshResult.error))
   ) {
     if (attemptCount === 1 && isOAuthProviderHttpError(refreshResult.error)) {
       firstProviderStatus = refreshResult.error.status;
     }
-    const retryDelay = await settle(delay(250 * attemptCount, { signal }));
+    const retryDelay = await settleIncludingAbort(
+      delay(250 * attemptCount, { signal }),
+    );
     if (!retryDelay.ok) {
-      if (isProviderTimeoutError(retryDelay.error)) {
-        refreshResult = retryDelay;
+      const abortError = signal.aborted ? signal.reason : retryDelay.error;
+      throwIfAbort(abortError);
+      if (isProviderTimeoutError(abortError)) {
+        refreshResult = { ok: false, error: abortError };
       }
       break;
     }
@@ -2796,12 +2797,7 @@ const refreshPreparedStoredAccessToken$ = command(
     });
     const { refreshResult, retryAttempted, attemptCount, firstProviderStatus } =
       await refreshPreparedAccessTokenWithRecovery(
-        {
-          sourceType: refreshArgs.sourceType,
-          accessSourceKey: refreshArgs.accessSourceKey,
-          prepared,
-          inputs,
-        },
+        { prepared, inputs },
         refreshSignal,
       );
     if (!refreshResult.ok) {

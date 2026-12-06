@@ -41,7 +41,7 @@ function googleFirewallAuthRequest(
 }
 
 function mockGoogleRefreshResponses(
-  respond: (attempt: number, refreshToken: string | null) => Response,
+  respond: (refreshToken: string | null) => Response,
 ) {
   let attempts = 0;
   server.use(
@@ -54,7 +54,7 @@ function mockGoogleRefreshResponses(
         );
       }
       attempts += 1;
-      return respond(attempts, form.get("refresh_token"));
+      return respond(form.get("refresh_token"));
     }),
   );
   return () => {
@@ -206,33 +206,28 @@ test(
 
     let adsAttempts = 0;
     let gmailAttempts = 0;
-    const getTotalAttempts = mockGoogleRefreshResponses(
-      (_attempt, refreshToken) => {
-        if (refreshToken === "ads-refresh") {
-          adsAttempts += 1;
-          return adsAttempts === 1
-            ? HttpResponse.json(
-                { error: "temporarily_unavailable" },
-                { status: 503 },
-              )
-            : googleTokenResponse("ads-recovered-access");
+    const getTotalAttempts = mockGoogleRefreshResponses((refreshToken) => {
+      if (refreshToken === "ads-refresh") {
+        adsAttempts += 1;
+        return adsAttempts === 1
+          ? HttpResponse.json(
+              { error: "temporarily_unavailable" },
+              { status: 503 },
+            )
+          : googleTokenResponse("ads-recovered-access");
+      }
+      if (refreshToken === "gmail-refresh") {
+        gmailAttempts += 1;
+        if (gmailAttempts === 1) {
+          return HttpResponse.error();
         }
-        if (refreshToken === "gmail-refresh") {
-          gmailAttempts += 1;
-          if (gmailAttempts === 1) {
-            return HttpResponse.error();
-          }
-          if (gmailAttempts === 2) {
-            return HttpResponse.json(
-              { error: "server_error" },
-              { status: 500 },
-            );
-          }
-          return googleTokenResponse("gmail-recovered-access");
+        if (gmailAttempts === 2) {
+          return HttpResponse.json({ error: "server_error" }, { status: 500 });
         }
-        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
-      },
-    );
+        return googleTokenResponse("gmail-recovered-access");
+      }
+      return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+    });
 
     const firewall = createFirewallApi(context);
     const adsResponse = await firewall.requestFirewallAuth(
@@ -284,7 +279,7 @@ test(
     settleRetryDelaysImmediately();
 
     let unavailable = true;
-    const getAttempts = mockGoogleRefreshResponses((_attempt, refreshToken) => {
+    const getAttempts = mockGoogleRefreshResponses((refreshToken) => {
       expect(refreshToken).toBe("ads-outage-refresh");
       return unavailable
         ? HttpResponse.json(
