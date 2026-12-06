@@ -552,7 +552,8 @@ relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
 `/browser/authorize/`, `/browsers/`, `/banking/access`, `/computer-use/`,
 `/agents/`, `/?settings=billing&billingView=`) outside fenced code blocks,
-indented code blocks, inline code spans, and Markdown tables. Match trusted
+indented code blocks, and inline code spans, and keep bare URLs inside Markdown
+tables out of artifact and action block-card promotion. Match trusted
 platform origins across the configured web and API origins (including `app`,
 `api`, `platform`, and `www` host variants), `app.okou.ai`, and preview
 `.vm6.ai`/`.vm7.ai` service hosts. Respect CJK and Unicode typographic

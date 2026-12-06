@@ -25,6 +25,8 @@ class ConversationLinksTest {
         for (value in
             listOf(
                 "https://app.okou.ai.example.org/chats/$CHAT_IN_PROJECT",
+                "http://app.okou.ai/chats/$CHAT_IN_PROJECT",
+                "https://app.okou.ai:8443/chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai/attachments/../chats/$CHAT_IN_PROJECT",
                 "https://app.okou.ai/chats/$CHAT_IN_PROJECT/settings",
             )) {

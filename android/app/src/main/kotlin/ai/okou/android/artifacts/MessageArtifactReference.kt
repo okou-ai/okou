@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.chat.TrustedPlatformUrls
 import java.net.URLEncoder
 import java.util.Locale
@@ -135,7 +136,7 @@ internal fun parseMessageArtifact(
 
     // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
     if (
-        path == "/api/web/file-url" &&
+        path == ApiHeaders.CHAT_UPLOADED_FILE_PATH &&
             (!explicitOrigin ||
                 TrustedPlatformUrls.originKey(url) in
                     TrustedPlatformUrls.platformOriginKeys(webOrigin, apiOrigin))
@@ -144,7 +145,8 @@ internal fun parseMessageArtifact(
         val filename = url.queryParameter("filename")?.takeIf { it.isNotBlank() }
         val displayName = filename ?: "File"
         val canonical = buildString {
-            append("/api/web/file-url?file_id=")
+            append(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
+            append("?file_id=")
             append(urlEncode(fileId))
             if (filename != null) {
                 append("&filename=")

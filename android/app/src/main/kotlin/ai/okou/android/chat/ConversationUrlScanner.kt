@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.api.generated.ApiHeaders
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
@@ -43,7 +44,7 @@ internal object TrustedPlatformUrls {
             "/?settings=billing&billingView=",
             "/artifacts/",
             "/f/",
-            "/api/web/file-url?",
+            "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?",
         )
 
     private val defaultWebOrigin: String
@@ -52,23 +53,33 @@ internal object TrustedPlatformUrls {
     private val defaultApiOrigin: String
         get() = BuildConfig.API_ORIGIN
 
+    private val defaultPlatformOriginKeys: Set<String> by lazy {
+        computePlatformOriginKeys(defaultWebOrigin, defaultApiOrigin)
+    }
+
     fun originKey(url: HttpUrl): String =
         "${url.scheme.lowercase(Locale.ROOT)}://${url.host.lowercase(Locale.ROOT)}:${url.port}"
 
     fun platformOriginKeys(
         webOrigin: String = defaultWebOrigin,
         apiOrigin: String = defaultApiOrigin,
-    ): Set<String> = buildSet {
-        for (base in listOf(webOrigin, apiOrigin)) {
-            val parsed = base.toHttpUrlOrNull() ?: continue
-            add(originKey(parsed))
-            val host = parsed.host.lowercase(Locale.ROOT)
-            for (target in serviceTargets) {
-                val rewritten = serviceHostPattern.replaceFirst(host, "$1$target.")
-                add("${parsed.scheme.lowercase(Locale.ROOT)}://$rewritten:${parsed.port}")
+    ): Set<String> =
+        if (webOrigin == defaultWebOrigin && apiOrigin == defaultApiOrigin)
+            defaultPlatformOriginKeys
+        else computePlatformOriginKeys(webOrigin, apiOrigin)
+
+    private fun computePlatformOriginKeys(webOrigin: String, apiOrigin: String): Set<String> =
+        buildSet {
+            for (base in listOf(webOrigin, apiOrigin)) {
+                val parsed = base.toHttpUrlOrNull() ?: continue
+                add(originKey(parsed))
+                val host = parsed.host.lowercase(Locale.ROOT)
+                for (target in serviceTargets) {
+                    val rewritten = serviceHostPattern.replaceFirst(host, "$1$target.")
+                    add("${parsed.scheme.lowercase(Locale.ROOT)}://$rewritten:${parsed.port}")
+                }
             }
         }
-    }
 
     fun isTrustedPlatformHostname(hostname: String): Boolean {
         val normalized = hostname.lowercase(Locale.ROOT)
@@ -92,7 +103,7 @@ internal object TrustedPlatformUrls {
             return false
         }
         return originKey(url) in platformOriginKeys(webOrigin, apiOrigin) ||
-            isTrustedPlatformHostname(url.host)
+            (url.isHttps && url.port == 443 && isTrustedPlatformHostname(url.host))
     }
 
     fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {
@@ -122,6 +133,8 @@ internal object TrustedPlatformUrls {
             return null
         }
         if (value.startsWith("/")) {
+            val pathOnly = value.substringBefore('#').substringBefore('?')
+            if (pathOnly.split('/').any { it == ".." }) return null
             val base = webOrigin.toHttpUrlOrNull() ?: return null
             val resolved = base.resolve(value) ?: return null
             return resolved.takeIf { it.username.isEmpty() && it.password.isEmpty() }
@@ -138,19 +151,21 @@ internal object TrustedPlatformUrls {
     }
 }
 
+private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
+
 private val bareUrlTokenRegex =
     Regex(
-        """(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|/api/web/file-url\?|/browser/(?:actions|authorize)/|/subscriptions/|/mail/drafts/|/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+|/banking/access(?:\?[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]*)?""",
+        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/browser/(?:actions|authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]+|/banking/access(?:\\?[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]*)?",
     )
 
 private val urlHintRegex =
     Regex(
-        """[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use|subscriptions|mail/drafts|browser/(?:actions|authorize)|banking/access|api/web/file-url\?)|/\?settings=billing&billingView=""",
+        "[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use|subscriptions|mail/drafts|browser/(?:actions|authorize)|banking/access)|$escapedChatUploadedFilePath\\?|/\\?settings=billing&billingView=",
     )
 
 private val artifactHintRegex =
     Regex(
-        """[\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|/api/web/file-url\?""",
+        "[\\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|$escapedChatUploadedFilePath\\?",
     )
 
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
@@ -261,7 +276,6 @@ internal fun trimCandidateUrl(value: String): String {
     return url
 }
 
-private val walletApprovePath = Regex("^/(?:activity/)?approve(?:/|$)")
 private val stripeHostedPath = Regex("^/(?:redirect/authenticate|3d_secure_2/hosted)(?:/|$)")
 private val walletConnectScopes =
     setOf(
@@ -294,7 +308,7 @@ internal fun isWalletActionUrl(value: String): Boolean {
                 url.queryParameter("scope")?.split(Regex("\\s+"))?.any {
                     it in walletConnectScopes
                 } == true
-        "app.link.com" -> walletApprovePath.containsMatchIn(path) || path.isNotEmpty()
+        "app.link.com" -> true
         "hooks.stripe.com" -> stripeHostedPath.containsMatchIn(path)
         else -> false
     }

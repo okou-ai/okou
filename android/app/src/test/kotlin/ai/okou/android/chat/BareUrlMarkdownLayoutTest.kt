@@ -374,4 +374,68 @@ class BareUrlMarkdownLayoutTest {
         compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
         compose.onAllNodes(hasText("**")).assertCountEquals(0)
     }
+
+    @Test
+    fun escapedProseAndHtmlEntitiesNextToBareUrlDecodeCleanly() {
+        val url = "https://a.okou.io/j0cekeay38.png"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "Q&amp;A \\*note\\*: $url &amp; done.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "escaped-prose",
+                    artifactTurnKey = "escaped-prose",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
+        compose.onNodeWithText("Q&A *note*:", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("& done.", substring = true).assertIsDisplayed()
+        compose.onAllNodes(hasText("&amp;", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
+    fun nestedEmphasisWrappersRespectOuterUrlTokenBoundary() {
+        val promoted = "https://a.okou.io/j0cekeay38.png"
+        val embedded = "https://a.okou.io/bbbbbbbbbb.png"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "***$promoted***\n\nfoo***$embedded***",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "nested-emphasis",
+                    artifactTurnKey = "nested-emphasis",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    requireUrlTerminator = true,
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).assertIsDisplayed()
+        compose.onAllNodes(hasText("bbbbbbbbbb.png") and hasClickAction()).assertCountEquals(0)
+    }
 }
