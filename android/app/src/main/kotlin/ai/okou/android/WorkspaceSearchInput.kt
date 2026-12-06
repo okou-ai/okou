@@ -72,7 +72,7 @@ internal fun WorkspaceSearchInput(
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { input ->
-                    SearchInputPlaceholderBox(hasText, label, style, input)
+                    SearchInputPlaceholderBox(hasText, label, style, Modifier.fillMaxSize(), input)
                 },
             )
             if (hasText) {
@@ -137,7 +137,9 @@ internal fun WorkspaceSearchInput(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { keyboard?.hide() },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorator = { input -> SearchInputPlaceholderBox(hasText, label, style, input) },
+                decorator = { input ->
+                    SearchInputPlaceholderBox(hasText, label, style, Modifier.fillMaxSize(), input)
+                },
             )
             if (hasText) {
                 SearchClearIconButton(onClear, clearLabel, enabled = true)
@@ -189,8 +191,8 @@ private fun SearchInputPlaceholderBox(
     hasText: Boolean,
     label: String,
     style: TextStyle,
+    modifier: Modifier = Modifier,
     input: @Composable () -> Unit,
-    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     Box(
         modifier.padding(vertical = 8.dp),
@@ -237,7 +239,7 @@ private fun SearchInputDecoration(
         Modifier.fillMaxWidth(),
         hasTrailingAction = hasText,
     ) {
-        SearchInputPlaceholderBox(hasText, label, style, input, Modifier.weight(1f))
+        SearchInputPlaceholderBox(hasText, label, style, Modifier.weight(1f), input)
         if (hasText) {
             SearchClearIconButton(onClear, clearLabel, enabled)
         }

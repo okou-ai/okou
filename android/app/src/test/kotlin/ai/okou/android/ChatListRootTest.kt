@@ -2259,6 +2259,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val filter = compose.onNodeWithContentDescription("Filter")
         assertEquals(8.dp, filter.getUnclippedBoundsInRoot().left - initialBounds.right)
         entry.performClick()
+        val barBounds = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
         val query = compose.onNodeWithTag("chat_search_query")
         query.assert(hasContentDescription("Search workspace"))
         val inputBounds = query.getUnclippedBoundsInRoot()
@@ -2271,10 +2272,11 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                     .top
                     .toDp()
             }
-        assertEquals(initialBounds.left, inputBounds.left)
-        assertEquals(initialBounds.top, inputBounds.top)
-        assertEquals(initialBounds.bottom, inputBounds.bottom)
-        assertEquals(8.dp, allResultsTouchTop - inputBounds.bottom)
+        assertEquals(16.dp, barBounds.left)
+        assertEquals(initialBounds.top, barBounds.top)
+        assertEquals(56.dp, barBounds.bottom - barBounds.top)
+        assertEquals(56.dp, inputBounds.bottom - inputBounds.top)
+        assertEquals(4.dp, allResultsTouchTop - barBounds.bottom)
         compose.onNodeWithText("Recent chats").assertExists()
         query.performTextInput("project")
         query.performTextInputSelection(TextRange(3))
