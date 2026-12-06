@@ -18,8 +18,6 @@ export const mailNotifications = pgTable(
     sourceRunId: uuid("source_run_id"),
     idempotencyKey: text("idempotency_key").notNull(),
     payloadHash: text("payload_hash").notNull(),
-    // Retired: retained physically for one release until the outgoing API drains.
-    outboxId: uuid("outbox_id"),
     status: text("status", {
       enum: ["queued", "sent", "skipped", "failed"],
     }).notNull(),
@@ -41,7 +39,6 @@ export const mailNotifications = pgTable(
         table.userId,
         table.idempotencyKey,
       ),
-      uniqueIndex("mail_notifications_outbox_unique").on(table.outboxId),
       index("mail_notifications_user_idx").on(table.userId),
     ];
   },
