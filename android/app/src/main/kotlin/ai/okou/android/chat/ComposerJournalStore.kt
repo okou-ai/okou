@@ -246,7 +246,11 @@ class ComposerJournalStore(
     }
 
     suspend fun close() {
-        synchronized(guard) { openingWrites.toList() }.joinAll()
+        while (true) {
+            val pending = synchronized(guard) { openingWrites.toList() }
+            if (pending.isEmpty()) break
+            pending.joinAll()
+        }
         synchronized(guard) {
             closed = true
             owner.complete()

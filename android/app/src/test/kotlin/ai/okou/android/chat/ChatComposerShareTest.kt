@@ -15,6 +15,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -308,4 +310,77 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val createdId = checkNotNull(composer.uiState.value.entry(ComposerTarget()).createdThreadId)
         assertEquals("", composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text)
     }
+
+    @Test
+    fun coldStartShareSurvivesDraftComposerRetirementBeforeStagingCompletes() =
+        check { service, store, _ ->
+            service.enableAttachments()
+            val enteredRead = CountDownLatch(1)
+            val releaseRead = CountDownLatch(1)
+            val payload = "retained-payload".toByteArray()
+            val uri = Uri.parse("content://com.external.gallery/retired.png")
+            shadowOf(store.contentResolver)
+                .registerInputStream(
+                    uri,
+                    object : InputStream() {
+                        private var index = 0
+
+                        override fun read(): Int {
+                            enteredRead.countDown()
+                            check(releaseRead.await(5, TimeUnit.SECONDS)) {
+                                "Timed out waiting to release attachment staging"
+                            }
+                            return if (index < payload.size) payload[index++].toInt() and 0xff
+                            else -1
+                        }
+                    },
+                )
+
+            val startupOwner = ViewModelStore()
+            val readyOwner = ViewModelStore()
+            try {
+                val draftComposer =
+                    ViewModelProvider(
+                        startupOwner,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(null, store, identity, { true }, {}, {})
+                            }
+                        },
+                    )[ChatComposerModel::class.java]
+
+                draftComposer.receiveShare("Retained across retirement", listOf(uri))
+                startupOwner.clear()
+                advanceUntilIdle()
+                assertTrue(enteredRead.await(5, TimeUnit.SECONDS))
+
+                val readyComposer =
+                    ViewModelProvider(
+                        readyOwner,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(service, store, identity, { true }, {}, {})
+                            }
+                        },
+                    )[ChatComposerModel::class.java]
+                readyComposer.open(ComposerTarget())
+                releaseRead.countDown()
+
+                val uploadedState =
+                    readyComposer.uiState.first {
+                        it.attachments(ComposerTarget()).singleOrNull()?.reference != null &&
+                            service.drafts[ServerDraftTarget()]?.editableContent()?.text ==
+                                "Retained across retirement"
+                    }
+                advanceUntilIdle()
+                val uploaded = uploadedState.attachments(ComposerTarget()).single()
+                assertNotNull(uploaded.reference)
+                assertNull(uploaded.failure)
+                assertEquals(payload.size.toLong(), uploaded.size)
+            } finally {
+                releaseRead.countDown()
+                readyOwner.clear()
+                startupOwner.clear()
+            }
+        }
 }

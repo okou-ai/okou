@@ -585,7 +585,7 @@ position throughout.
 - Share plain text, a link with a subject, a single photo/file, combined text
   and media, and multiple files from Android's share flow into both an empty
   and a non-empty workspace new-chat draft, on cold start and warm start.
-  Verify first-frame display with locally staged attachments that upload once
-  workspace verification completes, deferred application when an outside-Project
-  first send is in flight, inline failure for oversized or unreadable external
-  files, and safe no-op for empty or rejected shares.
+  Verify display during workspace preparation with locally staged attachments
+  that upload once workspace verification completes, deferred application when
+  an outside-Project first send is in flight, inline failure for oversized or
+  unreadable external files, and safe no-op for empty or rejected shares.
