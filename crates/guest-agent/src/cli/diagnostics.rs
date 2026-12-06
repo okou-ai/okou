@@ -7,11 +7,70 @@ use guest_contracts::cli_stderr_diagnostics::{
     CLI_STDERR_OMITTED_LONG_LINE, CLI_STDERR_RESULT_MAX_LINE_BYTES, CLI_STDERR_RESULT_MAX_LINES,
 };
 use std::collections::VecDeque;
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
 
 use super::{pi_preparation_timing, pi_startup::PiStartupSegments};
 
 const STDERR_READ_BUFFER_BYTES: usize = 8 * 1024;
+const STDERR_DRAIN_GRACE: Duration = Duration::from_secs(2);
+
+/// Owns the collector and raw diagnostic lines for a native stdio client.
+pub(super) struct NativeStderrTail {
+    worker: Option<JoinHandle<Vec<String>>>,
+    lines: Vec<String>,
+}
+
+impl NativeStderrTail {
+    pub(super) fn spawn(runtime: &Handle, stderr: impl AsyncRead + Unpin + Send + 'static) -> Self {
+        Self {
+            worker: Some(runtime.spawn(collect_stderr_result_tail(stderr))),
+            lines: Vec::new(),
+        }
+    }
+
+    pub(super) fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
+    /// Cancelling a pending drain keeps the worker available for a later drain.
+    pub(super) async fn drain(&mut self) {
+        let Some(worker) = self.worker.as_mut() else {
+            return;
+        };
+        if !worker.is_finished() {
+            tokio::task::yield_now().await;
+        }
+
+        match tokio::time::timeout(STDERR_DRAIN_GRACE, worker).await {
+            Ok(Ok(lines)) => {
+                self.lines = lines;
+                self.worker = None;
+            }
+            Ok(Err(_)) => self.worker = None,
+            Err(_) => {
+                if let Some(worker) = self.worker.take() {
+                    worker.abort();
+                    let _ = worker.await;
+                }
+            }
+        }
+    }
+
+    pub(super) fn abort(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.abort();
+        }
+    }
+}
+
+impl Drop for NativeStderrTail {
+    fn drop(&mut self) {
+        self.abort();
+    }
+}
 
 /// Structured stderr envelopes a framework's collector recognizes live.
 ///
@@ -79,7 +138,7 @@ fn finish_stderr_result_line(
 }
 
 /// Collect a bounded stderr tail without observing individual lines.
-pub(super) async fn collect_stderr_result_tail<R>(stderr: R) -> Vec<String>
+async fn collect_stderr_result_tail<R>(stderr: R) -> Vec<String>
 where
     R: AsyncRead + Unpin,
 {

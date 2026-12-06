@@ -14,12 +14,12 @@ use std::time::Duration;
 use guest_telemetry::log_warn;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
 
 use crate::cli::{
     LOG_TAG, child_env,
     child_exit_notifier::ChildExitNotifier,
-    diagnostics, exec_boundary,
+    diagnostics::NativeStderrTail,
+    exec_boundary,
     line_reader::UnboundedLineError,
     native_child::{NativeChild, NativeChildExitError},
     native_json_rpc::{
@@ -34,7 +34,6 @@ pub(super) use crate::cli::native_json_rpc::{JsonRpcError, ServerNotification as
 const METHOD_NOT_FOUND: i64 = -32601;
 const SHUTDOWN_EOF_GRACE: Duration = Duration::from_secs(2);
 const SHUTDOWN_SIGKILL_GRACE: Duration = Duration::from_secs(2);
-const STDERR_DRAIN_GRACE: Duration = Duration::from_secs(2);
 const EOF_EXIT_OBSERVATION_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
@@ -101,8 +100,7 @@ enum ClientState {
 pub(super) struct AntigravityAcpClient {
     stdio: NativeStdio,
     child: NativeChild,
-    stderr_handle: Option<JoinHandle<Vec<String>>>,
-    stderr_tail: Vec<String>,
+    stderr: NativeStderrTail,
     next_request_id: i64,
     in_flight_requests: HashMap<i64, String>,
     notifications: VecDeque<AcpNotification>,
@@ -154,8 +152,7 @@ impl AntigravityAcpClient {
 
         // Collect a bounded raw stderr tail for secret-masked, URL-redacted
         // operator logging on failed runs; never surface it to external callers.
-        let stderr_handle =
-            runtime.spawn(async move { diagnostics::collect_stderr_result_tail(stderr).await });
+        let stderr = NativeStderrTail::spawn(&runtime, stderr);
 
         let exit_notifier = match ChildExitNotifier::open(&child) {
             Ok(notifier) => Some(notifier),
@@ -171,8 +168,7 @@ impl AntigravityAcpClient {
         Ok(Self {
             stdio: NativeStdio::new(stdin, stdout),
             child: NativeChild::new(child, exit_notifier),
-            stderr_handle: Some(stderr_handle),
-            stderr_tail: Vec::new(),
+            stderr,
             next_request_id: 1,
             in_flight_requests: HashMap::new(),
             notifications: VecDeque::new(),
@@ -181,8 +177,8 @@ impl AntigravityAcpClient {
     }
 
     pub(super) async fn drain_stderr_tail(&mut self) -> &[String] {
-        self.drain_stderr().await;
-        &self.stderr_tail
+        self.stderr.drain().await;
+        self.stderr.lines()
     }
 
     pub(super) fn pop_notification(&mut self) -> Option<AcpNotification> {
@@ -421,33 +417,6 @@ impl AntigravityAcpClient {
         Ok(())
     }
 
-    async fn drain_stderr(&mut self) {
-        let Some(stderr_handle) = self.stderr_handle.as_ref() else {
-            return;
-        };
-        if !stderr_handle.is_finished() {
-            tokio::task::yield_now().await;
-        }
-        let Some(stderr_handle) = self.stderr_handle.as_mut() else {
-            return;
-        };
-        match tokio::time::timeout(STDERR_DRAIN_GRACE, stderr_handle).await {
-            Ok(Ok(lines)) => {
-                self.stderr_tail = lines;
-                self.stderr_handle = None;
-            }
-            Ok(Err(_join_error)) => {
-                self.stderr_handle = None;
-            }
-            Err(_elapsed) => {
-                if let Some(stderr_handle) = self.stderr_handle.take() {
-                    stderr_handle.abort();
-                    let _ = stderr_handle.await;
-                }
-            }
-        }
-    }
-
     async fn read_raw_message(
         &mut self,
         pending_label: &str,
@@ -585,9 +554,7 @@ impl Drop for AntigravityAcpClient {
         if self.state != ClientState::Closed {
             self.stdio.close_and_kill(&self.child);
         }
-        if let Some(handle) = self.stderr_handle.take() {
-            handle.abort();
-        }
+        self.stderr.abort();
     }
 }
 
