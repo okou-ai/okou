@@ -342,7 +342,9 @@ def isolated_caddy_unit(repo, caddy, ansible, definition, account_lock, used_por
     assert not root.exists() and not unit_path.exists()
 
 
-def scenario_unit_and_combined(repo, caddy, ansible, definition, account_lock, used_ports):
+def scenario_publication_and_reload(
+    repo, caddy, ansible, definition, account_lock, used_ports
+):
     cases = []
     with isolated_caddy_unit(
         repo, caddy, ansible, definition, account_lock, used_ports
@@ -367,31 +369,6 @@ def scenario_unit_and_combined(repo, caddy, ansible, definition, account_lock, u
         assert before[1] == "OKOU_CADDY_FIXTURE=after"
         cases.append("interrupted unit publication")
 
-        committed_state = ctx.applied.read_bytes()
-        confirmed_source = ctx.config.read_bytes()
-        try:
-            ctx.provision(marker="combined", status=409)
-        except subprocess.CalledProcessError:
-            assert ctx.process_state() == before and ctx.http_status() == 404
-            assert ctx.config.read_bytes() == confirmed_source
-            assert ctx.applied.read_bytes() == committed_state
-        else:
-            raise AssertionError(
-                "combined config and unit activation restarted Caddy"
-            )
-        cases.append(
-            "combined config and process changes require separate deployment"
-        )
-    return cases
-
-
-def scenario_config_reloads(repo, caddy, ansible, definition, account_lock, used_ports):
-    cases = []
-    with isolated_caddy_unit(
-        repo, caddy, ansible, definition, account_lock, used_ports
-    ) as ctx:
-        ctx.provision(marker="after")
-        before = ctx.process_state()
         # Simulate an interrupted run that preserved the last confirmed config
         # and published a new Caddyfile before reloading, then verify recovery.
         ctx.saved_config.write_bytes(ctx.config.read_bytes())
@@ -412,10 +389,26 @@ def scenario_config_reloads(repo, caddy, ansible, definition, account_lock, used
         ctx.provision(marker="after", status=418)
         assert ctx.process_state() == before and ctx.http_status() == 418
         cases.append("ordinary config publication reloads in place")
+
+        committed_state = ctx.applied.read_bytes()
+        confirmed_source = ctx.config.read_bytes()
+        try:
+            ctx.provision(marker="combined", status=409)
+        except subprocess.CalledProcessError:
+            assert ctx.process_state() == before and ctx.http_status() == 418
+            assert ctx.config.read_bytes() == confirmed_source
+            assert ctx.applied.read_bytes() == committed_state
+        else:
+            raise AssertionError(
+                "combined config and unit activation restarted Caddy"
+            )
+        cases.append(
+            "combined config and process changes require separate deployment"
+        )
     return cases
 
 
-def scenario_failed_reload(
+def scenario_failed_reload_and_restart(
     repo, caddy, ansible, definition, account_lock, used_ports
 ):
     cases = []
@@ -461,17 +454,7 @@ def scenario_failed_reload(
         ctx.provision(marker="after", status=410)
         assert ctx.process_state() == before and ctx.http_status() == 410
         cases.append("failed reload restores the source for a later start")
-    return cases
 
-
-def scenario_restart_and_idempotency(
-    repo, caddy, ansible, definition, account_lock, used_ports
-):
-    cases = []
-    with isolated_caddy_unit(
-        repo, caddy, ansible, definition, account_lock, used_ports
-    ) as ctx:
-        ctx.provision(marker="after", status=410)
         run(["systemctl", "restart", ctx.unit])
         restarted = ctx.process_state()
         ctx.provision(marker="after", status=410)
@@ -504,11 +487,12 @@ def main():
     account_lock = threading.Lock()
     used_ports = set()
 
+    # Split the 9 sequential activation playbooks into two balanced 5-playbook
+    # isolated units so Caddy halves its wall time without oversubscribing
+    # sibling tests on a 4-vCPU shard runner.
     scenarios = [
-        scenario_failed_reload,
-        scenario_restart_and_idempotency,
-        scenario_unit_and_combined,
-        scenario_config_reloads,
+        scenario_publication_and_reload,
+        scenario_failed_reload_and_restart,
     ]
     cases = []
     with ThreadPoolExecutor(max_workers=len(scenarios)) as pool:

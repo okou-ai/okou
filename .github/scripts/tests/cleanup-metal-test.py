@@ -1872,9 +1872,9 @@ def _resolve_internal_jobs() -> int:
     raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
     if raw.isdigit() and int(raw) > 0:
         requested = int(raw)
-        # Several cases wait on real timer/diagnostic boundaries at near-zero
-        # CPU, so allow up to 4 workers when parallel execution is enabled.
-        return 1 if requested == 1 else max(4, requested)
+        # Two cases block on 5-6s waits at 0% CPU; 3 workers overlap those waits
+        # with active cases without oversubscribing sibling shard tests.
+        return 1 if requested == 1 else max(3, requested)
     return max(1, min(4, os.cpu_count() or 1))
 
 

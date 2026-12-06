@@ -367,7 +367,7 @@ cat "$CARGO_METADATA_FIXTURE"
         'PULL_REQUEST_BASE_SHA': base,
     }
     env = base_env
-    scenario_workers = min(max(4, _resolve_internal_jobs()) if _resolve_internal_jobs() > 1 else 1, len(scenarios))
+    scenario_workers = min(_resolve_internal_jobs(), len(scenarios))
 
     def run_scenario(spec):
         label, paths, owner, image_needed, addon_needed, worker_needed, peer_needed = spec
