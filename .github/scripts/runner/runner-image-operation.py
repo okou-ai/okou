@@ -67,7 +67,15 @@ def private_dir(path, create=True):
 
 
 @contextlib.contextmanager
-def gate(namespace, while_waiting=None, observe_intent=None, *, wait=True, deadline=None):
+def gate(
+    namespace,
+    while_waiting=None,
+    observe_intent=None,
+    *,
+    wait=True,
+    deadline=None,
+    stop_waiting=None,
+):
     fd = os.open(namespace / "gate", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         if deadline is None:
@@ -77,9 +85,13 @@ def gate(namespace, while_waiting=None, observe_intent=None, *, wait=True, deadl
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if not wait or (observe_intent is not None and observe_intent.exists()):
-                    # Probes and observers of a submitted operation can
-                    # proceed without acquiring the gate.
+                if (
+                    not wait
+                    or (observe_intent is not None and observe_intent.exists())
+                    or (stop_waiting is not None and stop_waiting())
+                ):
+                    # Probes, observers of a submitted operation, and superseded
+                    # cancellations can proceed without acquiring the gate.
                     yield False
                     return
                 if time.monotonic() >= deadline:
@@ -499,20 +511,31 @@ def remote(request):
     if request["action"] == "claim":
         claim(request, namespace, owner, retire_matching, claim_deadline)
         return
-    if (
-        request["action"] == "cancel"
-        and entry_owner
-        and not owner_matches(entry_owner, owner)
-        and admission_floor(entry_owner) >= owner["generation"]
-    ):
+
+    def cancel_superseded():
+        try:
+            current = json.loads(owner_path.read_text())
+        except FileNotFoundError:
+            return False
+        return (
+            not owner_matches(current, owner)
+            and admission_floor(current) >= owner["generation"]
+        )
+
+    if request["action"] == "cancel" and cancel_superseded():
         emit({"cancelled": "not-current-owner"})
         return
     with gate(
         namespace,
         while_waiting=retire_matching if retiring else None,
         observe_intent=operation / "intent.json" if request["action"] in ("run", "guard") else None,
+        stop_waiting=cancel_superseded if request["action"] == "cancel" else None,
     ) as acquired:
         if not acquired:
+            if request["action"] == "cancel":
+                retire_matching()
+                emit({"cancelled": "not-current-owner"})
+                return
             observe(request, operation)
             return
         previous = json.loads(owner_path.read_text()) if owner_path.exists() else None

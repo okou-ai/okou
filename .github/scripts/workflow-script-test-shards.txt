@@ -11,11 +11,12 @@
 # YAML-snapshot tests and placed each shard's heaviest suites first for
 # longest-processing-time-first parallel execution.
 # Issue #54680 cleanup and LPT rebalance from runs 47655163675, 47654683339,
-# and 47654580057: removed 8 redundant static-YAML snapshot suites and
-# rebalanced the remaining 127 tests across 6 shards after optimizing top bottlenecks.
+# 47654580057, and 47661000602: removed 8 redundant static-YAML snapshot suites
+# and rebalanced the remaining 127 tests across 6 shards after optimizing top
+# bottlenecks.
 # The shard runner rejects missing, unknown, or duplicate test assignments.
 
-# Shard 1 (20 tests, est sum 94.6s)
+# Shard 1 (20 tests, measured sum 113.6s — extra headroom for Caddy)
 1 provision-runner-caddy-test.sh
 1 vm0-monitoring-runner-ingress-collect-test.sh
 1 reconcile-and-start-runner-groups-test.sh
@@ -37,11 +38,9 @@
 1 runner-guest-binaries-test.sh
 1 resolve-app-preview-url-test.sh
 
-# Shard 2 (22 tests, est sum 109.6s)
+# Shard 2 (20 tests, est sum 134.0s)
 2 cleanup-stale-runners-test.sh
-2 prepare-runner-image-test.sh
 2 runner-binary-publication-test.sh
-2 runner-binary-download-test.sh
 2 runner-native-test-artifact-test.sh
 2 changed-environment-test.sh
 2 kms-production-backup-test.sh
@@ -61,8 +60,9 @@
 2 verify-okou-production-domains-test.sh
 2 neon-connection-string-ssl-test.sh
 
-# Shard 3 (22 tests, est sum 109.6s)
+# Shard 3 (23 tests, est sum 140.7s)
 3 runner-image-operation-test.sh
+3 crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
 3 pass-release-pr-ci-gates-test.sh
 3 runner-firewall-contract-workflow-test.sh
 3 runner-binary-cache-test.sh
@@ -85,11 +85,10 @@
 3 resolve-app-preview-alias-test.sh
 3 resolve-app-worker-preview-url-test.sh
 
-# Shard 4 (21 tests, est sum 109.5s)
+# Shard 4 (20 tests, est sum 140.0s)
 4 resolve-production-rollback-target-test.sh
 4 rollback-app-production-test.sh
 4 publish-desktop-manifest-r2-test.sh
-4 crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
 4 crates/runner/tests/behavior/tests/runner-behavior-keep-alive-preflight-test.sh
 4 crates/sandbox-firecracker/tests/native/tests/runner-behavior-host-cpu-fairness-test.sh
 4 crates/runner/tests/behavior/tests/runner-behavior-durable-test.sh
@@ -108,7 +107,8 @@
 4 check-pr-title-test.sh
 4 report-cgroup-memory-peak-test.sh
 
-# Shard 5 (21 tests, est sum 109.5s)
+# Shard 5 (22 tests, est sum 134.5s)
+5 prepare-runner-image-test.sh
 5 runner-promotion-ansible-test.sh
 5 stage-native-test-binary-test.sh
 5 runner-binary-early-publication-test.sh
@@ -131,11 +131,12 @@
 5 runner-production-inspect-test.sh
 5 resolve-pr-title-test.sh
 
-# Shard 6 (21 tests, est sum 109.5s)
-6 runner-release-staging-ansible-test.sh
+# Shard 6 (22 tests, est sum 137.6s)
 6 crates/runner/tests/behavior/tests/runner-behavior-upgrade-local-test.sh
-6 crates/runner/tests/behavior/tests/runner-behavior-balloon-test.sh
+6 runner-release-staging-ansible-test.sh
 6 runner-binary-build-test.sh
+6 crates/runner/tests/behavior/tests/runner-behavior-balloon-test.sh
+6 runner-binary-download-test.sh
 6 check-release-please-component-releases-test.sh
 6 wait-runner-image-cancellation-test.sh
 6 web-api-env-action-test.sh
