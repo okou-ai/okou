@@ -5,11 +5,10 @@ import { Pool } from "pg";
 
 import {
   availableIdlePoolConnections,
-  createInstrumentedPgStream,
   instrumentPgPool,
 } from "./db-instrumentation";
+import { nodeDbPoolOptions } from "./db-pool-config";
 import type { ApiDb } from "./db-types";
-import { env } from "./env";
 import { logger } from "./log";
 import { singleton } from "./singleton";
 import { currentRequestRuntime } from "./request-runtime";
@@ -29,17 +28,7 @@ const pool = singleton((): Pool => {
   // provider is registered, keeping local development and ordinary tests
   // lightweight.
   const pgPool = instrumentPgPool(
-    new Pool({
-      allowExitOnIdle: true,
-      connectionString: env("DATABASE_URL"),
-      min: 1,
-      max: env("DB_POOL_MAX"),
-      idleTimeoutMillis: env("DB_POOL_IDLE_TIMEOUT_MS"),
-      connectionTimeoutMillis: env("DB_POOL_CONNECT_TIMEOUT_MS"),
-      stream: () => {
-        return createInstrumentedPgStream();
-      },
-    }),
+    new Pool(nodeDbPoolOptions()),
     trace.getTracer("vm0-api/pg"),
   );
   pgPool.on("error", (error: Error) => {

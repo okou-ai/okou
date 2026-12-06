@@ -533,6 +533,17 @@ runs:
         if [[ "$INPUT_APP" == "api" ]]; then
           # Empty or unset disables WhatsApp country filtering.
           add_var WHATSAPP_ALLOWED_COUNTRY_PREFIXES WHATSAPP_ALLOWED_COUNTRY_PREFIXES
+          # Optional pool tuning; unset preserves env-schema defaults in env:validate.
+          for db_pool_key in \
+            DB_POOL_MIN \
+            DB_POOL_MAX \
+            DB_POOL_IDLE_TIMEOUT_MS \
+            DB_POOL_CONNECT_TIMEOUT_MS; do
+            db_pool_value="$(repo_var "$db_pool_key")"
+            if [[ -n "$db_pool_value" ]]; then
+              add_env "$db_pool_key" "$db_pool_value"
+            fi
+          done
         fi
         add_env APP_URL "$app_url"
         add_doppler_config RESEND_API_KEY
