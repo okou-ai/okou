@@ -6,7 +6,6 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.ProjectDeleteStatus
 import android.os.Looper
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.mutableFloatStateOf
@@ -97,6 +96,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -4027,7 +4027,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     if (request.method == "DELETE") {
                         deleteStarted.countDown()
                         releaseDelete.await()
-                        MockResponse().setResponseCode(503)
+                        MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
                     } else null
                 "/api/chat-threads/$CHAT_PERSONAL/archive" -> MockResponse().setResponseCode(400)
                 else -> null
@@ -4043,7 +4043,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         try {
             compose.onNodeWithText("Delete Project").performClick()
             compose.waitUntil(10_000) { deleteStarted.count == 0L }
-            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
         } finally {
             releaseDelete.countDown()
         }
@@ -4986,20 +4986,28 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun unknownProjectDeletionUsesTheReservedConfirmationStatus() {
+    fun optimisticProjectDeletionClosesDialogImmediatelyAndRollsBackWithSnackbar() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         compose.activityRule.scenario.recreate()
         val app = compose.activity.application as ChatListApplication
-        val deletes = AtomicInteger()
+        val deleteIds = CopyOnWriteArrayList<String>()
         val releaseDelete = CountDownLatch(1)
+        val initialEvents = app.fixture.events
+        app.fixture.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") != null) initialEvents(request)
+            else
+                jsonResponse(
+                    """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")},${chatEventWire(id = "00000024-0000-4000-8000-000000000000", seq = 24, kind = "pinned", extra = ",\"pinOrder\":\"a0\"")},${chatEventWire(id = "00000025-0000-4000-8000-000000000000", seq = 25, thread = CHAT_IN_PROJECT, kind = "pinned", extra = ",\"pinOrder\":\"a2\"")}],"hasMore":false}""",
+                )
+        }
         app.fixture.commandResponse = { request ->
             if (
                 request.method == "DELETE" &&
                     request.requestUrl?.encodedPath == "/api/projects/$CHAT_PROJECT"
             ) {
-                deletes.incrementAndGet()
+                deleteIds += request.jsonCommandBody().getValue("eventId").jsonPrimitive.content
                 releaseDelete.await()
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else null
         }
         app.responseGate.countDown()
@@ -5012,36 +5020,45 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose
             .onNode(hasText("Research", substring = true).and(hasAnyAncestor(isDialog())))
             .assertIsDisplayed()
-        assertEquals(0, deletes.get())
-        val confirm = compose.onNodeWithText("Delete Project")
-        val confirmBounds = confirm.getUnclippedBoundsInRoot()
-        val politeStatus =
-            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-        try {
-            confirm.assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { deletes.get() == 1 }
-            val pending =
-                compose.onNodeWithText("Deleting…").assertIsNotEnabled().assert(politeStatus)
-            assertEquals(confirmBounds, pending.getUnclippedBoundsInRoot())
-            compose.onNodeWithText("Cancel").assertIsEnabled()
-        } finally {
-            releaseDelete.countDown()
-        }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodesWithText("Could not delete the Project.")
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        compose.onNodeWithText("Delete Project?").assertIsDisplayed()
-        val failure = compose.onNodeWithText("Could not delete the Project.").assert(politeStatus)
-        assertTrue(failure.getUnclippedBoundsInRoot().bottom < confirmBounds.top)
-        confirm.assertIsEnabled()
-        assertEquals(confirmBounds, confirm.getUnclippedBoundsInRoot())
-        assertEquals(1, deletes.get())
+        assertEquals(0, deleteIds.size)
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Delete Project?").assertDoesNotExist()
         projectRow.assertIsFocused()
+
+        projectRow.performKeyInput { pressKey(Key.Menu) }
+        compose.onNodeWithText("Delete Project").performClick()
+        compose.onNodeWithText("Delete Project?").assertIsDisplayed()
+        try {
+            compose.onNodeWithText("Delete Project").assertIsEnabled().performClick()
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+            compose.onNodeWithText("Research").assertDoesNotExist()
+            compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsDisplayed()
+            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").assertIsDisplayed()
+            assertTrue(
+                compose.onNodeWithTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot.top <
+                    compose
+                        .onNodeWithTag("chat_$CHAT_IN_PROJECT")
+                        .fetchSemanticsNode()
+                        .boundsInRoot
+                        .top,
+            )
+            compose.waitUntil(10_000) { deleteIds.size == 1 }
+        } finally {
+            releaseDelete.countDown()
+        }
+        val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
+        val failure = hasText("Could not delete the Project.") and inListFeedback
+        compose.waitUntilExactlyOneExists(failure, 10_000)
+        compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+        compose.onNodeWithText("Research").assertIsDisplayed()
+        compose.onNode(failure).assertIsDisplayed()
+        compose.onNode(hasText("Try again") and inListFeedback).assertDoesNotExist()
+        assertEquals(3, deleteIds.size)
+        assertEquals(1, deleteIds.distinct().size)
+        assertEquals(
+            CHAT_PROJECT,
+            currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId,
+        )
     }
 
     @Test
@@ -5057,7 +5074,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             ) {
                 deleteStarted.countDown()
                 releaseDelete.await()
-                MockResponse().setResponseCode(503)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
             } else null
         }
         app.responseGate.countDown()
@@ -5067,7 +5084,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Delete Project").performClick()
             compose.onNodeWithText("Delete Project").performClick()
             compose.waitUntil(10_000) { deleteStarted.count == 0L }
-            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
             compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
             compose.onNodeWithTag("chat_list").assertDoesNotExist()
 
@@ -5128,7 +5145,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.onNodeWithText("Delete Project").performClick()
             compose.onNodeWithText("Delete Project").performClick()
             compose.waitUntil(10_000) { deleteStarted.count == 0L }
-            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
 
             personal.performTouchInput { longClick() }
             compose.onNodeWithText("Archive chat").performClick()
@@ -5138,8 +5155,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.waitUntil(10_000) {
                 val list = currentList()
                 list?.projectList?.deletingId == null &&
-                    list?.projectList?.deleteFeedback?.singleOrNull()?.status ==
-                        ProjectDeleteStatus.Rejected
+                    list?.projectList?.deleteFeedback?.singleOrNull()?.projectId == CHAT_PROJECT
             }
             compose.onNode(archiveError).assertIsDisplayed()
             compose.onNode(projectError).assertDoesNotExist()
@@ -5205,25 +5221,29 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Delete Project?").assertIsDisplayed()
         compose.onNodeWithText("Delete Project").performClick()
 
+        compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+        compose.onNodeWithText("Research").assertDoesNotExist()
         compose.waitUntil(10_000) {
             val state = currentList() ?: return@waitUntil false
             state.projects.isEmpty() && state.projectList.deletingId == null
         }
         val deletionMessage = "Project deleted and its chats moved outside Projects."
+        assertNull(currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId)
         assertEquals(
             CHAT_PROJECT,
-            currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId,
+            currentList()?.confirmedThreads?.single { it.id == CHAT_IN_PROJECT }?.projectId,
         )
-        compose.onNodeWithText("Delete Project?").assertDoesNotExist()
-        compose.onNodeWithText("Research").assertDoesNotExist()
         compose.onNodeWithText("Project chat").assertIsDisplayed()
         compose.onNodeWithText(deletionMessage).assertDoesNotExist()
 
         chatReadAvailable.set(true)
         refreshWorkspaceChats()
         compose.waitUntil(10_000) {
-            val thread = currentList()?.threads?.singleOrNull { it.id == CHAT_IN_PROJECT }
-            thread != null && thread.projectId == null
+            val state = currentList() ?: return@waitUntil false
+            val confirmed = state.confirmedThreads.singleOrNull { it.id == CHAT_IN_PROJECT }
+            confirmed != null &&
+                confirmed.projectId == null &&
+                !state.projectList.isDeleting(CHAT_PROJECT)
         }
         compose.onNodeWithText("Project chat").assertIsDisplayed()
         compose.onNodeWithText(deletionMessage).assertDoesNotExist()
@@ -5351,6 +5371,56 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
                 .map { it.jsonCommandBody().getValue("eventId").jsonPrimitive.content }
                 .toSet()
                 .size,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun twoPaneProjectDeletionClearsOpenConversationSubtitleAndRestoresOnRollback() {
+        val app = compose.activity.application as ChatListApplication
+        val deleteStarted = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        app.fixture.commandResponse = { request ->
+            if (
+                request.method == "DELETE" &&
+                    request.requestUrl?.encodedPath == "/api/projects/$CHAT_PROJECT"
+            ) {
+                deleteStarted.countDown()
+                releaseDelete.await()
+                MockResponse().setResponseCode(409)
+            } else null
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        compose.onNodeWithText("Research").performClick()
+        compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Research").fetchSemanticsNodes().size == 2
+        }
+        try {
+            compose
+                .onNode(hasText("Research") and hasAnyAncestor(hasTestTag("chat_list")))
+                .performTouchInput { longClick() }
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.onNodeWithText("Delete Project").performClick()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+            compose.onNodeWithText("Research").assertDoesNotExist()
+            assertNull(currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId)
+        } finally {
+            releaseDelete.countDown()
+        }
+        val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
+        compose.waitUntilExactlyOneExists(
+            hasText("Could not delete the Project.") and inListFeedback,
+            10_000,
+        )
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Research").fetchSemanticsNodes().size == 2
+        }
+        assertEquals(
+            CHAT_PROJECT,
+            currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId,
         )
     }
 }
