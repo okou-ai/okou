@@ -272,12 +272,17 @@ fn with_cli_failure_reason(
     failure_message: &CliFailureMessage,
 ) -> FailureDiagnostic {
     // Prefer evidence owned by the selected terminal event over its display text.
-    // The Pi SDK can rewrite ordinary HTTP 429 into ChatGPT usage-limit prose.
+    // The Pi SDK can rewrite ordinary HTTP 429 into ChatGPT usage-limit prose,
+    // and Antigravity's EventProjector owns its structured failure reasons.
     // A later, selected stderr failure still keeps its existing text precedence.
     if matches!(
         (diagnostic.framework, failure_message.source),
         (AgentFramework::Pi, FailureDetailSource::PiResult)
             | (AgentFramework::Codex, FailureDetailSource::CodexJsonl)
+            | (
+                AgentFramework::Antigravity,
+                FailureDetailSource::AntigravityResult
+            )
     ) && let Some(reason) = failure_message.failure_reason
     {
         if diagnostic.framework == AgentFramework::Pi

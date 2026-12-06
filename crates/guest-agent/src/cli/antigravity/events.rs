@@ -15,8 +15,21 @@ use crate::masker::SecretMasker;
 use super::acp::{AcpNotification, JsonRpcError};
 
 const MAX_TOOL_CALLS: usize = 65_536;
-const QUOTA_NOTICE_PREFIX: &str = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+const QUOTA_NOTICE_PREFIX: &str = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+const MODEL_QUOTA_EXHAUSTED_PREFIX: &str = "You have exhausted your quota on this model.";
+const FIVE_HOUR_LIMIT_PREFIX: &str = "5-hour usage limit reached";
+const FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX: &str = "5-hour third-party usage limit reached";
+const USAGE_LIMIT_REACHED_PREFIX: &str = "Usage limit reached";
+const AI_CREDITS_LOW_NOTICE: &str = "Your AI credits balance is too low to continue.";
+const PREPAID_BALANCE_INSUFFICIENT_NOTICE: &str =
+    "Your organization's prepaid balance is insufficient. Contact your administrator to add funds.";
+const HIGH_TRAFFIC_PREFIX: &str =
+    "Our servers are experiencing high traffic right now, please try again in a minute.";
+const REQUEST_FAILED_CODE_PREFIX: &str = "request failed (code ";
+const STANDALONE_WARNING_PREFIX: &str = "⚠ ";
 const USAGE_LIMIT_MESSAGE: &str = "Google reported an Antigravity usage limit";
+const RATE_LIMITED_MESSAGE: &str = "Google rate-limited Antigravity";
+const INSUFFICIENT_CREDITS_MESSAGE: &str = "Google reported insufficient Antigravity credits";
 const TERMINAL_NOTICE_START: &str = "\n⚠ ";
 const EXECUTOR_ERROR_PREFIX: &str = "agent executor error: ";
 const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
@@ -26,13 +39,34 @@ const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overload
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
 const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
 const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
-const PROMPT_ERROR_PREFIXES: &[&str] = &[
+const EXECUTOR_WRAPPER_PREFIXES: &[&str] = &[
     EXECUTOR_ERROR_PREFIX,
     "building toolbox: ",
     "generating and executing: ",
     "pre-invocation hook: ",
+];
+const EXECUTOR_LEAF_PREFIXES: &[&str] = &[
     "A response attempt was discarded ",
     "A response attempt was blocked ",
+];
+const GRPC_HTTP_STATUS_NAMES: &[&str] = &[
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+    "OVERLOADED",
 ];
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -113,8 +147,9 @@ pub(super) struct EventProjector<'a> {
     active_tools: HashSet<String>,
     completed_tools: HashSet<String>,
     last_text: String,
-    /// Whether the latest projected output is Antigravity's quota notice.
-    ends_with_quota_notice: bool,
+    /// Terminal quota/credit failure when the entire flushed block was a
+    /// standalone `⚠ ...` notice emitted without a leading newline.
+    ends_with_standalone_notice: Option<(Option<FailureReason>, &'static str)>,
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
     pending_notice: String,
@@ -139,7 +174,7 @@ impl<'a> EventProjector<'a> {
             active_tools: HashSet::new(),
             completed_tools: HashSet::new(),
             last_text: String::new(),
-            ends_with_quota_notice: false,
+            ends_with_standalone_notice: None,
             pending_notice: String::new(),
             settled_executor_failure: None,
             usage: UsageTotals::default(),
@@ -209,10 +244,10 @@ impl<'a> EventProjector<'a> {
                     self.project_text_delta(delta)?;
                 }
                 let turn_progress = self.active_text.as_ref().is_some_and(|active| {
-                    active.text.len() > before_len && !is_quota_notice_candidate(&active.text)
+                    active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
                 });
                 if turn_progress {
-                    self.ends_with_quota_notice = false;
+                    self.ends_with_standalone_notice = None;
                 }
                 Ok(ProjectedNotification {
                     events: Vec::new(),
@@ -243,11 +278,15 @@ impl<'a> EventProjector<'a> {
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
         let pending = std::mem::take(&mut self.pending_notice);
         if !pending.is_empty() {
-            if result.get("stopReason").and_then(Value::as_str) == Some("end_turn")
+            let stop_reason = result.get("stopReason").and_then(Value::as_str);
+            if stop_reason == Some("end_turn")
                 && let Some(detail) = terminal_notice_detail(&pending)
             {
                 self.settled_executor_failure
                     .get_or_insert_with(|| classify_executor_error(detail));
+            } else if stop_reason == Some("cancelled") && pending.starts_with("\n⚠") {
+                // Drop complete or truncated error notices racing with cancellation
+                // while preserving ordinary trailing `\n` prose.
             } else {
                 self.append_text_delta(&pending);
             }
@@ -264,7 +303,7 @@ impl<'a> EventProjector<'a> {
     }
 
     pub(super) fn has_terminal_prompt_failure(&self) -> bool {
-        self.settled_executor_failure.is_some() || self.ends_with_quota_notice
+        self.settled_executor_failure.is_some() || self.ends_with_standalone_notice.is_some()
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -275,9 +314,9 @@ impl<'a> EventProjector<'a> {
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
-        let failure = self.settled_executor_failure.or(self
-            .ends_with_quota_notice
-            .then_some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE)));
+        let failure = self
+            .settled_executor_failure
+            .or(self.ends_with_standalone_notice);
         if let Some((reason, message)) = failure {
             let (result, diagnostic) = self.error_result(reason, message);
             events.push(result);
@@ -298,10 +337,11 @@ impl<'a> EventProjector<'a> {
         (events, None)
     }
 
-    /// Flush safe partial assistant text after a prompt JSON-RPC error, dropping
-    /// any complete terminal notice so raw provider details do not leak.
+    /// Flush safe partial assistant text after a prompt JSON-RPC error, cancel
+    /// timeout, or unexpected transport disconnect, dropping any complete or
+    /// truncated `"\n⚠ ..."` terminal notice so raw provider details do not leak.
     pub(super) fn flush_after_rpc_error(&mut self) -> Vec<Value> {
-        if terminal_notice_detail(&self.pending_notice).is_some() {
+        if self.pending_notice.starts_with("\n⚠") {
             self.pending_notice.clear();
         } else {
             self.release_pending_notice();
@@ -353,7 +393,7 @@ impl<'a> EventProjector<'a> {
         if active.text.is_empty() {
             return None;
         }
-        self.ends_with_quota_notice = is_quota_notice(&active.text);
+        self.ends_with_standalone_notice = standalone_quota_or_credit_failure(&active.text);
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -453,7 +493,7 @@ impl<'a> EventProjector<'a> {
         } else {
             self.active_tools.insert(tool_call_id.to_owned());
         }
-        self.ends_with_quota_notice = false;
+        self.ends_with_standalone_notice = None;
         Ok((events, true))
     }
 
@@ -483,7 +523,7 @@ impl<'a> EventProjector<'a> {
             events.push(self.project_new_tool_use(tool_call_id, update)?);
         }
         self.completed_tools.insert(tool_call_id.to_owned());
-        self.ends_with_quota_notice = false;
+        self.ends_with_standalone_notice = None;
         events.push(project_tool_result(tool_call_id, status, update));
         Ok((events, true))
     }
@@ -599,28 +639,165 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
     }
 }
 
-/// Match the complete notice, e.g. `⚠ Individual quota reached. Please upgrade
-/// your subscription to increase your limits. Resets in 68h12m36s.`
-fn is_quota_notice(text: &str) -> bool {
+/// Match a standalone `⚠ <quota or credit notice>` emitted without a leading
+/// newline.
+fn standalone_quota_or_credit_failure(text: &str) -> Option<(Option<FailureReason>, &'static str)> {
     text.trim()
-        .strip_prefix(QUOTA_NOTICE_PREFIX)
-        .and_then(|reset| reset.strip_suffix('.'))
-        .is_some_and(is_reset_duration)
+        .strip_prefix(STANDALONE_WARNING_PREFIX)
+        .and_then(classify_quota_or_credit_detail)
 }
 
-/// True while `text` can still end as Antigravity's standalone quota notice.
-fn is_quota_notice_candidate(text: &str) -> bool {
+/// True while `text` can still end as Antigravity's standalone quota/credit notice.
+fn is_standalone_notice_candidate(text: &str) -> bool {
     let trimmed = text.trim_start();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || STANDALONE_WARNING_PREFIX.starts_with(trimmed) {
         return true;
     }
-    if QUOTA_NOTICE_PREFIX.starts_with(trimmed) {
-        return true;
-    }
-    let Some(rest) = trimmed.strip_prefix(QUOTA_NOTICE_PREFIX) else {
+    let Some(rest) = trimmed.strip_prefix(STANDALONE_WARNING_PREFIX) else {
         return false;
     };
     let rest = rest.trim_end();
+    rest.is_empty() || is_quota_or_credit_detail_prefix(rest)
+}
+
+fn classify_quota_or_credit_detail(detail: &str) -> Option<(Option<FailureReason>, &'static str)> {
+    if detail.contains('\n') {
+        return None;
+    }
+    let detail = detail.trim();
+    if detail
+        .strip_prefix(QUOTA_NOTICE_PREFIX)
+        .and_then(|reset| reset.strip_suffix('.'))
+        .is_some_and(is_reset_duration)
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == MODEL_QUOTA_EXHAUSTED_PREFIX
+        || detail
+            .strip_prefix(MODEL_QUOTA_EXHAUSTED_PREFIX)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .is_some_and(is_reset_sentence)
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if [FIVE_HOUR_LIMIT_PREFIX, FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX]
+        .iter()
+        .any(|prefix| {
+            detail
+                .strip_prefix(prefix)
+                .is_some_and(is_valid_five_hour_limit_tail)
+        })
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == USAGE_LIMIT_REACHED_PREFIX
+        || detail
+            .strip_prefix(USAGE_LIMIT_REACHED_PREFIX)
+            .is_some_and(|rest| {
+                rest == "." || rest.strip_prefix(". ").is_some_and(is_reset_sentence)
+            })
+    {
+        return Some((Some(FailureReason::UsageLimit), USAGE_LIMIT_MESSAGE));
+    }
+    if detail == AI_CREDITS_LOW_NOTICE || detail == PREPAID_BALANCE_INSUFFICIENT_NOTICE {
+        return Some((
+            Some(FailureReason::ProviderInsufficientCredits),
+            INSUFFICIENT_CREDITS_MESSAGE,
+        ));
+    }
+    None
+}
+
+fn is_quota_or_credit_detail_prefix(after_start: &str) -> bool {
+    if after_start.contains('\n') {
+        return false;
+    }
+    if QUOTA_NOTICE_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(QUOTA_NOTICE_PREFIX) {
+        return is_reset_duration_with_period_prefix(rest);
+    }
+    if MODEL_QUOTA_EXHAUSTED_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(MODEL_QUOTA_EXHAUSTED_PREFIX) {
+        return rest.is_empty() || rest.strip_prefix(' ').is_some_and(is_reset_sentence_prefix);
+    }
+    for prefix in [FIVE_HOUR_LIMIT_PREFIX, FIVE_HOUR_THIRD_PARTY_LIMIT_PREFIX] {
+        if prefix.starts_with(after_start) {
+            return true;
+        }
+        if let Some(rest) = after_start.strip_prefix(prefix) {
+            return is_valid_five_hour_limit_tail_prefix(rest);
+        }
+    }
+    if USAGE_LIMIT_REACHED_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    if let Some(rest) = after_start.strip_prefix(USAGE_LIMIT_REACHED_PREFIX) {
+        return rest.is_empty()
+            || rest == "."
+            || rest
+                .strip_prefix(". ")
+                .is_some_and(is_reset_sentence_prefix);
+    }
+    AI_CREDITS_LOW_NOTICE.starts_with(after_start)
+        || PREPAID_BALANCE_INSUFFICIENT_NOTICE.starts_with(after_start)
+}
+
+fn is_valid_five_hour_limit_tail(rest: &str) -> bool {
+    rest.is_empty()
+        || rest == "."
+        || rest
+            .strip_prefix(". ")
+            .or_else(|| rest.strip_prefix(" — "))
+            .or_else(|| rest.strip_prefix(" - "))
+            .is_some_and(|tail| !tail.trim().is_empty())
+        || rest
+            .strip_prefix(" (")
+            .and_then(|tail| tail.strip_suffix(')'))
+            .is_some_and(|tail| !tail.trim().is_empty())
+}
+
+fn is_valid_five_hour_limit_tail_prefix(rest: &str) -> bool {
+    if rest.is_empty()
+        || ". ".starts_with(rest)
+        || " — ".starts_with(rest)
+        || " - ".starts_with(rest)
+        || " (".starts_with(rest)
+    {
+        return true;
+    }
+    rest.starts_with(". ")
+        || rest.starts_with(" — ")
+        || rest.starts_with(" - ")
+        || rest.starts_with(" (")
+}
+
+fn is_reset_sentence(sentence: &str) -> bool {
+    ["Resets in ", "Your quota will reset after "]
+        .iter()
+        .any(|prefix| {
+            sentence
+                .strip_prefix(prefix)
+                .and_then(|reset| reset.strip_suffix('.'))
+                .is_some_and(is_reset_duration)
+        })
+}
+
+fn is_reset_sentence_prefix(sentence: &str) -> bool {
+    ["Resets in ", "Your quota will reset after "]
+        .iter()
+        .any(|prefix| {
+            prefix.starts_with(sentence)
+                || sentence
+                    .strip_prefix(prefix)
+                    .is_some_and(is_reset_duration_with_period_prefix)
+        })
+}
+
+fn is_reset_duration_with_period_prefix(rest: &str) -> bool {
     if rest.is_empty() {
         return true;
     }
@@ -681,6 +858,18 @@ fn is_potential_terminal_notice(buf: &str) -> bool {
     is_recognized_prompt_error_prefix(after_start)
 }
 
+fn unwrap_executor_wrappers(mut text: &str) -> (&str, bool) {
+    let mut unwrapped = false;
+    while let Some(rest) = EXECUTOR_WRAPPER_PREFIXES
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix))
+    {
+        text = rest;
+        unwrapped = true;
+    }
+    (text, unwrapped)
+}
+
 fn is_recognized_prompt_error(detail: &str) -> bool {
     if detail.is_empty() || detail.contains(TERMINAL_NOTICE_START) {
         return false;
@@ -692,21 +881,32 @@ fn is_recognized_prompt_error(detail: &str) -> bool {
         let rest = rest.strip_prefix('\n').unwrap_or(rest);
         return !rest.trim().is_empty() && !rest.contains('\n');
     }
-    if PROMPT_ERROR_PREFIXES.iter().any(|prefix| {
-        detail
+    let (inner, unwrapped) = unwrap_executor_wrappers(detail);
+    if unwrapped && is_valid_executor_error_body(inner) {
+        return true;
+    }
+    if EXECUTOR_LEAF_PREFIXES.iter().any(|prefix| {
+        inner
             .strip_prefix(prefix)
             .is_some_and(is_valid_executor_error_body)
     }) {
         return true;
     }
-    is_failed_to_prompt_error(detail)
-        || is_http_error_detail(detail)
-        || is_auth_expired_detail(detail)
+    is_failed_to_prompt_error(inner)
+        || is_http_error_detail(inner)
+        || is_auth_expired_detail(inner)
+        || classify_quota_or_credit_detail(inner).is_some()
 }
 
 fn is_valid_executor_error_body(body: &str) -> bool {
     if body.trim().is_empty() {
         return false;
+    }
+    if !body.contains('\n') {
+        return true;
+    }
+    if is_http_error_detail(body) {
+        return true;
     }
     match body.split_once('\n') {
         None => true,
@@ -723,6 +923,12 @@ fn is_valid_executor_error_body(body: &str) -> bool {
 }
 
 fn is_valid_executor_error_body_prefix(body: &str) -> bool {
+    if !body.contains('\n') {
+        return true;
+    }
+    if is_http_error_detail_prefix(body) {
+        return true;
+    }
     match body.split_once('\n') {
         None => true,
         Some((first, second)) => {
@@ -746,18 +952,28 @@ fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
     if PRE_INVOCATION_HOOK_STOP_PREFIX.starts_with(after_start) {
         return true;
     }
-    if PROMPT_ERROR_PREFIXES.iter().any(|prefix| {
-        prefix.starts_with(after_start)
-            || after_start
+    let (inner, unwrapped) = unwrap_executor_wrappers(after_start);
+    if unwrapped && is_valid_executor_error_body_prefix(inner) {
+        return true;
+    }
+    if EXECUTOR_WRAPPER_PREFIXES
+        .iter()
+        .any(|prefix| prefix.starts_with(inner))
+    {
+        return true;
+    }
+    if EXECUTOR_LEAF_PREFIXES.iter().any(|prefix| {
+        prefix.starts_with(inner)
+            || inner
                 .strip_prefix(prefix)
                 .is_some_and(is_valid_executor_error_body_prefix)
     }) {
         return true;
     }
-    if is_failed_to_prompt_error_prefix(after_start) {
-        return true;
-    }
-    is_http_error_detail_prefix(after_start) || is_auth_expired_detail_prefix(after_start)
+    is_failed_to_prompt_error_prefix(inner)
+        || is_http_error_detail_prefix(inner)
+        || is_auth_expired_detail_prefix(inner)
+        || is_quota_or_credit_detail_prefix(inner)
 }
 
 fn starts_with_auth_expired(value: &str) -> bool {
@@ -798,30 +1014,30 @@ fn is_valid_failed_to_action(action: &str) -> bool {
 }
 
 fn is_failed_to_prompt_error(detail: &str) -> bool {
-    if detail.contains('\n') {
-        return false;
-    }
     let Some(after_failed) = detail.strip_prefix("failed to ") else {
         return false;
     };
     let Some((action, rest)) = after_failed.split_once(": ") else {
         return false;
     };
-    !rest.trim().is_empty() && is_valid_failed_to_action(action)
+    is_valid_failed_to_action(action)
+        && !rest.trim().is_empty()
+        && (!rest.contains('\n') || is_http_error_detail(rest))
 }
 
 fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
-    if after_start.contains('\n') {
-        return false;
-    }
     if "failed to ".starts_with(after_start) {
         return true;
     }
     let Some(after_failed) = after_start.strip_prefix("failed to ") else {
         return false;
     };
-    if let Some((action, _rest)) = after_failed.split_once(": ") {
-        return is_valid_failed_to_action(action);
+    if let Some((action, rest)) = after_failed.split_once(": ") {
+        return is_valid_failed_to_action(action)
+            && (!rest.contains('\n') || is_http_error_detail_prefix(rest));
+    }
+    if after_failed.contains('\n') {
+        return false;
     }
     if let Some(action) = after_failed.strip_suffix(':') {
         return is_valid_failed_to_action(action);
@@ -830,22 +1046,88 @@ fn is_failed_to_prompt_error_prefix(after_start: &str) -> bool {
         && after_failed.bytes().all(is_failed_to_action_byte)
 }
 
-fn is_http_error_detail(detail: &str) -> bool {
-    if detail.contains('\n') {
-        return false;
+fn parse_http_error_status_code(code_str: &str) -> Option<u16> {
+    if code_str.len() != 3 || !code_str.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
     }
-    let Some((status, message)) = detail
-        .strip_prefix("Error ")
-        .and_then(|http| http.split_once(", Message: "))
-    else {
-        return false;
-    };
-    status.len() == 3
-        && status.bytes().all(|byte| byte.is_ascii_digit())
-        && !message.trim().is_empty()
+    let code = code_str.parse::<u16>().ok()?;
+    (400..=599).contains(&code).then_some(code)
 }
 
-fn is_http_error_detail_prefix(after_start: &str) -> bool {
+fn contains_markdown_code_fence(text: &str) -> bool {
+    text.split('\n')
+        .any(|line| line.trim_start().starts_with("```"))
+}
+
+fn is_http_code_suffix_prefix(rest: &str) -> bool {
+    if let Some((code_str, message)) = rest.split_once("): ") {
+        return parse_http_error_status_code(code_str).is_some()
+            && !contains_markdown_code_fence(message);
+    }
+    if rest.contains('\n') {
+        return false;
+    }
+    if rest.len() <= 3 {
+        return rest.bytes().all(|byte| byte.is_ascii_digit())
+            && rest
+                .as_bytes()
+                .first()
+                .is_none_or(|byte| matches!(byte, b'4' | b'5'));
+    }
+    let Some((code_str, tail)) = rest.split_at_checked(3) else {
+        return false;
+    };
+    parse_http_error_status_code(code_str).is_some() && "): ".starts_with(tail)
+}
+
+fn is_genai_status_details_trailer(line: &str) -> bool {
+    let Some((_, after_status)) = line.split_once(", Status: ") else {
+        return false;
+    };
+    let Some((status_name, details)) = after_status.split_once(", Details: ") else {
+        return false;
+    };
+    !status_name.trim().is_empty() && !details.trim().is_empty()
+}
+
+fn parse_genai_http_error(detail: &str) -> Option<(u16, &str)> {
+    let (status_str, message) = detail
+        .strip_prefix("Error ")
+        .and_then(|http| http.split_once(", Message: "))?;
+    let code = parse_http_error_status_code(status_str)?;
+    if message.trim().is_empty() || contains_markdown_code_fence(message) {
+        return None;
+    }
+    if let Some((before_last_nl, last_line)) = message.rsplit_once('\n')
+        && (before_last_nl
+            .split('\n')
+            .any(is_genai_status_details_trailer)
+            || !is_genai_status_details_trailer(last_line))
+    {
+        return None;
+    }
+    Some((code, message))
+}
+
+fn is_genai_http_error_detail_prefix(after_start: &str) -> bool {
+    if let Some((status_str, message)) = after_start
+        .strip_prefix("Error ")
+        .and_then(|http| http.split_once(", Message: "))
+    {
+        if parse_http_error_status_code(status_str).is_none()
+            || contains_markdown_code_fence(message)
+        {
+            return false;
+        }
+        // Once a completed `, Status: ..., Details: ...` line is followed by
+        // another line, treat the buffered block as normal prose.
+        if let Some((before_last_nl, _)) = message.rsplit_once('\n') {
+            return !before_last_nl
+                .split('\n')
+                .any(is_genai_status_details_trailer);
+        }
+        return true;
+    }
     if after_start.contains('\n') {
         return false;
     }
@@ -856,15 +1138,114 @@ fn is_http_error_detail_prefix(after_start: &str) -> bool {
         return false;
     };
     let Some((status, rest)) = after_error.split_at_checked(3) else {
-        return after_error.bytes().all(|byte| byte.is_ascii_digit());
+        return after_error.bytes().all(|byte| byte.is_ascii_digit())
+            && after_error
+                .as_bytes()
+                .first()
+                .is_none_or(|byte| matches!(byte, b'4' | b'5'));
     };
-    if !status.bytes().all(|byte| byte.is_ascii_digit()) {
-        return false;
-    }
-    ", Message: ".starts_with(rest) || rest.starts_with(", Message: ")
+    parse_http_error_status_code(status).is_some() && ", Message: ".starts_with(rest)
 }
 
-fn is_overload_503_message(message: &str) -> bool {
+fn parse_codeassist_grpc_http_error(detail: &str) -> Option<(u16, &str)> {
+    let (status_name, rest) = detail.split_once(" (code ")?;
+    if !GRPC_HTTP_STATUS_NAMES.contains(&status_name) {
+        return None;
+    }
+    let (code_str, message) = rest.split_once("): ")?;
+    let code = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
+        .then_some((code, message))
+}
+
+fn is_codeassist_grpc_http_error_prefix(after_start: &str) -> bool {
+    if let Some((status_name, rest)) = after_start.split_once(" (code ") {
+        return GRPC_HTTP_STATUS_NAMES.contains(&status_name) && is_http_code_suffix_prefix(rest);
+    }
+    if after_start.contains('\n') {
+        return false;
+    }
+    GRPC_HTTP_STATUS_NAMES.iter().any(|name| {
+        name.starts_with(after_start)
+            || after_start
+                .strip_prefix(name)
+                .is_some_and(|rest| " (code ".starts_with(rest))
+    })
+}
+
+fn parse_request_failed_http_error(detail: &str) -> Option<(u16, &str)> {
+    let rest = detail.strip_prefix(REQUEST_FAILED_CODE_PREFIX)?;
+    let (code_str, message) = rest.split_once("): ")?;
+    let code = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
+        .then_some((code, message))
+}
+
+fn is_request_failed_http_error_prefix(after_start: &str) -> bool {
+    if REQUEST_FAILED_CODE_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    let Some(rest) = after_start.strip_prefix(REQUEST_FAILED_CODE_PREFIX) else {
+        return false;
+    };
+    is_http_code_suffix_prefix(rest)
+}
+
+fn parse_high_traffic_error(detail: &str) -> Option<Option<&str>> {
+    let rest = detail.strip_prefix(HIGH_TRAFFIC_PREFIX)?;
+    if rest.is_empty() {
+        return Some(None);
+    }
+    let inner = rest.strip_prefix(" (")?.strip_suffix(')')?;
+    if inner.trim().is_empty() || inner.contains(")\n") {
+        return None;
+    }
+    if inner.contains('\n') && extract_http_error(inner).is_none() {
+        return None;
+    }
+    Some(Some(inner))
+}
+
+fn is_high_traffic_error_prefix(after_start: &str) -> bool {
+    if HIGH_TRAFFIC_PREFIX.starts_with(after_start) {
+        return true;
+    }
+    let Some(rest) = after_start.strip_prefix(HIGH_TRAFFIC_PREFIX) else {
+        return false;
+    };
+    if rest.is_empty() || " (".starts_with(rest) {
+        return true;
+    }
+    let Some(after_open) = rest.strip_prefix(" (") else {
+        return false;
+    };
+    if after_open.contains(")\n") {
+        return false;
+    }
+    !after_open.contains('\n')
+        || is_codeassist_grpc_http_error_prefix(after_open)
+        || is_request_failed_http_error_prefix(after_open)
+        || is_genai_http_error_detail_prefix(after_open)
+}
+
+fn extract_http_error(detail: &str) -> Option<(u16, &str)> {
+    parse_genai_http_error(detail)
+        .or_else(|| parse_codeassist_grpc_http_error(detail))
+        .or_else(|| parse_request_failed_http_error(detail))
+}
+
+fn is_http_error_detail(detail: &str) -> bool {
+    extract_http_error(detail).is_some() || parse_high_traffic_error(detail).is_some()
+}
+
+fn is_http_error_detail_prefix(after_start: &str) -> bool {
+    is_genai_http_error_detail_prefix(after_start)
+        || is_codeassist_grpc_http_error_prefix(after_start)
+        || is_request_failed_http_error_prefix(after_start)
+        || is_high_traffic_error_prefix(after_start)
+}
+
+fn is_overload_message(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
         "model_capacity_exhausted",
@@ -897,56 +1278,83 @@ fn contains_ascii_word(haystack: &str, word: &str) -> bool {
     })
 }
 
-fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str) {
-    let detail = detail.strip_prefix(EXECUTOR_ERROR_PREFIX).unwrap_or(detail);
-    let cause = detail
-        .strip_prefix("generating and executing: ")
-        .unwrap_or(detail);
-    if let Some((status, message)) = cause
-        .strip_prefix("Error ")
-        .and_then(|http| http.split_once(", Message: "))
-    {
-        return match status.parse::<u16>().ok() {
-            Some(400)
-                if message.starts_with("The input token count ")
-                    && message.contains("exceeds the maximum number of tokens allowed") =>
-            {
-                (
-                    Some(FailureReason::ContextWindowExceeded),
-                    "Antigravity exceeded the model context window",
-                )
+fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'static str) {
+    match status {
+        400 if message.starts_with("The input token count ")
+            && message.contains("exceeds the maximum number of tokens allowed") =>
+        {
+            (
+                Some(FailureReason::ContextWindowExceeded),
+                "Antigravity exceeded the model context window",
+            )
+        }
+        401 if starts_with_auth_expired(message) => (
+            Some(FailureReason::ReconnectRequired),
+            AUTHENTICATION_ERROR_MESSAGE,
+        ),
+        401 => (
+            Some(FailureReason::InvalidCredentials),
+            AUTHENTICATION_ERROR_MESSAGE,
+        ),
+        429 => {
+            let quota_candidate = message
+                .rsplit_once(", Status: ")
+                .filter(|(_, tail)| tail.contains(", Details: "))
+                .map_or(message, |(head, _)| head);
+            if let Some(classified) = classify_quota_or_credit_detail(quota_candidate) {
+                return classified;
             }
-            Some(401) => (
-                Some(FailureReason::InvalidCredentials),
-                AUTHENTICATION_ERROR_MESSAGE,
-            ),
-            Some(429) => (
+            if is_overload_message(message) {
+                return (
+                    Some(FailureReason::ProviderOverloaded),
+                    OVERLOADED_ERROR_MESSAGE,
+                );
+            }
+            (
                 Some(FailureReason::ProviderRateLimited),
-                "Google rate-limited Antigravity",
-            ),
-            Some(529) => (
-                Some(FailureReason::ProviderOverloaded),
-                OVERLOADED_ERROR_MESSAGE,
-            ),
-            Some(503) if is_overload_503_message(message) => (
-                Some(FailureReason::ProviderOverloaded),
-                OVERLOADED_ERROR_MESSAGE,
-            ),
-            Some(500..=599) => (
-                Some(FailureReason::ProviderServerError),
-                "Antigravity's model provider returned a server error",
-            ),
-            _ => (None, EXECUTION_ERROR_MESSAGE),
-        };
+                RATE_LIMITED_MESSAGE,
+            )
+        }
+        529 => (
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        ),
+        503 if is_overload_message(message) => (
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        ),
+        500..=599 => (
+            Some(FailureReason::ProviderServerError),
+            "Antigravity's model provider returned a server error",
+        ),
+        _ => (None, EXECUTION_ERROR_MESSAGE),
     }
-    if starts_with_auth_expired(cause)
-        || cause
-            .strip_prefix("failed to ")
-            .and_then(|after_failed| after_failed.split_once(": "))
-            .is_some_and(|(action, rest)| {
-                is_valid_failed_to_action(action) && starts_with_auth_expired(rest)
-            })
-    {
+}
+
+fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str) {
+    let (cause, _) = unwrap_executor_wrappers(detail);
+    let cause = cause
+        .strip_prefix("failed to ")
+        .and_then(|after_failed| after_failed.split_once(": "))
+        .filter(|(action, _)| is_valid_failed_to_action(action))
+        .map_or(cause, |(_, rest)| rest);
+
+    if let Some(inner) = parse_high_traffic_error(cause) {
+        if let Some((429, message)) = inner.and_then(extract_http_error) {
+            return classify_http_error(429, message);
+        }
+        return (
+            Some(FailureReason::ProviderOverloaded),
+            OVERLOADED_ERROR_MESSAGE,
+        );
+    }
+    if let Some((status, message)) = extract_http_error(cause) {
+        return classify_http_error(status, message);
+    }
+    if let Some(classified) = classify_quota_or_credit_detail(cause) {
+        return classified;
+    }
+    if starts_with_auth_expired(cause) {
         (
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
@@ -982,13 +1390,20 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
             Some(FailureReason::InvalidCredentials),
             AUTHENTICATION_ERROR_MESSAGE,
         )
-    } else if error.message.starts_with("RESOURCE_EXHAUSTED")
-        || error.message.starts_with("429 Too Many Requests")
+    } else if let Some(rest) = error
+        .message
+        .strip_prefix("RESOURCE_EXHAUSTED")
+        .or_else(|| error.message.strip_prefix("429 Too Many Requests"))
+        .filter(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(' '))
     {
-        (
-            Some(FailureReason::ProviderRateLimited),
-            USAGE_LIMIT_MESSAGE,
-        )
+        let tail = rest
+            .trim_start()
+            .strip_prefix("(code 429)")
+            .unwrap_or(rest)
+            .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
+        classify_http_error(429, tail)
+    } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
+        classified
     } else {
         (None, EXECUTION_ERROR_MESSAGE)
     }

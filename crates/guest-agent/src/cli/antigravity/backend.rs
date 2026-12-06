@@ -14,8 +14,8 @@ use crate::cli::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use crate::cli::heartbeat_monitor::wait_for_native_heartbeat;
 use crate::cli::jsonl_result::JsonlResultSummary;
 use crate::cli::native_execution::{
-    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
-    run_with_execution_deadline,
+    ANTIGRAVITY_ACP_LABEL, NativeRunError, NativeRunOutcome, NativeRunOutput,
+    native_execution_result, run_with_execution_deadline,
 };
 use crate::cli::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
@@ -40,6 +40,9 @@ const ACP_EVENT_LABEL: &str = "antigravity acp session";
 /// in-flight `session/prompt` response and run `session/close` + EOF SQLite
 /// checkpointing, while staying within the Runner's 90-second supervision grace.
 const CANCEL_GRACE: Duration = Duration::from_secs(8);
+const MAX_OPERATOR_STDERR_LINES: usize = 20;
+const MAX_OPERATOR_STDERR_LINE_BYTES: usize = 4096;
+const REDACTED_URL: &str = "[redacted-url]";
 
 enum AcpRunEvent {
     Incoming(Result<AcpIncoming, AntigravityAcpError>),
@@ -445,6 +448,17 @@ async fn run_antigravity_acp(
         false
     };
 
+    if !cancelled_cleanly {
+        let flushed = projector.flush_after_rpc_error();
+        if let Err(error) = sink.ingest_all(flushed).await {
+            log_warn!(
+                LOG_TAG,
+                "Failed to flush buffered Antigravity assistant text before shutdown: {}",
+                masker.mask_string(&error.to_string())
+            );
+        }
+    }
+
     let shutdown_result = run_outcome
         .retire_child(
             &mut client,
@@ -455,6 +469,17 @@ async fn run_antigravity_acp(
             "Antigravity ACP shutdown failed after cancel; terminating",
         )
         .await;
+
+    let succeeded_cleanly = shutdown_result.is_ok()
+        && matches!(
+            &run_outcome,
+            NativeRunOutcome::Completed(result)
+                if matches!(result.as_ref(), Ok(cli_result) if cli_result.exit_code == 0)
+        );
+    if !succeeded_cleanly {
+        log_operator_stderr_tail(masker, client.drain_stderr_tail().await);
+    }
+    drop(client);
 
     // Keep the agent definition and hooks available until the child has exited.
     drop(launch);
@@ -607,6 +632,7 @@ async fn handle_acp_transport_or_rpc_error(
             finish_rpc_error_result(*error, projector, sink).await
         }
         AntigravityAcpError::ChildExited { status, .. } => {
+            sink.ingest_all(projector.flush_after_rpc_error()).await?;
             let (raw_exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
             let exit_code = if raw_exit_code == 0 { 1 } else { raw_exit_code };
             let diagnostic = CliFailureDiagnostic {
@@ -623,6 +649,7 @@ async fn handle_acp_transport_or_rpc_error(
             ))
         }
         AntigravityAcpError::Disconnected { .. } => {
+            sink.ingest_all(projector.flush_after_rpc_error()).await?;
             let diagnostic = CliFailureDiagnostic {
                 message: "Antigravity exited without a terminal result".into(),
                 source: FailureDetailSource::FallbackExitCode,
@@ -893,6 +920,157 @@ async fn race_with_heartbeat<T>(
             Err(NativeRunError::from_heartbeat(heartbeat_result, ANTIGRAVITY_ACP_LABEL))
         }
     }
+}
+
+fn log_operator_stderr_tail(masker: &SecretMasker, raw_stderr: &[String]) {
+    let lines = sanitize_operator_stderr_lines(masker, raw_stderr);
+    if lines.is_empty() {
+        return;
+    }
+    log_warn!(
+        LOG_TAG,
+        "Captured {} Antigravity ACP stderr line(s)",
+        raw_stderr.len()
+    );
+    for line in lines {
+        log_warn!(LOG_TAG, "Antigravity ACP stderr: {line}");
+    }
+}
+
+/// Mask configured secrets, redact URLs (including OAuth challenges), escape
+/// control characters, and bound line count and byte length for operator logs.
+pub(super) fn sanitize_operator_stderr_lines(
+    masker: &SecretMasker,
+    raw_stderr: &[String],
+) -> Vec<String> {
+    if raw_stderr.is_empty() {
+        return Vec::new();
+    }
+    let masked = masker.mask_diagnostic_lines(raw_stderr.to_vec());
+    let total = masked.len();
+    let omitted = total.saturating_sub(MAX_OPERATOR_STDERR_LINES);
+    let mut lines =
+        Vec::with_capacity(total.min(MAX_OPERATOR_STDERR_LINES) + usize::from(omitted > 0));
+    if omitted > 0 {
+        lines.push(format!("omitted {omitted} earlier line(s)"));
+    }
+    for line in masked.into_iter().skip(omitted) {
+        lines.push(sanitize_operator_stderr_line(&line));
+    }
+    lines
+}
+
+fn sanitize_operator_stderr_line(line: &str) -> String {
+    let redacted = redact_urls(line);
+    let mut sanitized = String::with_capacity(redacted.len().min(MAX_OPERATOR_STDERR_LINE_BYTES));
+    let mut truncated = false;
+    for ch in redacted.chars() {
+        if ch.is_control() {
+            let escaped = ch.escape_debug().to_string();
+            if sanitized.len() + escaped.len() > MAX_OPERATOR_STDERR_LINE_BYTES {
+                truncated = true;
+                break;
+            }
+            sanitized.push_str(&escaped);
+        } else {
+            if sanitized.len() + ch.len_utf8() > MAX_OPERATOR_STDERR_LINE_BYTES {
+                truncated = true;
+                break;
+            }
+            sanitized.push(ch);
+        }
+    }
+    if truncated {
+        sanitized.push_str("...[truncated]");
+    }
+    sanitized
+}
+
+fn redact_urls(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut output = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(rest) = input.get(cursor..)
+        && let Some(rel_sep) = rest.find("://")
+    {
+        let sep = cursor + rel_sep;
+        let mut scheme_start = sep;
+        while scheme_start > cursor
+            && bytes
+                .get(scheme_start - 1)
+                .is_some_and(|byte| is_uri_scheme_tail_byte(*byte))
+        {
+            scheme_start -= 1;
+        }
+        while scheme_start < sep
+            && bytes
+                .get(scheme_start)
+                .is_some_and(|byte| !byte.is_ascii_alphabetic())
+        {
+            scheme_start += 1;
+        }
+        let valid_scheme = scheme_start < sep;
+        let url_body_start = sep + 3;
+        let mut url_end = url_body_start;
+        while bytes
+            .get(url_end)
+            .is_some_and(|byte| !is_url_terminator(*byte))
+        {
+            url_end += 1;
+        }
+        let url_end = trim_unbalanced_url_closers(bytes, url_body_start, url_end);
+        if valid_scheme && url_end > url_body_start {
+            if let Some(prefix) = input.get(cursor..scheme_start) {
+                output.push_str(prefix);
+            }
+            output.push_str(REDACTED_URL);
+            cursor = url_end;
+        } else {
+            if let Some(prefix) = input.get(cursor..url_body_start) {
+                output.push_str(prefix);
+            }
+            cursor = url_body_start;
+        }
+    }
+    if let Some(tail) = input.get(cursor..) {
+        output.push_str(tail);
+    }
+    output
+}
+
+fn is_uri_scheme_tail_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+}
+
+fn is_url_terminator(byte: u8) -> bool {
+    byte.is_ascii_whitespace()
+        || byte.is_ascii_control()
+        || matches!(byte, b'"' | b'\'' | b'`' | b'<' | b'>')
+}
+
+fn trim_unbalanced_url_closers(bytes: &[u8], body_start: usize, mut url_end: usize) -> usize {
+    while url_end > body_start {
+        let Some(&last) = bytes.get(url_end - 1) else {
+            break;
+        };
+        let opener = match last {
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => break,
+        };
+        let Some(slice) = bytes.get(body_start..url_end) else {
+            break;
+        };
+        let opens = slice.iter().filter(|&&b| b == opener).count();
+        let closes = slice.iter().filter(|&&b| b == last).count();
+        if closes > opens {
+            url_end -= 1;
+        } else {
+            break;
+        }
+    }
+    url_end
 }
 
 fn acp_error(masker: &SecretMasker, error: AntigravityAcpError) -> AgentError {

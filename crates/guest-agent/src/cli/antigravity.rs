@@ -345,7 +345,11 @@ pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
     values.retain(|(key, _)| {
         // The native credential reaches agy through its private on-disk store
         // only; never leave the raw grant in the child process environment.
+        // Also strip gateway, custom-endpoint, and alternate-auth overrides so
+        // model generation stays on the firewall-managed Cloud Code path.
         key.as_str() != auth::CREDENTIAL_ENV
+            && !key.starts_with("AGY_LLM_GATEWAY_")
+            && !key.starts_with("BAICODE_")
             && !matches!(
                 key.as_str(),
                 "GEMINI_API_KEY"
@@ -353,7 +357,12 @@ pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
                     | "GOOGLE_GEMINI_BASE_URL"
                     | "GOOGLE_APPLICATION_CREDENTIALS"
                     | "GOOGLE_GENAI_USE_VERTEXAI"
+                    | "CLOUD_CODE_URL"
+                    | "AICODE_ENDPOINT_URL"
                     | "AGY_ADC_AUTH"
+                    | "AGY_ACP_ENABLE_GATEWAY_AUTH"
+                    | "AGY_CDE_ENTERPRISE_AUTH"
+                    | "AGY_CDE_SEAMLESS_AUTH"
                     | "AGY_CLI_DISABLE_AUTO_UPDATE"
                     | BACKGROUND_TASK_IDLE_NUDGE_SECONDS_ENV
                     | "USE_AICODE"
