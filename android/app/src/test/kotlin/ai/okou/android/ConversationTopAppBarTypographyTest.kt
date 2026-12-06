@@ -49,20 +49,23 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
 
         compose.onNodeWithText(label(R.string.composer_new)).performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("chat_input_card"), 10_000)
-        assertConversationTitleStyle(compose.onNodeWithText(label(R.string.composer_new)))
+        val newChatTitle = hasText(label(R.string.composer_new)).and(hasClickAction().not())
+        compose.waitUntilExactlyOneExists(newChatTitle, 10_000)
+        assertConversationTitleStyle(compose.onNode(newChatTitle))
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
 
         compose.waitUntilExactlyOneExists(hasTestTag("for_you_entry"), 10_000)
         compose.onNodeWithTag("for_you_entry").performClick()
-        compose.waitUntilExactlyOneExists(hasText(label(R.string.for_you)), 10_000)
-        assertDefaultTitleLargeStyle(compose.onNodeWithText(label(R.string.for_you)))
+        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
+        assertDefaultTitleLargeStyle(compose.onNode(forYouTitle))
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
 
         compose.onNodeWithContentDescription(label(R.string.chat_more_actions)).performClick()
         compose.onNodeWithText(label(R.string.settings)).performClick()
-        compose.waitUntilExactlyOneExists(hasText(label(R.string.settings)), 10_000)
-        assertDefaultTitleLargeStyle(compose.onNodeWithText(label(R.string.settings)))
+        val settingsTitle = hasText(label(R.string.settings)).and(hasClickAction().not())
+        compose.waitUntilExactlyOneExists(settingsTitle, 10_000)
+        assertDefaultTitleLargeStyle(compose.onNode(settingsTitle))
     }
 
     @Test
@@ -71,14 +74,14 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         application.releaseSummary.countDown()
         compose.waitUntilExactlyOneExists(hasTestTag("for_you_entry"), 10_000)
 
-        val welcomeTitle =
-            compose.onNode(hasText(label(R.string.composer_new)).and(hasClickAction().not()))
-        assertConversationTitleStyle(welcomeTitle)
+        val welcomeTitle = hasText(label(R.string.composer_new)).and(hasClickAction().not())
+        compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
+        assertConversationTitleStyle(compose.onNode(welcomeTitle))
 
         compose.onNodeWithTag("for_you_entry").performClick()
-        val forYouTitle =
-            compose.onNode(hasText(label(R.string.for_you)).and(hasClickAction().not()))
-        assertDefaultTitleLargeStyle(forYouTitle)
+        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
+        assertDefaultTitleLargeStyle(compose.onNode(forYouTitle))
     }
 
     @Test
@@ -98,9 +101,12 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
             assertSubtitleStyle(subtitleNode)
             val titleBounds = titleNode.getUnclippedBoundsInRoot()
             val subtitleBounds = subtitleNode.getUnclippedBoundsInRoot()
+            val composerTop =
+                compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot().top
             assertTrue(titleBounds.top >= 0.dp)
             assertTrue(subtitleBounds.top >= titleBounds.bottom)
             assertTrue(subtitleBounds.bottom > subtitleBounds.top)
+            assertTrue(subtitleBounds.bottom < composerTop)
         } finally {
             RuntimeEnvironment.setFontScale(originalScale)
         }
@@ -148,7 +154,9 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
     private fun textLayout(node: SemanticsNodeInteraction): TextLayoutResult {
         node.assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         return layouts.single()
     }
 }

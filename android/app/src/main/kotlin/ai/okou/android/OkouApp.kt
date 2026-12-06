@@ -1842,12 +1842,15 @@ internal fun OkouApp(
         list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
     }
     val useConversationTitleStyle = settings == null && target != WorkspaceTarget.ForYou
+    val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
     val conversationTitleStyle =
-        MaterialTheme.typography.titleMedium.copy(
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
-            letterSpacing = 0.sp,
-        )
+        remember(baseConversationTitleStyle) {
+            baseConversationTitleStyle.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                letterSpacing = 0.sp,
+            )
+        }
     val titleLineHeight =
         if (useConversationTitleStyle) conversationTitleStyle.lineHeight
         else MaterialTheme.typography.titleLarge.lineHeight
