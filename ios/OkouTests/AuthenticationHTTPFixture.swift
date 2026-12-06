@@ -288,17 +288,17 @@ final class AuthenticationHTTPFixture: Sendable {
     case "/v1/client":
       await clientReads.enter()
       return try json(ClientEnvelope(response: client()))
-    case "/v1/me/organization_invitations":
+    case "/v1/me/organization_invitations" where request.httpMethod == "GET":
       let rows = state.withLock { $0.hasInvitation ? [UserOrganizationInvitation.mock] : [] }
       return try json(ResponseEnvelope(response: PageEnvelope(data: rows, totalCount: rows.count)))
-    case "/v1/me/organization_invitations/1/accept":
+    case "/v1/me/organization_invitations/1/accept" where request.httpMethod == "POST":
       let invitation = UserOrganizationInvitation.mock
       state.withLock {
         $0.hasInvitation = false
         $0.workspaceIDs.append(invitation.publicOrganizationData.id)
       }
       return try json(ResponseEnvelope(response: invitation))
-    case "/v1/organizations":
+    case "/v1/organizations" where request.httpMethod == "POST":
       var organization = Organization.mock
       organization.id = "org_created"
       state.withLock {
@@ -306,7 +306,7 @@ final class AuthenticationHTTPFixture: Sendable {
         $0.workspaceIDs.append(organization.id)
       }
       return try json(ResponseEnvelope(response: organization))
-    case "/v1/me/organization_memberships":
+    case "/v1/me/organization_memberships" where request.httpMethod == "GET":
       let snapshot = state.withLock { $0 }
       await memberships.enter()
       let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems

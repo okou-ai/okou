@@ -22,7 +22,7 @@ final class ComposerConnectorAccountTests: XCTestCase {
         ? "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact"
         : "/api/connector-catalog/slack"
       let fixture = AccountPageFixture { request in
-        guard request.url?.path == path else { return }
+        guard request.httpMethod == "GET", request.url?.path == path else { return }
         await withTaskCancellationHandler {
           started.fulfill()
           await gate.wait()
@@ -413,13 +413,19 @@ final class AccountPageFixture: Sendable {
       if path == upgradeRequiredPath {
         return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Update required"}}"#)
       }
-      if path == "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact" {
+      if request.httpMethod == "GET",
+        path == "/api/connector-accounts/\(FixtureData.accountID)/deletion-impact"
+      {
         return ChatHTTPResponse(
           body: """
             {"connectionId":"\(FixtureData.accountID)","explicitSelectionCount":0,"hasSibling":true}
             """)
       }
-      if path == "/api/connector-accounts/connections" {
+      if request.httpMethod == "GET", path == "/api/connector-accounts/connections" {
+        guard Self.query("kind", request) == (custom ? "custom" : "builtin"),
+          Self.query(custom ? "customConnectorId" : "connectorSlug", request)
+            == (custom ? FixtureData.customID : "slack")
+        else { throw URLError(.unsupportedURL) }
         let cursor = Self.query("cursor", request)
         let search = Self.query("search", request) ?? ""
         if state.withLock({ cursor == nil ? $0.failFirst : $0.failMore }) {

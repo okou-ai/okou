@@ -177,11 +177,11 @@ final class ChatConnectorTests: XCTestCase {
   func testTargetAccountPagePreservesAnOffPageDefault() async throws {
     for custom in [false, true] {
       let fixture = ChatHTTPFixture { request in
-        if request.url?.path == "/api/connector-accounts/connections" {
-          XCTAssertEqual(connectorQuery("kind", in: request), custom ? "custom" : "builtin")
-          XCTAssertEqual(
-            connectorQuery(custom ? "customConnectorId" : "connectorSlug", in: request),
-            custom ? FixtureData.customID : "slack")
+        if request.httpMethod == "GET", request.url?.path == "/api/connector-accounts/connections" {
+          guard connectorQuery("kind", in: request) == (custom ? "custom" : "builtin"),
+            connectorQuery(custom ? "customConnectorId" : "connectorSlug", in: request)
+              == (custom ? FixtureData.customID : "slack")
+          else { throw URLError(.unsupportedURL) }
           XCTAssertEqual(connectorQuery("limit", in: request), "1")
           XCTAssertEqual(connectorQuery("includeScopeMismatch", in: request), custom ? nil : "true")
           return ChatHTTPResponse(
@@ -202,7 +202,11 @@ final class ChatConnectorTests: XCTestCase {
   {
     for custom in [false, true] {
       let fixture = ChatHTTPFixture { request in
-        if request.url?.path == "/api/connector-accounts/connections" {
+        if request.httpMethod == "GET", request.url?.path == "/api/connector-accounts/connections" {
+          guard connectorQuery("kind", in: request) == (custom ? "custom" : "builtin"),
+            connectorQuery(custom ? "customConnectorId" : "connectorSlug", in: request)
+              == (custom ? FixtureData.customID : "slack")
+          else { throw URLError(.unsupportedURL) }
           return ChatHTTPResponse(
             body: """
               {"connections":[\(FixtureData.account(custom: custom, isDefault: false))],"nextCursor":null,"defaultConnection":null}
@@ -297,7 +301,9 @@ final class ChatConnectorTests: XCTestCase {
   }
   func testMismatchedThreadRejectsAnOldActionBeforeConnectorReads() async throws {
     let fixture = ChatHTTPFixture { request in
-      XCTAssertTrue(request.url!.path.hasSuffix("/metadata"))
+      guard request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata"
+      else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: FixtureData.metadata.replacingOccurrences(
           of: FixtureData.threadID, with: FixtureData.siblingID))
@@ -331,7 +337,9 @@ final class ChatConnectorTests: XCTestCase {
           XCTAssertEqual(body as NSDictionary, expected as NSDictionary, kind)
           return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
         }
-        if kind == "manual", request.url?.path == "/api/connector-catalog/slack" {
+        if request.httpMethod == "GET", kind == "manual",
+          request.url?.path == "/api/connector-catalog/slack"
+        {
           let field = #"{"id":"key","label":"Key","required":true,"inputType":"password"}"#
           let catalog = FixtureData.catalog(grantKind: kind, manualFieldsJSON: "[\(field)]")
           return ChatHTTPResponse(body: catalog)
@@ -380,7 +388,9 @@ final class ChatConnectorTests: XCTestCase {
               : String(FixtureData.custom(mode: mode).dropLast())
                 + ",\"connectionId\":\"\(FixtureData.accountID)\"}")
         }
-        if mode == "manual", request.url?.path == "/api/custom-connectors" {
+        if request.httpMethod == "GET", mode == "manual",
+          request.url?.path == "/api/custom-connectors"
+        {
           let token = #"{"key":"token","label":"Token","kind":"secret","required":true}"#
           let custom = FixtureData.custom(mode: mode, fieldsJSON: "[\(token)]")
           return ChatHTTPResponse(body: "{\"connectors\":[\(custom)]}")
@@ -399,7 +409,9 @@ final class ChatConnectorTests: XCTestCase {
   func testContinuationRejectsMismatchedThreadBeforeMutatingSettingsOrSending() async throws {
     let fixture = ChatHTTPFixture { request in
       XCTAssertEqual(request.httpMethod, "GET")
-      XCTAssertTrue(request.url!.path.hasSuffix("/metadata"))
+      guard request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata"
+      else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: FixtureData.metadata.replacingOccurrences(
           of: FixtureData.threadID, with: FixtureData.siblingID))

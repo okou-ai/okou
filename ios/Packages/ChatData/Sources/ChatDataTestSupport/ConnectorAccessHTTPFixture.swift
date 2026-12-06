@@ -30,6 +30,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     public var grants: [Grant] = []
     public var rejectPolicyOnce = false
     var policies: [String: Policy] = [:]
+    var threadIDs: Set<String> = [FixtureData.threadID]
     public var requests: [URLRequest] = []
     public init() {}
   }
@@ -157,6 +158,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
   private static func permissionsResponse(
     _ request: URLRequest, method: String, queriedTarget: Target, state: inout State
   ) throws -> ChatHTTPResponse {
+    guard method == "GET" || method == "PUT" else { throw URLError(.unsupportedURL) }
     if method == "GET", queriedTarget != target(state) { return error(403, "Wrong connector") }
     if method == "PUT" {
       struct Edit: Decodable {
@@ -199,12 +201,13 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     return ChatHTTPResponse(body: try json(policy(id, state: state)))
   }
 
-  private static func createThreadResponse(_ request: URLRequest) throws
+  private static func createThreadResponse(_ request: URLRequest, state: inout State) throws
     -> ChatHTTPResponse
   {
     struct Body: Decodable { let clientThreadId: String }
     let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
     let id = body.clientThreadId.lowercased()
+    state.threadIDs.insert(id)
     return ChatHTTPResponse(
       status: 201,
       body: "{\"id\":\"\(id)\",\"createdAt\":\"2026-11-03T00:00:00Z\",\"selectedModel\":null}")
@@ -249,20 +252,22 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       kind: query.first { $0.name == "kind" }?.value ?? "",
       connectorSlug: query.first { $0.name == "connectorSlug" }?.value,
       customConnectorId: query.first { $0.name == "customConnectorId" }?.value)
-    if path == "/api/connector-account-access" {
+    if method == "GET", path == "/api/connector-account-access" {
       return ChatHTTPResponse(body: "[\(try overview(state: state))]")
     }
-    if path == "/api/remotes/overview" {
+    if method == "GET", path == "/api/remotes/overview" {
       return ChatHTTPResponse(
         body:
           "{\"computerUseHosts\":[],\"cloudBrowserAvailable\":true,\"cloudBrowserEnabledByDefault\":false,\"sshHosts\":[],\"vncHosts\":[]}"
       )
     }
-    if let response = catalogResponse(path: path) { return response }
-    if path == "/api/connector-accounts/connections" {
+    if method == "GET", let response = catalogResponse(path: path) { return response }
+    if method == "GET", path == "/api/connector-accounts/connections" {
       return connectionsResponse(query: query, queriedTarget: queriedTarget, state: state)
     }
-    if parts.count == 3, parts[1] == "connector-accounts", state.accountIDs.contains(parts[2]) {
+    if method == "GET", parts.count == 3, path == "/api/connector-accounts/\(parts[2])",
+      state.accountIDs.contains(parts[2])
+    {
       guard queriedTarget == target(state) else { return error(403, "Wrong connector") }
       return ChatHTTPResponse(body: account(parts[2], state: state))
     }
@@ -271,8 +276,8 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     {
       return response
     }
-    if path == "/api/connectors/slack/no-auth"
-      || path == "/api/custom-connectors/\(FixtureData.customID)/values"
+    if (method == "POST" && path == "/api/connectors/slack/no-auth")
+      || (method == "PUT" && path == "/api/custom-connectors/\(FixtureData.customID)/values")
     {
       state.accountIDs.append(FixtureData.accountID)
       state.enabled[FixtureData.accountID] = true
@@ -284,16 +289,21 @@ public final class ConnectorAccessHTTPFixture: Sendable {
         request, method: method, queriedTarget: queriedTarget, state: &state)
     }
     if path == "/api/chat-threads", method == "POST" {
-      return try createThreadResponse(request)
+      return try createThreadResponse(request, state: &state)
     }
-    if parts.count >= 4, parts[1] == "chat-threads" {
+    if method == "GET", parts.count == 4, state.threadIDs.contains(parts[2]),
+      path == "/api/chat-threads/\(parts[2])/\(parts[3])"
+    {
       if let response = threadResponse(parts: parts) {
         return response
       }
     }
-    if path == "/api/chat/events" {
+    if method == "POST", path == "/api/chat/events" {
       struct Body: Decodable { let threadId: String }
       let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
+      guard state.threadIDs.contains(body.threadId.lowercased()) else {
+        throw URLError(.unsupportedURL)
+      }
       return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(body.threadId)\"}")
     }
     if let response = ModelHTTPFixtures.matchingResponse(request) { return response }
@@ -304,7 +314,7 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     _ request: URLRequest, parts: [String], queriedTarget: Target, state: inout State
   ) throws -> ChatHTTPResponse? {
     switch request.url?.path {
-    case "/api/connector-account-access/policies":
+    case "/api/connector-account-access/policies" where request.httpMethod == "GET":
       guard queriedTarget == target(state) else {
         return error(403, "Policy unavailable")
       }

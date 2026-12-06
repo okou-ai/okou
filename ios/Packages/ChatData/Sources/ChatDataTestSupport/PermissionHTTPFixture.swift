@@ -65,13 +65,13 @@ public final class PermissionHTTPFixture: Sendable {
         if path == threadPath + "/followup" {
           return try unavailableFollowupResponse(request, threadID: Self.threadID)
         }
-        if path == threadPath + "/metadata" {
+        if request.httpMethod == "GET", path == threadPath + "/metadata" {
           return ChatHTTPResponse(
             body: """
               {"id":"\(value.metadataThreadID)","computerUseHostId":null,"cloudBrowserEnabled":false}
               """)
         }
-        if path == "/api/connector-catalog/gmail/permissions" {
+        if request.httpMethod == "GET", path == "/api/connector-catalog/gmail/permissions" {
           if value.metadataStatus != 200 {
             return Self.error(value.metadataStatus, "Permission metadata failed")
           }
@@ -85,16 +85,17 @@ public final class PermissionHTTPFixture: Sendable {
           if request.httpMethod == "PUT" {
             return try Self.applyPermission(request, state: &value)
           }
+          guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
           return Self.memberPermissions(grants: value.grants)
         }
-        if path == threadPath + "/event-snapshot" {
+        if request.httpMethod == "GET", path == threadPath + "/event-snapshot" {
           return ChatHTTPResponse(
             status: 404,
             body:
               "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
           )
         }
-        if path == threadPath + "/event-rows" {
+        if request.httpMethod == "GET", path == threadPath + "/event-rows" {
           let initial = Self.row(
             id: Self.messageID, sequence: 1, type: "output.message", payload: ["content": message])
           let all = [initial] + value.events
@@ -112,10 +113,10 @@ public final class PermissionHTTPFixture: Sendable {
               "{\"rows\":[\(all.dropFirst(since).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(latest)\",\"lastSeqId\":\(all.count)},\"hasMore\":false}"
           )
         }
-        if path == threadPath {
+        if request.httpMethod == "GET", path == threadPath {
           return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
         }
-        if path == "/api/chat/events" {
+        if request.httpMethod == "POST", path == "/api/chat/events" {
           let body =
             try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
           let eventID = (body?["clientEventId"] as? String ?? UUID().uuidString).lowercased()

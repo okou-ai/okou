@@ -128,6 +128,18 @@ final class ThreadActionsFixture: Sendable {
     let threadID = String(try XCTUnwrap(path.split(separator: "/").dropFirst(2).first))
     let action =
       request.httpMethod == "DELETE" ? "delete" : String(path.split(separator: "/").last ?? "")
+    let threadPath = "/api/chat-threads/\(threadID)"
+    guard [Self.thread, Self.createdThread].contains(threadID) else {
+      throw URLError(.unsupportedURL)
+    }
+    switch (request.httpMethod, action) {
+    case ("DELETE", "delete") where path == threadPath: break
+    case ("POST", _)
+    where ["mute", "unmute", "archive", "unarchive", "rename", "mark-read"].contains(action)
+      && path == "\(threadPath)/\(action)":
+      break
+    default: throw URLError(.unsupportedURL)
+    }
     let renameBody =
       action == "rename"
       ? try JSONDecoder().decode([String: String].self, from: chatRequestBody(request)) : [:]
@@ -192,6 +204,10 @@ final class ThreadActionsFixture: Sendable {
   private static func read(
     _ request: URLRequest, path: String, state: StateBox, muted: Bool
   ) throws -> ChatHTTPResponse {
+    if request.httpMethod == "PATCH", path == "/api/chat-threads/\(Self.thread)/composer-draft" {
+      return composerDraftResponse(request, state: state)
+    }
+    guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
     switch path {
     case "/api/chat-threads/\(Self.thread)/metadata":
       return ChatHTTPResponse(

@@ -136,11 +136,10 @@ private final class ProviderAuthorizationFixture: Sendable {
       completed.withLock { $0 = true }
       return ChatHTTPResponse(body: "{\"status\":\"success\",\"username\":\"Native user\"}")
     }
-    if path.contains("oauth-completions") {
-      XCTAssertEqual(
-        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
-          $0.name == "connectorSlug"
-        }?.value, slug)
+    if FixtureData.matchesBuiltinRead(
+      request, path: "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)",
+      slug: slug)
+    {
       return completed.withLock { $0 }
         ? ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
         : ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Pending\"}}")
