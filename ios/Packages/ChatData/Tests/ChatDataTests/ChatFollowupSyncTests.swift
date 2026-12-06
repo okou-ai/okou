@@ -98,6 +98,7 @@ final class ChatFollowupSyncTests: XCTestCase {
       try row(2, type: "output.message", content: "Answer"), try row(3, type: "run.completed")
     ]
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/thread/event-snapshot":
         return ChatHTTPResponse(

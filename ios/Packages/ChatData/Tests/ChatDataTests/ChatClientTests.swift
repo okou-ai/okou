@@ -27,8 +27,12 @@ final class ChatClientTests: XCTestCase {
       )
     ]
     for (path, code, message, expected) in cases {
-      let fixture = ChatHTTPFixture { _ in
-        try ChatHTTPResponse(status: 402, json: ["error": ["code": code, "message": message]])
+      let fixture = ChatHTTPFixture { request in
+        guard request.httpMethod == "POST", request.url?.path == path else {
+          throw URLError(.unsupportedURL)
+        }
+        return try ChatHTTPResponse(
+          status: 402, json: ["error": ["code": code, "message": message]])
       }
       do {
         _ = try await fixture.client.data(path, method: "POST")
@@ -57,6 +61,8 @@ final class ChatClientTests: XCTestCase {
   func testFirstPartyRequestsSendTheInstallationChannel() async throws {
     for channel in ClientDistribution.allCases {
       let fixture = ChatHTTPFixture { request in
+        guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled"
+        else { throw URLError(.unsupportedURL) }
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Client-Distribution"), channel.rawValue)
         return ChatHTTPResponse(body: "{}")
       }

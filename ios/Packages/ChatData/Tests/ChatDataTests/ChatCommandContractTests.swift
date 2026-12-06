@@ -84,14 +84,14 @@ final class ChatCommandContractTests: XCTestCase {
     let createdRequests = Mutex<[CreatedRequest]>([])
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/v2/models":
+      case "/api/v2/models" where request.httpMethod == "GET":
         return userModelsResponse(
           preference:
             "{\"selectedModel\":\"gpt-5.6-sol\",\"serviceTier\":null,\"modelSettings\":{\"gpt-5.6-sol\":{\"effort\":\"high\"}},\"selectedImageModel\":null,\"updatedAt\":null}",
           subscriptions: [
             SubscriptionRunModel(model: "gpt-5.6-sol", providerType: "codex-oauth-token")
           ])
-      case "/api/chat-threads":
+      case "/api/chat-threads" where request.httpMethod == "POST":
         let body = try JSONDecoder().decode(CreatedRequest.self, from: chatRequestBody(request))
         createdRequests.withLock { $0.append(body) }
         return ChatHTTPResponse(

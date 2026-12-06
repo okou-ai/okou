@@ -99,7 +99,7 @@ final class ChatProjectsTests: XCTestCase {
     let thread = Self.thread
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads":
+      case "/api/chat-threads" where request.httpMethod == "POST":
         bodies.withLock { $0.append(chatRequestBody(request)) }
         return ChatHTTPResponse(
           status: 201,

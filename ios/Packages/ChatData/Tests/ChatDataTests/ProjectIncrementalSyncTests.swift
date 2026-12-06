@@ -11,6 +11,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
   func testProjectRanksReplayAndSurviveCacheReopening() async throws {
     let changed = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
         return ChatHTTPResponse(
@@ -56,6 +57,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
   func testPagedProjectChangesResumeFromThePersistedFrontierAfterReopening() async throws {
     let cursors = Mutex<[Int]>([])
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
         return projectBaseline()
@@ -95,6 +97,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
   func testSnapshotArchiveUsesCredentialFreeTransportAndChecksItsFrontier() async throws {
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
         let url = request.url!.deletingLastPathComponent().appendingPathComponent("archive.json")
@@ -119,6 +122,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
   func testExpiredPersistedCursorRebuildsOnceAndKeepsLaterChanges() async throws {
     let expired = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
         return projectBaseline(sequence: expired.withLock { $0 } ? 5 : 1)
@@ -144,6 +148,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
   func testAPartialTailFailureDoesNotAdvanceTheDurableCursor() async throws {
     let phase = Mutex(0)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
@@ -177,6 +182,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     let gate = ProjectEventResponseGate()
     let started = expectation(description: "The older event response is held")
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
@@ -223,6 +229,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     let started = expectation(description: "The request reached the event endpoint")
     let returned = expectation(description: "The held HTTP handler returned")
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot": return projectBaseline()
       case "/api/projects/events":
@@ -272,6 +279,7 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Upgrade required"}}"#)
     ] {
       let fixture = ChatHTTPFixture { request in
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         switch request.url?.path {
         case "/api/projects/snapshot": return projectBaseline()
         case "/api/projects/events": return page

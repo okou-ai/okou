@@ -100,7 +100,7 @@ final class ChatModelCommandTests: XCTestCase {
       let fixture = ChatHTTPFixture { request in
         let path = request.url!.path
         switch path {
-        case "/api/chat-threads":
+        case "/api/chat-threads" where request.httpMethod == "POST":
           creations.withLock { $0.append(chatRequestBody(request)) }
           creationStarted.fulfill()
           await gate.wait()
@@ -108,31 +108,34 @@ final class ChatModelCommandTests: XCTestCase {
             body:
               "{\"id\":\"\(ModelHTTPFixtures.threadID)\",\"createdAt\":\"2026-10-20T00:00:00Z\",\"selectedModel\":\"\(model)\"}"
           )
-        case "/api/chat-threads/snapshot":
+        case "/api/chat-threads/snapshot" where request.httpMethod == "GET":
           return ChatHTTPResponse(
             body: """
               {"chatThreads":[{"id":"\(ModelHTTPFixtures.threadID)","title":null,"selectedModel":"\(model)","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","sortAt":"2026-10-20T00:00:00Z"}],"latestEventId":null,"latestSeqId":null}
               """)
-        case "/api/chat-threads/events":
+        case "/api/chat-threads/events" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
-        case "/api/indicators":
+        case "/api/indicators" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"threads\":{}}")
-        case "/api/chat/events":
+        case "/api/chat/events" where request.httpMethod == "POST":
           sends.withLock { $0.append(chatRequestBody(request)) }
           return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections":
+        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections"
+        where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"selections\":[]}")
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot":
+        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
+        where request.httpMethod == "GET":
           return ChatHTTPResponse(
             status: 404,
             body:
               "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
           )
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows":
+        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
+        where request.httpMethod == "GET":
           return ChatHTTPResponse(
             body:
               "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
-        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)":
+        case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
         default:
           var response = try ModelHTTPFixtures.response(request)
@@ -190,13 +193,18 @@ final class ChatModelCommandTests: XCTestCase {
     let readback = ModelResponseGate()
     let checking = Mutex(false)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("model-selection") {
+      if request.httpMethod == "POST",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
+      {
         saveStarted.fulfill()
         await gate.wait()
         checking.withLock { $0 = true }
         return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Save unavailable\"}}")
       }
-      if request.url!.path.hasSuffix("/metadata"), checking.withLock({ $0 }) {
+      if request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata",
+        checking.withLock({ $0 })
+      {
         readbackStarted.fulfill()
         await readback.wait()
       }
@@ -249,12 +257,21 @@ final class ChatModelCommandTests: XCTestCase {
     let saveStarted = expectation(description: "Save in flight before remote update")
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("model-selection") {
+      if request.httpMethod == "POST",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
+      {
+        guard
+          let body = try JSONSerialization.jsonObject(with: chatRequestBody(request))
+            as? [String: Any],
+          body["model"] as? String == "claude-model"
+        else { throw URLError(.unsupportedURL) }
         saveStarted.fulfill()
         await gate.wait()
         return ChatHTTPResponse(status: 204, body: "")
       }
-      if request.url!.path.hasSuffix("metadata") {
+      if request.httpMethod == "GET",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
+      {
         let count = reads.withLock {
           $0 += 1
           return $0
@@ -294,7 +311,7 @@ final class ChatModelCommandTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
       switch path {
-      case "/api/chat/events":
+      case "/api/chat/events" where request.httpMethod == "POST":
         let count = sends.withLock {
           $0.append(chatRequestBody(request))
           return $0.count
@@ -305,20 +322,25 @@ final class ChatModelCommandTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/composer-draft":
         if request.httpMethod == "PATCH" { return ChatHTTPResponse(status: 204, body: "") }
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         return ChatHTTPResponse(body: "{}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections"
+      where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"selections\":[]}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-snapshot"
+      where request.httpMethod == "GET":
         return ChatHTTPResponse(
           status: 404,
           body:
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/event-rows"
+      where request.httpMethod == "GET":
         return ChatHTTPResponse(
           body: "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
+      where request.httpMethod == "GET":
         let metadata =
           changed.withLock { $0 }
           ? ModelHTTPFixtures.metadata.replacingOccurrences(
@@ -432,7 +454,9 @@ final class ChatModelPreferenceTests: XCTestCase {
   func testTheSheetSavesItsDraftedModelEffortAndSpeedAsOneWrite() async throws {
     let writes = Mutex<[[String: String]]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("model-selection") {
+      if request.httpMethod == "POST",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
+      {
         let body = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
         writes.withLock { $0.append(body.compactMapValues { $0 as? String }) }
@@ -505,7 +529,7 @@ final class ChatModelPreferenceTests: XCTestCase {
 
   func testFailedDefaultSaveKeepsCurrentChoiceAndPersonalDefaultSeparate() async throws {
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "PUT" {
+      if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         return ChatHTTPResponse(
           status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
       }
@@ -534,7 +558,7 @@ final class ChatModelPreferenceTests: XCTestCase {
     let reads = Mutex<[String: Int]>([:])
     let savedPreference = Mutex<String?>(nil)
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "PUT" {
+      if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         writes.withLock { $0.append(request) }
         let body = try XCTUnwrap(
           JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any])
@@ -547,6 +571,7 @@ final class ChatModelPreferenceTests: XCTestCase {
         savedPreference.withLock { $0 = preference }
         return ChatHTTPResponse(body: preference)
       }
+      let response = try ModelHTTPFixtures.response(request)
       reads.withLock { $0[request.url!.path, default: 0] += 1 }
       if request.url?.path == "/api/v2/models",
         let saved = savedPreference.withLock({ $0 })
@@ -555,7 +580,7 @@ final class ChatModelPreferenceTests: XCTestCase {
           body: ModelHTTPFixtures.userModels.replacingOccurrences(
             of: ModelHTTPFixtures.preference, with: saved))
       }
-      return try ModelHTTPFixtures.response(request)
+      return response
     }
     let resource = ChatModelStore(
       client: fixture.client, webURL: fixture.baseURL, didFail: { _ in })

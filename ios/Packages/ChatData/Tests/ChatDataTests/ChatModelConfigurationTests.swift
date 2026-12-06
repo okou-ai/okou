@@ -52,7 +52,7 @@ final class ChatModelConfigurationTests: XCTestCase {
 
   func testServerAdvertisedUltraEffortRestoresSavedPreference() async throws {
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/v2/models" {
+      if request.httpMethod == "GET", request.url?.path == "/api/v2/models" {
         return ChatHTTPResponse(
           body: ModelHTTPFixtures.userModels.replacingOccurrences(
             of: "\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]",
@@ -69,7 +69,11 @@ final class ChatModelConfigurationTests: XCTestCase {
     let requests = Mutex<[URLRequest]>([])
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
-      if request.httpMethod == "POST" { return ChatHTTPResponse(status: 204, body: "") }
+      if request.httpMethod == "POST",
+        request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/model-selection"
+      {
+        return ChatHTTPResponse(status: 204, body: "")
+      }
       return try ModelHTTPFixtures.response(request)
     }
     let service = ChatModelService(client: fixture.client)
@@ -87,14 +91,15 @@ final class ChatModelConfigurationTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
       switch request.url!.path {
-      case "/api/chat-threads":
+      case "/api/chat-threads" where request.httpMethod == "POST":
         return ChatHTTPResponse(
           body:
             "{\"id\":\"\(ModelHTTPFixtures.threadID)\",\"createdAt\":\"2026-10-20T00:00:00Z\",\"selectedModel\":\"claude-model\"}"
         )
-      case "/api/chat/events":
+      case "/api/chat/events" where request.httpMethod == "POST":
         return ChatHTTPResponse(body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
-      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections":
+      case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/connector-selections"
+      where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"selections\":[]}")
       default: return try ModelHTTPFixtures.response(request)
       }
@@ -121,15 +126,18 @@ final class ChatModelConfigurationTests: XCTestCase {
 
   func testSubscriptionWindowsAndAccountMutationsUseConcreteOwnedIdentity() async throws {
     let requests = Mutex<[URLRequest]>([])
+    let accountPath = "/api/me/model-provider-accounts/\(ModelHTTPFixtures.accountID)"
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request) }
-      if request.httpMethod == "GET" {
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/me/3rd-party-subscriptions"):
         return ChatHTTPResponse(body: ModelHTTPFixtures.subscriptions)
-      }
-      if request.url!.path.hasSuffix("subscription-reset") {
+      case ("POST", accountPath + "/subscription-reset"):
         return ChatHTTPResponse(body: "{\"outcome\":\"reset\"}")
+      case ("POST", accountPath + "/activate"), ("DELETE", accountPath):
+        return ChatHTTPResponse(status: 204, body: "")
+      default: throw URLError(.unsupportedURL)
       }
-      return ChatHTTPResponse(status: 204, body: "")
     }
     let service = PersonalSubscriptionService(client: fixture.client)
     let accounts = try await service.list()

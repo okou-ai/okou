@@ -249,6 +249,7 @@ final class ChatLinkFixture: Sendable {
   ) {
     let requests = requests
     http = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       requests.values.withLock {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
       }

@@ -80,6 +80,7 @@ final class StructuredMessageTests: XCTestCase {
     }
     let online = Mutex(true)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       guard online.withLock({ $0 }) else { throw URLError(.notConnectedToInternet) }
       switch request.url?.path {
       case "/api/chat-threads/\(thread)/event-snapshot":
@@ -145,10 +146,11 @@ final class StructuredMessageTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.url?.path, "/api/web/file-url")
-      XCTAssertEqual(
-        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
-        "confirmed-image")
+      guard request.httpMethod == "GET", let url = request.url, url.path == "/api/web/file-url",
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems == [
+          URLQueryItem(name: "file_id", value: "confirmed-image")
+        ]
+      else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
     }

@@ -77,6 +77,7 @@ final class WorkspaceStartupTests: XCTestCase {
     defer { releaseCatchUp.open() }
     let holdCatchUp = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return snapshot
       case "/api/projects/snapshot":

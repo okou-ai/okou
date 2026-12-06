@@ -172,6 +172,7 @@ final class WorkspaceStartupFixture: Sendable {
     history = ConversationHistoryFixture(
       count: 2,
       additional: { request in
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
         if var response = ModelHTTPFixtures.matchingResponse(request) {
           state.requests.withLock { $0[path, default: 0] += 1 }

@@ -53,7 +53,13 @@ final class ChatDraftTests: XCTestCase {
 
   func testOnlyCanonicalThreadDraftMissesRetireTheParent() async throws {
     let code = Mutex("CHAT_THREAD_NOT_FOUND")
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      switch (request.httpMethod, request.url?.path) {
+      case ("GET", "/api/chat-drafts/composer"), ("GET", "/api/chat-threads/chat/composer-draft"),
+        ("PATCH", "/api/chat-threads/chat/composer-draft"):
+        break
+      default: throw URLError(.unsupportedURL)
+      }
       let current = code.withLock { $0 }
       return ChatHTTPResponse(
         status: 404, body: #"{"error":{"code":"\#(current)","message":"Missing"}}"#)
