@@ -287,3 +287,66 @@ test("email-code sign-in waits for preparation before submitting a visible code"
   await expect(page).toHaveURL(`${appUrl}/onboarding`);
   await expect(page.getByRole("heading", { name: "Onboarding" })).toBeVisible();
 });
+
+test("email-code sign-in forwards an optional redirect_url query parameter", async (context) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.E2E_CHROMIUM_EXECUTABLE_PATH,
+  });
+  context.after(() => browser.close());
+  const page = await browser.newPage();
+  const appUrl = "https://clerk-auth-fixture.test";
+  const redirectUrl = `${appUrl}/connectors/permissions`;
+  let requestedSignInUrl: string | null = null;
+
+  await page.route(`${appUrl}/**`, (route) => {
+    const requestUrl = route.request().url();
+    if (new URL(requestUrl).pathname === "/sign-in") {
+      requestedSignInUrl = requestUrl;
+    }
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html>
+        <label>Email address <input type="email"></label>
+        <button onclick="showCode()">Continue</button>
+        <script>
+          window.__okouClerkBootstrap = { runtime: Promise.resolve() };
+          window.Clerk = {
+            loaded: true,
+            publishableKey: 'pk_test_fixture',
+            organization: { id: 'org_fixture' },
+            client: { signIn: { firstFactorVerification: {
+              strategy: 'email_code', status: 'unverified'
+            } } },
+          };
+          function showCode() {
+            document.body.innerHTML =
+              '<input aria-label="Enter verification code" oninput="submitCode(this.value)">';
+          }
+          function submitCode(code) {
+            if (code !== '424242') return;
+            const target = new URL(location.href).searchParams.get('redirect_url') || '/';
+            window.Clerk.session = { getToken: async () => 'fixture-token' };
+            history.replaceState(null, '', target);
+            document.body.innerHTML = '<h1>Redirected</h1>';
+          }
+        </script>`,
+    });
+  });
+
+  const token = await signInWithClerkEmailCode(
+    page,
+    "fixture+clerk_test@example.com",
+    appUrl,
+    {
+      activeOrganizationId: "org_fixture",
+      redirectUrl,
+    },
+  );
+
+  assert.equal(token, "fixture-token");
+  assert.equal(
+    requestedSignInUrl,
+    `${appUrl}/sign-in?redirect_url=${encodeURIComponent(redirectUrl)}`,
+  );
+  await expect(page).toHaveURL(redirectUrl);
+});

@@ -33,14 +33,28 @@ async function applyPostmarkPermission() {
     const context = await browser.newContext();
     await seedPreviewBypassCookie(context, credential.appUrl, bypass);
     const page = await context.newPage();
+    // Land on the standalone permission route after sign-in instead of `/`.
+    // The workspace sidebar mounts subscription usage reads on `/`, which would
+    // probe real upstream OAuth endpoints with this shared mock user's synthetic
+    // Codex credentials and mark the account reconnect-required mid-suite.
+    const permissionPageUrl = new URL(
+      "/connectors/permissions",
+      credential.appUrl,
+    );
     const token = await signInWithClerkEmailCode(
       page,
       email,
       credential.appUrl,
       {
         activeOrganizationId: organizationId,
+        redirectUrl: permissionPageUrl.toString(),
       },
     );
+    if (new URL(page.url()).pathname !== permissionPageUrl.pathname) {
+      throw new Error(
+        `Expected runner permission sign-in to land on ${permissionPageUrl.pathname}, got ${new URL(page.url()).pathname}`,
+      );
+    }
     await expectClerkTestInstance(page);
     const headers = new Headers({
       Authorization: `Bearer ${token}`,
