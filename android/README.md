@@ -623,6 +623,18 @@ or conflicting mappings block update discovery. The job then uploads
 publication only after the APK upload completes. Store processing is not part
 of this distribution path.
 
+For ad-hoc device testing of `main` without triggering a full release, run the
+manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
+on `main`). It runs in a single `production`-approved job with read-only
+repository permissions, reuses the same build, durable signing, shared Gradle
+cache, and Sentry ProGuard mapping upload steps (indexed by the build's unique
+mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8
+mapping as a 1-day Actions artifact. It does not create tags or GitHub Releases,
+update R2, or post release notifications to Slack. Because `versionCode` counts
+commits along `main` and the updater compares `versionName`, a manual `main`
+APK upgrades cleanly over an older official install and seamlessly upgrades to
+the next official release.
+
 ### Crash reporting
 
 Provision the Android project `android` in the `okou` Sentry organization and
