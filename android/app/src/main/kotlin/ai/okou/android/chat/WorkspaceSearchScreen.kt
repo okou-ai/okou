@@ -123,7 +123,7 @@ internal fun WorkspaceSearchScreen(
     onInputFocusGained: () -> Unit = {},
     workflowReadStartedAt: TimeMark? = null,
 ) {
-    ObserveCommittedSearchInput(search.input, search::commitQuery)
+    ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
             state,

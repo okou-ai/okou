@@ -683,7 +683,11 @@ class SavedUiStateTest {
         compose.setContent {
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
-                    ObserveCommittedSearchInput(route.input, route::commitQuery)
+                    ObserveCommittedSearchInput(
+                        route.input,
+                        route::onComposingChange,
+                        route::commitQuery,
+                    )
                     WorkspaceSearchInput(
                         state = route.input,
                         label = "Search connectors",

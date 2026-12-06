@@ -606,7 +606,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    ObserveCommittedSearchInput(visit.input, visit::commitQuery)
+    ObserveCommittedSearchInput(visit.input, onCommit = visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
     val returnRequest = visit.returnFocus.pending

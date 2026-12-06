@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
+import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ComposerWorkflowService
@@ -21,12 +22,15 @@ import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectHistory
 import ai.okou.android.chat.rememberComposerWorkflowPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.settings.ProactiveSettingsPage
+import ai.okou.android.state.ChatSearchState
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -46,14 +50,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -64,6 +72,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -372,7 +381,8 @@ class WorkspaceChromeAndSkeletonTest {
     fun composerWorkflowPickerFreezesDuringCompositionAndAllowsCommittedRegionRefresh() {
         val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
         val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
-        var currentRows = listOf(alpha)
+        val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
+        var currentRows = listOf(unrelated, alpha)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val ime = ChromeTestImeController()
         try {
@@ -395,50 +405,121 @@ class WorkspaceChromeAndSkeletonTest {
                     authorized = { true },
                     report = { throw it },
                 )
+            var remountGeneration by mutableIntStateOf(0)
             compose.setContent {
                 OkouTheme(false) {
                     InterceptPlatformTextInput(ime.interceptor) {
-                        ComposerWorkflowPickerContent(
-                            catalog = catalog,
-                            pickerState = rememberComposerWorkflowPickerState(),
-                            select = {},
-                        )
+                        val pickerState = rememberComposerWorkflowPickerState()
+                        key(remountGeneration) {
+                            ComposerWorkflowPickerContent(
+                                catalog = catalog,
+                                pickerState = pickerState,
+                                select = {},
+                            )
+                        }
                     }
                 }
             }
 
-            compose.waitUntilExactlyOneExists(hasText("/deploy-alpha"), 5_000)
+            compose.waitUntilExactlyOneExists(hasText("/aaa-triage"), 5_000)
             compose
                 .onNodeWithTag("composer-workflow-search")
                 .performTouchInput { click() }
                 .assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
-            val connection = checkNotNull(ime.connection)
 
-            compose.runOnIdle { assertTrue(connection.commitText("deploy", 1)) }
-            compose.waitForIdle()
-            compose.runOnIdle { assertTrue(connection.setComposingText("xyz", 1)) }
+            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("deploy", 1)) }
+            compose.waitUntilExactlyOneExists(hasText("/deploy-alpha"), 5_000)
+            compose.onNodeWithText("/aaa-triage").assertDoesNotExist()
+
             compose.runOnIdle {
-                currentRows = listOf(beta)
+                assertTrue(checkNotNull(ime.connection).setComposingText("xyz", 1))
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                currentRows = listOf(unrelated, beta)
                 catalog.refresh()
             }
-            compose.waitUntil(5_000) { catalog.state.value.snapshot?.workflows == listOf(beta) }
+            compose.waitUntil(5_000) {
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, beta)
+            }
             compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
             compose.onNodeWithText("/deploy-beta").assertDoesNotExist()
 
-            compose.runOnIdle { assertTrue(connection.commitText("", 1)) }
+            compose.runOnIdle { remountGeneration++ }
             compose.waitUntilExactlyOneExists(hasText("/deploy-beta"), 5_000)
+            compose.onNodeWithText("/aaa-triage").assertDoesNotExist()
 
+            compose
+                .onNodeWithTag("composer-workflow-search")
+                .performTouchInput { click() }
+                .assertIsFocused()
+            compose.waitUntil(5_000) { ime.connection != null }
+            val remountedConnection = checkNotNull(ime.connection)
             val gamma = ComposerWorkflowsItem("gamma", "deploy-gamma", "Gamma workflow", null)
-            compose.runOnIdle { assertTrue(connection.setComposingRegion(0, 6)) }
+            compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
             compose.runOnIdle {
-                currentRows = listOf(gamma)
+                currentRows = listOf(unrelated, gamma)
                 catalog.refresh()
             }
             compose.waitUntilExactlyOneExists(hasText("/deploy-gamma"), 5_000)
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun searchFocusLossCancelsUncommittedImeCompositionAcrossWorkspaceAndConnectorSearch() {
+        val search = ChatSearchState("Release")
+        val ime = ChromeTestImeController()
+        var showConnectors by mutableStateOf(false)
+        lateinit var focusManager: FocusManager
+        compose.setContent {
+            focusManager = LocalFocusManager.current
+            OkouTheme(false) {
+                InterceptPlatformTextInput(ime.interceptor) {
+                    if (!showConnectors) {
+                        WorkspaceSearchScreen(
+                            state = ChatListUiState(confirmedAt = 1),
+                            search = search,
+                            focusOnEntry = false,
+                            onFocused = {},
+                            onClose = {},
+                            onOpen = {},
+                        )
+                    } else {
+                        ConnectorsPage(
+                            model = null,
+                            listWidth = null,
+                            close = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val workspaceField = compose.onNodeWithTag("chat_search_query")
+        workspaceField.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Chats").performClick()
+        compose.runOnIdle {
+            assertEquals("Release", search.keyword)
+            assertEquals("Release", search.input.text.toString())
+            assertEquals("Release", search.savedQuery().text)
+        }
+
+        compose.runOnIdle { showConnectors = true }
+        val connectorField = compose.onNodeWithTag("connector-search")
+        connectorField.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Calendar", 1)) }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText(" ri", 1)) }
+        compose.waitForIdle()
+        compose.runOnIdle { focusManager.clearFocus() }
+        connectorField.assertTextEquals("Calendar")
     }
 
     @Test
@@ -525,6 +606,7 @@ class WorkspaceChromeAndSkeletonTest {
                         confirmedAt = 1L,
                     ),
             )
+        var isSelected by mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
@@ -542,7 +624,7 @@ class WorkspaceChromeAndSkeletonTest {
                             query = ArtifactQuery(),
                             onFilter = {},
                             position = rememberLazyListState(),
-                            selectedId = selectedItem.id,
+                            selectedId = selectedItem.id.takeIf { isSelected },
                             returnFocus = remember { DirectoryReturnFocus() },
                             onSelect = { _, _ -> },
                             onClose = {},
@@ -574,25 +656,26 @@ class WorkspaceChromeAndSkeletonTest {
         )
 
         val row = compose.onNodeWithTag("artifact_row").assertIsDisplayed()
-        val rowPixels = row.captureToImage().toPixelMap()
         val iconRegionEnd = with(compose.density) { 64.dp.roundToPx() }
-        var hasOnSecondaryContainer = false
-        var hasOnBackground = false
-        val expectedTint = colors.onSecondaryContainer.toArgb()
-        val forbiddenTint = colors.onBackground.toArgb()
-        for (x in 0 until minOf(iconRegionEnd, rowPixels.width)) {
-            for (y in 0 until rowPixels.height) {
-                when (rowPixels[x, y].toArgb()) {
-                    expectedTint -> hasOnSecondaryContainer = true
-                    forbiddenTint -> hasOnBackground = true
+        fun iconHasColor(targetArgb: Int): Boolean {
+            val rowPixels = row.captureToImage().toPixelMap()
+            for (x in 0 until minOf(iconRegionEnd, rowPixels.width)) {
+                for (y in 0 until rowPixels.height) {
+                    if (rowPixels[x, y].toArgb() == targetArgb) return true
                 }
             }
+            return false
         }
         assertTrue(
-            "Selected artifact icon should use onSecondaryContainer",
-            hasOnSecondaryContainer,
+            "Unselected artifact icon should inherit default row content color",
+            iconHasColor(colors.onSurfaceVariant.toArgb()) ||
+                iconHasColor(colors.onSurface.toArgb()),
         )
-        assertFalse("Selected artifact icon should not hardcode onBackground", hasOnBackground)
+        compose.runOnIdle { isSelected = true }
+        assertTrue(
+            "Selected artifact icon should inherit onSecondaryContainer",
+            iconHasColor(colors.onSecondaryContainer.toArgb()),
+        )
     }
 
     @Test

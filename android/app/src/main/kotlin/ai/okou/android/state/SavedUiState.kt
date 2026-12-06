@@ -17,6 +17,7 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.revertUncommittedSearchText
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
@@ -329,13 +330,19 @@ internal class ConnectorDirectoryState(
     var connected by mutableStateOf(connected)
     val input = TextFieldState(initialQuery, initialSelection)
     private var committedSelection = initialSelection
+    private var composing = false
     var committedQuery by mutableStateOf(initialQuery)
         private set
 
     val hasPendingInput: Boolean
         get() = hasPendingSearchText(input.text, input.composition, committedQuery.trim())
 
+    fun onComposingChange(active: Boolean) {
+        composing = active
+    }
+
     fun commitQuery(value: String): Boolean {
+        composing = false
         committedSelection = input.selection
         if (committedQuery == value) return false
         committedQuery = value
@@ -343,6 +350,7 @@ internal class ConnectorDirectoryState(
     }
 
     fun clearQuery(): Boolean {
+        composing = false
         input.clearText()
         committedSelection = TextRange.Zero
         if (committedQuery.isEmpty()) return false
@@ -350,9 +358,16 @@ internal class ConnectorDirectoryState(
         return true
     }
 
+    fun cancelComposition() {
+        val hadComposition = composing || input.composition != null
+        composing = false
+        if (hadComposition) input.revertUncommittedSearchText(committedQuery, committedSelection)
+    }
+
     fun savedQuery(): TextFieldValue {
-        val text = if (input.composition == null) input.text.toString() else committedQuery
-        val selection = if (input.composition == null) input.selection else committedSelection
+        val uncommitted = composing || input.composition != null
+        val text = if (!uncommitted) input.text.toString() else committedQuery
+        val selection = if (!uncommitted) input.selection else committedSelection
         return TextFieldValue(text, selection)
     }
 }
@@ -443,6 +458,7 @@ internal class ChatSearchState(
 ) {
     private var committedText = initialQuery
     private var committedSelection = initialSelection
+    private var composing = false
     private var scope by
         mutableStateOf(
             WorkspaceSearchScope(
@@ -477,7 +493,12 @@ internal class ChatSearchState(
 
     val readFailureAnnouncement = ReadFailureAnnouncement()
 
+    fun onComposingChange(active: Boolean) {
+        composing = active
+    }
+
     fun commitQuery(value: String) {
+        composing = false
         committedText = value
         committedSelection = input.selection
         val nextKeyword = value.trim()
@@ -494,6 +515,7 @@ internal class ChatSearchState(
     }
 
     fun clearQuery() {
+        composing = false
         input.clearText()
         commitQuery("")
     }
@@ -511,13 +533,15 @@ internal class ChatSearchState(
     }
 
     fun savedQuery(): TextFieldValue {
-        val text = if (input.composition == null) input.text.toString() else committedText
-        val selection = if (input.composition == null) input.selection else committedSelection
+        val uncommitted = composing || input.composition != null
+        val text = if (!uncommitted) input.text.toString() else committedText
+        val selection = if (!uncommitted) input.selection else committedSelection
         return TextFieldValue(text, selection)
     }
 
     fun reset() {
         scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
+        composing = false
         input.clearText()
         committedText = ""
         committedSelection = TextRange.Zero
@@ -532,14 +556,9 @@ internal class ChatSearchState(
     }
 
     fun cancelComposition() {
-        if (input.composition != null && input.text.toString() != committedText) {
-            input.edit {
-                replace(0, length, committedText)
-                val start = committedSelection.start.coerceIn(0, length)
-                val end = committedSelection.end.coerceIn(0, length)
-                selection = TextRange(start, end)
-            }
-        }
+        val hadComposition = composing || input.composition != null
+        composing = false
+        if (hadComposition) input.revertUncommittedSearchText(committedText, committedSelection)
     }
 
     fun restorePosition(index: Int?) {

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 internal fun WorkspaceSearchInput(
@@ -209,10 +208,33 @@ internal fun TextFieldState.committedSearchText(): String? =
     if (composition == null) text.toString() else null
 
 @Composable
-internal fun ObserveCommittedSearchInput(input: TextFieldState, onCommit: (String) -> Unit) {
+internal fun ObserveCommittedSearchInput(
+    input: TextFieldState,
+    onComposingChange: (Boolean) -> Unit = {},
+    onCommit: (String) -> Unit,
+) {
+    val composingChange by rememberUpdatedState(onComposingChange)
     val commit by rememberUpdatedState(onCommit)
     LaunchedEffect(input) {
-        snapshotFlow { input.committedSearchText() }.filterNotNull().collect { commit(it) }
+        snapshotFlow { input.committedSearchText() }
+            .collect { text ->
+                composingChange(text == null)
+                if (text != null) commit(text)
+            }
+    }
+}
+
+internal fun TextFieldState.revertUncommittedSearchText(
+    committedText: String,
+    committedSelection: TextRange,
+) {
+    if (text.toString() != committedText || composition != null) {
+        edit {
+            replace(0, length, committedText)
+            val start = committedSelection.start.coerceIn(0, length)
+            val end = committedSelection.end.coerceIn(0, length)
+            selection = TextRange(start, end)
+        }
     }
 }
 

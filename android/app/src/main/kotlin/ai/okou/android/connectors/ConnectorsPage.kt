@@ -219,7 +219,7 @@ internal fun ConnectorsPage(
         }
     }
 
-    ObserveCommittedSearchInput(route.input) { text ->
+    ObserveCommittedSearchInput(route.input, route::onComposingChange) { text ->
         if (route.commitQuery(text)) {
             openingRow = null
             discoverPosition.requestScrollToItem(0)
@@ -278,6 +278,7 @@ internal fun ConnectorsPage(
                 startupRecovery = startupRecovery,
                 setCategory = ::setCategory,
                 open = { entry ->
+                    route.cancelComposition()
                     returnFocus.cancel()
                     val activePosition =
                         if (route.connected) connectedPosition else discoverPosition
@@ -500,6 +501,7 @@ private fun ConnectorDirectory(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .focusRequester(searchFocus)
+                                .onFocusChanged { if (!it.isFocused) route.cancelComposition() }
                                 .testTag("connector-search"),
                         clearLabel = stringResource(R.string.connector_clear),
                     )

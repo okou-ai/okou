@@ -316,6 +316,7 @@ internal fun WorkflowScreen(
                         }
                     },
                     onSelect = { workflowId ->
+                        query.cancelComposition()
                         returnFocus.cancel()
                         val row =
                             query.position.layoutInfo.visibleItemsInfo.firstOrNull {
@@ -452,7 +453,7 @@ private fun WorkflowDirectory(
     rowStillPresent: (String) -> Boolean,
     returnFocus: DirectoryReturnFocus,
 ) {
-    ObserveCommittedSearchInput(query.input, query::commitQuery)
+    ObserveCommittedSearchInput(query.input, query::onComposingChange, query::commitQuery)
     val text = query.keyword
     val inputEnabled = state.editing == null
     val restoreRow = returnFocus.pending?.rowKey
