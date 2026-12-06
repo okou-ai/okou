@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
@@ -148,11 +149,14 @@ internal fun HistoryMessage.replyPreviewPages(
                 }
                 is MarkdownImage -> {
                     val source = insert.source ?: return@mapNotNull null
+                    val outerArtifact =
+                        insert.outerLink?.let(::parseMessageArtifact).let { artifact ->
+                            artifact is MessageArtifact.Reference ||
+                                artifact is MessageArtifact.AuthenticatedFile
+                        }
                     if (
                         (interactiveLinks && insert.outerLink?.let(::conversationLink) != null) ||
-                            insert.outerLink
-                                ?.let(::messageArtifactLink)
-                                ?.startsWith("/artifacts/") == true
+                            outerArtifact
                     )
                         return@mapNotNull null
                     insert.viewerFocusKey("$id/$index", path) to
@@ -1593,55 +1597,15 @@ private fun renderHistoryMarkdownNode(
                     ((this is Emphasis || this is StrongEmphasis) &&
                         children().all { it.isPlainInlineRun() })
 
-            private fun emitBareCandidate(candidate: String): Boolean {
-                if (!inTable && actions != null && actionContext != null) {
-                    val action = classifyConversationActionUrl(candidate, actionContext)
-                    if (action != null) {
-                        val start = builder.length
-                        builder.append(candidate)
-                        actions.add(MarkdownAction(start, builder.length, action))
-                        return true
-                    }
+            private fun Node.outerEmphasisStart(): Int? {
+                var current: Node = this
+                while (
+                    current.previous == null &&
+                        (current.parent is Emphasis || current.parent is StrongEmphasis)
+                ) {
+                    current = current.parent
                 }
-                if (!inTable && seenArtifacts != null) {
-                    val artifact = parseMessageArtifact(candidate)
-                    if (artifact != null) {
-                        val start = builder.length
-                        if (seenArtifacts.add(artifact.canonicalLink)) {
-                            builder.append(artifact.defaultTitle)
-                            builder.addStringAnnotation(
-                                "artifact",
-                                artifact.canonicalLink,
-                                start,
-                                builder.length,
-                            )
-                            return true
-                        }
-                        if (interactiveLinks && conversationLink(candidate) != null) {
-                            builder.append(candidate)
-                            builder.addStringAnnotation(
-                                ConversationLinkAnnotation,
-                                candidate,
-                                start,
-                                builder.length,
-                            )
-                            return true
-                        }
-                        return false
-                    }
-                }
-                if (interactiveLinks && conversationLink(candidate) != null) {
-                    val start = builder.length
-                    builder.append(candidate)
-                    builder.addStringAnnotation(
-                        ConversationLinkAnnotation,
-                        candidate,
-                        start,
-                        builder.length,
-                    )
-                    return true
-                }
-                return false
+                return current.spanRange()?.first
             }
 
             private fun visitInlineContainer(parent: Node, closedEmphasis: Boolean) {
@@ -1650,7 +1614,7 @@ private fun renderHistoryMarkdownNode(
                     visitChildren(parent)
                     return
                 }
-                val parentStart = parent.spanRange()?.first
+                val parentStart = if (closedEmphasis) parent.outerEmphasisStart() else null
                 var child = parent.firstChild
                 while (child != null) {
                     if (child !is MarkdownText) {
@@ -1679,7 +1643,6 @@ private fun renderHistoryMarkdownNode(
                         probe = probe.next
                     }
                     val runText = rawSource.substring(firstRange.first, runEnd)
-                    val firstEndExclusive = firstRange.last + 1
                     var textCursor = firstRange.first
                     var consumedIndex = 0
                     var emittedAny = false
@@ -1713,22 +1676,62 @@ private fun renderHistoryMarkdownNode(
                         val candidate = trimCandidateUrl(rawMatch)
                         if (candidate.isEmpty()) continue
                         val absTrimmedEnd = absStart + candidate.length
-                        // Verify candidate actually classifies before consuming sibling nodes.
-                        val wouldEmit =
-                            (!inTable &&
-                                actions != null &&
-                                actionContext != null &&
-                                classifyConversationActionUrl(candidate, actionContext) != null) ||
-                                (!inTable &&
-                                    seenArtifacts != null &&
-                                    parseMessageArtifact(candidate) != null) ||
-                                (interactiveLinks && conversationLink(candidate) != null)
-                        if (!wouldEmit) continue
+                        val action =
+                            if (!inTable && actions != null && actionContext != null) {
+                                classifyConversationActionUrl(candidate, actionContext)
+                            } else null
+                        val artifact =
+                            if (action == null && !inTable && seenArtifacts != null) {
+                                parseMessageArtifact(candidate)
+                            } else null
+                        val link =
+                            if (action == null && artifact == null && interactiveLinks) {
+                                conversationLink(candidate)
+                            } else null
+                        if (action == null && artifact == null && link == null) continue
                         if (textCursor < absStart) {
-                            builder.append(rawSource.substring(textCursor, absStart))
+                            builder.append(
+                                decodeMarkdownProseSlice(rawSource.substring(textCursor, absStart)),
+                            )
                         }
-                        if (!emitBareCandidate(candidate)) {
-                            builder.append(rawSource.substring(absStart, absTrimmedEnd))
+                        val start = builder.length
+                        when {
+                            action != null -> {
+                                builder.append(candidate)
+                                actions!!.add(MarkdownAction(start, builder.length, action))
+                            }
+                            artifact != null -> {
+                                if (seenArtifacts!!.add(artifact.canonicalLink)) {
+                                    builder.append(artifact.defaultTitle)
+                                    builder.addStringAnnotation(
+                                        "artifact",
+                                        artifact.canonicalLink,
+                                        start,
+                                        builder.length,
+                                    )
+                                } else if (
+                                    interactiveLinks && conversationLink(candidate) != null
+                                ) {
+                                    builder.append(candidate)
+                                    builder.addStringAnnotation(
+                                        ConversationLinkAnnotation,
+                                        candidate,
+                                        start,
+                                        builder.length,
+                                    )
+                                } else {
+                                    builder.append(candidate)
+                                }
+                            }
+                            else -> {
+                                builder.append(candidate)
+                                builder.addStringAnnotation(
+                                    ConversationLinkAnnotation,
+                                    candidate,
+                                    start,
+                                    builder.length,
+                                )
+                            }
                         }
                         emittedAny = true
                         textCursor = absTrimmedEnd
@@ -1746,7 +1749,11 @@ private fun renderHistoryMarkdownNode(
                         val lastRange = siblings[consumedIndex].second
                         val lastEndExclusive = lastRange.last + 1
                         if (textCursor < lastEndExclusive) {
-                            builder.append(rawSource.substring(textCursor, lastEndExclusive))
+                            builder.append(
+                                decodeMarkdownProseSlice(
+                                    rawSource.substring(textCursor, lastEndExclusive),
+                                ),
+                            )
                         }
                         child = siblings[consumedIndex].first.next
                     }
@@ -1999,6 +2006,31 @@ private fun renderHistoryMarkdownNode(
             }
         },
     )
+}
+
+private fun decodeMarkdownProseSlice(raw: String): String {
+    if ('\\' !in raw && '&' !in raw) return raw
+    val document = historyMarkdownParser.parse("x${raw}x")
+    val decoded = buildString {
+        document.accept(
+            object : AbstractVisitor() {
+                override fun visit(node: MarkdownText) {
+                    append(node.literal)
+                }
+
+                override fun visit(node: Code) {
+                    append('`')
+                    append(node.literal)
+                    append('`')
+                }
+
+                override fun visit(node: HtmlInline) {
+                    append(node.literal)
+                }
+            },
+        )
+    }
+    return decoded.removePrefix("x").removeSuffix("x")
 }
 
 private fun Node.imageDescription(): String =

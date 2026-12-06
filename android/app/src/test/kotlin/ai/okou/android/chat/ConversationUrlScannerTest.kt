@@ -37,6 +37,10 @@ class ConversationUrlScannerTest {
             listOf(
                 "https://app.okou.ai.evil.com/connectors/github/connect",
                 "https://evil.vm7.ai/connectors/github/connect",
+                "http://app.okou.ai/connectors/github/connect",
+                "https://app.okou.ai:8443/connectors/github/connect",
+                "http://pr-42-app.vm7.ai/connectors/github/connect",
+                "/foo/../connectors/github/connect",
                 "https://user@app.okou.ai/connectors/github/connect",
                 "//app.okou.ai/connectors/github/connect",
                 "javascript:alert(1)",
