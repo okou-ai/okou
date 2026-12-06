@@ -124,27 +124,13 @@ function missingRefreshSecretCondition(
   );
 }
 
-function encryptedRefreshSecretSelectSql(args: {
-  readonly updatedAccount: {
-    readonly id: AnyColumn;
-    readonly updatedAt: AnyColumn;
-  };
-  readonly updatedAccountTable: unknown;
-  readonly encryptedWrites: readonly EncryptedPersonalSubscriptionSecretWrite[];
-}) {
-  const valueRows = args.encryptedWrites.map((secret) => {
+function encryptedSecretValuesSql(
+  encryptedWrites: readonly EncryptedPersonalSubscriptionSecretWrite[],
+) {
+  const valueRows = encryptedWrites.map((secret) => {
     return sql`(${secret.name}, ${secret.encryptedValue}, ${secret.description})`;
   });
-  return sql`SELECT
-    gen_random_uuid(),
-    ${args.updatedAccount.id},
-    published.name,
-    published.encrypted_value,
-    published.description,
-    ${args.updatedAccount.updatedAt},
-    ${args.updatedAccount.updatedAt}
-    FROM ${args.updatedAccountTable}
-    CROSS JOIN (VALUES ${sql.join(valueRows, sql`, `)}) AS published(name, encrypted_value, description)`;
+  return sql.join(valueRows, sql`, `);
 }
 
 /**
@@ -223,11 +209,16 @@ export const persistPersonalSubscriptionRefresh$ = command(
       db
         .insert(modelProviderAccountSecrets)
         .select(
-          encryptedRefreshSecretSelectSql({
-            updatedAccount,
-            updatedAccountTable: updatedAccount,
-            encryptedWrites,
-          }),
+          sql`SELECT
+            gen_random_uuid(),
+            ${updatedAccount.id},
+            published.name,
+            published.encrypted_value,
+            published.description,
+            ${updatedAccount.updatedAt},
+            ${updatedAccount.updatedAt}
+            FROM ${updatedAccount}
+            CROSS JOIN (VALUES ${encryptedSecretValuesSql(encryptedWrites)}) AS published(name, encrypted_value, description)`,
         )
         .onConflictDoUpdate({
           target: [
