@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Validate original accepted-pause/public-repark-wait custody and required saving."""
 
-import hashlib
 import pathlib
 
 import report
 import speculative_fault_report as saving
 import status_evidence
 from cleanup_report import supplied_policy
-from native_transition_report import validate_interrupted_transition, wire
-from report import exact, validate_batch_phase_clock as clock
+from native_transition_report import validate_captured_request, validate_interrupted_transition
+from report import exact
 
 PREFIX = "NATIVE_PAUSE_WITNESS "
 FAULTS = ("PauseDrop", "PauseObserverUnwind", "PauseProducerUnwind")
@@ -50,25 +49,14 @@ def validate(directory):
             path_error="invalid or replayed native physical pause status path",
             receipt_error="native physical pause changed original inputs",
         )
-        history, operation, reuse = status_evidence.bind_history_operation(
+        history_binding = status_evidence.bind_history_operation(
             captured, identities, baseline, identity[0],
             replay_error="native physical pause replayed run or resource identity",
             binding_error="native physical pause lost original history binding",
         )
-        started = clock(captured.get("prepare_started_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-        observed = clock(captured.get("capture_observed_ns"), started, events[1]["monotonic_ns"])
-        verified = clock(captured.get("data_verified_ns"), started, events[1]["monotonic_ns"])
-        reparking = clock(captured.get("repark_started_ns"), verified, observed)
-        payload_sha = hashlib.sha256(report.history_payload(history)).hexdigest()
-        request_sha = wire(captured.get("request_raw"), state="Paused")
-        exact(captured, {"mode":mode,"history_run_id":history,"operation_run_id":operation,"reuse_key":reuse,
-            "prepare_started_ns":started,"capture_observed_ns":observed,"request_raw":captured["request_raw"],
-            "data_verified_ns":verified,"repark_started_ns":reparking,"payload_bytes":report.HISTORY_PAYLOAD_BYTES,"payload_sha256":payload_sha,
-            "production_restore_completed":True,"private_history_verified":True,"ordinary_home_verified":True,
-            "request_sha256":request_sha,"backend_dispatched":False,"restore_callback_reached":True,
-            "backend_socket":"/run/vm0/sock/"+identity[0]+"/api.sock",
-            "front_socket":"/run/vm0/sock/"+identity[0]+"/pause-proof.sock",
-            "original_full_lease_active":True,"allocated":[2,4096,1]}, "capture was substituted for native acceptance")
+        request_sha = validate_captured_request(
+            events, sandbox=identity[0], mode=mode, history_binding=history_binding, repark=True,
+        )
         runner = validate_interrupted_transition(
             events, repark=True, observer_unwound=mode == "PauseObserverUnwind",
             producer_unwound=mode == "PauseProducerUnwind", request_sha=request_sha,

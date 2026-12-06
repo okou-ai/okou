@@ -7,8 +7,7 @@ import report
 import speculative_fault_report as saving
 import status_evidence
 from cleanup_report import supplied_policy
-from native_transition_report import validate_interrupted_transition, wire
-from report import exact, validate_batch_phase_clock as clock
+from native_transition_report import validate_captured_request, validate_interrupted_transition
 
 PREFIX = "NATIVE_UNPARK_WITNESS "
 FAULTS = ("UnparkDrop", "UnparkObserverUnwind", "UnparkProducerUnwind")
@@ -48,20 +47,14 @@ def validate(directory):
             path_error="invalid or replayed native unpark status path",
             receipt_error="native unpark changed original inputs",
         )
-        history, operation, reuse = status_evidence.bind_history_operation(
+        history_binding = status_evidence.bind_history_operation(
             captured, identities, baseline, identity[0],
             replay_error="native unpark replayed run or resource identity",
             binding_error="native unpark lost original history binding",
         )
-        started = clock(captured.get("prepare_started_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-        observed = clock(captured.get("capture_observed_ns"), started, events[1]["monotonic_ns"])
-        request_sha = wire(captured.get("request_raw"))
-        exact(captured, {"mode":mode,"history_run_id":history,"operation_run_id":operation,"reuse_key":reuse,
-            "prepare_started_ns":started,"capture_observed_ns":observed,"request_raw":captured["request_raw"],
-            "request_sha256":request_sha,"backend_dispatched":False,"restore_callback_reached":False,
-            "backend_socket":"/run/vm0/sock/"+identity[0]+"/api.sock",
-            "front_socket":"/run/vm0/sock/"+identity[0]+"/unpark-proof.sock",
-            "original_full_lease_active":True,"allocated":[2,4096,1]}, "capture was substituted for native acceptance")
+        request_sha = validate_captured_request(
+            events, sandbox=identity[0], mode=mode, history_binding=history_binding, repark=False,
+        )
         runner = validate_interrupted_transition(
             events, repark=False, observer_unwound=mode == "UnparkObserverUnwind",
             producer_unwound=mode == "UnparkProducerUnwind", request_sha=request_sha,
