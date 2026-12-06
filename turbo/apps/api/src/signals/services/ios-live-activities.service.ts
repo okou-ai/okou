@@ -27,7 +27,7 @@ import { writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
 import { bestEffort, settle } from "../utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { isActiveIosPushSession$ } from "./ios-push-registrations.service";
+import { isActiveNativePushSession$ } from "./native-push-session.service";
 
 const log = logger("api:live-activity");
 
@@ -480,7 +480,7 @@ const pushLiveActivity$ = command(
     }
     if (
       !(await set(
-        isActiveIosPushSession$,
+        isActiveNativePushSession$,
         {
           userId: activity.userId,
           sessionId: activity.sessionId,

@@ -13842,6 +13842,43 @@ data class AndroidUpdates(
 )
 
 @Serializable
+enum class RegisterAndroidPushRequestApplicationId {
+    @SerialName("ai.okou.android") AI_OKOU_ANDROID,
+    @SerialName("ai.okou.android.debug") AI_OKOU_ANDROID_DEBUG,
+}
+
+@Serializable
+data class RegisterAndroidPushRequest(
+    val `installationId`: String,
+    val `revision`: Long,
+    val `fcmToken`: String,
+    val `applicationId`: RegisterAndroidPushRequestApplicationId,
+)
+
+@Serializable
+data class UnregisterAndroidPushRequest(
+    val `installationId`: String,
+    val `revision`: Long,
+)
+
+@Serializable
+data class ReconcileAndroidNotificationsRequestNotificationsItem(
+    val `identifier`: String,
+    val `threadId`: String,
+    val `runId`: String,
+)
+
+@Serializable
+data class ReconcileAndroidNotificationsRequest(
+    val `notifications`: List<ReconcileAndroidNotificationsRequestNotificationsItem>,
+)
+
+@Serializable
+data class ReconcileAndroidNotificationsResponse(
+    val `removeIdentifiers`: List<String>,
+)
+
+@Serializable
 enum class CreateThreadRequestInitialRemoteAccessOverridesItemProtocol {
     @SerialName("ssh") SSH,
     @SerialName("vnc") VNC,

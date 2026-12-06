@@ -3,6 +3,16 @@
 
 export const clientContractImportManifest = [
   {
+    module: "android-notifications",
+    contracts: ["androidNotificationsContract"],
+    bindings: [],
+  },
+  {
+    module: "android-push-registrations",
+    contracts: ["androidPushRegistrationsContract"],
+    bindings: [],
+  },
+  {
     module: "android-updates",
     contracts: ["androidUpdatesContract"],
     bindings: [],
