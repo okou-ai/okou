@@ -10,6 +10,7 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchInput
@@ -65,6 +66,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -737,7 +739,7 @@ private fun WorkflowDirectory(
                                             accessFeedback = accessFeedback,
                                         )
                                     }
-                                items(rows, key = { it.id }) { row ->
+                                itemsIndexed(rows, key = { _, it -> it.id }) { index, row ->
                                     val focusModifier =
                                         when {
                                             returnRow?.key == row.id ->
@@ -765,6 +767,8 @@ private fun WorkflowDirectory(
                                         connections,
                                         row.id == route.id,
                                         canNavigate,
+                                        SegmentedRowPosition(index, rows.size),
+                                        topOffset = if (accessFeedback == null) 8.dp else 0.dp,
                                         modifier = focusModifier,
                                         onSelect = { onSelect(row.id) },
                                     )
@@ -774,32 +778,37 @@ private fun WorkflowDirectory(
                 }
             },
         ) {
-            WorkspaceToolDirectoryControls {
-                if (createError != null) WorkflowNotice(createError)
-                WorkspaceSearchInput(
-                    value = query.query,
-                    onValueChange = query::edit,
-                    label = stringResource(R.string.workflow_search),
-                    onClear = clearQuery,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .focusRequester(searchFocus)
-                            .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
-                            .testTag("workflow_query"),
-                    clearLabel = stringResource(R.string.workflow_clear_search),
-                    enabled = inputEnabled,
-                )
-                WorkspaceFilterRow(
-                    WorkflowScope.entries,
-                    route.scope,
-                    Role.RadioButton,
-                    label = { stringResource(it.label) },
-                    modifier = Modifier.fillMaxWidth(),
-                    optionModifier = { Modifier.testTag("workflow_scope_${it.name}") },
-                    enabled = inputEnabled,
-                    onSelect = onScope,
-                )
-            }
+            WorkspaceToolDirectoryControls(
+                search = {
+                    if (createError != null) WorkflowNotice(createError)
+                    WorkspaceSearchInput(
+                        value = query.query,
+                        onValueChange = query::edit,
+                        label = stringResource(R.string.workflow_search),
+                        onClear = clearQuery,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .focusRequester(searchFocus)
+                                .onFocusChanged { if (!it.isFocused) query.cancelComposition() }
+                                .testTag("workflow_query"),
+                        clearLabel = stringResource(R.string.workflow_clear_search),
+                        enabled = inputEnabled,
+                    )
+                },
+                filters = {
+                    WorkspaceFilterRow(
+                        WorkflowScope.entries,
+                        route.scope,
+                        Role.RadioButton,
+                        label = { stringResource(it.label) },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        optionModifier = { Modifier.testTag("workflow_scope_${it.name}") },
+                        enabled = inputEnabled,
+                        onSelect = onScope,
+                    )
+                },
+            )
         }
     }
 }
@@ -881,6 +890,8 @@ private fun WorkflowRow(
     connections: Set<String>?,
     selected: Boolean,
     enabled: Boolean,
+    segmented: SegmentedRowPosition,
+    topOffset: Dp,
     modifier: Modifier,
     onSelect: () -> Unit,
 ) {
@@ -904,6 +915,8 @@ private fun WorkflowRow(
         onClick = onSelect,
         modifier = modifier.testTag("workflow_row_${item.id}"),
         enabled = enabled,
+        segmented = segmented,
+        topOffset = topOffset,
         leading = { Icon(painterResource(glyph), null, Modifier.size(20.dp)) },
     ) {
         Column {

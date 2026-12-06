@@ -3,18 +3,23 @@
 ## Artifact catalog
 
 Use the [shared directory](../shared/components.md#tool-directory-and-actions)
-within the shared 730dp directory width cap. Place the full-width search field
-labeled `Search artifacts` first, followed by the shared `FilterChip` strip in
-order: `All`, `Files`, `Websites`, `Images`, and `Presentations`. Show
-authorized artifacts by local generation date, with Today, Yesterday, and
-Earlier groups, most recent first. Today and Yesterday rows show a time, older
-ones a date. Use only nonempty groups. Headers use `titleSmall` (14/20sp,
-weight 500) supporting color aligned to content, with 0dp bottom padding before `ListItem` rows, 8dp top
-padding on the first heading, and 12dp above subsequent headings. Name search
-uses one descending result list with date or relative time. Clearing search
-restores date groups for the selected filter. Show available thumbnails or type
-symbols in the same slot. Back restores query, filter, position and source
-focus.
+within the shared 730dp directory width cap. Place the 16dp-inset search field
+labeled `Search artifacts` first, followed by the edge-to-edge `FilterChip`
+strip (16dp internal start and end padding) in order: `All`, `Files`,
+`Websites`, `Images`, and `Presentations`. Show authorized artifacts in
+16dp-inset segmented [list rows](../shared/components.md#list-rows) grouped by
+local generation date, with Today, Yesterday, and Earlier groups, most recent
+first. Today and Yesterday rows show a time, older ones a date. Use only
+nonempty groups. Headers use `titleSmall` (14/20sp, weight 500) supporting color
+aligned with the 16dp card edge, with 8dp bottom padding before segmented cards,
+8dp top padding on the first heading, and 12dp above subsequent headings. Name
+search uses one unheaded segmented result list starting 8dp below the filter
+strip, ordered descending with date or relative time. Initial loading
+placeholders use a 4-row segmented skeleton starting 8dp below the filter strip;
+a trailing paging placeholder continues the last segmented group `SegmentedGap`
+(2dp) below the last loaded card. Clearing search restores date groups for the
+selected filter. Show available thumbnails or type symbols in the same slot.
+Back restores query, filter, position and source focus.
 
 `All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
 `Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`

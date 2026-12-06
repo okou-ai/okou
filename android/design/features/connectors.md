@@ -10,21 +10,27 @@ and scroll position. Restore keyboard focus to the originating row when availabl
 Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Place the full-width search field first, within the shared 730dp directory
-width cap. Below it, use the shared `FilterChip` strip with `Discover` and
-`Connected` in that order. Put the category filter at the trailing edge of the
-strip, with an 8dp gap and a 12dp end inset so its 40dp state circle aligns
-with the search field's 16dp end inset. Use a Material 3 `IconButton` with a
-24dp icon in a 48 × 48dp target, `SecondaryContainer` / `OnSecondaryContainer`
-when a category is active, and the shared anchored menu. Keep query and service
-category when switching scope. At large text sizes, scroll the scope options
-independently of the category button. A directional key toward the other scope
-selects and reveals it. From `Connected`, moving toward the trailing edge
-focuses the category button and keeps the current scope.
+Place the 16dp-inset search field first, within the shared 730dp directory
+width cap. Below it, place the shared `FilterChip` strip with `Discover` and
+`Connected` in that order, scrolling from a 16dp internal start inset, with the
+category filter at the trailing edge of the row, separated by an 8dp gap and a
+12dp end inset so its 40dp state circle aligns with the search field's 16dp end
+inset. Use a Material 3 `IconButton` with a 24dp icon in a 48 × 48dp target,
+`SecondaryContainer` / `OnSecondaryContainer` when a category is active, and
+the shared anchored menu. Keep query and service category when switching scope.
+At large text sizes, scroll the scope options independently of the category
+button. A directional key toward the other scope selects and reveals it. From
+`Connected`, moving toward the trailing edge focuses the category button and
+keeps the current scope. Catalog rows and loading skeletons use 16dp-inset
+segmented [list rows](../shared/components.md#list-rows) aligned with the
+search field edges (8dp top spacing when unheaded); rows inside
+[connectors in chat](#connectors-in-chat) remain flat transparent `ListItem`
+rows on the sheet surface.
 
 - Discover starts with Web's cross-category curated `Recommended` order,
   filtering to workspace-available services. Use the shared `titleSmall`
-  (14/20sp, weight 500) supporting group header aligned with row content. A query searches available
+  (14/20sp, weight 500) supporting group header aligned at 16dp with 8dp top
+  and 8dp bottom padding above the segmented cards. A query searches available
   built-in services. A selected category limits its scope.
   `Any category` clears category. Clearing the query restores its category
   list or Recommended when unrestricted.

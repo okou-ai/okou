@@ -6,7 +6,9 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -46,6 +48,7 @@ internal fun <T : Any> WorkspaceFilterRow(
     role: Role,
     label: @Composable (T) -> String,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     optionModifier: (T) -> Modifier = { Modifier },
     enabled: Boolean = true,
     onSelect: (T) -> Unit,
@@ -104,6 +107,7 @@ internal fun <T : Any> WorkspaceFilterRow(
                     }
                 }
                 .horizontalScroll(scroll, enabled = enabled)
+                .padding(contentPadding)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

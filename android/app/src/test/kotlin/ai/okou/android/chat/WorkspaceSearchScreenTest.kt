@@ -82,24 +82,28 @@ class WorkspaceSearchScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun focusedSearchUsesTheSameMaterialSurfaceAndBounds() {
         val search = ChatSearchState(TextFieldValue("Launch"))
+        var closed = false
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
-                    onClose = {},
+                    onClose = { closed = true },
                     onOpen = {},
                 )
             }
         }
 
+        val bar = compose.onNodeWithTag("chat_search_bar")
+        val barBounds = bar.getUnclippedBoundsInRoot()
+        assertEquals(16.dp, barBounds.left)
+        assertEquals(400.dp - 16.dp, barBounds.right)
+        assertEquals(56.dp, barBounds.bottom - barBounds.top)
         val field = compose.onNodeWithTag("chat_search_query")
         val bounds = field.getUnclippedBoundsInRoot()
-        assertEquals(48.dp, bounds.bottom - bounds.top)
+        assertEquals(56.dp, bounds.bottom - bounds.top)
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
         fun assertSurface() {
             val pixels = field.captureToImage().toPixelMap()
@@ -110,7 +114,18 @@ class WorkspaceSearchScreenTest {
         field.performSemanticsAction(SemanticsActions.RequestFocus)
         field.assertIsFocused()
         assertEquals(bounds, field.getUnclippedBoundsInRoot())
+        assertEquals(barBounds, bar.getUnclippedBoundsInRoot())
         assertSurface()
+
+        val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        val backBounds = back.getUnclippedBoundsInRoot()
+        assertTrue(backBounds.left >= barBounds.left && backBounds.right <= bounds.left)
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        val emptyBounds = field.assertIsFocused().getUnclippedBoundsInRoot()
+        assertEquals(barBounds.left + 52.dp, emptyBounds.left)
+        assertEquals(barBounds.right - 4.dp, emptyBounds.right)
+        back.performClick()
+        assertTrue(closed)
     }
 
     @Test
@@ -142,8 +157,6 @@ class WorkspaceSearchScreenTest {
                             state =
                                 ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                             search = search,
-                            widthDp = 288,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -189,8 +202,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
-                            widthDp = 288,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -259,8 +270,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -297,8 +306,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -339,8 +346,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -386,8 +391,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -468,8 +471,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -516,8 +517,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 1000,
-                        listWidth = 320,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -541,9 +540,13 @@ class WorkspaceSearchScreenTest {
         val artifactTab = compose.onNodeWithTag("search_type_Artifacts")
         val query = compose.onNodeWithTag("chat_search_query")
         assertTrue(artifactTab.getUnclippedBoundsInRoot().right > 264.dp)
-        compose.onNodeWithText("Launch file 2").assertIsDisplayed()
+        val row = compose.onNode(hasText("Launch file 2") and hasClickAction()).assertIsDisplayed()
         val title = compose.onNodeWithText("Launch file 2", useUnmergedTree = true)
-        assertEquals(all.getUnclippedBoundsInRoot().left, title.getUnclippedBoundsInRoot().left)
+        assertEquals(all.getUnclippedBoundsInRoot().left, row.getUnclippedBoundsInRoot().left)
+        assertEquals(
+            all.getUnclippedBoundsInRoot().left + 16.dp,
+            title.getUnclippedBoundsInRoot().left,
+        )
         compose.onNodeWithText("Launch file 3").assertDoesNotExist()
         val viewAll = compose.onNodeWithContentDescription("View all Artifacts")
         val actionBounds = viewAll.getUnclippedBoundsInRoot()
@@ -598,8 +601,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1),
                         search = search,
-                        widthDp = 1000,
-                        listWidth = 320,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -625,7 +626,7 @@ class WorkspaceSearchScreenTest {
         workflowTab.performSemanticsAction(SemanticsActions.RequestFocus)
         workflowTab.assertIsFocused()
         val end = workflowTab.getUnclippedBoundsInRoot().right
-        assertTrue("The focused filter ends inside the fade at $end", end <= 224.dp)
+        assertTrue("The focused filter ends inside the fade at $end", end <= 240.dp)
     }
 
     @Test
@@ -649,8 +650,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -700,7 +699,8 @@ class WorkspaceSearchScreenTest {
             compose.onNodeWithText("Launch plan", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
         assertEquals(16.dp, chatTitle.left - chatRow.left)
-        assertEquals(chatTitle.left, firstChatHeading.getUnclippedBoundsInRoot().left)
+        assertEquals(chatRow.left, firstChatHeading.getUnclippedBoundsInRoot().left)
+        assertEquals(8.dp, chatRow.top - firstChatHeading.getUnclippedBoundsInRoot().bottom)
         assertEquals(
             16.dp,
             compose.onNodeWithTag("chat_search_results").getUnclippedBoundsInRoot().right -
@@ -730,8 +730,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = chats,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -879,8 +877,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -965,8 +961,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1059,8 +1053,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = list,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1105,8 +1097,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = chats,
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},
@@ -1172,8 +1162,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
-                            widthDp = 320,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -1226,8 +1214,6 @@ class WorkspaceSearchScreenTest {
                         WorkspaceSearchScreen(
                             state = ChatListUiState(),
                             search = search,
-                            widthDp = 320,
-                            listWidth = null,
                             focusOnEntry = false,
                             onFocused = {},
                             onClose = {},
@@ -1276,8 +1262,6 @@ class WorkspaceSearchScreenTest {
                     WorkspaceSearchScreen(
                         state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
                         search = search,
-                        widthDp = 400,
-                        listWidth = null,
                         focusOnEntry = false,
                         onFocused = {},
                         onClose = {},
@@ -1366,8 +1350,6 @@ class WorkspaceSearchScreenTest {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
                     search = search,
-                    widthDp = 400,
-                    listWidth = null,
                     focusOnEntry = false,
                     onFocused = {},
                     onClose = {},

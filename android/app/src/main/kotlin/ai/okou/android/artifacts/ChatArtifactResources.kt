@@ -7,6 +7,7 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -21,15 +22,17 @@ import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updates.updateFocusOutline
+import ai.okou.android.workspaceSegmentedListItemColors
+import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +42,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -454,7 +456,13 @@ internal fun ChatArtifactResources(
                         ResourceHeading(R.string.artifact_title)
                     }
                 if (showSkeleton) {
-                    items(3) { ArtifactRowPlaceholder(chatResources = true) }
+                    val count = 3
+                    items(count) { index ->
+                        ArtifactRowPlaceholder(
+                            chatResources = true,
+                            segmented = SegmentedRowPosition(index, count),
+                        )
+                    }
                 }
                 if (failure == ArtifactCatalogFailure.Initial) {
                     item(key = "resource-read-failure") {
@@ -472,7 +480,12 @@ internal fun ChatArtifactResources(
                         )
                     }
                 }
-                items(artifacts, key = { it.id }) { item ->
+                val loadingMoreArtifacts =
+                    reading == ArtifactCatalogRead.More &&
+                        failure != ArtifactCatalogFailure.More &&
+                        artifacts.isNotEmpty()
+                val artifactSegmentCount = artifacts.size + if (loadingMoreArtifacts) 1 else 0
+                itemsIndexed(artifacts, key = { _, it -> it.id }) { index, item ->
                     val focusModifier =
                         when {
                             returnRequest != null && item.id == returnRow?.key ->
@@ -498,6 +511,7 @@ internal fun ChatArtifactResources(
                             dates.timestamp(checkNotNull(item.createdAt), showDay = true),
                         ),
                         item.kind.icon(),
+                        SegmentedRowPosition(index, artifactSegmentCount),
                         focusModifier,
                     ) {
                         recordOpeningRow(item.id)
@@ -517,8 +531,17 @@ internal fun ChatArtifactResources(
                 if (failure == ArtifactCatalogFailure.More || reading == ArtifactCatalogRead.More) {
                     item(key = "resource-page-feedback") {
                         ArtifactRowPlaceholder(
+                            segmented =
+                                if (loadingMoreArtifacts) {
+                                    SegmentedRowPosition(artifacts.size, artifactSegmentCount)
+                                } else {
+                                    SegmentedRowPosition(0, 1)
+                                },
                             chatResources = true,
                             pageFailed = failure == ArtifactCatalogFailure.More,
+                            topOffset =
+                                if (loadingMoreArtifacts || artifacts.isEmpty()) 0.dp
+                                else ListItemDefaults.SegmentedGap,
                         )
                     }
                 }
@@ -534,6 +557,7 @@ internal fun ChatArtifactResources(
                             null,
                             if (external.kind == "mcp") R.drawable.ic_extension
                             else R.drawable.ic_chat_bubble,
+                            SegmentedRowPosition(0, 1),
                             resourceRowFocus("origin-external", clickable = link != null),
                             trailingIcon = R.drawable.ic_open_in_new,
                             onClick =
@@ -553,12 +577,15 @@ internal fun ChatArtifactResources(
                         Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_workflows)
                     }
-                    items(workflowRows, key = { "workflow:${it.id}" }) { workflow ->
+                    itemsIndexed(workflowRows, key = { _, it -> "workflow:${it.id}" }) {
+                        index,
+                        workflow ->
                         val key = "workflow:${workflow.id}"
                         ChatResourceRow(
                             workflow.title.ifBlank { stringResource(R.string.workspace_workflows) },
                             stringResource(R.string.workflow_automations),
                             R.drawable.ic_account_tree,
+                            SegmentedRowPosition(index, workflowRows.size),
                             resourceRowFocus(key),
                         ) {
                             recordOpeningRow(key)
@@ -567,7 +594,10 @@ internal fun ChatArtifactResources(
                     }
                     if (showWorkflowSkeleton)
                         item(key = "workflows-loading") {
-                            ArtifactRowPlaceholder(chatResources = true)
+                            ArtifactRowPlaceholder(
+                                chatResources = true,
+                                segmented = SegmentedRowPosition(0, 1),
+                            )
                         }
                     if (workflows?.failed == true)
                         item(key = "workflows-read-failure") {
@@ -587,6 +617,9 @@ internal fun ChatArtifactResources(
                         Spacer(Modifier.height(12.dp))
                         ResourceHeading(R.string.chat_resources_related)
                     }
+                    val relatedOffset = if (forwarded != null) 1 else 0
+                    val relatedCount =
+                        relatedOffset + relatedRows.size + if (showRelatedSkeleton) 1 else 0
                     if (forwarded != null) {
                         val key = "related:${forwarded.threadId}"
                         item(key = key) {
@@ -596,6 +629,7 @@ internal fun ChatArtifactResources(
                                 } ?: stringResource(R.string.chat_untitled),
                                 stringResource(R.string.chat_resources_origin),
                                 R.drawable.ic_chat,
+                                SegmentedRowPosition(0, relatedCount),
                                 resourceRowFocus(key),
                             ) {
                                 recordOpeningRow(key)
@@ -609,13 +643,16 @@ internal fun ChatArtifactResources(
                             }
                         }
                     }
-                    items(relatedRows, key = { "related:${it.threadId}" }) { peer ->
+                    itemsIndexed(relatedRows, key = { _, it -> "related:${it.threadId}" }) {
+                        index,
+                        peer ->
                         val key = "related:${peer.threadId}"
                         ChatResourceRow(
                             peer.title?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_untitled),
                             null,
                             R.drawable.ic_chat,
+                            SegmentedRowPosition(index + relatedOffset, relatedCount),
                             resourceRowFocus(key),
                         ) {
                             recordOpeningRow(key)
@@ -624,13 +661,26 @@ internal fun ChatArtifactResources(
                     }
                     if (showRelatedSkeleton)
                         item(key = "related-loading") {
-                            ArtifactRowPlaceholder(chatResources = true, hasSubtitle = false)
+                            ArtifactRowPlaceholder(
+                                segmented =
+                                    SegmentedRowPosition(
+                                        relatedOffset + relatedRows.size,
+                                        relatedCount,
+                                    ),
+                                chatResources = true,
+                                hasSubtitle = false,
+                            )
                         }
                     if (relatedError != null)
                         item(key = "related-read-failure") {
                             ArtifactReadNotice(
                                 relatedError,
-                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                Modifier.padding(
+                                    start = 16.dp,
+                                    top = if (relatedCount > 0) 12.dp else 0.dp,
+                                    end = 16.dp,
+                                    bottom = 12.dp,
+                                ),
                             )
                         }
                 }
@@ -706,14 +756,9 @@ internal fun resourceReturnRow(
 
 @Composable
 private fun ResourceHeading(@androidx.annotation.StringRes label: Int) {
-    val layoutDirection = LocalLayoutDirection.current
     Text(
         stringResource(label),
-        Modifier.padding(
-                start = ListItemDefaults.ContentPadding.calculateStartPadding(layoutDirection),
-                end = ListItemDefaults.ContentPadding.calculateEndPadding(layoutDirection),
-            )
-            .semantics { heading() },
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -724,6 +769,7 @@ private fun ChatResourceRow(
     title: String,
     subtitle: String?,
     @androidx.annotation.DrawableRes icon: Int,
+    position: SegmentedRowPosition,
     modifier: Modifier,
     @androidx.annotation.DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
     onClick: (() -> Unit)?,
@@ -734,22 +780,29 @@ private fun ChatResourceRow(
         }
     }
     val supporting: @Composable (() -> Unit)? = subtitle?.let { { Text(it) } }
+    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
+    val colors = workspaceSegmentedListItemColors()
     if (onClick == null) {
-        ListItem(
-            modifier = modifier.fillMaxWidth(),
+        SegmentedListItem(
+            shapes = shapes,
+            colors = colors,
+            modifier =
+                Modifier.fillMaxWidth().workspaceSegmentedRowPadding(position).then(modifier),
             leadingContent = leading,
             supportingContent = supporting,
         ) {
             Text(title)
         }
     } else {
-        val shapes = ListItemDefaults.shapes()
-        ListItem(
+        SegmentedListItem(
             selected = false,
             onClick = onClick,
+            shapes = shapes,
+            colors = colors,
             modifier =
-                modifier
-                    .fillMaxWidth()
+                Modifier.fillMaxWidth()
+                    .workspaceSegmentedRowPadding(position)
+                    .then(modifier)
                     .focusProperties { canFocus = true }
                     .semantics { role = Role.Button }
                     .updateFocusOutline(
@@ -760,7 +813,6 @@ private fun ChatResourceRow(
             leadingContent = leading,
             supportingContent = supporting,
             trailingContent = { Icon(painterResource(trailingIcon), null, Modifier.size(24.dp)) },
-            shapes = shapes,
         ) {
             Text(title)
         }

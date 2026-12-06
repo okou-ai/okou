@@ -15,10 +15,11 @@ internal fun WorkspaceSearchGroupHeading(
     label: String,
     modifier: Modifier = Modifier,
     topPadding: Dp = 12.dp,
+    bottomPadding: Dp = 8.dp,
 ) {
     Text(
         label,
-        modifier.padding(top = topPadding).semantics { heading() },
+        modifier.padding(top = topPadding, bottom = bottomPadding).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

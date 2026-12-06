@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,17 +92,29 @@ class SearchInputTest {
                 artifactCards = false,
                 restoreActionsFocus = false,
             )
-        compose.setContent { OkouTheme(false) { ConversationFind(visit) {} } }
+        var closed = false
+        compose.setContent { OkouTheme(false) { ConversationFind(visit) { closed = true } } }
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
         compose.onNodeWithText("Attachment").assertIsDisplayed()
+        val barBounds = compose.onNodeWithTag("conversation_find_bar").getUnclippedBoundsInRoot()
+        assertEquals(16.dp, barBounds.left)
+        assertEquals(400.dp - 16.dp, barBounds.right)
+        assertEquals(56.dp, barBounds.bottom - barBounds.top)
+        val query = compose.onNodeWithTag("conversation_find_query")
+        val queryBounds = query.getUnclippedBoundsInRoot()
+        assertEquals(56.dp, queryBounds.bottom - queryBounds.top)
+        val backBounds = compose.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        assertTrue(backBounds.left >= barBounds.left && backBounds.right <= queryBounds.left)
+        val turnRow =
+            compose.onNode(hasText("Review the draft") and hasClickAction()).assertIsDisplayed()
         val turn =
             compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
         val heading = compose.onNodeWithText("Browse turns").getUnclippedBoundsInRoot()
         assertEquals(16.dp, heading.left)
-        assertEquals(heading.left, turn.getUnclippedBoundsInRoot().left)
+        assertEquals(heading.left, turnRow.getUnclippedBoundsInRoot().left)
+        assertEquals(heading.left + 16.dp, turn.getUnclippedBoundsInRoot().left)
 
-        val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("draft Launch")
         compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
         compose.onNodeWithText("Only searches loaded messages").assertIsDisplayed()
@@ -111,6 +124,8 @@ class SearchInputTest {
         val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
         matches[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertTrue(closed)
     }
 
     @Test

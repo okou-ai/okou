@@ -744,8 +744,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
             val search = compose.onNodeWithTag("artifact_query").getUnclippedBoundsInRoot()
             val placeholder = skeletons[0].getUnclippedBoundsInRoot()
-            assertEquals(16.dp, search.left - placeholder.left)
-            assertEquals(16.dp, placeholder.right - search.right)
+            assertEquals(search.left, placeholder.left)
+            assertEquals(search.right, placeholder.right)
 
             compose.onNodeWithText("Presentations").performClick()
             compose.mainClock.advanceTimeByFrame()
@@ -1303,8 +1303,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             val bounds = row.assertIsFocused().getUnclippedBoundsInRoot()
             val listBounds = list.getUnclippedBoundsInRoot()
-            assertEquals(listBounds.left, bounds.left)
-            assertEquals(listBounds.right, bounds.right)
+            assertEquals(listBounds.left + 16.dp, bounds.left)
+            assertEquals(listBounds.right - 16.dp, bounds.right)
             row.performClick()
             awaitText(workflows.ruleTitle)
             compose.onNodeWithTag("workflow_tab_automations").assertIsSelected()
@@ -1989,9 +1989,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("Title bounds $title in row $first", 72.dp, first.height)
         assertTrue(title.top - first.top >= 10.dp)
         assertEquals(68.dp, title.left - first.left)
-        assertEquals(0.dp, first.top - today.bottom)
+        assertEquals(8.dp, first.top - today.bottom)
         assertEquals(12.dp, nextDay.top - first.bottom)
-        assertEquals(first.left + 16.dp, today.left)
+        assertEquals(first.left, today.left)
         assertEquals(today.left, nextDay.left)
         assertEquals(today.left, earlier.left)
     }

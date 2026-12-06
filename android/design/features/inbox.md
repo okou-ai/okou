@@ -17,9 +17,9 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 - The entire search pill opens workspace search, with its own focus and
   accessible name `Search workspace`. Use one line. At less than five base-font
   units of text space, shorten the prompt to `Search`. At less than two units,
-  center the search icon. Keep the full accessible name. On search entry,
-  replace the workspace button with an equally sized Back button and
-  preserve the field geometry.
+  center the search icon. Keep the full accessible name. Workspace search opens
+  with the integrated search pill described in
+  [workspace search](#workspace-search).
 - Below the bar place Workflows, Connectors, and Artifacts side by side
   in that order, equal width with 16dp outer margins and 3dp column gaps.
   Each target is at least 48 × 48dp, with an 8dp radius, 18dp icon and
@@ -294,15 +294,22 @@ chat. On failed or unknown result restore the row and show
 
 ## Workspace search
 
-Open and focus the shared search input. Search the current workspace,
-including chats inside Projects and archived chats. Use a full page on
-phone or the start pane alongside the current chat or draft on wide.
-Use the ordered types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts` in
-the shared `FilterChip` strip immediately below the 64dp search toolbar, and
-start the results container immediately below the strip's 48dp touch bounds.
-Align result titles, loading placeholders, and group headings with the start of
-the filter strip. Use 8dp top padding on the first group heading and 12dp on
-subsequent groups.
+Open and focus the integrated 56dp-minimum [shared search
+pill](../shared/components.md#search-bars-and-filters) (with leading Back and
+trailing Clear `IconButton`s, 16dp horizontal outer margin, 8dp top and 4dp
+bottom padding inside the 720dp content cap). Search the current workspace,
+including chats inside Projects and archived chats. Use a full page on phone or
+the start pane alongside the current chat or draft on wide. Use the ordered
+types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts` in the edge-to-edge
+shared `FilterChip` strip (16dp internal start and end padding) immediately below
+the search bar, and start the results container immediately below the strip's
+48dp touch bounds. Group results and loading placeholders into 16dp-inset
+Material 3 segmented [list rows](../shared/components.md#list-rows) per result
+type (and for recent chats before a query) so card outer edges align with group
+headings and the leading chip at 16dp while row text sits at a 32dp inset. Use
+8dp top padding on the first group heading and 12dp on subsequent groups, with
+8dp bottom padding below plain headings (0dp when a 48dp `View all` button is
+present). Start unheaded loading skeletons 8dp below the filter strip.
 Before a query, All and Chats
 show up to eight recent opens in descending open time, scoped to account
 and workspace and still authorized and unarchived. Otherwise use recent
