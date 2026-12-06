@@ -2,10 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ComposerWorkflows
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,24 +57,44 @@ internal class ComposerWorkflowCatalog(
     private var recentRead: Job? = null
     private var hydrated = false
     private var confirmedRecent = emptyList<String>()
+    private val recentGeneration = AtomicLong(0L)
 
     fun refresh() {
         val pendingCatalog = refreshCatalog() ?: return
         if (recentRead?.isActive == true) return
         recentRead = scope.launch {
             pendingCatalog.join()
+            val generation = recentUpdates.withLock {
+                val current = mutable.value
+                if (!authorized() || current.failed || current.snapshot == null) return@launch
+                recentGeneration.get()
+            }
+            val recent =
+                try {
+                    readWithBoundedRetry({
+                        val current = mutable.value
+                        authorized() &&
+                            recentGeneration.get() == generation &&
+                            !current.failed &&
+                            current.snapshot != null
+                    }) {
+                        service.recentComposerWorkflows()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportSessionFailure(error)
+                    return@launch
+                }
             recentUpdates.withLock {
                 val current = mutable.value
-                if (!authorized() || current.failed || current.snapshot == null) return@withLock
-                val recent =
-                    try {
-                        service.recentComposerWorkflows()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        reportSessionFailure(error)
-                        return@withLock
-                    }
+                if (
+                    !authorized() ||
+                        recentGeneration.get() != generation ||
+                        current.failed ||
+                        current.snapshot == null
+                )
+                    return@withLock
                 updateRecent(recent, confirmed = true)
             }
         }
@@ -145,9 +167,11 @@ internal class ComposerWorkflowCatalog(
                         throw cancelled
                     } catch (error: Exception) {
                         reportSessionFailure(error)
+                        recentGeneration.incrementAndGet()
                         updateRecent((ids + snapshot.recent).distinct(), confirmed = false)
                         return@withLock
                     }
+                recentGeneration.incrementAndGet()
                 updateRecent(recent, confirmed = true)
             }
         }

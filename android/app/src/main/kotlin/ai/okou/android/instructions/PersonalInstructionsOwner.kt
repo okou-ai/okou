@@ -4,7 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
-import kotlin.time.TimeSource
+import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -162,6 +162,7 @@ internal class PersonalInstructionsOwner(
                 state.copy(
                     saved = cached,
                     read = if (cached == null) InstructionsRead.Idle else InstructionsRead.Ready,
+                    refreshFailure = null,
                 )
         }
         refresh(connection)
@@ -181,12 +182,13 @@ internal class PersonalInstructionsOwner(
             before.saved != null &&
                 (before.read == InstructionsRead.Ready ||
                     before.read == InstructionsRead.RefreshFailed)
-        val initialReadStartedAt = if (background) null else TimeSource.Monotonic.markNow()
+        val initialReadStartedAt = if (background) null else markContentReadStart()
         mutable.value =
             before.copy(
                 request =
                     if (background) InstructionsRequest.Refreshing else InstructionsRequest.Reading,
                 read = if (background) InstructionsRead.Ready else before.read,
+                refreshFailure = null,
                 initialReadStartedAt = initialReadStartedAt,
             )
         op.job =
@@ -233,7 +235,11 @@ internal class PersonalInstructionsOwner(
     private fun rememberConfirmed(saved: PersonalInstructions): PersonalInstructionsState {
         store.rememberConfirmed(identity, saved)
         refreshBeforeSave = false
-        return mutable.value.copy(saved = saved, read = InstructionsRead.Ready)
+        return mutable.value.copy(
+            saved = saved,
+            read = InstructionsRead.Ready,
+            refreshFailure = null,
+        )
     }
 
     private fun acceptRead(saved: PersonalInstructions) {
@@ -325,6 +331,7 @@ internal class PersonalInstructionsOwner(
         val next =
             state.copy(
                 read = if (denied) InstructionsRead.Unavailable else state.read,
+                refreshFailure = if (denied) null else state.refreshFailure,
                 saveRejected = true,
             )
         if (state.request == InstructionsRequest.Sending) {
@@ -366,7 +373,11 @@ internal class PersonalInstructionsOwner(
                         store.freshConfirmed(identity) != null) -> InstructionsRead.RefreshFailed
                 else -> InstructionsRead.Failed
             }
-        mutable.value = state.copy(read = read)
+        mutable.value =
+            state.copy(
+                read = read,
+                refreshFailure = if (read == InstructionsRead.RefreshFailed) Any() else null,
+            )
     }
 
     private fun report(connection: Connection, error: Exception) {
@@ -385,14 +396,13 @@ internal class PersonalInstructionsOwner(
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
         operation = null
+        val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
                 request = InstructionsRequest.None,
                 initialReadStartedAt = null,
-                read =
-                    if (interrupted && reading && state.read != InstructionsRead.Unavailable)
-                        InstructionsRead.Failed
-                    else state.read,
+                read = if (interruptedRead) InstructionsRead.Failed else state.read,
+                refreshFailure = if (interruptedRead) null else state.refreshFailure,
             )
         when {
             state.request == InstructionsRequest.Preparing && !state.saveConfirmed ->

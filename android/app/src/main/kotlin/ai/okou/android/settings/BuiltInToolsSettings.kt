@@ -2,8 +2,10 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.defaultImageToolModel
+import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import java.io.IOException
@@ -11,7 +13,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -118,7 +119,8 @@ internal class BuiltInToolsSettings(
             )
         }
         try {
-            val families = readResource(reportFailure = false, load = service::catalog)
+            val families =
+                readResource(reportFailure = false, retryIo = true, load = service::catalog)
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
             mutable.update {
@@ -336,26 +338,29 @@ internal class BuiltInToolsSettings(
 
     private suspend fun <T : Any> readResource(
         reportFailure: Boolean = true,
+        retryIo: Boolean = false,
         load: suspend () -> T,
     ): T? {
-        var retries = 0
-        while (authorized()) {
-            val wait =
-                try {
-                    return load()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    if (reportFailure && authorized()) onSessionFailure(error)
-                    if (error is IOException) boundedRetryDelayMillis(retries, error)
-                    else error.boundedApiRetryDelayMillis(retries)
-                }
-            if (wait == null || !authorized()) return null
-            retries++
-            delay(wait)
-            currentCoroutineContext().ensureActive()
+        var value: T? = null
+        retryBoundedRead(
+            canRead = authorized,
+            retryDelay = { error, retries ->
+                if (retryIo && error is IOException) error.boundedTransportRetryDelayMillis(retries)
+                else error.boundedApiRetryDelayMillis(retries)
+            },
+        ) {
+            try {
+                value = load()
+                null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (reportFailure && authorized()) onSessionFailure(error)
+                error.takeIf { authorized() }
+            }
         }
-        return null
+        return value
     }
 
     private suspend fun <T : Any> writeWithRetry(

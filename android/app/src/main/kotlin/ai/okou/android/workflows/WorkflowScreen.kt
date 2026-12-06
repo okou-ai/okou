@@ -218,7 +218,7 @@ internal fun WorkflowScreen(
             workflowReadErrors(notices, readAnnouncements.detail, detailSnackbar),
             detailSnackbar,
         )
-        WorkspaceFeedbackTimeout(detailSnackbar, showDismissAction = true)
+        WorkspaceFeedbackTimeout(detailSnackbar)
     }
     val detailFeedback: @Composable () -> Unit = {
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)

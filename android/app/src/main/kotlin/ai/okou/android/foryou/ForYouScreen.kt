@@ -1,8 +1,8 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.ContentEmpty
-import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -64,7 +64,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -225,8 +224,11 @@ internal fun ForYouScreen(
                         }
                     }
                 }
-                if (state.busy)
-                    LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                ContentReadProgress(
+                    R.string.for_you_action_processing,
+                    visible = state.busy && !(state.feedbackOpen && card is ForYouCard.Suggestion),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     WorkspaceFeedbackHost(snackbar, Modifier)
                 }
@@ -326,8 +328,10 @@ private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
             state.readFailed ->
                 ContentReadFailure(
                     R.string.for_you_read_failed,
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    failureLayout = ContentIllustrationLayout.Section,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = maxHeight),
                 )
             state.cards != null ->
                 ContentEmpty(
@@ -800,10 +804,9 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         pinActions = true,
         dismissible = !state.busy,
         snackbar = snackbar,
-        progress =
-            if (state.busy) {
-                { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            } else null,
+        progress = {
+            ContentReadProgress(R.string.for_you_action_processing, visible = state.busy)
+        },
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = dismiss, enabled = !state.busy) {

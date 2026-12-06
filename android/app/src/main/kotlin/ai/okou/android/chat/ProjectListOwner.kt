@@ -4,12 +4,12 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
+import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import java.util.UUID
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -816,7 +816,7 @@ internal class ProjectListOwner(
             state =
                 state.copy(
                     phase = ChatReadPhase.Loading,
-                    skeletonStartedAt = TimeSource.Monotonic.markNow(),
+                    skeletonStartedAt = markContentReadStart(),
                 )
             projectsJob = scope.launch {
                 try {

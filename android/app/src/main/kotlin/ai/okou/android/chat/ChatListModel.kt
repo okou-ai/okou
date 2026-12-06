@@ -14,13 +14,13 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.settings.ModelEffort
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -1954,8 +1954,7 @@ class ChatListModel(
                 listReadFailure =
                     previous.listReadFailure?.takeIf { it == ChatListReadFailure.Retrying },
                 listReadStartedAt = previous.listReadStartedAt ?: wallMillis(),
-                listSkeletonStartedAt =
-                    previous.listSkeletonStartedAt ?: TimeSource.Monotonic.markNow(),
+                listSkeletonStartedAt = previous.listSkeletonStartedAt ?: markContentReadStart(),
             )
         try {
             // A normal catch-up still needs the sort event. Resume or an explicit refresh can
@@ -2275,7 +2274,7 @@ class ChatListModel(
                 // Write verification can take over the active indicator read during backoff.
                 indicatorsReadStartedAt = previous.indicatorsReadStartedAt ?: wallMillis(),
                 indicatorsSkeletonStartedAt =
-                    previous.indicatorsSkeletonStartedAt ?: TimeSource.Monotonic.markNow(),
+                    previous.indicatorsSkeletonStartedAt ?: markContentReadStart(),
             )
         indicatorsJob = viewModelScope.launch {
             var verifyInvalidatedCursors = false

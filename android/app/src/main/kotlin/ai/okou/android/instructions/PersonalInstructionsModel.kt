@@ -1,5 +1,6 @@
 package ai.okou.android.instructions
 
+import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.instructions.PersonalInstructionsOwner.Connection
 import androidx.lifecycle.ViewModel
@@ -16,6 +17,7 @@ class PersonalInstructionsModel(
     private val connection = Connection(service, viewModelScope, authorized, onFailure)
     private val editor = store.attach(identity, connection)
     val uiState = editor.uiState
+    internal val refreshFailureAnnouncement = ReadFailureAnnouncement()
 
     fun open(restoring: Boolean = false) = editor.open(connection, restoring)
 

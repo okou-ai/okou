@@ -5,14 +5,15 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.R
+import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.ReadFailureIllustration
 import ai.okou.android.SettingsSheet
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberReadFailureFeedback
 import ai.okou.android.replaceTextPreservingSelection
-import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.rememberJournalTextField
 import ai.okou.android.state.rememberSettingsFlag
 import androidx.activity.compose.BackHandler
@@ -34,7 +35,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -130,7 +130,8 @@ internal fun PersonalInstructionsSettings(
     if (model != null)
         DisposableEffect(model, lifecycle) {
             val read = model.uiState.value.read
-            val restoring = opened && read == InstructionsRead.Ready
+            val restoring =
+                opened && (read == InstructionsRead.Ready || read == InstructionsRead.RefreshFailed)
             model.open(restoring)
             opened = true
             var firstResume = true
@@ -157,14 +158,14 @@ internal fun PersonalInstructionsSettings(
         }
     }
     val title = stringResource(R.string.instructions_title)
-    val snackbar = remember { SnackbarHostState() }
-    val refreshFailure =
-        if (state.read == InstructionsRead.RefreshFailed)
-            stringResource(R.string.instructions_refresh_failed)
-        else null
-    LaunchedEffect(refreshFailure) {
-        if (refreshFailure != null) snackbar.showFeedbackFailure(refreshFailure)
-    }
+    val fallbackAnnouncement = remember { ReadFailureAnnouncement() }
+    val snackbar =
+        rememberReadFailureFeedback(
+            scope = model ?: Unit,
+            failureRound = state.refreshFailure,
+            message = stringResource(R.string.instructions_refresh_failed),
+            announcement = model?.refreshFailureAnnouncement ?: fallbackAnnouncement,
+        )
     val editing =
         if (
             model != null &&
@@ -239,6 +240,7 @@ internal fun PersonalInstructionsSettings(
         fullScreenInShortWindow = true,
         actionSpacing = OkouFormLayout.GroupGap,
         snackbar = snackbar,
+        manageSnackbarTimeout = false,
         actions = { InstructionsActions(state, ::requestDismiss, ::save, actionsEnabled) },
     ) {
         Column(
