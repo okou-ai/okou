@@ -1,7 +1,15 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
+import ai.okou.android.artifacts.ChatArtifactResources
+import ai.okou.android.chat.ConversationUiState
+import ai.okou.android.chat.HistoryCheckpoint
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.projectHistory
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -31,10 +39,13 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -43,6 +54,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -97,10 +113,10 @@ class WorkspaceToolDirectoryRowTest {
         val headlineLayouts = mutableListOf<TextLayoutResult>()
         val supportingLayouts = mutableListOf<TextLayoutResult>()
         headingNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            it(headlineLayouts)
+            assertTrue(it(headlineLayouts))
         }
         supportingNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            it(supportingLayouts)
+            assertTrue(it(supportingLayouts))
         }
 
         assertTrue(row.bottom - row.top > 88.dp)
@@ -293,5 +309,99 @@ class WorkspaceToolDirectoryRowTest {
             colors.surfaceContainerHigh.toArgb(),
             focusedBar[clearCenterX, 6].toArgb(),
         )
+    }
+
+    @Test
+    fun forwardedResourceCardKeepsTwelveDpClearanceAboveRelatedReadFailure() {
+        ChatListApiFixture().use { api ->
+            val artifacts = ArtifactApiFixture(api)
+            artifacts.install()
+            val respond = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog" -> jsonResponse("""{"items":[],"nextCursor":null}""")
+                    "/api/chat-threads/$CHAT_PERSONAL/relations/children",
+                    "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
+                        MockResponse().setResponseCode(400)
+                    else -> respond(request)
+                }
+            }
+            val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            val forwardedPart =
+                """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
+            val launch =
+                HistoryEvent.decode(
+                    historyEventWire(
+                        id = HISTORY_RUN,
+                        seq = 1,
+                        type = "input.prompt",
+                        payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
+                    ),
+                )
+            val transcript =
+                projectHistory(
+                    HistoryCheckpoint(
+                        CHAT_PERSONAL,
+                        listOf(launch),
+                        HistoryCursor(launch.id, launch.seqId),
+                    ),
+                )
+            val store = ViewModelStore()
+            try {
+                val model = compose.runOnIdle {
+                    ViewModelProvider.create(
+                            store,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                }
+                compose.setContent {
+                    OkouTheme(false) {
+                        ChatArtifactResources(
+                            model = model,
+                            threadId = CHAT_PERSONAL,
+                            wide = false,
+                            onClose = {},
+                            history =
+                                ConversationUiState(
+                                    transcript = transcript,
+                                    phase = HistoryPhase.Ready,
+                                ),
+                            resourceFocusKey = null,
+                            availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
+                            threads = emptyList(),
+                            onSource = {},
+                            onResourceFocusTaken = {},
+                            onOpenLink = { _, _ -> },
+                            onOpenWorkflow = null,
+                        )
+                    }
+                }
+
+                val failureLabel = "Temporarily unable to load related chats"
+                compose.waitUntilExactlyOneExists(hasText(failureLabel), 8_000)
+                compose
+                    .onNodeWithTag("chat_resources_list")
+                    .performScrollToNode(hasText(failureLabel))
+                val forwardedBounds =
+                    compose
+                        .onNode(hasText("Origin chat") and hasClickAction())
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                val failureBounds =
+                    compose
+                        .onNodeWithText(failureLabel)
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
     }
 }

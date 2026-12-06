@@ -675,7 +675,12 @@ internal fun ChatArtifactResources(
                         item(key = "related-read-failure") {
                             ArtifactReadNotice(
                                 relatedError,
-                                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                Modifier.padding(
+                                    start = 16.dp,
+                                    top = if (relatedCount > 0) 12.dp else 0.dp,
+                                    end = 16.dp,
+                                    bottom = 12.dp,
+                                ),
                             )
                         }
                 }
