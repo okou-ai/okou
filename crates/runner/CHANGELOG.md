@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.257.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.2...runner-rs-v0.257.3) (2026-12-06)
+
+
+### Refactoring
+
+* **runner:** validate native recovery sample timelines once ([#54689](https://github.com/okou-ai/okou/issues/54689)) ([b741a3a](https://github.com/okou-ai/okou/commit/b741a3a014690a1d553742cf5db5894667e542a9))
+
 ## [0.257.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.1...runner-rs-v0.257.2) (2026-12-06)
 
 

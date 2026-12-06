@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.93.0](https://github.com/okou-ai/okou/compare/android-v0.92.0...android-v0.93.0) (2026-12-06)
+
+
+### Features
+
+* **android:** support model account usage reset in settings ([#54684](https://github.com/okou-ai/okou/issues/54684)) ([ec15dad](https://github.com/okou-ai/okou/commit/ec15dade804ef9f5673422e108f041dd231ae8a6))
+
+
+### Refactoring
+
+* **android:** unify memory snapshot caches, read timing marks, and retry backoff loops ([#54665](https://github.com/okou-ai/okou/issues/54665)) ([5ce09ac](https://github.com/okou-ai/okou/commit/5ce09ac385bc6de8e983d3767cb0d1e778c8039b))
+
 ## [0.92.0](https://github.com/okou-ai/okou/compare/android-v0.91.0...android-v0.92.0) (2026-12-06)
 
 
