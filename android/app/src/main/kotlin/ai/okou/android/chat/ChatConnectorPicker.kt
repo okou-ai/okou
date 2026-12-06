@@ -158,6 +158,7 @@ internal fun ChatConnectorOptionsButton(
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
+            restoredAccount = null
         }
     }
     LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {

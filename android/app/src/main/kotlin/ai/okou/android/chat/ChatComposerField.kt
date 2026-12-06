@@ -292,7 +292,11 @@ internal fun ChatComposerField(
             open(attachment)
         }
     }
-    LaunchedEffect(target.key, hasDraft) {
+    LaunchedEffect(target.key, hasDraft, dismissOverlaysToken) {
+        if (dismissOverlaysToken > 0) {
+            uploadedAttachmentReturn = null
+            return@LaunchedEffect
+        }
         val restore = uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedEffect
         withFrameNanos {}
         if (restore.focused && editAvailable) {
@@ -385,16 +389,21 @@ internal fun ChatComposerField(
         remember(model, target, draftKey) {
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
+    var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
             choosingDestination = false
             namingDestination = false
             destinationReturn = null
+            inputBeforeOptions = null
+            uploadedAttachmentReturn = null
             requestedImage = null
+            returnImage = null
+            restoreKeyboard = false
+            restoreSendFocus = false
             attachmentConfirmation = null
         }
     }
-    var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     val sendEnabled = sendAvailable && state.canSend(target)
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
 
@@ -572,6 +581,7 @@ internal fun ChatComposerField(
                         onImageFocusRestored = { returnImage = null },
                         editAvailable = editingEnabled,
                         horizontalContentPadding = horizontalPadding,
+                        dismissToken = dismissOverlaysToken,
                     )
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.

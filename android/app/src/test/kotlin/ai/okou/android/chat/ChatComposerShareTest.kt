@@ -281,10 +281,12 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val sendGate = service.gate()
         service.firstWrite = { request ->
             sendGate.await()
-            service.create(
-                ai.okou.android.api.generated.CreateThreadRequest(
-                    clientThreadId = request.clientThreadId,
-                    eventId = request.chatThreadEventId,
+            checkNotNull(
+                service.create(
+                    ai.okou.android.api.generated.CreateThreadRequest(
+                        clientThreadId = request.clientThreadId,
+                        eventId = request.chatThreadEventId,
+                    ),
                 ),
             )
             ai.okou.android.api.generated.AcceptedInput(request.clientThreadId)

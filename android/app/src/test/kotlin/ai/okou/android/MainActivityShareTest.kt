@@ -423,7 +423,21 @@ class MainActivityShareTest {
             app.incomingShares.submit(IncomingShare(text = "First", uris = listOf(uri)))
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                uploaded.contains("first.png")
+                var readyAttachment = false
+                scenario.onActivity { activity ->
+                    val attachment =
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer
+                            ?.uiState
+                            ?.value
+                            ?.attachments(ComposerTarget())
+                            ?.singleOrNull()
+                    readyAttachment = attachment?.staged == true && attachment.reference != null
+                }
+                readyAttachment
             }
             compose
                 .onNodeWithContentDescription("Switch workspace", substring = true)
@@ -483,7 +497,33 @@ class MainActivityShareTest {
         try {
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                uploaded.contains("note.txt")
+                var readyAttachment = false
+                scenario.onActivity { activity ->
+                    val attachment =
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer
+                            ?.uiState
+                            ?.value
+                            ?.attachments(ComposerTarget())
+                            ?.singleOrNull()
+                    readyAttachment = attachment?.staged == true && attachment.reference != null
+                }
+                readyAttachment
+            }
+            scenario.onActivity { activity ->
+                val composer =
+                    checkNotNull(
+                        ViewModelProvider(activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer,
+                    )
+                val key = composer.uiState.value.attachments(ComposerTarget()).single().key
+                assertTrue(composer.attachmentFile(key).delete())
             }
             compose.waitUntil(5_000) {
                 compose
@@ -496,10 +536,12 @@ class MainActivityShareTest {
             compose.onNodeWithContentDescription("note.txt").performClick()
 
             compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
                 compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty()
             }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
                 compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithContentDescription("note.txt").assertIsDisplayed()

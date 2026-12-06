@@ -1178,6 +1178,7 @@ internal fun OkouApp(
         restoreSettingsFocus = false
         restoreConnectorFocus = false
         focus.clearFocus()
+        keyboard?.hide()
         activeComposer.showDraftImages(null)
         activeComposer.receiveShare(consumed.text, consumed.uris)
         conversations.open(ComposerTarget().key)
