@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import socket
 import sys
 from pathlib import Path
 
@@ -303,6 +304,74 @@ if mode == "cancel-drain-rpc-error":
     send_error(prompt_req["id"], -32603, "cancel failed: provider-private-marker")
     # If the Guest erroneously attempts a clean session/close after an RPC error
     # during cancellation drain, record it so the test fails loudly.
+    next_msg = read_msg()
+    if next_msg is not None and next_msg.get("method") == "session/close":
+        send_result(next_msg["id"], {})
+        (directory / "checkpointed-session").write_text(session)
+    sys.exit(0)
+
+if mode in ("cancel-hold-timeout", "cancel-hold-user"):
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-cancel-hold",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 60"},
+            "status": "in_progress",
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Partial before cancel."},
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    release_sock_path = directory / "r.sock"
+    release_sock_path.unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(release_sock_path))
+        listener.listen(1)
+        (directory / "cancel-received").write_text("cancel-received\n")
+        conn, _ = listener.accept()
+        conn.close()
+    release_sock_path.unlink(missing_ok=True)
+    send_update(
+        session,
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-cancel-hold",
+            "name": "run_command",
+            "status": "failed",
+            "rawOutput": {"output": "cancelled", "exit_code": 130},
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "cancel-grace-exceeded":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Partial before hung cancel."},
+        },
+    )
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    (directory / "cancel-received").write_text("cancel-received\n")
+    # Withhold the prompt response so CANCEL_GRACE must expire; if the Guest
+    # erroneously sends session/close anyway, record it so the test fails loudly.
     next_msg = read_msg()
     if next_msg is not None and next_msg.get("method") == "session/close":
         send_result(next_msg["id"], {})
