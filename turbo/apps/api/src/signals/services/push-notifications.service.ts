@@ -91,6 +91,24 @@ interface AndroidPushDelivery {
   readonly payload: string;
 }
 
+/**
+ * Bound UTF-16 length without splitting surrogate pairs or leaving lone
+ * surrogates that FCM's Protobuf JSON parser rejects as invalid UTF-8.
+ */
+function truncateWellFormed(value: string, maxUnits: number): string {
+  let end = Math.min(value.length, maxUnits);
+  const last = value.charCodeAt(end - 1);
+  if (end < value.length && last >= 0xd8_00 && last <= 0xdb_ff) {
+    end -= 1;
+  }
+  return Array.from(value.slice(0, end))
+    .filter((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0xd8_00 || code > 0xdf_ff;
+    })
+    .join("");
+}
+
 function androidRunNotification(args: PushDelivery): AndroidPushDelivery {
   const notificationId = `${args.runId}:${args.status}`;
   return {
@@ -105,10 +123,11 @@ function androidRunNotification(args: PushDelivery): AndroidPushDelivery {
       runId: args.runId,
       status: args.status,
       notificationId,
-      title: (
-        args.notification.title ?? BRAND_PRESENTATION.assistantName
-      ).slice(0, 120),
-      body: args.notification.body.slice(0, 512),
+      title: truncateWellFormed(
+        args.notification.title ?? BRAND_PRESENTATION.assistantName,
+        120,
+      ),
+      body: truncateWellFormed(args.notification.body, 512),
     }),
   };
 }

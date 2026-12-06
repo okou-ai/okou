@@ -336,7 +336,8 @@ describe("Android FCM background push delivery", () => {
         "Bearer synthetic-llm-token",
       ]);
 
-      const first = await launchRun("Summarize the Android rollout");
+      const promptPrefix = "Summarize the Android rollout ".padEnd(59, "x");
+      const first = await launchRun(`${promptPrefix}🚀`);
       authenticateAndroidSession(actor.userId, actor.orgId);
       await completeRun(first, { exitCode: 0 });
 
@@ -388,7 +389,7 @@ describe("Android FCM background push delivery", () => {
         runId: first.runId,
         status: "completed",
         notificationId: `${first.runId}:completed`,
-        title: "Summarize the Android rollout",
+        title: promptPrefix,
         body: "Your task is complete",
       });
 
@@ -411,13 +412,14 @@ describe("Android FCM background push delivery", () => {
   );
 
   it(
-    "android-push-delivery-002 gates muted threads, revoked sessions, and removed org members without disabling multi-workspace registrations",
+    "android-push-delivery-002 gates muted threads, revoked sessions, removed org members, and in-flight sign-outs without disabling multi-workspace registrations",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fcm = setupGoogleFcmMocks();
       const { actor, launchRun, completeRun } = await setupActor();
       const activeSessionId = `sess_active_${actor.userId}`;
       const revokedSessionId = `sess_revoked_${actor.userId}`;
+      const signingOutSessionId = `sess_signing_out_${actor.userId}`;
       const device = await registerAndroidDevice(actor, {
         fcmToken: "android-fcm-token-active-session",
         sessionId: activeSessionId,
@@ -426,17 +428,40 @@ describe("Android FCM background push delivery", () => {
         fcmToken: "android-fcm-token-revoked-session",
         sessionId: revokedSessionId,
       });
+      const signingOutDevice = await registerAndroidDevice(actor, {
+        fcmToken: "android-fcm-token-signing-out",
+        sessionId: signingOutSessionId,
+      });
+
+      let pauseSigningOutLookup = false;
+      const signingOutLookupStarted = createDeferredPromise<void>(
+        context.signal,
+      );
+      const releaseSigningOutLookup = createDeferredPromise<void>(
+        context.signal,
+      );
+      onTestFinished(() => {
+        if (!releaseSigningOutLookup.settled()) {
+          releaseSigningOutLookup.resolve();
+        }
+      });
 
       const configureSessionLookup = (member: boolean) => {
         context.mocks.clerk.sessions.getSession.mockImplementation(
-          (sessionId: unknown) => {
+          async (sessionId: unknown) => {
             const id = typeof sessionId === "string" ? sessionId : "";
-            return Promise.resolve({
+            if (pauseSigningOutLookup && id === signingOutSessionId) {
+              if (!signingOutLookupStarted.settled()) {
+                signingOutLookupStarted.resolve();
+              }
+              await releaseSigningOutLookup.promise;
+            }
+            return {
               id,
               userId: actor.userId,
               status: id === revokedSessionId ? "revoked" : "active",
               expireAt: now() + 86_400_000,
-            });
+            };
           },
         );
         context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
@@ -459,10 +484,50 @@ describe("Android FCM background push delivery", () => {
       await completeRun(removedMemberRun, { exitCode: 0 });
       expect(fcm.fcmRequests).toHaveLength(0);
 
-      // Active membership delivers only to the active session and skips the revoked session.
+      // Active membership delivers only to the active session, skipping revoked sessions
+      // and bindings disabled while Clerk session validation is in flight.
       const activeRun = await launchRun("Active workspace prompt");
+      pauseSigningOutLookup = true;
       configureSessionLookup(true);
-      await completeRun(activeRun, { exitCode: 0 });
+      const completeActive = callbacks.requestAgentComplete(
+        {
+          runId: activeRun.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: activeRun.execution.cliAgentType ?? "claude-code",
+            cliAgentSessionId:
+              activeRun.execution.piSessionId ?? activeRun.threadId,
+            cliAgentSessionHistoryDisposition: "native_only",
+          },
+        },
+        activeRun.webhookHeaders,
+        [200],
+      );
+      await completeActive;
+      await signingOutLookupStarted.promise;
+      context.mocks.clerk.authenticateRequest.mockResolvedValue({
+        isAuthenticated: true,
+        toAuth: () => {
+          return {
+            userId: actor.userId,
+            orgId: actor.orgId,
+            orgRole: "org:admin",
+            sessionId: signingOutSessionId,
+          };
+        },
+      });
+      await accept(
+        pushRoutes.unregister({
+          headers,
+          body: {
+            installationId: signingOutDevice.installationId,
+            revision: 2,
+          },
+        }),
+        [204],
+      );
+      releaseSigningOutLookup.resolve();
+      await flushWaitUntilForTest();
       expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },

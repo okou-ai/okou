@@ -345,7 +345,7 @@ test(
       stubTestVercelRuntimeToken(undefined);
     });
 
-    const stsUrls: string[] = [];
+    const stsRequests: { readonly url: string; readonly body: unknown }[] = [];
     const impersonations: { readonly url: string; readonly body: unknown }[] =
       [];
     const fcmDeliveries: {
@@ -354,8 +354,12 @@ test(
     }[] = [];
 
     const gcpMtls: RequestRuntime["gcpMtls"] = {
-      fetch(url) {
-        stsUrls.push(url);
+      fetch(url, init) {
+        const bodyText = typeof init?.body === "string" ? init.body : "";
+        stsRequests.push({
+          url,
+          body: bodyText ? (JSON.parse(bodyText) as unknown) : null,
+        });
         return Promise.resolve(
           HttpResponse.json({
             access_token: "synthetic-mtls-fcm-sts",
@@ -478,7 +482,19 @@ test(
     }
     expect(rejected).toStrictEqual([]);
 
-    expect(stsUrls).toStrictEqual(["https://sts.mtls.googleapis.com/v1/token"]);
+    expect(stsRequests).toStrictEqual([
+      {
+        url: "https://sts.mtls.googleapis.com/v1/token",
+        body: {
+          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+          audience: `//iam.googleapis.com/${GOOGLE_VOICE_PROVIDER}`,
+          scope: "https://www.googleapis.com/auth/cloud-platform",
+          requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+          subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
+          subject_token: JSON.stringify(certificateChain),
+        },
+      },
+    ]);
     expect(impersonations).toStrictEqual([
       {
         url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${fcmAccount}:generateAccessToken`,
@@ -492,5 +508,11 @@ test(
     expect(fcmDeliveries[0]?.authorization).toBe(
       "Bearer synthetic-worker-fcm-token",
     );
+    expect(fcmDeliveries[0]?.body).toMatchObject({
+      message: {
+        token: "worker-mtls-fcm-token",
+        android: { priority: "HIGH", ttl: "3600s" },
+      },
+    });
   },
 );

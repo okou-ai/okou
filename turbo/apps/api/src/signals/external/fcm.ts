@@ -136,6 +136,7 @@ export async function sendFcmNotification(
   const body = await readBoundedResponseText(
     response,
     MAX_ERROR_RESPONSE_BYTES,
+    deadline,
   );
   signal.throwIfAborted();
   return classifyFcmError(
