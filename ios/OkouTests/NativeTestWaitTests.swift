@@ -52,6 +52,23 @@ final class NativeTestWaitTests: XCTestCase {
     XCTAssertFalse(reachedDependentAction)
   }
 
+  func testNativeReadinessThatNeverHoldsFailsAtItsBudget() async {
+    let message = "Intentional native readiness timeout"
+    XCTExpectFailure(
+      "Verify that a wait checked on main run-loop turns still ends at its budget",
+      issueMatcher: { @Sendable issue in issue.compactDescription.contains(message) })
+    var reachedDependentAction = false
+    var caughtFailure = false
+    do {
+      try await eventually(timeout: .milliseconds(100), message: message) { false }
+      reachedDependentAction = true
+    } catch {
+      caughtFailure = true
+    }
+    XCTAssertTrue(caughtFailure)
+    XCTAssertFalse(reachedDependentAction)
+  }
+
   func testFailedHostReadinessDetachesTheWindowBeforeThrowing() async {
     let host = UIHostingController(rootView: Text("Owned native content"))
     XCTExpectFailure(
