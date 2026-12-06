@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -113,8 +112,7 @@ internal fun FirstInputDestinationSheet(
             ),
         )
     }
-    val selectedIndex = options.indexOfFirst { it.selected }
-    val initialIndex = remember { if (selectedIndex in options.indices) selectedIndex else 0 }
+    val initialIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     SettingsChoicePanel(
         title = stringResource(R.string.composer_send_to),

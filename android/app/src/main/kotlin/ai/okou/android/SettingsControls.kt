@@ -831,12 +831,19 @@ internal fun SettingsSheet(
                     subcompose("actions") { actions() }.map { it.measure(loose) }
                 val actionsHeight = actionsPlaceables.maxOfOrNull { it.height } ?: 0
                 val actionGapPx = actionSpacing.roundToPx()
+                val titleMaxWidth =
+                    if (constraints.hasBoundedWidth) {
+                        (constraints.maxWidth - (titleInset * 2).roundToPx()).coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    }
                 val titleHeightPx =
                     measurer
                         .measure(
                             title,
                             titleStyle,
-                            constraints = Constraints(maxWidth = constraints.maxWidth),
+                            maxLines = titleMaxLines,
+                            constraints = Constraints(maxWidth = titleMaxWidth),
                         )
                         .size
                         .height + 8.dp.roundToPx()
@@ -880,12 +887,11 @@ internal fun SettingsSheet(
                         constraints.minHeight,
                         constraints.maxHeight,
                     )
+                val actionsY = (totalHeight - actionsHeight).coerceAtLeast(0)
                 layout(constraints.maxWidth, totalHeight) {
                     headerPlaceables.forEach { it.placeRelative(0, 0) }
                     bodyPlaceables.forEach { it.placeRelative(0, headerHeight) }
-                    actionsPlaceables.forEach {
-                        it.placeRelative(0, headerHeight + bodyHeight + actionGapPx)
-                    }
+                    actionsPlaceables.forEach { it.placeRelative(0, actionsY) }
                 }
             }
         } else if (useFeedbackBody) {
