@@ -202,19 +202,38 @@ class StructuredUserMessageLayoutTest {
     }
 
     @Test
-    fun shortMultiQuoteGroupWithoutAttachmentsStaysCompact() {
-        val entry =
+    fun shortMultiQuoteGroupStaysCompactAloneAndExpandsWithWiderContent() {
+        val compact =
             entry(
                 """{"type":"feedback","quote":"One","note":[]}""",
                 """{"type":"feedback","quote":"Two","note":[]}""",
             )
-        compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
+        val withWiderText =
+            entry(
+                """{"type":"feedback","quote":"One","note":[]}""",
+                """{"type":"feedback","quote":"Two","note":[]}""",
+                """{"type":"text","text":"Combine both quoted items into the updated summary section below."}""",
+            )
+        compose.setContent {
+            OkouTheme {
+                androidx.compose.foundation.layout.Column {
+                    ConversationMessageRow(compact)
+                    ConversationMessageRow(
+                        ConversationMessage(withWiderText.message.copy(id = "wider-bubble")),
+                    )
+                }
+            }
+        }
 
-        compose
-            .onNodeWithText("Quoted 2 parts of your reply", useUnmergedTree = true)
-            .assertIsDisplayed()
-        val bubble = compose.onNodeWithTag("message_body_${entry.message.id}")
-        assertTrue(bubble.getUnclippedBoundsInRoot().width < 260.dp)
+        val compactWidth =
+            compose
+                .onNodeWithTag("message_body_${compact.message.id}")
+                .getUnclippedBoundsInRoot()
+                .width
+        val widerWidth =
+            compose.onNodeWithTag("message_body_wider-bubble").getUnclippedBoundsInRoot().width
+        assertTrue(compactWidth < 260.dp)
+        assertTrue(widerWidth > 280.dp)
     }
 
     private fun entry(vararg parts: String): ConversationMessage {

@@ -84,8 +84,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 
 /** The snapshot and native search state live for one visit in the current conversation. */
 internal class ConversationFindVisit(
@@ -466,11 +464,11 @@ internal suspend fun conversationFindResults(
                 message.id,
                 message.role,
                 preview,
-                attachmentOnly = text.isEmpty() && references.all { it.isFindAttachment() },
+                attachmentOnly = text.isEmpty() && references.all { it.isAttachmentBlock() },
             )
         }
         for (reference in references) {
-            if (!reference.isFindAttachment()) continue
+            if (!reference.isAttachmentBlock()) continue
             val filename = (reference.attachment?.filename ?: reference.title) ?: continue
             val normalized = normalizeFindText(filename)
             val match = normalized.indexOf(keyword, ignoreCase = true)
@@ -601,18 +599,6 @@ private fun HistoryMessage.excerpt(
         matchEnd = prefix.length + visibleMatchEnd - start,
         passage = passage,
     )
-}
-
-private fun HistoryBlock.isFindAttachment(): Boolean {
-    if (kind == HistoryBlockKind.Attachment) return true
-    if (kind != HistoryBlockKind.Reference) return false
-    val part = Json.parseToJsonElement(text) as? JsonObject
-    return when (part?.text("type")) {
-        "attachment",
-        "file",
-        "image" -> true
-        else -> false
-    }
 }
 
 @Composable

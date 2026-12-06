@@ -33,7 +33,39 @@ data class PendingText(
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
-)
+) {
+    internal val resolvedAttachments: List<ChatAttachmentReference> by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            attachmentReferences.ifEmpty {
+                firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                    ?: send.userMessage.parts
+                        .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
+                        .map {
+                            ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType)
+                        }
+            }
+        }
+
+    internal val projectedBlocks: List<HistoryBlock>? by
+        lazy(LazyThreadSafetyMode.PUBLICATION) {
+            val hasStructuredParts =
+                send.userMessage.parts.any {
+                    it !is SendRequestVariant1UserMessagePartsItemVariant1 &&
+                        it !is SendRequestVariant1UserMessagePartsItemVariant9 &&
+                        it !is SendRequestVariant1UserMessagePartsItemVariant12
+                }
+            if (!hasStructuredParts) null
+            else
+                projectUserMessageBlocks(
+                        Json.encodeToJsonElement(
+                            SendRequestVariant1UserMessage.serializer(),
+                            send.userMessage,
+                        ),
+                        resolvedAttachments,
+                    )
+                    .takeIf { it.isNotEmpty() }
+        }
+}
 
 @Serializable
 data class PendingFirstInput(
@@ -374,38 +406,15 @@ internal fun PendingText.preview(
     disposition: TextDisposition? = null,
     sending: Boolean = false,
     sequence: Long? = null,
-): ComposerMessagePreview {
-    val attachments = attachmentReferences.ifEmpty {
-        firstInput?.draft?.attachments?.mapNotNull { it.reference }
-            ?: send.userMessage.parts
-                .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
-                .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
-    }
-    val hasStructuredParts =
-        send.userMessage.parts.any {
-            it !is SendRequestVariant1UserMessagePartsItemVariant1 &&
-                it !is SendRequestVariant1UserMessagePartsItemVariant9 &&
-                it !is SendRequestVariant1UserMessagePartsItemVariant12
-        }
-    val blocks =
-        if (!hasStructuredParts) null
-        else
-            projectUserMessageBlocks(
-                Json.encodeToJsonElement(
-                    SendRequestVariant1UserMessage.serializer(),
-                    send.userMessage,
-                ),
-                attachments,
-            )
-    return ComposerMessagePreview(
+): ComposerMessagePreview =
+    ComposerMessagePreview(
         eventId,
         threadId,
         displayText,
         disposition,
         sending,
         sequence,
-        attachments,
+        resolvedAttachments,
         attachmentFiles.takeIf { sending }.orEmpty(),
-        blocks = blocks,
+        blocks = projectedBlocks,
     )
-}

@@ -288,7 +288,11 @@ private fun OutgoingMessageBubble(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
-                    MessageBody(message, findHighlight = findHighlight)
+                    MessageBody(
+                        message,
+                        findHighlight = findHighlight,
+                        fillBubbleWidth = attachments.isNotEmpty(),
+                    )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
                         message.id,
@@ -576,6 +580,7 @@ private fun MessageBody(
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
+    fillBubbleWidth: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -689,9 +694,17 @@ private fun MessageBody(
             compact -> typography.bodyMedium
             else -> typography.bodyLarge
         }
+    val multiQuoteSizing =
+        if (
+            message.role == HistoryRole.User &&
+                message.blocks.count { it.kind == HistoryBlockKind.Feedback } > 1
+        ) {
+            if (fillBubbleWidth) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+        } else Modifier
     SelectionContainer {
         Column(
-            Modifier.conversationFindHighlight(bodyHighlight)
+            multiQuoteSizing
+                .conversationFindHighlight(bodyHighlight)
                 .then(
                     if (imageRestore || codeRestore != null || restoredReplyFocus)
                         Modifier.focusRequester(replyFocus)
@@ -870,10 +883,7 @@ private fun UserFeedbackGroup(
     val heading = feedbackGroupHeading(items)
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
-    Column(
-        modifier = if (items.size > 1) Modifier.width(IntrinsicSize.Max) else Modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(heading, style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)

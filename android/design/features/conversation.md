@@ -129,7 +129,7 @@ distinguishing inline reference titles with `Medium` weight. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
-placeholders (unknown top-level parts such as `voice`, malformed artifacts, or
+placeholders (unknown top-level parts such as `voice`, malformed parts, or
 degraded incomplete-file/legacy references).
 
 Render `feedback` parts as structured quote groups inside the user bubble,
@@ -153,7 +153,7 @@ than raw agent-facing `quote` text; fall back to verbatim `quote` whenever
 suggestion context is absent or invalid. Render `feedback.note` below its quote
 in original order using ordinary `bodyLarge` (16/24sp) `OnSurface` text and
 inline references, silently skipping unknown future note discriminants while
-keeping malformed artifact notes on the unsupported fallback path and preserving
+keeping malformed note items on the unsupported fallback path and preserving
 raw history archival unchanged. During Find highlight, use `OnSecondaryContainer`
 for headings, quotes, borders, and fallback text inside the highlighted bubble.
 

@@ -53,8 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 
 internal data class ConversationContent(
     val messages: List<ConversationMessage>,
@@ -324,15 +322,7 @@ private fun QueueRow(
     val workflow = message.queuedWorkflow
     val revoke = controls?.revoke(message.id, entry.preview)
     val summary = remember(message) { workflow?.name ?: message.blocks.userSummaryText() }
-    val attachments =
-        remember(message.blocks) {
-            message.blocks.count {
-                it.kind == HistoryBlockKind.Attachment ||
-                    it.kind == HistoryBlockKind.Reference &&
-                        Json.parseToJsonElement(it.text).jsonObject.text("type") in
-                            setOf("attachment", "file", "image")
-            }
-        }
+    val attachments = remember(message.blocks) { message.blocks.count { it.isAttachmentBlock() } }
     val metadata =
         when {
             workflow != null -> stringResource(R.string.conversation_queue_automation)

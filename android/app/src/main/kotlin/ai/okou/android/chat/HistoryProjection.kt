@@ -455,6 +455,18 @@ internal fun projectUserMessageBlocks(
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
     kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference
 
+internal fun HistoryBlock.isAttachmentBlock(): Boolean {
+    if (kind == HistoryBlockKind.Attachment) return true
+    if (kind != HistoryBlockKind.Reference) return false
+    val part = Json.parseToJsonElement(text) as? JsonObject
+    return when (part?.text("type")) {
+        "attachment",
+        "file",
+        "image" -> true
+        else -> false
+    }
+}
+
 internal fun List<HistoryBlock>.userSummaryText(): String {
     val segments = mutableListOf<String>()
     val attachmentTitles = mutableListOf<String>()
@@ -568,7 +580,11 @@ private data class ParsedSuggestionContext(
 
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {
     val objectPart = part as? JsonObject ?: return null
-    if (objectPart.stringField("type") != "additional_info") return null
+    if (
+        objectPart.keys != setOf("type", "text") ||
+            objectPart.stringField("type") != "additional_info"
+    )
+        return null
     val rawText = objectPart.stringField("text") ?: return null
     if (!rawText.startsWith(SuggestionContextPrefix)) return null
     val parsed =
@@ -598,33 +614,40 @@ private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? 
     return ParsedSuggestionContext(suggestionId, title, rationale)
 }
 
-private fun parseFeedbackSource(raw: JsonElement?): HistoryFeedbackSource {
-    val obj = raw as? JsonObject ?: return HistoryFeedbackSource.Reply
+private val mailFeedbackSourceKeys = setOf("type", "id", "status", "sentId")
+
+private val artifactFeedbackSourceKeys = setOf("type", "fileId", "filenameSnapshot", "artifactId")
+
+private fun parseFeedbackSource(raw: JsonElement): HistoryFeedbackSource? {
+    val obj = raw as? JsonObject ?: return null
     return when (obj.stringField("type")) {
         "mail" -> {
-            val id =
-                obj.stringField("id")?.takeIf { it.isNotEmpty() }
-                    ?: return HistoryFeedbackSource.Reply
+            if (!mailFeedbackSourceKeys.containsAll(obj.keys)) return null
+            val id = obj.stringField("id")?.takeIf { it.isNotEmpty() } ?: return null
             val status =
                 when (obj.stringField("status")) {
                     "draft" -> HistoryFeedbackSource.Mail.MailStatus.Draft
                     "sent" -> HistoryFeedbackSource.Mail.MailStatus.Sent
-                    else -> return HistoryFeedbackSource.Reply
+                    else -> return null
                 }
-            val sentId = obj.stringField("sentId")?.takeIf { it.isNotEmpty() }
+            val sentId =
+                if ("sentId" in obj)
+                    obj.stringField("sentId")?.takeIf { it.isNotEmpty() } ?: return null
+                else null
             HistoryFeedbackSource.Mail(id, status, sentId)
         }
         "artifact" -> {
-            val fileId =
-                obj.stringField("fileId")?.takeIf { it.isNotEmpty() }
-                    ?: return HistoryFeedbackSource.Reply
+            if (!artifactFeedbackSourceKeys.containsAll(obj.keys)) return null
+            val fileId = obj.stringField("fileId")?.takeIf { it.isNotEmpty() } ?: return null
             val filename =
-                obj.stringField("filenameSnapshot")?.takeIf { it.isNotEmpty() }
-                    ?: return HistoryFeedbackSource.Reply
-            val artifactId = obj.stringField("artifactId")?.takeIf { it.isNotEmpty() }
+                obj.stringField("filenameSnapshot")?.takeIf { it.isNotEmpty() } ?: return null
+            val artifactId =
+                if ("artifactId" in obj)
+                    obj.stringField("artifactId")?.takeIf { it.isNotEmpty() } ?: return null
+                else null
             HistoryFeedbackSource.Artifact(fileId, filename, artifactId)
         }
-        else -> HistoryFeedbackSource.Reply
+        else -> null
     }
 }
 
@@ -632,12 +655,21 @@ private fun JsonObject.feedbackBlock(
     previousPart: JsonElement?,
     forwardedChatTitle: String?,
 ): HistoryBlock {
-    val quote = stringField("quote")?.takeIf { it.isNotEmpty() } ?: return reference("quote")
+    val quote =
+        stringField("quote")?.takeIf { it.isNotEmpty() }
+            ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    val rawNote =
+        get("note") as? JsonArray ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    val parsedSource =
+        if ("source" in this)
+            parseFeedbackSource(getValue("source"))
+                ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+        else HistoryFeedbackSource.Reply
     val suggestion = readSuggestionContext(previousPart)
     val source =
         if (suggestion != null) HistoryFeedbackSource.Suggestion(suggestion.suggestionId)
-        else parseFeedbackSource(get("source"))
-    val note = feedbackNoteBlocks(get("note") as? JsonArray)
+        else parsedSource
+    val note = feedbackNoteBlocks(rawNote)
     val feedback =
         HistoryFeedback(
             quote = quote,
@@ -659,20 +691,22 @@ private fun JsonObject.feedbackBlock(
     )
 }
 
-private fun feedbackNoteBlocks(note: JsonArray?): List<HistoryBlock> {
-    if (note == null) return emptyList()
-    return note.mapNotNull { item ->
-        val fields = item as? JsonObject ?: return@mapNotNull null
-        when (fields.stringField("type")) {
-            "text" ->
-                fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
-                    ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
-            "artifact" -> fields.artifactReference()
-            "chat_thread" -> fields.inlineReference("titleSnapshot")
-            "project" -> fields.inlineReference("nameSnapshot")
-            "template" -> fields.inlineReference("titleSnapshot")
-            else -> null
-        }
+private fun feedbackNoteBlocks(note: JsonArray): List<HistoryBlock> = note.mapNotNull { item ->
+    val fields =
+        item as? JsonObject
+            ?: return@mapNotNull HistoryBlock(HistoryBlockKind.Unsupported, item.toString())
+    val type =
+        fields.stringField("type")?.takeIf { it.isNotEmpty() }
+            ?: return@mapNotNull HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
+    when (type) {
+        "text" ->
+            fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
+                ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
+        "artifact" -> fields.artifactReference()
+        "chat_thread" -> fields.inlineReference("titleSnapshot")
+        "project" -> fields.inlineReference("nameSnapshot")
+        "template" -> fields.inlineReference("titleSnapshot")
+        else -> null
     }
 }
 
@@ -707,4 +741,8 @@ private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
 }
 
 private fun JsonObject.reference(titleKey: String? = null) =
-    HistoryBlock(HistoryBlockKind.Reference, toString(), titleKey?.let { text(it) })
+    HistoryBlock(
+        HistoryBlockKind.Reference,
+        toString(),
+        titleKey?.let { stringField(it)?.takeIf(String::isNotBlank) },
+    )

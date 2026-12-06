@@ -9,6 +9,8 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7Type
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouDirectionTarget
 import ai.okou.android.foryou.SuggestionContent
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -85,6 +88,14 @@ class StructuredUserMessageTest {
         val confirmed = message(confirmedEvent)
 
         assertEquals(confirmed.blocks, optimistic.blocks)
+        val pending = PendingText("event-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+        assertSame(pending.preview(sending = true).blocks, pending.preview(sending = false).blocks)
+        val roundTripped =
+            Json.decodeFromString(
+                PendingText.serializer(),
+                Json.encodeToString(PendingText.serializer(), pending),
+            )
+        assertEquals(confirmed.blocks, roundTripped.preview(sending = true).blocks)
         val block = confirmed.blocks.single()
         assertEquals(HistoryBlockKind.Feedback, block.kind)
         val feedback = checkNotNull(block.feedback)
@@ -410,6 +421,88 @@ class StructuredUserMessageTest {
                 .single()
         assertEquals(mixed.id, hit.id)
         assertEquals("See Architecture", hit.text)
+    }
+
+    @Test
+    fun malformedFeedbackAndMalformedNoteItemsRemainUnsupported() {
+        val malformedTopLevel =
+            listOf(
+                """{"type":"feedback","quote":"","note":[]}""",
+                """{"type":"feedback","quote":42,"note":[]}""",
+                """{"type":"feedback","quote":"Valid quote"}""",
+                """{"type":"feedback","quote":"Valid quote","note":"not-an-array"}""",
+                """{"type":"feedback","quote":"Valid quote","source":123,"note":[]}""",
+                """{"type":"feedback","quote":"Valid quote","source":{"type":"future_source"},"note":[]}""",
+                """{"type":"feedback","quote":"Valid quote","source":{"type":"mail","id":"m-1","status":"unknown"},"note":[]}""",
+                """{"type":"feedback","quote":"Valid quote","source":{"type":"artifact","fileId":"f-1","filenameSnapshot":""},"note":[]}""",
+            )
+        for (raw in malformedTopLevel) {
+            val rawEvent = eventParts(raw)
+            val block = message(rawEvent).blocks.single()
+            assertEquals(raw, HistoryBlockKind.Unsupported, block.kind)
+            assertEquals(
+                rawEvent.archiveJson(),
+                HistoryEvent.decode(rawEvent.archiveJson()).archiveJson(),
+            )
+        }
+
+        val malformedNotes =
+            eventParts(
+                """{"type":"feedback","quote":"Valid quote","note":[42,{},{"type":""},{"type":"text","text":99},{"type":"future_note","keep":true},{"type":"text","text":"Tail"}]}""",
+            )
+        val feedback = checkNotNull(message(malformedNotes).blocks.single().feedback)
+        assertEquals(
+            listOf(
+                HistoryBlockKind.Unsupported,
+                HistoryBlockKind.Unsupported,
+                HistoryBlockKind.Unsupported,
+                HistoryBlockKind.Unsupported,
+                HistoryBlockKind.Text,
+            ),
+            feedback.note.map { it.kind },
+        )
+        assertEquals("Tail", feedback.note.last().text)
+    }
+
+    @Test
+    fun metadataOnlyStructuredPendingPreviewFallsBackToPromptText() {
+        val send =
+            SendRequestVariant1(
+                prompt = "Preset card title",
+                threadId = CHAT_PERSONAL,
+                clientEventId = "meta-1",
+                chatThreadSortEventId = "sort-meta",
+                hasTextContent = true,
+                userMessage =
+                    SendRequestVariant1UserMessage(
+                        CanonicalInteger1,
+                        listOf(
+                            SendRequestVariant1UserMessagePartsItemVariant7(
+                                SendRequestVariant1UserMessagePartsItemVariant7Type.ADDITIONAL_INFO,
+                                "Suggested action context",
+                            ),
+                        ),
+                    ),
+            )
+        val preview =
+            PendingText("meta-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+                .preview(sending = true)
+        assertNull(preview.blocks)
+        val optimistic =
+            conversationContent(
+                    transcript = null,
+                    output = RunOutputState(),
+                    threadId = CHAT_PERSONAL,
+                    previews = listOf(preview),
+                    hiddenQueueInputs = emptySet(),
+                )
+                .messages
+                .single()
+                .message
+        assertEquals(
+            listOf(HistoryBlock(HistoryBlockKind.Text, "Preset card title")),
+            optimistic.blocks,
+        )
     }
 
     private fun suggestionContextPart(
