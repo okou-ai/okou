@@ -27,14 +27,14 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
 
 use crate::error::AgentError;
 
 use super::{
     LOG_TAG, child_env,
     child_exit_notifier::ChildExitNotifier,
-    diagnostics, exec_boundary,
+    diagnostics::NativeStderrTail,
+    exec_boundary,
     line_reader::UnboundedLineError,
     native_child::{NativeChild, NativeChildExitError},
     native_json_rpc::{IncomingMessage, bounded_method_name},
@@ -43,7 +43,6 @@ use super::{
 
 const METHOD_NOT_FOUND: i64 = -32601;
 const SHUTDOWN_SIGKILL_GRACE: Duration = Duration::from_secs(2);
-const STDERR_DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// Configuration for one spawned Codex app-server process.
 ///
@@ -278,8 +277,7 @@ impl From<CodexAppServerError> for AgentError {
 pub struct CodexAppServerClient {
     stdio: NativeStdio,
     child: NativeChild,
-    stderr_handle: Option<JoinHandle<Vec<String>>>,
-    stderr_tail: Vec<String>,
+    stderr: NativeStderrTail,
     next_request_id: i64,
     in_flight_request_id: Option<JsonRpcId>,
     notifications: VecDeque<ServerNotification>,
@@ -356,8 +354,7 @@ impl CodexAppServerClient {
         let stderr = child.stderr.take().ok_or_else(|| {
             CodexAppServerError::Protocol("app-server stderr was not piped".to_string())
         })?;
-        let stderr_handle =
-            runtime.spawn(async move { diagnostics::collect_stderr_result_tail(stderr).await });
+        let stderr = NativeStderrTail::spawn(&runtime, stderr);
         let exit_notifier = if config.pidfd_exit_notification {
             match ChildExitNotifier::open(&child) {
                 Ok(exit_notifier) => Some(exit_notifier),
@@ -376,8 +373,7 @@ impl CodexAppServerClient {
         Ok(Self {
             stdio: NativeStdio::new(stdin, stdout),
             child: NativeChild::new(child, exit_notifier),
-            stderr_handle: Some(stderr_handle),
-            stderr_tail: Vec::new(),
+            stderr,
             next_request_id: 1,
             in_flight_request_id: None,
             notifications: VecDeque::new(),
@@ -412,7 +408,7 @@ impl CodexAppServerClient {
     /// The slice is usually empty while the child is still running. Close paths
     /// drain stderr best-effort and then store the collected tail here.
     pub fn stderr_tail(&self) -> &[String] {
-        &self.stderr_tail
+        self.stderr.lines()
     }
 
     /// Send app-server `initialize` and then the required `initialized` notification.
@@ -685,7 +681,7 @@ impl CodexAppServerClient {
             return Err(CodexAppServerError::ShutdownTimeout);
         }
 
-        self.drain_stderr().await;
+        self.stderr.drain().await;
         self.closed = true;
         Ok(())
     }
@@ -815,35 +811,6 @@ impl CodexAppServerClient {
     fn poison_stream(&mut self, message: impl Into<String>) -> CodexAppServerError {
         self.poison_error(CodexAppServerError::Protocol(message.into()))
     }
-
-    async fn drain_stderr(&mut self) {
-        let Some(stderr_handle) = self.stderr_handle.as_ref() else {
-            return;
-        };
-        if !stderr_handle.is_finished() {
-            tokio::task::yield_now().await;
-        }
-
-        let Some(stderr_handle) = self.stderr_handle.as_mut() else {
-            return;
-        };
-
-        match tokio::time::timeout(STDERR_DRAIN_GRACE, stderr_handle).await {
-            Ok(Ok(lines)) => {
-                self.stderr_tail = lines;
-                self.stderr_handle = None;
-            }
-            Ok(Err(_join_error)) => {
-                self.stderr_handle = None;
-            }
-            Err(_elapsed) => {
-                if let Some(stderr_handle) = self.stderr_handle.take() {
-                    stderr_handle.abort();
-                    let _ = stderr_handle.await;
-                }
-            }
-        }
-    }
 }
 
 fn app_server_args(config_overrides: &[String]) -> Vec<String> {
@@ -863,9 +830,7 @@ impl Drop for CodexAppServerClient {
         if !self.closed {
             self.stdio.close_and_kill(&self.child);
         }
-        if let Some(stderr_handle) = self.stderr_handle.take() {
-            stderr_handle.abort();
-        }
+        self.stderr.abort();
     }
 }
 
