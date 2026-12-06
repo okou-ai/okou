@@ -568,6 +568,11 @@ else:
         assert step['with']['overwrite'] is True
         assert step['with']['if-no-files-found'] == 'error'
         assert step['with']['retention-days'] == 1
+    assert manual_summary['env'] == {
+        'APK_ARTIFACT_URL': '${{ steps.apk-artifact.outputs.artifact-url }}',
+        'MAPPING_ARTIFACT_URL': '${{ steps.mapping-artifact.outputs.artifact-url }}',
+        'VERSION_CODE': '${{ steps.build-meta.outputs.version_code }}',
+    }
 
     manual_serialized = json.dumps(manual_workflow)
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
