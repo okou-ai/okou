@@ -201,6 +201,15 @@ internal abstract class WorkflowRootTestFixture {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         }
 
+    // Wait for the directory row's async automation rules and connection status to settle.
+    protected fun waitForSettledReleaseRow() {
+        val settledRow =
+            hasTestTag("workflow_row_$WORKFLOW_RELEASE") and hasText("Needs connection")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(settledRow).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     protected fun SemanticsNodeInteraction.assertLabelLarge() {
         val layouts = mutableListOf<TextLayoutResult>()
         performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -362,7 +371,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             app.gate.countDown()
             compose.onNodeWithContentDescription("Workflows").performClick()
             val rowTag = "workflow_row_$WORKFLOW_RELEASE"
-            waitForTag(rowTag)
+            waitForSettledReleaseRow()
             val query = compose.onNodeWithTag("workflow_query")
             query.performTextReplacement("release")
             selectScope("Only me")
@@ -379,6 +388,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             }
             val row = compose.onNodeWithTag(rowTag).assertIsDisplayed()
             val resultBounds = row.fetchSemanticsNode().boundsInRoot
+            val resultUnclippedBounds = row.getUnclippedBoundsInRoot()
             assertTrue(
                 "Reachable result height: ${resultBounds.height} px",
                 resultBounds.height >= with(compose.density) { 48.dp.toPx() },
@@ -392,6 +402,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             back()
             waitForTag(rowTag)
             assertEquals(resultBounds, row.fetchSemanticsNode().boundsInRoot)
+            assertEquals(resultUnclippedBounds, row.getUnclippedBoundsInRoot())
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
             RuntimeEnvironment.setFontScale(originalScale)
@@ -747,7 +758,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun cachedCatalogFailureOverlaysTheDirectoryWithoutMovingRowsOrReplaying() {
         app.gate.countDown()
         compose.onNodeWithContentDescription("Workflows").performClick()
-        waitForTag("workflow_row_$WORKFLOW_RELEASE")
+        waitForSettledReleaseRow()
         back()
 
         val fixture = app.fixture
@@ -1563,6 +1574,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         query.performTextReplacement("Release")
         selectScope("Only me")
         val row = compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE")
+        waitForSettledReleaseRow()
         val originalRow = row.assertIsEnabled().getUnclippedBoundsInRoot()
         val scope = compose.onNodeWithTag("workflow_scope_Private").assertIsSelected()
         val filterScroll =
