@@ -2139,8 +2139,7 @@ def _finish_response_handling(
     response_streaming.finalize_model_json_usage(flow, proxy_log_path)
 
     if not model_websocket_usage.is_enabled(flow):
-        run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-        run_usage.finish(flow)
+        run_usage.observe_terminal_http(flow)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
@@ -2231,8 +2230,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     # connection error occurred.  Partial data is better than none.
     response_streaming.finalize_model_sse_usage(flow)
     response_streaming.observe_interrupted_model_json(flow)
-    run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-    run_usage.finish(flow, interrupted=True)
+    run_usage.observe_terminal_http(flow, interrupted=True)
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
     # Connector parsers opt into interrupted reporting only when accumulated
