@@ -1,22 +1,7 @@
 package ai.okou.android.updates
 
-private val androidVersionPattern = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
-private val installedAndroidVersionPattern =
-    Regex("([0-9]+\\.[0-9]+\\.[0-9]+)(?:\\+[0-9a-f]{7,40})?")
-
 fun isAndroidVersion(version: String): Boolean =
-    version.length <= 64 && androidVersionPattern.matches(version)
-
-/**
- * Extract the canonical x.y.z release version from an installed VERSION_NAME, stripping optional
- * +<hex_sha> SemVer build metadata stamped on manual main builds.
- */
-fun canonicalInstalledAndroidVersion(version: String): String? =
-    if (version.length <= 64) {
-        installedAndroidVersionPattern.matchEntire(version)?.groupValues?.get(1)
-    } else {
-        null
-    }
+    version.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)
 
 /** Stable x.y.z policy ordering, independent of Android's internal APK versionCode. */
 fun compareAndroidVersions(left: String, right: String): Int? {

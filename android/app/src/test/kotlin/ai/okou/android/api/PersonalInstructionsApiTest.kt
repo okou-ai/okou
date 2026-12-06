@@ -5,7 +5,6 @@ import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.testImageContext
-import ai.okou.android.updates.canonicalInstalledAndroidVersion
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -26,10 +25,7 @@ class PersonalInstructionsApiTest {
                 assertEquals("/api/instructions", sent.path)
                 assertEquals("Bearer fixture-token", sent.getHeader("Authorization"))
                 assertEquals("Android", sent.getHeader(ApiHeaders.TYPE_HEADER))
-                assertEquals(
-                    checkNotNull(canonicalInstalledAndroidVersion(BuildConfig.VERSION_NAME)),
-                    sent.getHeader(ApiHeaders.VERSION_HEADER),
-                )
+                assertEquals(BuildConfig.VERSION_NAME, sent.getHeader(ApiHeaders.VERSION_HEADER))
                 val body = Json.parseToJsonElement(sent.body.clone().readUtf8()).jsonObject
                 assertEquals(setOf("content", "ifVersion"), body.keys)
                 assertEquals(content, body.getValue("content").jsonPrimitive.content)

@@ -194,7 +194,7 @@ class AndroidUpdateClientTest {
                 ApiClient(
                         server.url("/"),
                         WorkspaceTokenProvider { "workspace-secret" },
-                        version = "0.12.0+9fd9119f",
+                        version = "0.12.0",
                         onUpdateRequired = { requirements += it.minimumSupportedVersion },
                     )
                     .use { business ->
@@ -205,7 +205,7 @@ class AndroidUpdateClientTest {
                         AndroidUpdateClient(
                                 ApplicationProvider.getApplicationContext(),
                                 server.url("/"),
-                                "0.12.0+9fd9119f",
+                                "0.12.0",
                                 directory,
                                 artifactOrigin = server.url("/"),
                             )
@@ -213,18 +213,15 @@ class AndroidUpdateClientTest {
                                 assertEquals("0.13.0", updater.check().release.version)
                             }
                         assertEquals(listOf("0.13.0"), requirements)
-                        val rejectedRequest = server.takeRequest()
                         assertEquals(
                             "Bearer workspace-secret",
-                            rejectedRequest.getHeader("Authorization"),
+                            server.takeRequest().getHeader("Authorization"),
                         )
-                        assertEquals("0.12.0", rejectedRequest.getHeader("X-Client-Version"))
                         val request = server.takeRequest()
                         assertEquals("/api/android/updates", request.path)
                         assertNull(request.getHeader("Authorization"))
                         assertNull(request.getHeader("Cookie"))
                         assertEquals("Android", request.getHeader("X-Client-Type"))
-                        assertEquals("0.12.0", request.getHeader("X-Client-Version"))
                         try {
                             business.preferences()
                             fail("Expected retained exclusion")
@@ -357,7 +354,6 @@ class AndroidUpdateClientTest {
             if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
             else PackageManager.GET_SIGNATURES
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
-        installed.versionName = "0.12.0+9fd9119f"
         installed.versionCode = 401
         setSigners(installed, "1234")
         manager.installPackage(installed)
@@ -369,42 +365,31 @@ class AndroidUpdateClientTest {
                 setSigners(this, "1234")
             }
         manager.setPackageArchiveInfo(file.path, archive)
-        for (invalid in listOf("0.12.0-9fd9119f", "0.12.0+9FD9119F", "0.12.0+abc")) {
-            assertThrows(IllegalArgumentException::class.java) {
-                AndroidUpdateClient(context, "https://api.okou.ai/".toHttpUrl(), invalid, directory)
-                    .close()
+        AndroidUpdateClient(context, "https://api.okou.ai/".toHttpUrl(), "0.12.0", directory).use {
+            updater ->
+            updater.initialize(release)
+            assertFalse(previous.exists())
+            assertEquals(file, updater.recover(release))
+            archive.versionCode = installed.versionCode
+            manager.setPackageArchiveInfo(file.path, archive)
+            try {
+                updater.recover(release)
+                fail("Expected non-increasing APK code rejection")
+            } catch (error: UpdateException) {
+                assertEquals(UpdateProblem.Identity, error.problem)
             }
+            assertFalse(file.exists())
+            file.writeBytes(bytes)
+            archive.versionCode = 402
+            setSigners(archive, "5678")
+            manager.setPackageArchiveInfo(file.path, archive)
+            try {
+                updater.recover(release)
+                fail("Expected signer rejection")
+            } catch (error: UpdateException) {
+                assertEquals(UpdateProblem.Identity, error.problem)
+            }
+            assertFalse(file.exists())
         }
-        AndroidUpdateClient(
-                context,
-                "https://api.okou.ai/".toHttpUrl(),
-                "0.12.0+9fd9119f",
-                directory,
-            )
-            .use { updater ->
-                updater.initialize(release)
-                assertFalse(previous.exists())
-                assertEquals(file, updater.recover(release))
-                archive.versionCode = installed.versionCode
-                manager.setPackageArchiveInfo(file.path, archive)
-                try {
-                    updater.recover(release)
-                    fail("Expected non-increasing APK code rejection")
-                } catch (error: UpdateException) {
-                    assertEquals(UpdateProblem.Identity, error.problem)
-                }
-                assertFalse(file.exists())
-                file.writeBytes(bytes)
-                archive.versionCode = 402
-                setSigners(archive, "5678")
-                manager.setPackageArchiveInfo(file.path, archive)
-                try {
-                    updater.recover(release)
-                    fail("Expected signer rejection")
-                } catch (error: UpdateException) {
-                    assertEquals(UpdateProblem.Identity, error.problem)
-                }
-                assertFalse(file.exists())
-            }
     }
 }

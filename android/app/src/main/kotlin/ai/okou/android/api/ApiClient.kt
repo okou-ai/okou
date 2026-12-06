@@ -65,7 +65,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.updates.canonicalInstalledAndroidVersion
 import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
 import java.io.IOException
@@ -160,10 +159,9 @@ class ApiClient(
         require(origin.encodedPath == "/" && origin.query == null && origin.fragment == null) {
             "API URL must be an origin"
         }
-        val clientVersion =
-            requireNotNull(canonicalInstalledAndroidVersion(version)) {
-                "Client version must be stable x.y.z or x.y.z+<sha>"
-            }
+        require(Regex("\\d+\\.\\d+\\.\\d+").matches(version)) {
+            "Client version must be stable x.y.z"
+        }
         http =
             httpClient(callTimeout)
                 .addInterceptor { chain ->
@@ -179,7 +177,7 @@ class ApiClient(
                         request
                             .newBuilder()
                             .header(ApiHeaders.TYPE_HEADER, ApiHeaders.CLIENT_TYPE)
-                            .header(ApiHeaders.VERSION_HEADER, clientVersion)
+                            .header(ApiHeaders.VERSION_HEADER, version)
                             .header(ApiHeaders.SESSION_HEADER, sessionId)
                             .header(ApiHeaders.REQUEST_HEADER, UUID.randomUUID().toString())
                             .header("Accept", "application/json")

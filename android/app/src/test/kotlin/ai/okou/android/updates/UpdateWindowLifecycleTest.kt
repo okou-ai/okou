@@ -27,15 +27,7 @@ class UpdateWindowLifecycleTest {
         val scheduler = TestCoroutineScheduler()
         val service =
             ControlledUpdates().apply {
-                response =
-                    AndroidUpdates(
-                        null,
-                        updateRelease(
-                            checkNotNull(
-                                canonicalInstalledAndroidVersion(BuildConfig.VERSION_NAME),
-                            ),
-                        ),
-                    )
+                response = AndroidUpdates(null, updateRelease(BuildConfig.VERSION_NAME))
             }
         AppUpdates(
                 service,

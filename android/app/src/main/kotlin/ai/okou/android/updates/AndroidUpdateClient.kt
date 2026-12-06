@@ -39,15 +39,11 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 class AndroidUpdateClient(
     private val context: Context,
     origin: HttpUrl,
-    version: String,
+    private val version: String,
     private val directory: File,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val artifactOrigin: HttpUrl = "https://static.okou.io/".toHttpUrl(),
 ) : UpdateService {
-    private val clientVersion =
-        requireNotNull(canonicalInstalledAndroidVersion(version)) {
-            "Client version must be stable x.y.z or x.y.z+<sha>"
-        }
     private val json = Json { ignoreUnknownKeys = true }
     private val apkFileName = Regex("[a-f0-9]{64}\\.apk")
     private val sessionId = UUID.randomUUID().toString()
@@ -62,7 +58,7 @@ class AndroidUpdateClient(
                             .request()
                             .newBuilder()
                             .header(ApiHeaders.TYPE_HEADER, ApiHeaders.CLIENT_TYPE)
-                            .header(ApiHeaders.VERSION_HEADER, clientVersion)
+                            .header(ApiHeaders.VERSION_HEADER, version)
                             .header(ApiHeaders.SESSION_HEADER, sessionId)
                             .header(ApiHeaders.REQUEST_HEADER, UUID.randomUUID().toString())
                             .build(),

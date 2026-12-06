@@ -19,8 +19,7 @@ sentry {
     telemetry.set(false)
 }
 
-val baseAppVersion = rootProject.file("version.txt").readText().trim()
-val versionBuildMetadata = providers.gradleProperty("okou.versionBuildMetadata").orNull
+val appVersion = rootProject.file("version.txt").readText().trim()
 val screenshotScenarioDir = providers.gradleProperty("okou.screenshotScenarioDir").orNull
 val debugUnitTestForks = providers.gradleProperty("okou.debugUnitTestForks").map(String::toInt)
 val debugUnitTestShardIndex =
@@ -55,22 +54,9 @@ require(Regex("pk_(live|test)_[A-Za-z0-9_-]+").matches(clerkPublishableKey)) {
     "okou.clerkPublishableKey must be a public Clerk publishable key"
 }
 
-require(
-    baseAppVersion.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(baseAppVersion),
-) {
+require(appVersion.length <= 64 && Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(appVersion)) {
     "Android version.txt must contain a stable x.y.z version"
 }
-
-require(
-    versionBuildMetadata == null || Regex("[0-9a-f]{7,40}").matches(versionBuildMetadata),
-) {
-    "okou.versionBuildMetadata must be a 7-40 character lowercase hex commit SHA"
-}
-
-val appVersion =
-    if (versionBuildMetadata == null) baseAppVersion else "$baseAppVersion+$versionBuildMetadata"
-
-require(appVersion.length <= 64) { "Android versionName must be at most 64 characters" }
 
 val appVersionCode =
     providers

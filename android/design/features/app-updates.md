@@ -24,12 +24,8 @@ and reuse verified installation packages when eligible.
   visible failure while waiting. In-round retry uses the bounded budget.
 - Opening detail shows the current check state. With neither a known
   update nor a result show the installed version and Check for Updates.
-  Installed version displays the packaged version string, including any
-  `+<commit>` build metadata on manual `main` builds, while release
-  availability and compatibility floors compare stable `x.y.z` version
-  numbers. On version or build change use the newly installed build's
-  own check state. A confirmed compatibility floor immediately opens
-  required update.
+  On version change use the newly installed version's own check state.
+  A confirmed compatibility floor immediately opens required update.
 
 ## Entry and presentation
 

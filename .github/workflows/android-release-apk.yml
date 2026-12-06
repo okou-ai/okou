@@ -40,26 +40,16 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          base_version=$(cat android/version.txt)
-          if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          version=$(cat android/version.txt)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo 'Android version.txt must contain an x.y.z version' >&2
             exit 1
           fi
-          short_sha=$(git rev-parse --short=8 HEAD)
-          if [[ ! "$short_sha" =~ ^[0-9a-f]{7,40}$ ]]; then
-            echo 'Resolved commit short SHA must be 7-40 lowercase hex characters' >&2
-            exit 1
-          fi
-          version="${base_version}+${short_sha}"
-          if [ "${#version}" -gt 64 ]; then
-            echo 'Resolved Android versionName exceeds 64 characters' >&2
-            exit 1
-          fi
           version_code=$(bash android/scripts/version-code.sh)
+          short_sha=$(git rev-parse --short=12 HEAD)
           echo "ANDROID_VERSION=$version" >> "$GITHUB_ENV"
           {
             echo "version=$version"
-            echo "base_version=$base_version"
             echo "version_code=$version_code"
             echo "short_sha=$short_sha"
           } >> "$GITHUB_OUTPUT"
@@ -130,7 +120,7 @@ jobs:
         id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: okou-android-release-signed-${{ steps.build-meta.outputs.base_version }}-${{ steps.build-meta.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: okou-android-release-signed-${{ steps.build-meta.outputs.version }}-${{ steps.build-meta.outputs.short_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}.apk
             ${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz
