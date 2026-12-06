@@ -1,8 +1,9 @@
-import { storedTemplateGuidanceBundleSchema } from "../contracts/template-guidance-bundle";
 import {
   array,
   boolean,
+  enum as zEnum,
   literal,
+  number,
   object,
   record,
   string,
@@ -24,11 +25,29 @@ import {
  * before prepared-context overrides, with known secret values redacted.
  * Null vars means no capture; an empty object means captured empty variables.
  */
+const runContextStorageMountKindSchema = zEnum([
+  "memory",
+  "instructions",
+  "skill",
+  "template",
+]);
+
+const runContextStorageMountOutcomeSchema = zEnum([
+  "applied",
+  "reused",
+  "empty",
+  "skipped",
+  "failed",
+]);
+
 export const runContextStorageMountSchema = object({
+  kind: runContextStorageMountKindSchema,
   name: string(),
-  version: string(),
   mountPath: string(),
+  version: string(),
   writeback: boolean(),
+  outcome: runContextStorageMountOutcomeSchema,
+  archiveBytes: number().int().nonnegative().optional(),
 });
 
 const runContextSanitizedFirewallSchema = object({
@@ -63,11 +82,6 @@ const runContextFirewallSchema = union([
   runContextSanitizedFirewallSchema,
 ]);
 
-// Project known fields from retained snapshots and downloaded archives.
-const runContextTemplateGuidanceSchema = object(
-  storedTemplateGuidanceBundleSchema.shape,
-);
-
 export const runContextResponseSchema = object({
   prompt: string(),
   appendSystemPrompt: string().nullable(),
@@ -80,10 +94,16 @@ export const runContextResponseSchema = object({
   firewalls: array(runContextFirewallSchema),
   networkPolicies: networkPoliciesSchema.nullable(),
   storageMounts: array(runContextStorageMountSchema),
-  templateGuidanceBundles: array(runContextTemplateGuidanceSchema).optional(),
+  cleanupPaths: array(string()).optional(),
   featureFlags: record(string(), boolean()).nullable(),
 });
 
+export type RunContextStorageMountKind = zInfer<
+  typeof runContextStorageMountKindSchema
+>;
+export type RunContextStorageMountOutcome = zInfer<
+  typeof runContextStorageMountOutcomeSchema
+>;
 export type RunContextStorageMount = zInfer<
   typeof runContextStorageMountSchema
 >;

@@ -1,8 +1,4 @@
-import { storedTemplateGuidanceBundleSchema } from "./template-guidance-bundle";
-import {
-  contentBundleSchema,
-  executionContentBundlesSchema,
-} from "./content-bundle";
+import { executionContentBundlesSchema } from "./content-bundle";
 import {
   array,
   boolean,
@@ -823,14 +819,6 @@ function requireCompletePiFields(
   }
 }
 
-const storedSkillBundleSchema = contentBundleSchema
-  .extend({
-    mountPath: string().regex(
-      /^\/home\/user\/\.(?:claude|codex|gemini|pi\/agent)\/skills\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u,
-    ),
-  })
-  .strict();
-
 export const integrationHeartbeatTypeSchema = zEnum([
   "telegram",
   "agentphone",
@@ -847,10 +835,6 @@ export const integrationHeartbeatConfigSchema = object({
  * Complete API-owned runtime preparation, assembled before direct dispatch.
  */
 const preparedExecutionContextObjectSchema = object({
-  // Current authorized Seed references selected during execution preparation.
-  seedSkillBundles: array(storedSkillBundleSchema),
-  // Current explicitly selected template guidance.
-  templateGuidanceBundles: array(storedTemplateGuidanceBundleSchema),
   storageMounts: array(storedStorageMountEntrySchema).superRefine(
     uniqueStorageMountPaths,
   ),

@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "Access",
+      "cleanupPaths": "Cleanup Paths",
       "environmentMapping": "Environment Mapping",
       "featureFlags": "Feature Flags",
+      "filterSkills": "Filter skills by name or path",
       "firewalls": "Firewalls",
       "modelProvider": "Model Provider",
       "modelRoute": "Model Route",
+      "mountKind": {
+        "instructions": "Instructions",
+        "memory": "Memory",
+        "skill": "Skill",
+        "template": "Template"
+      },
+      "mountOutcome": {
+        "applied": "Applied",
+        "empty": "Empty",
+        "failed": "Failed",
+        "reused": "Reused",
+        "skipped": "Skipped"
+      },
       "mountPath": "Mount Path",
       "name": "Name",
       "networkPolicies": "Network Policies",
+      "noMatchingSkills": "No matching skills",
       "none": "None",
       "prompt": "Prompt",
       "readOnly": "Read only",
@@ -62,9 +78,12 @@
       "secrets": "Secrets",
       "selectedModel": "Selected Model",
       "session": "Session",
+      "skillsCount": "Skills ({{total}})",
+      "status": "Status",
       "storageMounts": "Storage Mounts",
       "storageName": "Storage Name",
       "systemPrompt": "System Prompt",
+      "type": "Type",
       "value": "Value",
       "variables": "Variables",
       "version": "Version"

@@ -49,6 +49,9 @@ use super::{
 use crate::restored_session_identity::{
     FINAL_SESSION_HISTORY_IDENTITY_READ_LIMIT, RestoredSessionIdentity,
 };
+use crate::run_context_mounts::{
+    InstructionStage, MountOutcome, StorageMountsObservation, StorageSettlement,
+};
 use crate::storage_cache::{DeferredBackgroundFill, PendingGuestArchives};
 use crate::storage_plan::{StoragePlan, build_storage_plan};
 use crate::telemetry::JobTelemetry;
@@ -1687,6 +1690,7 @@ struct GuestStoragePreparation {
     background_fill: Option<crate::storage_cache::DeferredBackgroundFill>,
     instructions: InstructionPreparation,
     storage_available: bool,
+    storage_mounts: Option<StorageMountsObservation>,
 }
 
 async fn prepare_guest_storage(
@@ -1698,6 +1702,8 @@ async fn prepare_guest_storage(
     prepared_storage: &mut Option<crate::storage_cache::PreparedStorage>,
     prepared_reuse: Option<PreparedInstructionReuse>,
 ) -> RunnerResult<GuestStoragePreparation> {
+    let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
+    let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
     let reuse = match super::storage::check_instruction_reuse(
         sandbox,
         context,
@@ -1713,7 +1719,19 @@ async fn prepare_guest_storage(
             warn!(run_id = %context.run_id, %error, "Continuing with unavailable Instructions target");
             None
         }
-        Err(error) => return Err(error),
+        Err(error) => {
+            if let Some(sink) = &config.run_context_mounts {
+                sink.emit(
+                    StorageMountsObservation::from_manifest_failure(
+                        &context.cli_agent_type,
+                        manifest,
+                        InstructionStage::Failed,
+                    )
+                    .into_record(context.run_id),
+                );
+            }
+            return Err(error);
+        }
     };
     let memory_root_present = matches!(
         &reuse,
@@ -1727,6 +1745,12 @@ async fn prepare_guest_storage(
         Some(_) if context.instruction_file.is_some() => InstructionPreparation::Apply,
         Some(_) => InstructionPreparation::Ready,
     };
+    let instruction_stage = match &reuse {
+        None => InstructionStage::Skipped,
+        Some(super::storage::InstructionReuse::Reused { .. }) => InstructionStage::Reused,
+        Some(_) if context.instruction_file.is_some() => InstructionStage::PendingApply,
+        Some(_) => InstructionStage::Reused,
+    };
     let previous = match &reuse {
         Some(super::storage::InstructionReuse::Repair(previous)) => {
             // Early candidate groups predate the instruction reuse decision.
@@ -1738,13 +1762,15 @@ async fn prepare_guest_storage(
         }
         _ => start.prev_storage,
     };
-    let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
-    let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
     let apply_started = Instant::now();
     let planning_started = Instant::now();
+    let mut planned_inventory = None;
 
     let result: RunnerResult<Option<crate::storage_cache::DeferredBackgroundFill>> = async {
         if let Some(prepared) = prepared_storage.as_mut() {
+            if config.run_context_mounts.is_some() {
+                planned_inventory = Some(prepared.plan.planned_mount_inventory());
+            }
             record_storage_plan_state(
                 &prepared.plan,
                 start.prev_storage.is_some(),
@@ -1804,6 +1830,9 @@ async fn prepare_guest_storage(
             }
         } else {
             let mut plan = build_storage_plan(manifest, previous)?;
+            if config.run_context_mounts.is_some() {
+                planned_inventory = Some(plan.planned_mount_inventory());
+            }
             record_storage_plan_state(
                 &plan,
                 start.prev_storage.is_some(),
@@ -1839,11 +1868,28 @@ async fn prepare_guest_storage(
         result.is_ok(),
         error.as_deref(),
     );
+    let build_observation = |settlement, stage| match planned_inventory {
+        Some(planned) => StorageMountsObservation::from_planned(
+            &context.cli_agent_type,
+            planned,
+            settlement,
+            stage,
+        ),
+        None => StorageMountsObservation::from_manifest_failure(
+            &context.cli_agent_type,
+            manifest,
+            stage,
+        ),
+    };
     match result {
         Ok(background_fill) => Ok(GuestStoragePreparation {
             background_fill,
             instructions,
             storage_available: true,
+            storage_mounts: config
+                .run_context_mounts
+                .is_some()
+                .then(|| build_observation(StorageSettlement::Applied, instruction_stage)),
         }),
         Err(RunnerError::StorageTargetUnavailable(error)) if start.has_reused_home() => {
             if let Some(mut prepared) = prepared_storage.take() {
@@ -1854,9 +1900,25 @@ async fn prepare_guest_storage(
                 background_fill: None,
                 instructions: InstructionPreparation::Unavailable,
                 storage_available: false,
+                storage_mounts: config.run_context_mounts.is_some().then(|| {
+                    let stage = if instruction_stage == InstructionStage::Reused {
+                        InstructionStage::Reused
+                    } else {
+                        InstructionStage::Skipped
+                    };
+                    build_observation(StorageSettlement::SkippedReusedHome, stage)
+                }),
             })
         }
-        Err(error) => Err(error),
+        Err(error) => {
+            if let Some(sink) = &config.run_context_mounts {
+                sink.emit(
+                    build_observation(StorageSettlement::Failed, instruction_stage)
+                        .into_record(context.run_id),
+                );
+            }
+            Err(error)
+        }
     }
 }
 
@@ -2084,6 +2146,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         background_fill: deferred_background_fill,
         instructions,
         storage_available,
+        mut storage_mounts,
     } = {
         let storage_result = model_catalog_prefetch
             .race(run_pre_spawn_phase(
@@ -2287,6 +2350,17 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             Some(Err(error)) => Some(error),
             None => None,
         };
+        if let (Some(sink), Some(mut observation)) =
+            (&config.run_context_mounts, storage_mounts.take())
+        {
+            if instructions == InstructionPreparation::Apply {
+                observation.set_instructions_outcome(match error {
+                    Some(RunnerError::Cancelled) | None => MountOutcome::Skipped,
+                    Some(_) => MountOutcome::Failed,
+                });
+            }
+            sink.emit(observation.into_record(context.run_id));
+        }
         model_catalog_prefetch.finish(telemetry).await;
         return match error {
             Some(RunnerError::Cancelled) | None => Ok(pre_spawn_cancelled(
@@ -2309,6 +2383,22 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             &mut model_catalog_prefetch,
         )
         .await;
+    if let (Some(sink), Some(mut observation)) = (&config.run_context_mounts, storage_mounts.take())
+    {
+        if instructions == InstructionPreparation::Apply {
+            if bootstrap.instructions == InstructionPreparation::Unavailable {
+                observation.set_instructions_outcome(MountOutcome::Skipped);
+            } else if let Err(failure) = &files
+                && bootstrap.instructions == InstructionPreparation::Apply
+            {
+                observation.set_instructions_outcome(match failure.error {
+                    RunnerError::Cancelled => MountOutcome::Skipped,
+                    _ => MountOutcome::Failed,
+                });
+            }
+        }
+        sink.emit(observation.into_record(context.run_id));
+    }
     let required_files = match files {
         Ok(files) => files,
         Err(BootstrapFileFailure {

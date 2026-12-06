@@ -46,14 +46,30 @@
     },
     "context": {
       "access": "Accès",
+      "cleanupPaths": "Chemins de nettoyage",
       "environmentMapping": "Cartographie de l'environnement",
       "featureFlags": "Fonctionnalités expérimentales",
+      "filterSkills": "Filtrer les skills par nom ou chemin",
       "firewalls": "Pare-feu",
       "modelProvider": "Fournisseur du modèle",
       "modelRoute": "Route du modèle",
+      "mountKind": {
+        "instructions": "Instructions",
+        "memory": "Mémoire",
+        "skill": "Skill",
+        "template": "Modèle"
+      },
+      "mountOutcome": {
+        "applied": "Appliqué",
+        "empty": "Vide",
+        "failed": "Échec",
+        "reused": "Réutilisé",
+        "skipped": "Ignoré"
+      },
       "mountPath": "Chemin de montage",
       "name": "Nom",
       "networkPolicies": "Politiques réseau",
+      "noMatchingSkills": "Aucun skill correspondant",
       "none": "Aucun",
       "prompt": "Prompt",
       "readOnly": "Lecture seule",
@@ -64,9 +80,12 @@
       "secrets": "Secrets",
       "selectedModel": "Modèle sélectionné",
       "session": "Session",
+      "skillsCount": "Skills ({{total}})",
+      "status": "Statut",
       "storageMounts": "Montages de stockage",
       "storageName": "Nom du stockage",
       "systemPrompt": "Prompt système",
+      "type": "Type",
       "value": "Valeur",
       "variables": "Variables",
       "version": "Version"

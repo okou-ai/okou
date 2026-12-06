@@ -16,7 +16,6 @@ import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
 import { dataRouterEnvironment } from "./data-router-environment";
 import type { ExecutionMemoryMount } from "./execution-storage.service";
-import type { ExecutionPackageMounts } from "./execution-workflow-selection";
 import type { ModelFirstPin } from "./model-selection.service";
 import {
   emptyEnvironment,
@@ -175,7 +174,6 @@ export const prepareExecutionRuntimeContext$ = command(
   async (
     _context,
     input: ExecutionInput,
-    packages: ExecutionPackageMounts,
     resources: ExecutionRuntimeResources,
     signal: AbortSignal,
   ) => {
@@ -229,10 +227,6 @@ export const prepareExecutionRuntimeContext$ = command(
             captureNetworkBodies: facts.captureNetworkBodies ? true : undefined,
             debugRun: facts.debugRun,
             integrationHeartbeat: facts.integrationHeartbeat,
-            seedSkillBundles: packages.seedSkillBundles.map(({ mount }) => {
-              return mount;
-            }),
-            templateGuidanceBundles: packages.templateGuidanceBundles,
           };
           return {
             context: preparedExecutionContextSchema.parse(prepared),

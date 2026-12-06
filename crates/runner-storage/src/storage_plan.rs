@@ -62,9 +62,34 @@ pub struct StoragePlan {
     )>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlannedMountAction {
+    Download,
+    ReuseExisting,
+    PrepareEmpty { cached: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedMountEntry {
+    pub name: String,
+    pub vas_storage_name: String,
+    pub mount_path: String,
+    pub version: String,
+    pub writeback: bool,
+    pub archive_bytes: Option<u64>,
+    pub action: PlannedMountAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedMountInventory {
+    pub entries: Vec<PlannedMountEntry>,
+    pub cleanup_paths: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 struct StoragePlanEntry {
     template_guidance: Option<wire::TemplateGuidanceReference>,
+    name: String,
     mount_path: String,
     vas_storage_name: String,
     vas_version_id: String,
@@ -267,6 +292,7 @@ pub fn build_storage_plan(
 
             StoragePlanEntry {
                 template_guidance: storage.template_guidance.clone(),
+                name: storage.name.clone(),
                 mount_path: storage.mount_path.clone(),
                 vas_storage_name: storage.vas_storage_name.clone(),
                 vas_version_id: storage.vas_version_id.clone(),
@@ -689,6 +715,65 @@ impl StoragePlan {
 
     pub fn cleanup_path_count(&self) -> usize {
         self.cleanup_paths.len()
+    }
+
+    /// Snapshot lightweight mount metadata and planned actions before the plan is consumed.
+    pub fn planned_mount_inventory(&self) -> PlannedMountInventory {
+        let mut entries = Vec::with_capacity(self.artifacts.len() + self.storages.len());
+        for artifact in &self.artifacts {
+            let action = match &artifact.action {
+                ArtifactAction::Download { .. } => PlannedMountAction::Download,
+                ArtifactAction::ReuseOrRepair { .. } => PlannedMountAction::ReuseExisting,
+                ArtifactAction::PrepareEmpty { cached } => {
+                    PlannedMountAction::PrepareEmpty { cached: *cached }
+                }
+            };
+            entries.push(PlannedMountEntry {
+                name: artifact.vas_storage_name.clone(),
+                vas_storage_name: artifact.vas_storage_name.clone(),
+                mount_path: artifact.mount_path.clone(),
+                version: artifact.vas_version_id.clone(),
+                writeback: true,
+                archive_bytes: artifact.archive_size,
+                action,
+            });
+        }
+        for storage in &self.storages {
+            let action = match &storage.action {
+                StorageAction::Download { .. } => PlannedMountAction::Download,
+                StorageAction::ReuseExisting => PlannedMountAction::ReuseExisting,
+            };
+            let name = if storage.name.is_empty() {
+                storage.vas_storage_name.clone()
+            } else {
+                storage.name.clone()
+            };
+            entries.push(PlannedMountEntry {
+                name,
+                vas_storage_name: storage.vas_storage_name.clone(),
+                mount_path: storage.mount_path.clone(),
+                version: storage.vas_version_id.clone(),
+                writeback: false,
+                archive_bytes: storage.archive_size,
+                action,
+            });
+        }
+        let current_mounts: HashSet<&str> = self
+            .storages
+            .iter()
+            .map(|entry| entry.mount_path.as_str())
+            .chain(self.artifacts.iter().map(|entry| entry.mount_path.as_str()))
+            .collect();
+        let cleanup_paths = self
+            .cleanup_paths
+            .iter()
+            .filter(|path| !current_mounts.contains(path.as_str()))
+            .cloned()
+            .collect();
+        PlannedMountInventory {
+            entries,
+            cleanup_paths,
+        }
     }
 
     /// Return remote archives eligible for runner-side delivery.

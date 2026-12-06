@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "アクセス",
+      "cleanupPaths": "クリーンアップパス",
       "environmentMapping": "環境マッピング",
       "featureFlags": "機能フラグ",
+      "filterSkills": "名前またはパスでスキルを絞り込み",
       "firewalls": "ファイアウォール",
       "modelProvider": "モデルプロバイダー",
       "modelRoute": "モデルルート",
+      "mountKind": {
+        "instructions": "指示",
+        "memory": "メモリ",
+        "skill": "スキル",
+        "template": "テンプレート"
+      },
+      "mountOutcome": {
+        "applied": "適用済み",
+        "empty": "空",
+        "failed": "失敗",
+        "reused": "再利用",
+        "skipped": "スキップ"
+      },
       "mountPath": "マウントパス",
       "name": "名前",
       "networkPolicies": "ネットワークポリシー",
+      "noMatchingSkills": "一致するスキルはありません",
       "none": "なし",
       "prompt": "プロンプト",
       "readOnly": "読み取り専用",
@@ -62,9 +78,12 @@
       "secrets": "シークレット",
       "selectedModel": "選択されたモデル",
       "session": "セッション",
+      "skillsCount": "スキル ({{total}})",
+      "status": "ステータス",
       "storageMounts": "ストレージマウント",
       "storageName": "ストレージ名",
       "systemPrompt": "システムプロンプト",
+      "type": "種類",
       "value": "値",
       "variables": "変数",
       "version": "バージョン"

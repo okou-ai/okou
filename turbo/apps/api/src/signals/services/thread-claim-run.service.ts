@@ -2221,7 +2221,6 @@ export function createThreadClaimRunObjects(
       return {
         launch: prepareRunnerLaunch({
           args,
-          packageMounts: packagePlan.packages.mounts,
           okouToken,
           disabledPaidTools,
           limitsPresentationSlides:
@@ -3055,7 +3054,6 @@ interface PreparedRunnerLaunch {
   readonly profile: string;
   readonly reuseKey: string;
   readonly facts: AdmittedExecutionFacts;
-  readonly packageMounts: AdmittedRunLaunch["packageMounts"];
   readonly memoryMount: AcceptedMemoryMount;
 }
 
@@ -3575,7 +3573,6 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
-  readonly packageMounts: AdmittedRunLaunch["packageMounts"];
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly limitsPresentationSlides: boolean;
@@ -3607,7 +3604,6 @@ function prepareRunnerLaunch(input: {
     profile: args.profile,
     reuseKey: runnerReuseKey(args.chatThreadId),
     facts,
-    packageMounts: input.packageMounts,
   };
 }
 
@@ -3842,7 +3838,6 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       reasoningEffort: metadata.reasoningEffort,
       codexServiceTier: metadata.codexServiceTier,
     },
-    packageMounts: args.launch.packageMounts,
     facts: args.launch.facts,
     runnerGroup: args.launch.runnerGroup,
     profile: args.launch.profile,

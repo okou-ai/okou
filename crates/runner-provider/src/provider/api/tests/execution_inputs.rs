@@ -26,6 +26,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         .iter()
         .find(|entry| entry.vas_storage_name == "instruction")
         .unwrap();
+    assert_eq!(instructions.name, "instructions");
     assert_eq!(instructions.vas_version_id, "a".repeat(64));
     assert_eq!(instructions.archive_size, Some(128));
     assert_eq!(
@@ -36,6 +37,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         .iter()
         .find(|entry| entry.vas_storage_name == "workflow")
         .unwrap();
+    assert_eq!(skill.name, "fixture-skill");
     assert_eq!(skill.vas_version_id, "b".repeat(64));
     assert_eq!(skill.archive_size, Some(256));
     assert_eq!(skill.mount_path, "/home/user/.codex/skills/fixture-skill");

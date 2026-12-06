@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "存取權限",
+      "cleanupPaths": "清理路徑",
       "environmentMapping": "環境對映",
       "featureFlags": "功能開關",
+      "filterSkills": "依名稱或路徑篩選技能",
       "firewalls": "防火牆",
       "modelProvider": "模型提供方",
       "modelRoute": "模型路由",
+      "mountKind": {
+        "instructions": "指令",
+        "memory": "記憶",
+        "skill": "技能",
+        "template": "範本"
+      },
+      "mountOutcome": {
+        "applied": "已套用",
+        "empty": "空",
+        "failed": "失敗",
+        "reused": "已重複使用",
+        "skipped": "已略過"
+      },
       "mountPath": "掛載路徑",
       "name": "名稱",
       "networkPolicies": "網路策略",
+      "noMatchingSkills": "沒有相符的技能",
       "none": "無",
       "prompt": "提示詞",
       "readOnly": "唯讀",
@@ -62,9 +78,12 @@
       "secrets": "金鑰",
       "selectedModel": "所選模型",
       "session": "會話",
+      "skillsCount": "技能（{{total}}）",
+      "status": "狀態",
       "storageMounts": "儲存掛載",
       "storageName": "儲存名稱",
       "systemPrompt": "系統提示詞",
+      "type": "類型",
       "value": "值",
       "variables": "變數",
       "version": "版本"

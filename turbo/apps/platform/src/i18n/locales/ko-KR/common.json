@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "접근 권한",
+      "cleanupPaths": "정리 경로",
       "environmentMapping": "환경 매핑",
       "featureFlags": "기능 플래그",
+      "filterSkills": "이름 또는 경로로 스킬 필터링",
       "firewalls": "방화벽",
       "modelProvider": "모델 공급자",
       "modelRoute": "모델 경로",
+      "mountKind": {
+        "instructions": "지침",
+        "memory": "메모리",
+        "skill": "스킬",
+        "template": "템플릿"
+      },
+      "mountOutcome": {
+        "applied": "적용됨",
+        "empty": "비어 있음",
+        "failed": "실패",
+        "reused": "재사용됨",
+        "skipped": "건너뜀"
+      },
       "mountPath": "마운트 경로",
       "name": "이름",
       "networkPolicies": "네트워크 정책",
+      "noMatchingSkills": "일치하는 스킬이 없습니다",
       "none": "없음",
       "prompt": "프롬프트",
       "readOnly": "읽기 전용",
@@ -62,9 +78,12 @@
       "secrets": "비밀",
       "selectedModel": "선택한 모델",
       "session": "세션",
+      "skillsCount": "스킬 ({{total}})",
+      "status": "상태",
       "storageMounts": "스토리지 마운트",
       "storageName": "스토리지 이름",
       "systemPrompt": "시스템 프롬프트",
+      "type": "유형",
       "value": "값",
       "variables": "변수",
       "version": "버전"

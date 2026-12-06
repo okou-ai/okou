@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "Akses",
+      "cleanupPaths": "Jalur pembersihan",
       "environmentMapping": "Pemetaan Lingkungan",
       "featureFlags": "Flag Fitur",
+      "filterSkills": "Filter skill berdasarkan nama atau jalur",
       "firewalls": "Firewall",
       "modelProvider": "Penyedia Model",
       "modelRoute": "Rute Model",
+      "mountKind": {
+        "instructions": "Instruksi",
+        "memory": "Memori",
+        "skill": "Skill",
+        "template": "Templat"
+      },
+      "mountOutcome": {
+        "applied": "Diterapkan",
+        "empty": "Kosong",
+        "failed": "Gagal",
+        "reused": "Digunakan kembali",
+        "skipped": "Dilewati"
+      },
       "mountPath": "Jalur mount",
       "name": "Nama",
       "networkPolicies": "Kebijakan Jaringan",
+      "noMatchingSkills": "Tidak ada skill yang cocok",
       "none": "Tidak ada",
       "prompt": "Prompt",
       "readOnly": "Hanya baca",
@@ -62,9 +78,12 @@
       "secrets": "Rahasia",
       "selectedModel": "Model Terpilih",
       "session": "Sesi",
+      "skillsCount": "Skill ({{total}})",
+      "status": "Status",
       "storageMounts": "Mount penyimpanan",
       "storageName": "Nama Penyimpanan",
       "systemPrompt": "Prompt sistem",
+      "type": "Jenis",
       "value": "Nilai",
       "variables": "Variabel",
       "version": "Versi"

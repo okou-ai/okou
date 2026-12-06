@@ -109,6 +109,17 @@ struct TemplateBundle {
 }
 
 impl TemplateBundle {
+    fn owner_directory(&self) -> &'static str {
+        match self.owner_kind {
+            TemplateOwnerKind::UserTemplate => "user-template",
+            TemplateOwnerKind::PresentationTemplate => "presentation-template",
+        }
+    }
+
+    fn display_name(&self) -> String {
+        format!("{}/{}", self.owner_directory(), self.template_id)
+    }
+
     fn mount_path(&self) -> Result<String, String> {
         let id = self.template_id.as_bytes();
         if id.len() != 36
@@ -122,25 +133,28 @@ impl TemplateBundle {
         {
             return Err("Invalid template guidance owner ID".into());
         }
-        let directory = match self.owner_kind {
-            TemplateOwnerKind::UserTemplate => "user-template",
-            TemplateOwnerKind::PresentationTemplate => "presentation-template",
-        };
         Ok(format!(
-            "/home/user/workspace/generated/{directory}/{}",
+            "/home/user/workspace/generated/{}/{}",
+            self.owner_directory(),
             self.template_id
         ))
     }
 }
 
 impl BundleReference {
-    fn storage(self, name: &str, mount_path: String) -> Result<StorageEntry, String> {
-        self.storage_with_limit(name, mount_path, 32 * 1024 * 1024)
+    fn storage(
+        self,
+        name: impl Into<String>,
+        vas_storage_name: &str,
+        mount_path: String,
+    ) -> Result<StorageEntry, String> {
+        self.storage_with_limit(name, vas_storage_name, mount_path, 32 * 1024 * 1024)
     }
 
     fn storage_with_limit(
         self,
-        name: &str,
+        name: impl Into<String>,
+        vas_storage_name: &str,
         mount_path: String,
         max_bytes: u64,
     ) -> Result<StorageEntry, String> {
@@ -166,7 +180,7 @@ impl BundleReference {
             template_guidance: None,
             name: name.into(),
             mount_path,
-            vas_storage_name: name.into(),
+            vas_storage_name: vas_storage_name.into(),
             vas_version_id: self.sha256,
             archive_url: self.download_url,
             archive_size: Some(self.archive_bytes),
@@ -220,9 +234,11 @@ fn normalize(
         if !paths.insert(mount_path.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
-        manifest
-            .storages
-            .push(skill.bundle.storage(WORKFLOW_STORAGE_NAME, mount_path)?);
+        manifest.storages.push(skill.bundle.storage(
+            skill.name,
+            WORKFLOW_STORAGE_NAME,
+            mount_path,
+        )?);
     }
     let instruction_file = {
         let mount = instruction_paths(
@@ -236,17 +252,18 @@ fn normalize(
         if !paths.insert(mount.clone()) {
             return Err("Conflicting content bundle mount".into());
         }
-        manifest.storages.push(
-            packages
-                .instructions
-                .storage(INSTRUCTION_STORAGE_NAME, mount.clone())?,
-        );
+        manifest.storages.push(packages.instructions.storage(
+            "instructions",
+            INSTRUCTION_STORAGE_NAME,
+            mount.clone(),
+        )?);
         Some(InstructionFile {
             storage_mount: mount,
         })
     };
     for template in packages.templates {
         let mount_path = template.mount_path()?;
+        let template_name = template.display_name();
         if paths
             .iter()
             .any(|path| Path::new(path) == Path::new(&mount_path))
@@ -264,6 +281,7 @@ fn normalize(
             download_url: template.download_url,
         }
         .storage_with_limit(
+            template_name,
             guest_contracts::storage_manifest::TEMPLATE_GUIDANCE_STORAGE_NAME,
             mount_path,
             guest_contracts::storage_manifest::MAX_TEMPLATE_ARCHIVE_BYTES,
