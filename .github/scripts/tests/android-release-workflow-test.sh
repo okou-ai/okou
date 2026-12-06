@@ -518,7 +518,10 @@ else:
     manual_sign, = (s for s in manual_steps if 'ANDROID_RELEASE_KEYSTORE_BASE64' in s.get('env', {}))
     manual_sentry_install, = (s for s in manual_steps if s.get('name') == 'Install verified Android Sentry CLI')
     manual_sentry_upload, = (s for s in manual_steps if 'SENTRY_AUTH_TOKEN' in s.get('env', {}))
-    manual_artifact, = (s for s in manual_steps if s.get('uses', '').startswith('actions/upload-artifact@'))
+    manual_artifacts = [s for s in manual_steps if s.get('uses', '').startswith('actions/upload-artifact@')]
+    assert len(manual_artifacts) == 2
+    manual_apk_artifact, = (s for s in manual_artifacts if s.get('id') == 'apk-artifact')
+    manual_mapping_artifact, = (s for s in manual_artifacts if s.get('id') == 'mapping-artifact')
     manual_summary, = (s for s in manual_steps if s.get('name') == 'Summarize Android Release APK build')
 
     assert (manual_steps.index(manual_checkout)
@@ -528,7 +531,8 @@ else:
             < manual_steps.index(manual_sign)
             < manual_steps.index(manual_sentry_install)
             < manual_steps.index(manual_sentry_upload)
-            < manual_steps.index(manual_artifact)
+            < manual_steps.index(manual_apk_artifact)
+            < manual_steps.index(manual_mapping_artifact)
             < manual_steps.index(manual_summary))
 
     assert manual_build['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
@@ -541,7 +545,8 @@ else:
     pub_sentry_install, = (s for s in job['steps'] if s.get('name') == 'Install verified Android Sentry CLI')
     assert '.github/scripts/download-verified.sh' in manual_sentry_install['run']
     assert manual_sentry_install['run'].replace('set -euo pipefail\n', '').strip() == pub_sentry_install['run'].strip()
-    for critical in (manual_build, manual_sign, manual_sentry_install, manual_sentry_upload, manual_artifact):
+    for critical in (manual_build, manual_sign, manual_sentry_install, manual_sentry_upload,
+                     manual_apk_artifact, manual_mapping_artifact):
         assert not critical.get('continue-on-error', False)
     assert 'secrets.' not in json.dumps(manual_workflow.get('env', {}))
     assert 'secrets.' not in json.dumps(manual_job.get('env', {}))
@@ -551,14 +556,23 @@ else:
         if step is not manual_sentry_upload:
             assert 'secrets.SENTRY_AUTH_TOKEN' not in json.dumps(step)
 
-    manual_artifact_paths = [line.strip() for line in manual_artifact['with']['path'].splitlines() if line.strip()]
-    assert manual_artifact_paths == [
-        '${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}.apk',
-        '${{ runner.temp }}/android-release/okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz',
-    ]
-    assert not any('unsigned' in p for p in manual_artifact_paths)
-    assert manual_artifact['with']['if-no-files-found'] == 'error'
-    assert manual_artifact['with']['retention-days'] == 1
+    for step, expected_name in (
+        (manual_apk_artifact, 'okou-android-${{ steps.build-meta.outputs.version }}.apk'),
+        (manual_mapping_artifact, 'okou-android-${{ steps.build-meta.outputs.version }}-mapping.txt.gz'),
+    ):
+        artifact_paths = [line.strip() for line in step['with']['path'].splitlines() if line.strip()]
+        assert artifact_paths == ['${{ runner.temp }}/android-release/' + expected_name]
+        assert not any('unsigned' in p for p in artifact_paths)
+        assert step['with']['name'] == expected_name
+        assert step['with']['archive'] is False
+        assert step['with']['overwrite'] is True
+        assert step['with']['if-no-files-found'] == 'error'
+        assert step['with']['retention-days'] == 1
+    assert manual_summary['env'] == {
+        'APK_ARTIFACT_URL': '${{ steps.apk-artifact.outputs.artifact-url }}',
+        'MAPPING_ARTIFACT_URL': '${{ steps.mapping-artifact.outputs.artifact-url }}',
+        'VERSION_CODE': '${{ steps.build-meta.outputs.version_code }}',
+    }
 
     manual_serialized = json.dumps(manual_workflow)
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
@@ -608,7 +622,7 @@ else:
                                 GITHUB_ENV=str(gh_env_file), GITHUB_OUTPUT=str(gh_out_file)))
         assert gh_env_file.read_text().splitlines() == ['ANDROID_VERSION=0.2.0']
         meta_out = dict(line.split('=', 1) for line in gh_out_file.read_text().splitlines())
-        assert meta_out == {'version': '0.2.0', 'version_code': '2', 'short_sha': target_sha[:12]}
+        assert meta_out == {'version': '0.2.0', 'version_code': '2'}
 
         gh_env_file.write_text('')
         gh_out_file.write_text('')
@@ -657,7 +671,8 @@ else:
         env=env | {
             'GITHUB_SHA': 'a' * 40,
             'GITHUB_STEP_SUMMARY': str(summary_file),
-            'ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/2',
+            'APK_ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/2',
+            'MAPPING_ARTIFACT_URL': 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/3',
             'VERSION_CODE': '42',
         },
         text=True, capture_output=True,
@@ -667,7 +682,8 @@ else:
     expected_sha256 = hashlib.sha256(apk_path.read_bytes()).hexdigest()
     assert expected_sha256 in summary_text
     assert '0.2.0' in summary_text and '`42`' in summary_text
-    assert 'https://github.com/okou-ai/okou/actions/runs/1/artifacts/2' in summary_text
+    assert '[Download `okou-android-0.2.0.apk`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/2)' in summary_text
+    assert '[Download `okou-android-0.2.0-mapping.txt.gz`](https://github.com/okou-ai/okou/actions/runs/1/artifacts/3)' in summary_text
 
 print('Android release selection, publication and failure propagation: ok')
 PY
