@@ -890,11 +890,11 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
   );
 
   it(
-    "run-lifecycle-connector-injection.bdd-012 dispatches a public Codex subscription generation 3 with its captured tier",
+    "run-lifecycle-connector-injection.bdd-012 dispatches a public Codex subscription on native Codex with its captured tier",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockCodexDeviceAuthProvider({
-        accountId: "ws_acct_bdd_codex_gen3",
+        accountId: "ws_acct_bdd_codex_fast",
       });
       const { actor, awaitBootstrap, startRun } = prepareRunEnvironment();
       const ownerHeaders = signIn(actor);
@@ -924,7 +924,7 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
       expect(codexCompleted.body.status).toBe("complete");
 
       const started = await startRun({
-        prompt: "Dispatch Codex subscription generation 3 with fast tier",
+        prompt: "Dispatch Codex subscription with fast tier",
         model: "gpt-6-luna",
         runOptions: {
           reasoningEffort: "high",
@@ -932,29 +932,19 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
         },
       });
 
-      expect(started.execution.cliAgentType).toBe("pi");
-      expect(started.execution.piSessionId).toBe(started.threadId);
-      expect(started.execution.piModelConfig).toStrictEqual({
-        schemaVersion: 3,
-        dialect: "openai-codex-responses",
-        transport: "sse",
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api",
-        model: "gpt-6-luna",
-        thinkingLevel: "high",
-        serviceTier: "fast",
-        credentialBindings: [
-          {
-            kind: "access-token",
-            environment: "CHATGPT_ACCESS_TOKEN",
-            secretName: "CHATGPT_ACCESS_TOKEN",
-          },
-          {
-            kind: "account-id",
-            environment: "CHATGPT_ACCOUNT_ID",
-            secretName: "CHATGPT_ACCOUNT_ID",
-          },
-        ],
+      expect(started.execution.cliAgentType).toBe("codex");
+      expect(started.execution.piSessionId).toBeUndefined();
+      expect(started.execution.piModelConfig).toBeUndefined();
+      expect(started.execution.environment).toMatchObject({
+        OPENAI_MODEL: "gpt-6-luna",
+        CODEX_OAUTH_ACCOUNT_ID: "ws_acct_bdd_codex_fast",
+      });
+      expect(started.execution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
+        OKOU_REASONING_EFFORT: "high",
+      });
+      expect(started.execution.secretConnectorMap).toMatchObject({
+        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
       });
     },
   );

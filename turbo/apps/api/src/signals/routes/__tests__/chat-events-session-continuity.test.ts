@@ -280,22 +280,21 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
-    "chat-events-session-continuity-003 keeps the Pi session across subscription and Auto model switches",
+    "chat-events-session-continuity-003 recovers Chat context across subscription and Auto Framework switches",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
       await fixture.configureSubscriptionPiModel(actor, {}, "gpt-6-luna");
 
       const first = await fixture.sendChatRun(actor, {
-        prompt: "Start Pi on subscription",
+        prompt: "Start on the Codex subscription",
         model: "gpt-6-luna",
       });
       const firstExec = await fixture.runExecution(first.runId);
-      expect(firstExec.execution.cliAgentType).toBe("pi");
-      expect(firstExec.execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
-      });
+      expect(firstExec.execution.cliAgentType).toBe("codex");
+      expect(executionEnvironment(firstExec.execution).OPENAI_MODEL).toBe(
+        "gpt-6-luna",
+      );
       expect(firstExec.execution.nativeContinuation).toStrictEqual({
         sessionId: null,
         generationRunId: null,
@@ -303,8 +302,7 @@ describe("CHAT-02: run-level model overrides", () => {
       });
 
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
-        cliAgentType: "pi",
-        cliAgentSessionId: first.threadId,
+        cliAgentType: "codex",
       });
       await flushWaitUntilForTest();
 
@@ -315,19 +313,18 @@ describe("CHAT-02: run-level model overrides", () => {
       );
       const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
-        prompt: "Continue Pi on Auto",
+        prompt: "Continue on Auto",
       });
       const secondExec = await fixture.runExecution(second.runId);
       expect(secondExec.execution.cliAgentType).toBe("pi");
       expect(secondExec.execution.piModelConfig).toMatchObject({
         provider: "openrouter",
       });
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        first.threadId,
-      );
-      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(secondExec.execution.piSessionId).toBe(first.threadId);
+      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(
+        secondExec.execution.nativeContinuation.generationRunId,
+      ).toBeNull();
       expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_PROMPT_SNIPPET,
       );
@@ -340,27 +337,17 @@ describe("CHAT-02: run-level model overrides", () => {
 
       const third = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
-        prompt: "Back to Luna on Pi",
+        prompt: "Back to the Codex subscription",
         model: "gpt-6-luna",
       });
       const thirdExec = await fixture.runExecution(third.runId);
-      trackForCleanup(
-        third.runId,
-        thirdExec.sandboxHeaders,
-        "pi",
-        first.threadId,
-      );
+      trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
 
-      expect(thirdExec.execution.cliAgentType).toBe("pi");
-      expect(thirdExec.execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
-      });
-      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
-        first.threadId,
-      );
-      expect(thirdExec.execution.nativeContinuation.generationRunId).toBe(
-        second.runId,
+      expect(thirdExec.execution.cliAgentType).toBe("codex");
+      expect(thirdExec.execution.nativeContinuation.sessionId).toBeNull();
+      expect(thirdExec.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(thirdExec.execution.nativeContinuation.recoveryPrompt).toContain(
+        RECOVERY_PROMPT_SNIPPET,
       );
     },
   );
