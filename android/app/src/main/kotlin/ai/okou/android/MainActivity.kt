@@ -96,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (isDuplicateLauncherLaunch(isTaskRoot, intent)) {
+        if (isDuplicateLauncherLaunch()) {
             finish()
             return
         }
@@ -479,7 +479,9 @@ private sealed interface UpdateInstallAttempt {
     data class Installer(val release: AndroidUpdatesRelease) : UpdateInstallAttempt
 }
 
-private fun isDuplicateLauncherLaunch(isTaskRoot: Boolean, intent: Intent?): Boolean =
-    !isTaskRoot &&
-        intent?.action == Intent.ACTION_MAIN &&
-        intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+private fun Activity.isDuplicateLauncherLaunch(): Boolean {
+    val currentIntent = intent ?: return false
+    return currentIntent.action == Intent.ACTION_MAIN &&
+        currentIntent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+        !isTaskRoot
+}

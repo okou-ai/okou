@@ -193,6 +193,7 @@ class NativeShellTest {
             awaitActivity("Launcher relaunch reused existing MainActivity and SessionModel") {
                 activity ->
                 activity === expectedActivity &&
+                    activity.hasWindowFocus() &&
                     ViewModelProvider(activity)[SessionModel::class.java] === expectedSession &&
                     activity.intent.action == Intent.ACTION_MAIN &&
                     activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER)
@@ -235,18 +236,18 @@ class NativeShellTest {
                 )
             }
             await("Child activity resumed on top of MainActivity") {
-                childActivity =
-                    activitiesInStage(Stage.RESUMED)
-                        .filterIsInstance<ComponentActivity>()
-                        .firstOrNull { it !is MainActivity }
-                childActivity != null
+                childActivity = resumedChildWithWindowFocus()
+                childActivity != null && activitiesInStage(Stage.STOPPED).contains(expectedActivity)
             }
             val expectedChild = checkNotNull(childActivity)
 
             assertTrue("Home key injected", device.pressHome())
-            await("Child activity stopped after pressing Home") {
+            await("Task activities stopped after pressing Home") {
                 !device.hasObject(By.pkg(app.packageName)) &&
-                    activitiesInStage(Stage.STOPPED).contains(expectedChild)
+                    activitiesInStage(Stage.STOPPED)
+                        .containsAll(
+                            listOf(expectedActivity, expectedChild),
+                        )
             }
 
             val output =
@@ -257,8 +258,9 @@ class NativeShellTest {
                         " -n ${app.packageName}/${MainActivity::class.java.name}",
                 )
             assertFalse("Launcher relaunch failed: $output", output.contains("Error:"))
-            await("Duplicate MainActivity finished and child activity resumed") {
-                activitiesInStage(Stage.RESUMED).contains(expectedChild) &&
+            await("Duplicate MainActivity finished and child activity regained window focus") {
+                device.hasObject(By.pkg(app.packageName)) &&
+                    isResumedWithWindowFocus(expectedChild) &&
                     activeMainActivities() == listOf(expectedActivity)
             }
 
@@ -270,6 +272,7 @@ class NativeShellTest {
             awaitActivity("Closing child returned to original MainActivity and SessionModel") {
                 activity ->
                 activity === expectedActivity &&
+                    activity.hasWindowFocus() &&
                     ViewModelProvider(activity)[SessionModel::class.java] === expectedSession
             }
 
@@ -292,8 +295,11 @@ class NativeShellTest {
     private fun closeActivity() {
         val activeScenario = scenario
         if (activeScenario != null) {
-            activeScenario.close()
-            scenario = null
+            try {
+                activeScenario.close()
+            } finally {
+                scenario = null
+            }
             return
         }
         val active = activeActivities()
@@ -414,6 +420,29 @@ class NativeShellTest {
                 ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList()
         }
         return result
+    }
+
+    private fun resumedChildWithWindowFocus(): ComponentActivity? {
+        var result: ComponentActivity? = null
+        instrumentation.runOnMainSync {
+            result =
+                ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<ComponentActivity>()
+                    .firstOrNull { it !is MainActivity && it.hasWindowFocus() }
+        }
+        return result
+    }
+
+    private fun isResumedWithWindowFocus(activity: android.app.Activity): Boolean {
+        var focused = false
+        instrumentation.runOnMainSync {
+            focused =
+                ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .contains(activity) && activity.hasWindowFocus()
+        }
+        return focused
     }
 
     private fun activeActivities(): List<android.app.Activity> {
