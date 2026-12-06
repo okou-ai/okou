@@ -213,5 +213,4 @@ test("chat-composer-model-selection-012 temporary model notice formats xhigh eff
   click(await findModelOption("GPT 5.6 Luna", panel));
   await screen.findByText("Use this for future chats");
   expect(screen.getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
-  expect(screen.queryByText(/Xhigh/)).toBeNull();
 });

@@ -103,8 +103,8 @@ export function AccountMenuSubscriptionsPanel({
 
 function AccountMenuSubscriptionsSkeleton() {
   const antigravityEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.GeminiAntigravity] ??
-    false;
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.GeminiAntigravity] ===
+    true;
   const providers = antigravityEnabled
     ? ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS
     : ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS.filter((provider) => {
