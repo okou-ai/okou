@@ -3,7 +3,18 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 test_dir=$(mktemp -d)
-trap 'rm -rf "$test_dir"' EXIT
+bg_pids=()
+bg_logs=()
+cleanup() {
+  if (( ${#bg_pids[@]} > 0 )); then
+    kill "${bg_pids[@]}" 2>/dev/null || true
+    wait "${bg_pids[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$test_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$test_dir/bin"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -131,36 +142,108 @@ run_case() {
     bash "$root/.github/scripts/runner/wait-runner-image.sh" >"$case_dir/stdout" 2>"$case_dir/stderr"
 }
 
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+max_jobs="$(resolve_internal_jobs)"
+case_slot=0
+
+drain_oldest() {
+  local pid="${bg_pids[0]}"
+  local log="${bg_logs[0]}"
+  bg_pids=("${bg_pids[@]:1}")
+  bg_logs=("${bg_logs[@]:1}")
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+}
+
+wait_all_cases() {
+  while (( ${#bg_pids[@]} > 0 )); do
+    drain_oldest
+  done
+}
+
+queue_case() {
+  local kind=$1 case=$2 event=$3
+  case_slot=$((case_slot + 1))
+  local worker_log="$test_dir/worker-${case_slot}.log"
+  (
+    set -euo pipefail
+    local status=0
+    case "$kind" in
+      obsolete)
+        if run_case "$case" "$event"; then fail "obsolete $case must await interruption, never succeed"; else status=$?; fi
+        [ "$status" -eq 143 ] || fail "$case must terminate through the external cancellation signal (got $status)"
+        [ "$(cat "$test_dir/$case/cancelled")" = 'repos/okou-ai/okou/actions/runs/777/force-cancel' ] || fail "wrong native cancellation target"
+        [ ! -s "$test_dir/$case/outputs" ] || fail "cancelled wait must not emit manifest outputs"
+        ;;
+      retain-failure)
+        if run_case "$case" "$event"; then fail "$case must retain its failure, never pass"; else status=$?; fi
+        [ "$status" -eq 1 ] || fail "unexpected $case status: $status"
+        [ ! -f "$test_dir/$case/cancelled" ] || fail "$case must not cancel a native run"
+        if [ "$case" = producer-failed ]; then
+          grep -q 'conclusion=failure' "$test_dir/producer-failed/stderr" || fail "true producer failure must be preserved"
+        fi
+        ;;
+      not-success)
+        if run_case "$case" "$event"; then fail "$case must not become success"; else status=$?; fi
+        [ "$status" -eq 1 ] || fail "unexpected $case status: $status"
+        [ ! -s "$test_dir/$case/outputs" ] || fail "$case must not emit manifest outputs"
+        if [ "$case" = no-interruption ]; then
+          grep -q 'did not interrupt obsolete consumer' "$test_dir/no-interruption/stderr" || fail "accepted cancellation still needs interruption"
+        fi
+        ;;
+      push)
+        if run_case push push; then fail "push dependency cancellation must not pass"; fi
+        [ ! -f "$test_dir/push/cancelled" ] || fail "must not cancel a production/staging run"
+        if grep -q 'actions/runs/777 ' "$test_dir/push/gh.log"; then fail "push must skip native consumer inspection"; fi
+        ;;
+    esac
+  ) >"$worker_log" 2>&1 &
+  bg_pids+=("$!")
+  bg_logs+=("$worker_log")
+  if (( ${#bg_pids[@]} >= max_jobs )); then
+    drain_oldest
+  fi
+}
+
 for case in missing-ref changed-ref rate-limited changed-pr closed-pr queued-pr cancel-conflict near-deadline crates-missing-ref crates-changed-pr initial-run-rate-limited final-ref-rate-limited; do
   event=merge_group
   case "$case" in *-pr) event=pull_request ;; esac
-  if run_case "$case" "$event"; then fail "obsolete $case must await interruption, never succeed"; else status=$?; fi
-  [ "$status" -eq 143 ] || fail "$case must terminate through the external cancellation signal (got $status)"
-  [ "$(cat "$test_dir/$case/cancelled")" = 'repos/okou-ai/okou/actions/runs/777/force-cancel' ] || fail "wrong native cancellation target"
-  [ ! -s "$test_dir/$case/outputs" ] || fail "cancelled wait must not emit manifest outputs"
+  queue_case obsolete "$case" "$event"
 done
 
 for case in current current-pr producer-failed wrong-workflow other-repository other-pr wrong-sha new-attempt attempt-changed invalid-status ref-denied malformed-ref pr-query-error owner-restored authority-restored-during-run-retry authority-restored-during-run-transient; do
   event=merge_group
   case "$case" in current-pr|pr-query-error) event=pull_request ;; esac
-  if run_case "$case" "$event"; then fail "$case must retain its failure, never pass"; else status=$?; fi
-  [ "$status" -eq 1 ] || fail "unexpected $case status: $status"
-  [ ! -f "$test_dir/$case/cancelled" ] || fail "$case must not cancel a native run"
+  queue_case retain-failure "$case" "$event"
 done
-grep -q 'conclusion=failure' "$test_dir/producer-failed/stderr" || fail "true producer failure must be preserved"
 
 for case in cancel-denied no-interruption; do
-  if run_case "$case"; then fail "$case must not become success"; else status=$?; fi
-  [ "$status" -eq 1 ] || fail "unexpected $case status: $status"
-  [ ! -s "$test_dir/$case/outputs" ] || fail "$case must not emit manifest outputs"
+  queue_case not-success "$case" merge_group
 done
-grep -q 'did not interrupt obsolete consumer' "$test_dir/no-interruption/stderr" || fail "accepted cancellation still needs interruption"
 
 # Staging / production consumers must retain dependency failures and cannot
 # enter the native PR cancellation path when using the same waiter.
-if run_case push push; then fail "push dependency cancellation must not pass"; fi
-[ ! -f "$test_dir/push/cancelled" ] || fail "must not cancel a production/staging run"
-if grep -q 'actions/runs/777 ' "$test_dir/push/gh.log"; then fail "push must skip native consumer inspection"; fi
+queue_case push push push
+wait_all_cases
 
 ruby -ryaml - "$root" <<'RUBY'
 root = ARGV.fetch(0)

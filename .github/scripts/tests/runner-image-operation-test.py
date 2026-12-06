@@ -1013,7 +1013,10 @@ SLOW_TESTS_FIRST = (
 def _resolve_internal_jobs() -> int:
     raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
     if raw.isdigit() and int(raw) > 0:
-        return int(raw)
+        requested = int(raw)
+        # Most cases block on real command timeouts / polling at near-zero CPU,
+        # so allow up to 4 workers when parallel execution is enabled.
+        return 1 if requested == 1 else max(4, requested)
     return max(1, min(4, os.cpu_count() or 1))
 
 

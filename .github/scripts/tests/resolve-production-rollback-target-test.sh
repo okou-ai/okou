@@ -55,7 +55,7 @@ optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optio
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'git %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"
+if [ -n "${MOCK_BOUNDARY_FD:-}" ]; then printf 'git %s\n' "$*" >&7; else printf 'git %s\n' "$*" >>"$MOCK_BOUNDARY_LOG"; fi
 case "${1:-}" in
   fetch|cat-file) exit 0 ;;
   for-each-ref)
@@ -64,715 +64,873 @@ case "${1:-}" in
     if (( ${MOCK_PROACTIVE_READER_RELEASES:-2} >= 2 )); then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi
     ;;
   merge-base)
-    if [ "${3:-}" = "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}" ]; then
-      [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a149a149a149a149a149a149a149a149a149a149" ]; then
-      [ "${MOCK_PROACTIVE_HISTORY_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "eddbe0f4edae253b6a9240e0f312f25b36acad5b" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_STAFF_SINGLE_AGENT_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}" ]; then
-      [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "f00df00df00df00df00df00df00df00df00df00d" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "7474747474747474747474747474747474747474" ]; then
-      [ "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "7373737373737373737373737373737373737373" ]; then
-      [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7676767676767676767676767676767676767676" ]; then
-      [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_STARTUP_INPUTS_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) [ "${MOCK_STARTUP_INPUTS_ON_MAIN:-1}" = "1" ] ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_STARTUP_INPUTS_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_STARTUP_INPUTS_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR" ] || [ "${3:-}" = "6363636363636363636363636363636363636363" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_REGISTRY_ARCHIVE_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_REGISTRY_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_REGISTRY_ARCHIVE_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e" ]; then
-      [ "${MOCK_TEAMS_UPLOAD_V2_CLI_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8" ]; then
-      [ "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d" ]; then
-      [ "${MOCK_TEAMS_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "046a7bac03cc5f5a94cc67394756f69be2eaf111" ]; then
-      [ "${MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "d1739bed31dcde34fead64d82e54489fda10549f" ]; then
-      [ "${MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ac0609591b2a0a5f159afb50b7561df46a23f6a4" ]; then
-      [ "${MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "01d21f7c5857795104c27cd54e724f2ced2d683e" ]; then
-      [ "${MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc" ]; then
-      [ "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7171717171717171717171717171717171717171" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_WORKFLOW_ATTACHMENT_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6fd29050029b5a521f75d0500e9876a11649afe6" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API" ]; then
-      [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) exit 0 ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_RUN_EVENTS_FLOOR" ]; then
-      case "${4:-}" in
-        origin/main) exit 0 ;;
-        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
-        *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
-      esac
-    elif [ "${3:-}" = "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_HOME_CACHE_CAPACITY_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_HOME_CACHE_CAPACITY_READER_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_DECODED_STORAGE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DECODED_STORAGE_READER_RUNNER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6060606060606060606060606060606060606060" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "c146c146c146c146c146c146c146c146c146c146" ]; then
-      [ "${MOCK_PROJECT_WIRE_CONTRACTS_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "428f46154beb1a11cdf09f150650c388826e539c" ]; then
-      [ "${MOCK_PROJECT_RUNNER_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "6161616161616161616161616161616161616161" ]; then
-      [ "${MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "2eff576ad75d328676834643c1380ff35c2297e2" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "625c4607ccdcd2d46a5c7227f61419928035e13f" ]; then
-      [ "${MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ced5af12a0a881d545d7b6f571fb107365ea9c65" ]; then
-      [ "${MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "e01702c7d762b5d2a76d557db77ccaf19c4f95c8" ]; then
-      [ "${MOCK_STRUCTURED_DISK_READER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "968063848aea8cf54acd6f56facdf7cdcbd79051" ]; then
-      [ "${MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "430cb92b5431e1554d0a1dceed6d9cfb27762921" ]; then
-      [ "${MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "190cdfba6440b50469117758156616447d707b81" ]; then
-      [ "${MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "26bacab4693d32e4a4453dce5c84e565d7129b9c" ]; then
-      [ "${MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "94389e2203aaa62408b780156c2cf8f9a9cc5414" ]; then
-      [ "${MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "222d8618346194b5af227c5e147a0076181ee3e0" ]; then
-      [ "${MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "11b6837e854dcd643e31ca309b450b7a15a5de37" ]; then
-      [ "${MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "c8de6212dc54a5aae0d4658acf1afa6a35f939ab" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_DAV_RUNNER_READER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_DAV_API_READER_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "b610ff61043274157618e3925b13a66dc56ef84b" ]; then
-      [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5959595959595959595959595959595959595959" ]; then
-      [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "dfff1605013103371cd90962ee5b54c80fc93140" ]; then
-      [ "${MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_DIRECT_DISPATCH_GZIP_READER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR" ] && [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-      [ "${MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "37e6bb51029f05ff1d7a7a6c28b03f139dfd067c" ]; then
-      [ "${MOCK_LINK_GRANT_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "52525252525252525252525252525252525252ab" ]; then
-      [ "${MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4747474747474747474747474747474747474747" ]; then
-      [ "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4646464646464646464646464646464646464646" ]; then
-      [ "${MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4545454545454545454545454545454545454545" ]; then
-      [ "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "9fa8da0d3d25e75e0dcfdd3292e1e2bbe6fe262f" ]; then
-      [ "${MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "febec8a3399be74b0f14a89cb9f42e39dd5ce69f" ]; then
-      [ "${MOCK_BLANK_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "0367d976a87fe1251fcb9b6cfe545a8b24e4f2b6" ]; then
-      [ "${MOCK_BALANCE_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4558c9fac46ce1a96a25745b477b32b70dab7ae6" ]; then
-      [ "${MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38" ]; then
-      [ "${MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "cdeec36c168636b1a2e510e660eb6139c9c4e07a" ]; then
-      [ "${MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "98b5515ae2874128734b19a17b96dc8c6c7afe47" ]; then
-      [ "${MOCK_CHAT_SEARCH_GIN_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "ee863a302a6c547f94e50ec4069f70910d68bee2" ]; then
-      [ "${MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "84ac71914345b8360f3df43cc2cd47f0a8af7a23" ]; then
-      [ "${MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "553fc566b7e9be2cd4a8c1de314d55939b99490a" ]; then
-      [ "${MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da" ]; then
-      [ "${MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "45b537a596a153a91b76c3bc7223187840f52775" ]; then
-      [ "${MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_LATER_FEEDBACK_FLOOR" ]; then
-      [ "${MOCK_LATER_FEEDBACK_TARGET_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "$MOCK_WIDGET_PUSH_COLUMNS_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_WIDGET_PUSH_COLUMNS_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_WIDGET_PUSH_COLUMNS_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_AGENT_API_PROFILE_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_AGENT_API_PROFILE_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_AGENT_API_PROFILE_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONNECTOR_SKILL_VIEW_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONNECTOR_SKILL_VIEW_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "66e1cae65d0468a50149f0dafab9d0d35abd0819" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_RUN_REFERENCE_PREPARATION_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_RUN_REFERENCE_PREPARATION_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a" ]; then
-      [ "${MOCK_PI_MEMORY_RETIRED_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a635ec3afa20cdb5df9c8125afe6cec24ef53e16" ]; then
-      [ "${MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "b6919718b6d856dfa3a7c500b6e899dd3fde7674" ]; then
-      [ "${MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3d93ff8d4b4a07a5888e3030e69b340f40da0ad4" ]; then
-      [ "${MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "2222222222222222222222222222222222222222" ]; then
-      [ "${MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3333333333333333333333333333333333333333" ]; then
-      [ "${MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4444444444444444444444444444444444444444" ]; then
-      [ "${MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5555555555555555555555555555555555555555" ]; then
-      [ "${MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "6666666666666666666666666666666666666666" ]; then
-      [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7777777777777777777777777777777777777777" ]; then
-      [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "8888888888888888888888888888888888888888" ]; then
-      [ "${MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1" ]; then
-      [ "${MOCK_CHAT_EVENT_V8_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "b4a90a6b3f79527f91836df6a2bcc8fe81c622e8" ]; then
-      [ "${MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "da0dc9cd1b21ecdd91200fb1cad8600ee5fdfd29" ]; then
-      [ "${MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "7272727272727272727272727272727272727272" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
-      elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR" ]; then
-      if [ "${4:-}" = "origin/main" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_ON_MAIN:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "fc8f99468cc7946843620ff655ae22c09f9cb2ae" ]; then
-      if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
-        [ "${MOCK_CONTENT_BUNDLE_RUNNER_VALID:-1}" = "1" ]
-      else
-        [ "${MOCK_CONTENT_BUNDLE_API_VALID:-1}" = "1" ]
-      fi
-    elif [ "${3:-}" = "1414141414141414141414141414141414141414" ]; then
-      [ "${MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7" ]; then
-      [ "${MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5858585858585858585858585858585858585858" ]; then
-      [ "${MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4343434343434343434343434343434343434343" ]; then
-      [ "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1212121212121212121212121212121212121212" ]; then
-      [ "${MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" ]; then
-      [ "${MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1313131313131313131313131313131313131313" ]; then
-      [ "${MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1515151515151515151515151515151515151515" ]; then
-      [ "${MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1616161616161616161616161616161616161616" ]; then
-      [ "${MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1717171717171717171717171717171717171717" ]; then
-      [ "${MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1818181818181818181818181818181818181818" ]; then
-      [ "${MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1919191919191919191919191919191919191919" ]; then
-      [ "${MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3737373737373737373737373737373737373737" ]; then
-      [ "${MOCK_MODEL_ROUTE_STATE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3838383838383838383838383838383838383838" ]; then
-      [ "${MOCK_PI_STABLE_CONTEXT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "3939393939393939393939393939393939393939" ]; then
-      [ "${MOCK_PI_DEBUG_TRACE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4040404040404040404040404040404040404040" ]; then
-      [ "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4141414141414141414141414141414141414141" ]; then
-      [ "${MOCK_USAGE_ALLOWANCE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4848484848484848484848484848484848484848" ]; then
-      [ "${MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "4949494949494949494949494949494949494949" ]; then
-      [ "${MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5050505050505050505050505050505050505050" ]; then
-      [ "${MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1638163816381638163816381638163816381638" ]; then
-      [ "${MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1658165816581658165816581658165816581658" ]; then
-      [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1660166016601660166016601660166016601660" ]; then
-      [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1677167716771677167716771677167716771677" ]; then
-      [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "1688168816881688168816881688168816881688" ]; then
-      [ "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5151515151515151515151515151515151515151" ]; then
-      [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5757575757575757575757575757575757575757" ]; then
-      [ "${MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5656565656565656565656565656565656565656" ]; then
-      [ "${MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    elif [ "${3:-}" = "5252525252525252525252525252525252525252" ]; then
-      [ "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID:-1}" = "1" ]
-    else
-      [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
-    fi
+    case "${3:-}" in
+      "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
+        [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
+        ;;
+      "a149a149a149a149a149a149a149a149a149a149")
+        [ "${MOCK_PROACTIVE_HISTORY_READER_VALID:-1}" = "1" ]
+        ;;
+      "eddbe0f4edae253b6a9240e0f312f25b36acad5b")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_STAFF_SINGLE_AGENT_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_STAFF_SINGLE_AGENT_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}")
+        [ "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_VALID:-1}" = "1" ]
+        ;;
+      "deadc0dedeadc0dedeadc0dedeadc0dedeadc0de")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_VALID:-1}" = "1" ]
+        ;;
+      "f00df00df00df00df00df00df00df00df00df00d")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_API_VALID:-1}" = "1" ]
+        ;;
+      "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "7474747474747474747474747474747474747474")
+        [ "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "7373737373737373737373737373737373737373")
+        [ "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_VALID:-1}" = "1" ]
+        ;;
+      "7676767676767676767676767676767676767676")
+        [ "${MOCK_VERCEL_OAUTH_V2_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_STARTUP_INPUTS_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_STARTUP_INPUTS_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_STARTUP_INPUTS_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_STARTUP_INPUTS_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR" | "6363636363636363636363636363636363636363")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_REGISTRY_ARCHIVE_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_REGISTRY_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_REGISTRY_ARCHIVE_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e")
+        [ "${MOCK_TEAMS_UPLOAD_V2_CLI_VALID:-1}" = "1" ]
+        ;;
+      "c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8")
+        [ "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_VALID:-1}" = "1" ]
+        ;;
+      "7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d")
+        [ "${MOCK_TEAMS_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "046a7bac03cc5f5a94cc67394756f69be2eaf111")
+        [ "${MOCK_MARKETING_SHORT_ADDRESS_WRITER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "d1739bed31dcde34fead64d82e54489fda10549f")
+        [ "${MOCK_MARKETING_REWARD_OWNERSHIP_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "ac0609591b2a0a5f159afb50b7561df46a23f6a4")
+        [ "${MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "01d21f7c5857795104c27cd54e724f2ced2d683e")
+        [ "${MOCK_IMMUTABLE_DEFAULT_AGENT_WRITER_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc")
+        [ "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_VALID:-1}" = "1" ]
+        ;;
+      "7171717171717171717171717171717171717171")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_WORKFLOW_ATTACHMENT_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_ATTACHMENT_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6fd29050029b5a521f75d0500e9876a11649afe6")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_WORKFLOW_DOWNLOAD_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_DOWNLOAD_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API")
+        [ "${4:-}" = "origin/main" ] || [ "${MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_RUN_EVENTS_FLOOR")
+        case "${4:-}" in
+          origin/main) exit 0 ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUN_EVENTS_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DATA_ROUTER_RESPONSE_ID_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DATA_ROUTER_RESPONSE_ID_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_HOME_CACHE_CAPACITY_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_HOME_CACHE_CAPACITY_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DESKTOP_MANIFEST_R2_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_DESKTOP_MANIFEST_R2_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_DECODED_STORAGE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DECODED_STORAGE_READER_RUNNER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6060606060606060606060606060606060606060")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_FLOOR_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "c146c146c146c146c146c146c146c146c146c146")
+        [ "${MOCK_PROJECT_WIRE_CONTRACTS_VALID:-1}" = "1" ]
+        ;;
+      "428f46154beb1a11cdf09f150650c388826e539c")
+        [ "${MOCK_PROJECT_RUNNER_READER_VALID:-1}" = "1" ]
+        ;;
+      "6161616161616161616161616161616161616161")
+        [ "${MOCK_STORAGE_DEBUG_CONTRACTS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "2eff576ad75d328676834643c1380ff35c2297e2")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_GUEST_STORAGE_COMPLETION_WRITER_FLOOR_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_STORAGE_OUTPUT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_STORAGE_OUTPUT_READER_FLOOR_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "625c4607ccdcd2d46a5c7227f61419928035e13f")
+        [ "${MOCK_PAIR_FREE_DISK_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ced5af12a0a881d545d7b6f571fb107365ea9c65")
+        [ "${MOCK_CUSTOM_CONNECTOR_SKILL_MIRROR_FREE_API_VALID:-1}" = "1" ]
+        ;;
+      "e01702c7d762b5d2a76d557db77ccaf19c4f95c8")
+        [ "${MOCK_STRUCTURED_DISK_READER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "968063848aea8cf54acd6f56facdf7cdcbd79051")
+        [ "${MOCK_FINALIZING_SOURCE_API_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "430cb92b5431e1554d0a1dceed6d9cfb27762921")
+        [ "${MOCK_RUNNER_STATE_WSS_INGRESS_FREE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "190cdfba6440b50469117758156616447d707b81")
+        [ "${MOCK_STRIPE_INVOICE_PAID_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "26bacab4693d32e4a4453dce5c84e565d7129b9c")
+        [ "${MOCK_RUN_OUTPUT_MEMORY_CITATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "94389e2203aaa62408b780156c2cf8f9a9cc5414")
+        [ "${MOCK_MEMBER_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "222d8618346194b5af227c5e147a0076181ee3e0")
+        [ "${MOCK_PROACTIVE_ACTION_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "11b6837e854dcd643e31ca309b450b7a15a5de37")
+        [ "${MOCK_ARTIFACT_AUTO_OPEN_PREFERENCE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "c8de6212dc54a5aae0d4658acf1afa6a35f939ab")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DAV_RUNNER_READER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_DAV_API_READER_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "b610ff61043274157618e3925b13a66dc56ef84b")
+        [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5959595959595959595959595959595959595959")
+        [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "dfff1605013103371cd90962ee5b54c80fc93140")
+        [ "${MOCK_BUNDLED_CLI_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "dcb3ce10bce5c4d9e8f7c27586b5ccb876fcf290")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_DIRECT_DISPATCH_GZIP_READER_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR")
+          if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_MODEL_PROVIDER_PLACEHOLDER_RUNNER_VALID:-1}" = "1" ]
+          else
+            [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+          fi
+        ;;
+      "37e6bb51029f05ff1d7a7a6c28b03f139dfd067c")
+        [ "${MOCK_LINK_GRANT_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "52525252525252525252525252525252525252ab")
+        [ "${MOCK_WORKFLOW_NAME_SCOPES_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4747474747474747474747474747474747474747")
+        [ "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4646464646464646464646464646464646464646")
+        [ "${MOCK_DESKTOP_MIGRATION_HOP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4545454545454545454545454545454545454545")
+        [ "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "9fa8da0d3d25e75e0dcfdd3292e1e2bbe6fe262f")
+        [ "${MOCK_CHAT_THREAD_PROVENANCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "febec8a3399be74b0f14a89cb9f42e39dd5ce69f")
+        [ "${MOCK_BLANK_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "0367d976a87fe1251fcb9b6cfe545a8b24e4f2b6")
+        [ "${MOCK_BALANCE_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4558c9fac46ce1a96a25745b477b32b70dab7ae6")
+        [ "${MOCK_CHAT_THREAD_DRAFT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7a187fa0a3fe2f23a134c7cdff66ee9c7e2bdb38")
+        [ "${MOCK_CHAT_THREAD_DRAFT_OWNER_KEY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "cdeec36c168636b1a2e510e660eb6139c9c4e07a")
+        [ "${MOCK_COMPUTER_USE_AUDIT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "98b5515ae2874128734b19a17b96dc8c6c7afe47")
+        [ "${MOCK_CHAT_SEARCH_GIN_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ee863a302a6c547f94e50ec4069f70910d68bee2")
+        [ "${MOCK_ADVISORY_LOCK_PREPARATION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "84ac71914345b8360f3df43cc2cd47f0a8af7a23")
+        [ "${MOCK_QUEUED_RUN_PROMOTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "553fc566b7e9be2cd4a8c1de314d55939b99490a")
+        [ "${MOCK_UNIFIED_CHAT_QUEUE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da")
+        [ "${MOCK_RUNNER_STEER_ENDPOINTS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "45b537a596a153a91b76c3bc7223187840f52775")
+        [ "${MOCK_VIDEO_GENERATION_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_LATER_FEEDBACK_FLOOR")
+        [ "${MOCK_LATER_FEEDBACK_TARGET_VALID:-1}" = "1" ]
+        ;;
+      "$MOCK_WIDGET_PUSH_COLUMNS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WIDGET_PUSH_COLUMNS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WIDGET_PUSH_COLUMNS_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_AGENT_CONNECTOR_SCHEMA_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_AGENT_CONNECTOR_SCHEMA_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_AGENT_API_PROFILE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_AGENT_API_PROFILE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_AGENT_API_PROFILE_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONNECTOR_SKILL_VIEW_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONNECTOR_SKILL_VIEW_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONNECTOR_SKILL_VIEW_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_MEMBER_CONNECTOR_POLICY_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_MEMBER_CONNECTOR_POLICY_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_MEMBER_MEMORY_PROTOCOL_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "66e1cae65d0468a50149f0dafab9d0d35abd0819")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_REFERENCE_PREPARATION_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_REFERENCE_PREPARATION_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a")
+        [ "${MOCK_PI_MEMORY_RETIRED_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "a635ec3afa20cdb5df9c8125afe6cec24ef53e16")
+        [ "${MOCK_PI_OPENROUTER_VERSIONED_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "b6919718b6d856dfa3a7c500b6e899dd3fde7674")
+        [ "${MOCK_MODEL_EXECUTION_CAPTURE_WRITER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3d93ff8d4b4a07a5888e3030e69b340f40da0ad4")
+        [ "${MOCK_CHAT_THREAD_SNAPSHOT_R2_ONLY_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "2222222222222222222222222222222222222222")
+        [ "${MOCK_PUBLIC_BRAND_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3333333333333333333333333333333333333333")
+        [ "${MOCK_AGENT_RUN_HEARTBEAT_DROP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4444444444444444444444444444444444444444")
+        [ "${MOCK_PERSONAL_SUBSCRIPTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5555555555555555555555555555555555555555")
+        [ "${MOCK_SNAPSHOT_JSONB_DROP_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "6666666666666666666666666666666666666666")
+        [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7777777777777777777777777777777777777777")
+        [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "8888888888888888888888888888888888888888")
+        [ "${MOCK_RETIRED_PREFERENCE_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1")
+        [ "${MOCK_CHAT_EVENT_V8_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "b4a90a6b3f79527f91836df6a2bcc8fe81c622e8")
+        [ "${MOCK_AGENT_INSTRUCTIONS_API_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "da0dc9cd1b21ecdd91200fb1cad8600ee5fdfd29")
+        [ "${MOCK_AGENT_INSTRUCTIONS_RUNNER_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "7272727272727272727272727272727272727272")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_ON_MAIN:-1}" = "1" ]
+        elif [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_ARCHIVE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "fc8f99468cc7946843620ff655ae22c09f9cb2ae")
+        if [ "${4:-}" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ]; then
+          [ "${MOCK_CONTENT_BUNDLE_RUNNER_VALID:-1}" = "1" ]
+        else
+          [ "${MOCK_CONTENT_BUNDLE_API_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "1414141414141414141414141414141414141414")
+        [ "${MOCK_BROWSER_SESSION_MUTATIONS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7")
+        [ "${MOCK_RUN_WEBHOOK_PATHS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5858585858585858585858585858585858585858")
+        [ "${MOCK_HOSTED_SITE_URL_ROUTING_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4343434343434343434343434343434343434343")
+        [ "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1212121212121212121212121212121212121212")
+        [ "${MOCK_RETIRED_INTEGRATION_AGENT_TABLES_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+        [ "${MOCK_VIDEO_MODEL_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1313131313131313131313131313131313131313")
+        [ "${MOCK_IMAGE_MODEL_THREAD_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1515151515151515151515151515151515151515")
+        [ "${MOCK_VIDEO_ENTITLEMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1616161616161616161616161616161616161616")
+        [ "${MOCK_RETIRED_MODEL_CONFIGURATION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1717171717171717171717171717171717171717")
+        [ "${MOCK_CHAT_THREAD_PROVIDER_PIN_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1818181818181818181818181818181818181818")
+        [ "${MOCK_DEAD_MODEL_PROVIDER_COLUMNS_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1919191919191919191919191919191919191919")
+        [ "${MOCK_CONNECTOR_CATALOG_RELEASE_2_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3737373737373737373737373737373737373737")
+        [ "${MOCK_MODEL_ROUTE_STATE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3838383838383838383838383838383838383838")
+        [ "${MOCK_PI_STABLE_CONTEXT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "3939393939393939393939393939393939393939")
+        [ "${MOCK_PI_DEBUG_TRACE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4040404040404040404040404040404040404040")
+        [ "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4141414141414141414141414141414141414141")
+        [ "${MOCK_USAGE_ALLOWANCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4848484848484848484848484848484848484848")
+        [ "${MOCK_SSH_CANONICAL_TRANSPORT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "4949494949494949494949494949494949494949")
+        [ "${MOCK_OFFICIAL_RESULT_EMAIL_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5050505050505050505050505050505050505050")
+        [ "${MOCK_OFFICIAL_RESULT_EMAIL_STORAGE_CONTRACTION_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1638163816381638163816381638163816381638")
+        [ "${MOCK_OFFICIAL_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1658165816581658165816581658165816581658")
+        [ "${MOCK_ARTIFACT_STORAGE_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1660166016601660166016601660166016601660")
+        [ "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1677167716771677167716771677167716771677")
+        [ "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "1688168816881688168816881688168816881688")
+        [ "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5151515151515151515151515151515151515151")
+        [ "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5757575757575757575757575757575757575757")
+        [ "${MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5656565656565656565656565656565656565656")
+        [ "${MOCK_SESSION_CONVERSATION_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "5252525252525252525252525252525252525252")
+        [ "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      *)
+        [ "${MOCK_ANCESTRY_VALID:-1}" = "1" ]
+        ;;
+    esac
     ;;
   log)
-    if [[ "$*" == *1634_connector_identity_writer_preparation.sql* ]]; then
-      [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/single-character-skill-capability-free-api* ]]; then
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_COMMIT-deadc0dedeadc0dedeadc0dedeadc0dedeadc0de}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/single-character-skill-bundle-reader* ]]; then
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_API_COMMIT-f00df00df00df00df00df00df00df00df00df00d}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/connector-skill-bundle-claims* ]]; then
-      printf '%s\n' "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT-7474747474747474747474747474747474747474}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/runner-direct-debug-axiom* ]]; then
-      printf '%s\n' "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT-c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/teams-upload-v2-cli* ]]; then
-      printf '%s\n' "${MOCK_TEAMS_UPLOAD_V2_CLI_COMMIT-6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/teams-identity-retirement-preparation* ]]; then
-      printf '%s\n' "${MOCK_TEAMS_IDENTITY_PREPARATION_COMMIT-7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/seed-skill-bundle-only-api* ]]; then
-      printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/vercel-oauth-v2-api* ]]; then
-      printf '%s\n' "${MOCK_VERCEL_OAUTH_V2_API_COMMIT-7676767676767676767676767676767676767676}"
-      exit 0
-    fi
-    if [[ "$*" == *1538_retire_workflow_publication_bridge.sql* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
-      exit 0
-    fi
-    if [[ "$*" == *packages/core/src/official-workflow-artifact.ts* ]]; then
-      printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/content-bundle-archive-reader* ]]; then
-      printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
-    elif [[ "$*" == *rollback-floors/workflow-attachments-direct* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
-    elif [[ "$*" == *rollback-floors/wechat-workflows-only* ]]; then
-      printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
-    elif [[ "$*" == *1616_retire_agents_table.sql* ]]; then
-      printf '%s\n' "bcd1540000000000000000000000000000000000"
-    elif [[ "$*" == *1375_workflow_name_scopes.sql* ]]; then
-      printf '%s\n' '52525252525252525252525252525252525252ab'
-    elif [[ "$*" == *desktop-electron-migration-release.ts* ]]; then
-      printf '%s\n' '4646464646464646464646464646464646464646'
-    elif [[ "$*" == *src/runtime/computer-use-host.ts* ]]; then
-      printf '%s\n' "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_COMMIT-4545454545454545454545454545454545454545}"
-    elif [[ "$*" == *src/runtime/org-members-metadata.ts* ]]; then
-      printf '%s\n' "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_COMMIT-4747474747474747474747474747474747474747}"
-    elif [[ "$*" == *1255_retire_public_brand.sql* ]]; then
-      printf '%s\n' '2222222222222222222222222222222222222222'
-    elif [[ "$*" == *1259_drop_agent_runs_last_heartbeat_at.sql* ]]; then
-      printf '%s\n' '3333333333333333333333333333333333333333'
-    elif [[ "$*" == *1260_personal_subscription_account_only.sql* ]]; then
-      printf '%s\n' '4444444444444444444444444444444444444444'
-    elif [[ "$*" == *1261_drop_chat_thread_snapshot_jsonb.sql* ]]; then
-      printf '%s\n' '5555555555555555555555555555555555555555'
-    elif [[ "$*" == *stripe-portal-purpose-only* ]]; then
-      printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
-    elif [[ "$*" == *chat-event-schema-header-retired* ]]; then
-      printf '%s\n' '7777777777777777777777777777777777777777'
-    elif [[ "$*" == *1274_drop_retired_voice_reasoning_collection_columns.sql* ]]; then
-      printf '%s\n' '8888888888888888888888888888888888888888'
-    elif [[ "$*" == *1283_drop_retired_video_model_columns.sql* ]]; then
-      printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
-    elif [[ "$*" == *1287_drop_image_model_thread_columns.sql* ]]; then
-      printf '%s\n' '1313131313131313131313131313131313131313'
-    elif [[ "$*" == *1315_drop_retired_video_entitlement.sql* ]]; then
-      printf '%s\n' "${MOCK_VIDEO_ENTITLEMENT_COMMIT-1515151515151515151515151515151515151515}"
-    elif [[ "$*" == *1330_drop_retired_model_configuration_columns.sql* ]]; then
-      printf '%s\n' '1616161616161616161616161616161616161616'
-    elif [[ "$*" == *1332_drop_chat_thread_provider_pin_columns.sql* ]]; then
-      printf '%s\n' '1717171717171717171717171717171717171717'
-    elif [[ "$*" == *1333_drop_dead_model_provider_columns.sql* ]]; then
-      printf '%s\n' '1818181818181818181818181818181818181818'
-    elif [[ "$*" == *1334_connector_catalog_release_2_contraction.sql* ]]; then
-      printf '%s\n' '1919191919191919191919191919191919191919'
-    elif [[ "$*" == *1338_retire_model_route_state.sql* ]]; then
-      printf '%s\n' '3737373737373737373737373737373737373737'
-    elif [[ "$*" == *1343_retire_pi_stable_context.sql* ]]; then
-      printf '%s\n' '3838383838383838383838383838383838383838'
-    elif [[ "$*" == *1345_outstanding_the_hood.sql* ]]; then
-      printf '%s\n' '3939393939393939393939393939393939393939'
-    elif [[ "$*" == *1348_connector_catalog_payload_independent_api.sql* ]]; then
-      printf '%s\n' "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_COMMIT-4040404040404040404040404040404040404040}"
-    elif [[ "$*" == *1356_drop_organization_usage_allowance.sql* ]]; then
-      printf '%s\n' '4141414141414141414141414141414141414141'
-    elif [[ "$*" == *1365_tailscale_private_ssh.sql* ]]; then
-      printf '%s\n' "${MOCK_SSH_CANONICAL_TRANSPORT_COMMIT-4848484848484848484848484848484848484848}"
-    elif [[ "$*" == *1382_retire_official_result_email_runtime.sql* ]]; then
-      printf '%s\n' '4949494949494949494949494949494949494949'
-    elif [[ "$*" == *1653_archive_proactive_workflow_history.sql* ]]; then
-      echo a149a149a149a149a149a149a149a149a149a149
-    elif [[ "$*" == *1638_retire_official_workflow_installation_state.sql* ]]; then
-      printf '%s\n' '1638163816381638163816381638163816381638'
-    elif [[ "$*" == *1658_drop_retired_artifact_tables_and_rename_shares.sql* ]]; then
-      printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
-    elif [[ "$*" == *1660_retire_legacy_workflow_attachment_ownership.sql* ]]; then
-      printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
-    elif [[ "$*" == *1677_drop_claimed_workflow_attachment_run_fk.sql* ]]; then
-      printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
-    elif [[ "$*" == *1688_add_memory_version_retiring_at.sql* ]]; then
-      printf '%s\n' "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_COMMIT-1688168816881688168816881688168816881688}"
-    elif [[ "$*" == *1386_drop_official_result_email_storage.sql* ]]; then
-      printf '%s\n' '5050505050505050505050505050505050505050'
-    elif [[ "$*" == *.github/rollback-floors/project-wire-contracts* ]]; then
-      printf '%s\n' "${MOCK_PROJECT_WIRE_CONTRACTS_COMMIT-c146c146c146c146c146c146c146c146c146c146}"
-    elif [[ "$*" == *.github/rollback-floors/storage-debug-contracts* ]]; then
-      printf '%s\n' "${MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT-6161616161616161616161616161616161616161}"
-    elif [[ "$*" == *.github/rollback-floors/vnc-native-networks-canonical-metadata* ]]; then
-      printf '%s\n' "${MOCK_VNC_CANONICAL_METADATA_COMMIT-5757575757575757575757575757575757575757}"
-    elif [[ "$*" == *.github/rollback-floors/session-conversation-runtime* ]]; then
-      printf '%s\n' "${MOCK_SESSION_CONVERSATION_RUNTIME_COMMIT-5656565656565656565656565656565656565656}"
-    elif [[ "$*" == *runtime/agent-session.ts* ]]; then
-      printf '%s\n' "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_COMMIT-5252525252525252525252525252525252525252}"
-    elif [[ "$*" == *src/runtime/ssh-connection.ts* ]]; then
-      printf '%s\n' "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT-5151515151515151515151515151515151515151}"
-    elif [[ "$*" == *chat-event-v8* ]]; then
-      printf '%s\n' "${MOCK_CHAT_EVENT_V8_COMMIT-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1}"
-    elif [[ "$*" == *pi-memory-retired* ]]; then
-      printf '%s\n' "${MOCK_PI_MEMORY_RETIRED_COMMIT-6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a}"
-    elif [[ "$*" == *browser-session-mutations* ]]; then
-      printf '%s\n' "${MOCK_BROWSER_SESSION_MUTATIONS_COMMIT-1414141414141414141414141414141414141414}"
-    elif [[ "$*" == *run-mitm-webhooks* ]]; then
-      printf '%s\n' "${MOCK_RUN_WEBHOOK_PATHS_COMMIT-a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7}"
-    elif [[ "$*" == *hosted-site-url-routing* ]]; then
-      printf '%s\n' '5858585858585858585858585858585858585858'
-    elif [[ "$*" == *computer-use-command-notifications* ]]; then
-      printf '%s\n' "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_COMMIT-4343434343434343434343434343434343434343}"
-    elif [[ "$*" == *1282_drop_retired_integration_agent_tables.sql* ]]; then
-      printf '%s\n' '1212121212121212121212121212121212121212'
-    else
-      exit 2
-    fi
+    case "$*" in
+      *1634_connector_identity_writer_preparation.sql*)
+        [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"
+        ;;
+      *rollback-floors/single-character-skill-capability-free-api*)
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_CAPABILITY_FREE_API_COMMIT-deadc0dedeadc0dedeadc0dedeadc0dedeadc0de}"
+        ;;
+      *rollback-floors/single-character-skill-bundle-reader*)
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_API_COMMIT-f00df00df00df00df00df00df00df00df00df00d}"
+        ;;
+      *rollback-floors/connector-skill-bundle-claims*)
+        printf '%s\n' "${MOCK_CONNECTOR_SKILL_BUNDLE_CLAIMS_COMMIT-7474747474747474747474747474747474747474}"
+        ;;
+      *rollback-floors/runner-direct-debug-axiom*)
+        printf '%s\n' "${MOCK_RUNNER_DIRECT_DEBUG_AXIOM_COMMIT-c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8c8}"
+        ;;
+      *rollback-floors/teams-upload-v2-cli*)
+        printf '%s\n' "${MOCK_TEAMS_UPLOAD_V2_CLI_COMMIT-6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e}"
+        ;;
+      *rollback-floors/teams-identity-retirement-preparation*)
+        printf '%s\n' "${MOCK_TEAMS_IDENTITY_PREPARATION_COMMIT-7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d}"
+        ;;
+      *rollback-floors/seed-skill-bundle-only-api*)
+        printf '%s\n' "${MOCK_SEED_SKILL_BUNDLE_ONLY_API_COMMIT-7373737373737373737373737373737373737373}"
+        ;;
+      *rollback-floors/vercel-oauth-v2-api*)
+        printf '%s\n' "${MOCK_VERCEL_OAUTH_V2_API_COMMIT-7676767676767676767676767676767676767676}"
+        ;;
+      *1538_retire_workflow_publication_bridge.sql*)
+        printf '%s\n' "${MOCK_WORKFLOW_PUBLICATION_BRIDGE_COMMIT-c11cc11cc11cc11cc11cc11cc11cc11cc11cc11c}"
+        ;;
+      *packages/core/src/official-workflow-artifact.ts*)
+        printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
+        ;;
+      *rollback-floors/content-bundle-archive-reader*)
+        printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
+        ;;
+      *rollback-floors/workflow-attachments-direct*)
+        printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
+        ;;
+      *rollback-floors/wechat-workflows-only*)
+        printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
+        ;;
+      *1616_retire_agents_table.sql*)
+        printf '%s\n' "bcd1540000000000000000000000000000000000"
+        ;;
+      *1375_workflow_name_scopes.sql*)
+        printf '%s\n' '52525252525252525252525252525252525252ab'
+        ;;
+      *desktop-electron-migration-release.ts*)
+        printf '%s\n' '4646464646464646464646464646464646464646'
+        ;;
+      *src/runtime/computer-use-host.ts*)
+        printf '%s\n' "${MOCK_COMPUTER_USE_HOST_SESSION_ONLY_COMMIT-4545454545454545454545454545454545454545}"
+        ;;
+      *src/runtime/org-members-metadata.ts*)
+        printf '%s\n' "${MOCK_NATIVE_BRIEF_MEMBER_RUNTIME_COMMIT-4747474747474747474747474747474747474747}"
+        ;;
+      *1255_retire_public_brand.sql*)
+        printf '%s\n' '2222222222222222222222222222222222222222'
+        ;;
+      *1259_drop_agent_runs_last_heartbeat_at.sql*)
+        printf '%s\n' '3333333333333333333333333333333333333333'
+        ;;
+      *1260_personal_subscription_account_only.sql*)
+        printf '%s\n' '4444444444444444444444444444444444444444'
+        ;;
+      *1261_drop_chat_thread_snapshot_jsonb.sql*)
+        printf '%s\n' '5555555555555555555555555555555555555555'
+        ;;
+      *stripe-portal-purpose-only*)
+        printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *chat-event-schema-header-retired*)
+        printf '%s\n' '7777777777777777777777777777777777777777'
+        ;;
+      *1274_drop_retired_voice_reasoning_collection_columns.sql*)
+        printf '%s\n' '8888888888888888888888888888888888888888'
+        ;;
+      *1283_drop_retired_video_model_columns.sql*)
+        printf '%s\n' 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+        ;;
+      *1287_drop_image_model_thread_columns.sql*)
+        printf '%s\n' '1313131313131313131313131313131313131313'
+        ;;
+      *1315_drop_retired_video_entitlement.sql*)
+        printf '%s\n' "${MOCK_VIDEO_ENTITLEMENT_COMMIT-1515151515151515151515151515151515151515}"
+        ;;
+      *1330_drop_retired_model_configuration_columns.sql*)
+        printf '%s\n' '1616161616161616161616161616161616161616'
+        ;;
+      *1332_drop_chat_thread_provider_pin_columns.sql*)
+        printf '%s\n' '1717171717171717171717171717171717171717'
+        ;;
+      *1333_drop_dead_model_provider_columns.sql*)
+        printf '%s\n' '1818181818181818181818181818181818181818'
+        ;;
+      *1334_connector_catalog_release_2_contraction.sql*)
+        printf '%s\n' '1919191919191919191919191919191919191919'
+        ;;
+      *1338_retire_model_route_state.sql*)
+        printf '%s\n' '3737373737373737373737373737373737373737'
+        ;;
+      *1343_retire_pi_stable_context.sql*)
+        printf '%s\n' '3838383838383838383838383838383838383838'
+        ;;
+      *1345_outstanding_the_hood.sql*)
+        printf '%s\n' '3939393939393939393939393939393939393939'
+        ;;
+      *1348_connector_catalog_payload_independent_api.sql*)
+        printf '%s\n' "${MOCK_CONNECTOR_CATALOG_PAYLOAD_INDEPENDENT_COMMIT-4040404040404040404040404040404040404040}"
+        ;;
+      *1356_drop_organization_usage_allowance.sql*)
+        printf '%s\n' '4141414141414141414141414141414141414141'
+        ;;
+      *1365_tailscale_private_ssh.sql*)
+        printf '%s\n' "${MOCK_SSH_CANONICAL_TRANSPORT_COMMIT-4848484848484848484848484848484848484848}"
+        ;;
+      *1382_retire_official_result_email_runtime.sql*)
+        printf '%s\n' '4949494949494949494949494949494949494949'
+        ;;
+      *1653_archive_proactive_workflow_history.sql*)
+        echo a149a149a149a149a149a149a149a149a149a149
+        ;;
+      *1638_retire_official_workflow_installation_state.sql*)
+        printf '%s\n' '1638163816381638163816381638163816381638'
+        ;;
+      *1658_drop_retired_artifact_tables_and_rename_shares.sql*)
+        printf '%s\n' "${MOCK_ARTIFACT_STORAGE_RETIREMENT_COMMIT-1658165816581658165816581658165816581658}"
+        ;;
+      *1660_retire_legacy_workflow_attachment_ownership.sql*)
+        printf '%s\n' "${MOCK_WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_COMMIT-1660166016601660166016601660166016601660}"
+        ;;
+      *1677_drop_claimed_workflow_attachment_run_fk.sql*)
+        printf '%s\n' "${MOCK_CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_COMMIT-1677167716771677167716771677167716771677}"
+        ;;
+      *1688_add_memory_version_retiring_at.sql*)
+        printf '%s\n' "${MOCK_MEMORY_VERSION_RETIREMENT_FENCE_COMMIT-1688168816881688168816881688168816881688}"
+        ;;
+      *1386_drop_official_result_email_storage.sql*)
+        printf '%s\n' '5050505050505050505050505050505050505050'
+        ;;
+      *.github/rollback-floors/project-wire-contracts*)
+        printf '%s\n' "${MOCK_PROJECT_WIRE_CONTRACTS_COMMIT-c146c146c146c146c146c146c146c146c146c146}"
+        ;;
+      *.github/rollback-floors/storage-debug-contracts*)
+        printf '%s\n' "${MOCK_STORAGE_DEBUG_CONTRACTS_COMMIT-6161616161616161616161616161616161616161}"
+        ;;
+      *.github/rollback-floors/vnc-native-networks-canonical-metadata*)
+        printf '%s\n' "${MOCK_VNC_CANONICAL_METADATA_COMMIT-5757575757575757575757575757575757575757}"
+        ;;
+      *.github/rollback-floors/session-conversation-runtime*)
+        printf '%s\n' "${MOCK_SESSION_CONVERSATION_RUNTIME_COMMIT-5656565656565656565656565656565656565656}"
+        ;;
+      *runtime/agent-session.ts*)
+        printf '%s\n' "${MOCK_SESSION_STORAGE_MOUNT_RUNTIME_COMMIT-5252525252525252525252525252525252525252}"
+        ;;
+      *src/runtime/ssh-connection.ts*)
+        printf '%s\n' "${MOCK_SSH_NEEDS_REBIND_INDEPENDENT_COMMIT-5151515151515151515151515151515151515151}"
+        ;;
+      *chat-event-v8*)
+        printf '%s\n' "${MOCK_CHAT_EVENT_V8_COMMIT-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1}"
+        ;;
+      *pi-memory-retired*)
+        printf '%s\n' "${MOCK_PI_MEMORY_RETIRED_COMMIT-6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a}"
+        ;;
+      *browser-session-mutations*)
+        printf '%s\n' "${MOCK_BROWSER_SESSION_MUTATIONS_COMMIT-1414141414141414141414141414141414141414}"
+        ;;
+      *run-mitm-webhooks*)
+        printf '%s\n' "${MOCK_RUN_WEBHOOK_PATHS_COMMIT-a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7}"
+        ;;
+      *hosted-site-url-routing*)
+        printf '%s\n' '5858585858585858585858585858585858585858'
+        ;;
+      *computer-use-command-notifications*)
+        printf '%s\n' "${MOCK_COMPUTER_USE_COMMAND_NOTIFICATIONS_COMMIT-4343434343434343434343434343434343434343}"
+        ;;
+      *1282_drop_retired_integration_agent_tables.sql*)
+        printf '%s\n' '1212121212121212121212121212121212121212'
+        ;;
+      *)
+        exit 2
+        ;;
+    esac
     ;;
   tag)
     printf 'vm0-v1.2.3\n'
     ;;
   show)
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/model-provider-placeholder-reader" ]; then
-      printf '%s\n' "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/single-character-skill-bundle-reader" ]; then
-      [ "${MOCK_SINGLE_CHARACTER_SKILL_READ_FAIL:-0}" = "0" ] || exit 1
-      printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_COMMIT-beefbeefbeefbeefbeefbeefbeefbeefbeefbeef}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/template-guidance-bundle-writer" ]; then
-      [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/startup-inputs" ]; then
-      printf '%s\n' "$MOCK_STARTUP_INPUTS_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/template-guidance-bundle-reader" ]; then
-      [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/registry-archive-reader" ]; then
-      [ "${MOCK_REGISTRY_ARCHIVE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_REGISTRY_ARCHIVE_READER_COMMIT-$MOCK_REGISTRY_ARCHIVE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/built-in-skill-catalog-api" ]; then
-      [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_BUILT_IN_SKILL_CATALOG_API_COMMIT-$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR}"
-      exit 0
-    fi
-    if [[ "$*" == *rollback-floors/content-bundle-reference-only-api* ]]; then
-      [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_AVAILABLE:-1}" = "1" ] || exit 1
-      printf '%s\n' "${MOCK_CONTENT_BUNDLE_REFERENCE_API_COMMIT-$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/suggestion-later-feedback" ]; then
-      [ "${MOCK_LATER_FEEDBACK_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_LATER_FEEDBACK_COMMIT-$MOCK_LATER_FEEDBACK_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/ios-widget-push-columns-independent-api" ]; then
-      [ "${MOCK_WIDGET_PUSH_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_WIDGET_PUSH_COLUMNS_COMMIT-$MOCK_WIDGET_PUSH_COLUMNS_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/agent-connector-schema-independent-api" ]; then
-      [ "${MOCK_AGENT_CONNECTOR_SCHEMA_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_AGENT_CONNECTOR_SCHEMA_COMMIT-$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/agent-api-profile-independent-api" ]; then
-      [ "${MOCK_AGENT_API_PROFILE_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_AGENT_API_PROFILE_COMMIT-$MOCK_AGENT_API_PROFILE_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/custom-connector-skill-publication-view-independent-api" ]; then
-      [ "${MOCK_CONNECTOR_SKILL_VIEW_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_SKILL_VIEW_COMMIT-$MOCK_CONNECTOR_SKILL_VIEW_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/member-connector-account-policy" ]; then
-      [ "${MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/optional-storage-mount-path-completion-reader" ]; then
-      [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT-$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/member-memory-dual-writer" ]; then
-      [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-reference-preparation" ]; then
-      [ "${MOCK_RUN_REFERENCE_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RUN_REFERENCE_PREPARATION_COMMIT-66e1cae65d0468a50149f0dafab9d0d35abd0819}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/official-workflow-bundle-reader" ]; then
-      [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_COMMIT-$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/home-cache-capacity-reader" ]; then
-      [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-columns-independent-api" ]; then
-      printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/runner-firewall-catalog-get" ]; then
-      printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-events-release-1" ]; then
-      printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/data-router-response-id" ]; then
-      [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/data-router-stateless-mcp-api" ]; then
-      [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DATA_ROUTER_STATELESS_MCP_API_COMMIT-$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/desktop-manifest-r2-reader" ]; then
-      [ "${MOCK_DESKTOP_MANIFEST_R2_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/decoded-storage-capacity-reader" ]; then
-      [ "${MOCK_DECODED_STORAGE_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/connector-diagnostic-targets" ]; then
-      [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_COMMIT-$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/retired-billing-issuance" ]; then
-      [ "${MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RETIRED_BILLING_ISSUANCE_COMMIT-$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/connector-resource-split" ]; then
-      [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/guest-storage-output-completion-reader" ]; then
-      [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_GUEST_STORAGE_COMPLETION_READER_COMMIT-6060606060606060606060606060606060606060}"
-      exit 0
-    fi
-    if [ "${2:-}" = "origin/main:.github/rollback-floors/run-storage-output-reader" ]; then
-      [ "${MOCK_RUN_STORAGE_OUTPUT_READER_AVAILABLE:-1}" = "1" ] || exit 128
-      printf '%s\n' "${MOCK_RUN_STORAGE_OUTPUT_READER_COMMIT-c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de}"
-      exit 0
-    fi
-    printf '[package]\nversion = "%s"\n' "${MOCK_RUNNER_VERSION:-1.2.3}"
+    case "${2:-}" in
+      "origin/main:.github/rollback-floors/model-provider-placeholder-reader")
+        printf '%s\n' "$MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/single-character-skill-bundle-reader")
+        [ "${MOCK_SINGLE_CHARACTER_SKILL_READ_FAIL:-0}" = "0" ] || exit 1
+        printf '%s\n' "${MOCK_SINGLE_CHARACTER_SKILL_RUNNER_COMMIT-beefbeefbeefbeefbeefbeefbeefbeefbeefbeef}"
+        ;;
+      "origin/main:.github/rollback-floors/template-guidance-bundle-writer")
+        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_WRITER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/startup-inputs")
+        printf '%s\n' "$MOCK_STARTUP_INPUTS_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/template-guidance-bundle-reader")
+        [ "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT-$MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/registry-archive-reader")
+        [ "${MOCK_REGISTRY_ARCHIVE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_REGISTRY_ARCHIVE_READER_COMMIT-$MOCK_REGISTRY_ARCHIVE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/built-in-skill-catalog-api")
+        [ "${MOCK_BUILT_IN_SKILL_CATALOG_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_BUILT_IN_SKILL_CATALOG_API_COMMIT-$MOCK_BUILT_IN_SKILL_CATALOG_API_FLOOR}"
+        ;;
+      *rollback-floors/content-bundle-reference-only-api*)
+        [ "${MOCK_CONTENT_BUNDLE_REFERENCE_API_AVAILABLE:-1}" = "1" ] || exit 1
+        printf '%s\n' "${MOCK_CONTENT_BUNDLE_REFERENCE_API_COMMIT-$MOCK_CONTENT_BUNDLE_REFERENCE_API_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/suggestion-later-feedback")
+        [ "${MOCK_LATER_FEEDBACK_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_LATER_FEEDBACK_COMMIT-$MOCK_LATER_FEEDBACK_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/ios-widget-push-columns-independent-api")
+        [ "${MOCK_WIDGET_PUSH_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_WIDGET_PUSH_COLUMNS_COMMIT-$MOCK_WIDGET_PUSH_COLUMNS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/agent-connector-schema-independent-api")
+        [ "${MOCK_AGENT_CONNECTOR_SCHEMA_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_AGENT_CONNECTOR_SCHEMA_COMMIT-$MOCK_AGENT_CONNECTOR_SCHEMA_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/agent-api-profile-independent-api")
+        [ "${MOCK_AGENT_API_PROFILE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_AGENT_API_PROFILE_COMMIT-$MOCK_AGENT_API_PROFILE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/custom-connector-skill-publication-view-independent-api")
+        [ "${MOCK_CONNECTOR_SKILL_VIEW_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_SKILL_VIEW_COMMIT-$MOCK_CONNECTOR_SKILL_VIEW_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/member-connector-account-policy")
+        [ "${MOCK_MEMBER_CONNECTOR_POLICY_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_MEMBER_CONNECTOR_POLICY_COMMIT-$MOCK_MEMBER_CONNECTOR_POLICY_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/optional-storage-mount-path-completion-reader")
+        [ "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_OPTIONAL_STORAGE_MOUNT_PATH_COMMIT-$MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/member-memory-dual-writer")
+        [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-reference-preparation")
+        [ "${MOCK_RUN_REFERENCE_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_REFERENCE_PREPARATION_COMMIT-66e1cae65d0468a50149f0dafab9d0d35abd0819}"
+        ;;
+      "origin/main:.github/rollback-floors/official-workflow-bundle-reader")
+        [ "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_COMMIT-$MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/home-cache-capacity-reader")
+        [ "${MOCK_HOME_CACHE_CAPACITY_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_HOME_CACHE_CAPACITY_READER_COMMIT-$MOCK_HOME_CACHE_CAPACITY_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-events-columns-independent-api")
+        printf '%s\n' "$MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API"
+        ;;
+      "origin/main:.github/rollback-floors/runner-firewall-catalog-get")
+        printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/run-events-release-1")
+        printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/data-router-response-id")
+        [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DATA_ROUTER_RESPONSE_ID_COMMIT-$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/data-router-stateless-mcp-api")
+        [ "${MOCK_DATA_ROUTER_STATELESS_MCP_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DATA_ROUTER_STATELESS_MCP_API_COMMIT-$MOCK_DATA_ROUTER_STATELESS_MCP_API_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/desktop-manifest-r2-reader")
+        [ "${MOCK_DESKTOP_MANIFEST_R2_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "$MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/decoded-storage-capacity-reader")
+        [ "${MOCK_DECODED_STORAGE_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_DECODED_STORAGE_READER_COMMIT-$MOCK_DECODED_STORAGE_READER_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/connector-diagnostic-targets")
+        [ "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_COMMIT-$MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/retired-billing-issuance")
+        [ "${MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RETIRED_BILLING_ISSUANCE_COMMIT-$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/connector-resource-split")
+        [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/guest-storage-output-completion-reader")
+        [ "${MOCK_GUEST_STORAGE_COMPLETION_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_GUEST_STORAGE_COMPLETION_READER_COMMIT-6060606060606060606060606060606060606060}"
+        ;;
+      "origin/main:.github/rollback-floors/run-storage-output-reader")
+        [ "${MOCK_RUN_STORAGE_OUTPUT_READER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_STORAGE_OUTPUT_READER_COMMIT-c0dec0dec0dec0dec0dec0dec0dec0dec0dec0de}"
+        ;;
+      *)
+      printf '[package]\nversion = "%s"\n' "${MOCK_RUNNER_VERSION:-1.2.3}"
+        ;;
+    esac
     ;;
   rev-list)
     printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n'
@@ -883,8 +1041,9 @@ run_resolver() {
     VERCEL_ORG_ID=test-org \
     VERCEL_PROJECT_ID=test-project \
     VERCEL_TOKEN=test-vercel-token \
+    MOCK_BOUNDARY_FD=7 \
     "$@" \
-    bash "$script"
+    bash "$script" 7>>"$boundary_log"
 }
 
 resolve_internal_jobs() {

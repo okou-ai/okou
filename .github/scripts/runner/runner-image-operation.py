@@ -633,6 +633,7 @@ def observe(request, operation):
     result_path = operation / "result.json"
     offset = request.get("offset", 0)
     deadline = intent["deadline"]
+    poll_interval = 0.05
     while time.monotonic() < deadline or result_path.exists():
         log = operation / "output.log"
         if log.exists():
@@ -641,6 +642,7 @@ def observe(request, operation):
                 chunk = stream.read(16384)
             if chunk:
                 offset += len(chunk)
+                poll_interval = 0.05
                 emit({"log": chunk.decode("utf-8", errors="replace"), "offset": offset})
                 continue
         if result_path.exists():
@@ -651,7 +653,10 @@ def observe(request, operation):
             return
         if stopped(unit_state(unit_for(operation))) and stopped_without_result(operation, owner):
             raise RuntimeError("image unit stopped without a result; execution outcome unknown")
-        time.sleep(0.5)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(poll_interval, remaining))
+        poll_interval = min(poll_interval * 2, 0.5)
     raise RuntimeError("image result deadline exceeded")
 
 

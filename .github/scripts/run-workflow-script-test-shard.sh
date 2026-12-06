@@ -187,14 +187,18 @@ if ((JOBS == 1 || total_tests <= 1)); then
   for test_script in "${shard_tests[@]}"; do
     echo "::group::${test_script}"
     test_started_ns="$(date +%s%N)"
-    set +e
     if [[ "$test_script" == crates/* ]]; then
-      bash "${REPO_ROOT}/${test_script}"
+      bash "${REPO_ROOT}/${test_script}" &
     else
-      bash "${TESTS_DIR}/${test_script}"
+      bash "${TESTS_DIR}/${test_script}" &
     fi
+    seq_pid=$!
+    worker_pids=("$seq_pid")
+    set +e
+    wait "$seq_pid"
     test_status=$?
     set -e
+    worker_pids=()
     test_elapsed_ms=$((( $(date +%s%N) - test_started_ns ) / 1000000))
     echo "::notice title=Workflow script timing::${test_script}: ${test_elapsed_ms} ms"
     echo "::endgroup::"

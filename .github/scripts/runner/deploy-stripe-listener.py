@@ -425,6 +425,7 @@ def deploy():
         f"{resources.STRIPE_ROOT}/{ref}/.deployment",
         f"/var/lock/vm0-runner-lifecycle-{ref}.lock",
     ]
+    poll_interval = 0.2
     while time.monotonic() < deadline:
         status, reply = exchange(target, OBSERVE, paths, deadline)
         if status:
@@ -453,7 +454,10 @@ def deploy():
             raise RuntimeError("Stripe operation was superseded or retired")
         elif time.monotonic() >= intent_deadline:
             raise RuntimeError("Stripe launch intent unavailable after submission")
-        time.sleep(4)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(poll_interval, remaining))
+        poll_interval = min(poll_interval * 2, 4.0)
     raise RuntimeError("Stripe deployment result unavailable before the deadline")
 
 

@@ -217,8 +217,8 @@ run_promotion() {
   run_production_playbook "$1" "$promote_playbook" "$2" -e "promotion_warning_dir=$3"
 }
 
-# Run the four independent playbook scenarios in two concurrent pairs (isolated
-# fixture directories) so parallel shard runs stay within 4 vCPUs.
+# Run all four independent playbook scenarios concurrently (each uses its own
+# isolated fixture directory and fake binaries).
 drain_data_dir="$tmp/case-drain"
 prepare_case_data_dir "$drain_data_dir"
 touch "$drain_data_dir/runner-promotion-a/fail-drain-v101.0.0"
@@ -237,16 +237,6 @@ run_promotion "$discovery_data_dir" "$tmp/discovery-warning-output" "$discovery_
 discovery_pid=$!
 bg_pids+=("$discovery_pid")
 
-if ! wait "$drain_pid"; then
-  cat "$tmp/drain-warning-output" >&2
-  exit 1
-fi
-if ! wait "$discovery_pid"; then
-  cat "$tmp/discovery-warning-output" >&2
-  exit 1
-fi
-bg_pids=()
-
 readiness_data_dir="$tmp/case-readiness"
 prepare_case_data_dir "$readiness_data_dir"
 touch "$readiness_data_dir/fail-wait-running"
@@ -262,6 +252,15 @@ run_production_playbook "$rollback_data_dir" "$rollback_playbook" "$tmp/rollback
   -e rollback_mode=graceful -e official_runner_secret=test -e api_url=https://api.example.test &
 rollback_pid=$!
 bg_pids+=("$rollback_pid")
+
+if ! wait "$drain_pid"; then
+  cat "$tmp/drain-warning-output" >&2
+  exit 1
+fi
+if ! wait "$discovery_pid"; then
+  cat "$tmp/discovery-warning-output" >&2
+  exit 1
+fi
 
 drain_invocation_log="$drain_data_dir/runner-invocations"
 if grep -Fq -e 'fixture-production=token' -e 'fixture-prod-telemetry=token' "$drain_invocation_log" "$tmp/drain-warning-output"; then

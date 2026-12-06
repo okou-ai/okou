@@ -1,9 +1,11 @@
 """Exercise the real cache/lock/filesystem with small external build fixtures."""
 
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import fcntl
 from functools import cache
 import hashlib
 import io
+import multiprocessing
 import os
 from pathlib import Path
 import select
@@ -11,8 +13,10 @@ import shlex
 import signal
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 
@@ -626,5 +630,63 @@ fi
         self.run_helper(True)
 
 
+def _resolve_internal_jobs() -> int:
+    raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        requested = int(raw)
+        return 1 if requested == 1 else max(4, requested)
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def _run_single_test(test_name: str) -> tuple[str, bool, str]:
+    suite = unittest.TestSuite([CacheTest(test_name)])
+    stream = io.StringIO()
+    result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+    return test_name, result.wasSuccessful(), stream.getvalue()
+
+
+def _run_parallel() -> int:
+    names = list(
+        unittest.defaultTestLoader.getTestCaseNames(CacheTest)
+    )
+    workers = min(_resolve_internal_jobs(), len(names))
+    if workers <= 1:
+        unittest.main()
+        return 0
+
+    # Pre-warm immutable fixtures once before forking workers.
+    fixture_helper_bytes()
+    fixture_sdk_archive_bytes(helper=False)
+    fixture_sdk_archive_bytes(helper=True)
+
+    started = time.monotonic()
+    failures: list[tuple[str, str]] = []
+    ctx = (
+        multiprocessing.get_context("fork")
+        if "fork" in multiprocessing.get_all_start_methods()
+        else None
+    )
+    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+        futures = [pool.submit(_run_single_test, name) for name in names]
+        for future in as_completed(futures):
+            test_name, ok, output = future.result()
+            if not ok:
+                failures.append((test_name, output))
+
+    elapsed = time.monotonic() - started
+    if failures:
+        for test_name, output in sorted(failures):
+            sys.stderr.write(f"=== FAIL: {test_name} ===\n{output}\n")
+        sys.stderr.write(
+            f"Ran {len(names)} tests in {elapsed:.3f}s\n\nFAILED ({len(failures)} failed)\n"
+        )
+        return 1
+    sys.stderr.write(f"Ran {len(names)} tests in {elapsed:.3f}s\n\nOK\n")
+    return 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        sys.exit(_run_parallel())
