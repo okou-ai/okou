@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
     <string name="settings_account_switching">Mengganti…</string>
     <string name="settings_account_switch_failed">Gagal mengganti akun model.</string>
+    <string name="settings_account_reset_title">Reset penggunaan?</string>
+    <string name="settings_account_reset_action">Reset penggunaan</string>
+    <string name="settings_account_resetting">Mereset…</string>
+    <string name="settings_account_reset_available">Reset tersedia · %1$s</string>
+    <string name="settings_account_reset_expires_today">Kedaluwarsa hari ini pukul %1$s</string>
+    <string name="settings_account_reset_expires">Kedaluwarsa %1$s pukul %2$s</string>
+    <string name="settings_account_reset_confirm">Gunakan 1 kredit reset untuk mereset jendela penggunaan saat ini untuk %1$s (%2$s tersisa). Tindakan ini tidak dapat dibatalkan.</string>
+    <string name="settings_account_reset_nothing">Penggunaan tidak perlu direset saat ini.</string>
+    <string name="settings_account_reset_no_credit">Tidak ada kredit reset yang tersedia.</string>
+    <string name="settings_account_reset_failed">Gagal mereset penggunaan.</string>
     <string name="settings_quota">Kuota</string>
     <string name="settings_hour_quota">Kuota %1$d jam</string>
     <string name="settings_minute_quota">Kuota %1$d menit</string>

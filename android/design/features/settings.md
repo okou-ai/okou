@@ -168,8 +168,8 @@ server-scheduled continuation follows ordinary recovery.
 
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
-`Couldn’t switch model accounts.` via Settings Snackbar. Connection, reauthorization,
-and standalone usage reset use Web. An unconnected ChatGPT or Claude
+`Couldn’t switch model accounts.` via Settings Snackbar. Connection and
+reauthorization use Web. An unconnected ChatGPT or Claude
 provider keeps its header and `No accounts connected` with the common management link.
 When no visible account remains after a read, use shared empty
 `No model accounts connected` and explain that linking ChatGPT or Claude
@@ -184,9 +184,32 @@ week implies zero available in the shorter window. Convert used
 ratio where appropriate. Use `Quota temporarily unavailable` or known renewal information
 when missing and reserve 0% for a confirmed zero. If available,
 display provider credits separately as amount, unlimited or unavailable.
-Reset count is a separate allowance. During reset show progress and
-use an estimated value only when the allowed change is known, marked
-pending. Failure restores confirmed quota. See
+Reset count is a separate allowance. For an eligible connected account that
+confirms reset support, does not require reconnection, and has at least one
+remaining reset credit, show `Resets available · <N>`, any future expiration
+time using tabular digits in `bodyMedium` (`OnSurfaceVariant`), and a default
+Material 3 `TextButton` (`Reset usage`, at least `48dp` touch height with `2dp`
+keyboard focus outline) inside the details region, separate from the selectable
+account row. Hide the reset block for unsupported providers, reconnect-required
+accounts, and missing or zero counts. Stack the metadata and button vertically
+at narrow widths or large text sizes. Both active and standby accounts can
+reset without switching the active account.
+
+Tapping `Reset usage` opens the shared confirmation dialog naming the target
+account, remaining count, consumption of one reset credit, and irreversibility.
+Cancelling restores focus to `Reset usage`. Confirming dismisses the dialog
+immediately and shows disabled `Resetting…` in the same measured button slot
+without layout shift. Retain one per-account idempotency key across unsettled
+retries in the workspace session until a definite outcome or terminal not-found
+response settles so retries consume at most one credit. Keep the reset write
+separate from the follow-up account refresh: a confirmed reset decrements the
+cached count immediately and refreshes quota windows without a redundant
+success Snackbar (any readback failure uses the account-refresh Snackbar rather
+than a reset error), an already-redeemed response refreshes silently, and
+nothing-to-reset, no-credit (updating cached count to zero), or failed/uncertain
+writes report Settings Snackbars. When consuming the last reset credit collapses
+the reset block, animate the height transition and transfer keyboard focus to
+that account's selectable row. See
 [recovery reset](conversation.md#failed-replies-and-recovery).
 
 Quota uses a 4dp determinate Material 3 linear indicator with default
@@ -313,3 +336,15 @@ account email.
   and supports plan, quota, reconnect and account switching regardless of
   `_geminiAntigravity`. Verify `Reconnect required` supporting text on a
   selectable reconnect-required model in the model panel.
+- On Model accounts, verify eligible active and standby Codex accounts with
+  positive reset credits show remaining resets, future expiration time (omitted
+  when absent or past), and `Reset usage` while Claude, Google AI,
+  reconnect-required, missing, and zero-credit accounts omit the reset block.
+  Verify confirmation cancellation restores focus, confirmation dismisses the
+  dialog and shows `Resetting…` in place without switching the active account
+  or shifting layout, retries after an uncertain failure reuse the same
+  idempotency key (`alreadyRedeemed`), failed post-reset refresh reports a
+  refresh error rather than a reset error, `nothingToReset` and `noCredit` show
+  their Snackbars, `1 -> 0` exhaustion transfers keyboard focus back to the
+  account row, and narrow/200% font layouts stack cleanly in light and dark
+  themes.

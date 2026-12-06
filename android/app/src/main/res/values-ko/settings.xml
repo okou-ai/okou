@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">다시 연결해야 함</string>
     <string name="settings_account_switching">전환 중…</string>
     <string name="settings_account_switch_failed">모델 계정을 전환하지 못했습니다.</string>
+    <string name="settings_account_reset_title">사용량을 재설정할까요?</string>
+    <string name="settings_account_reset_action">사용량 재설정</string>
+    <string name="settings_account_resetting">재설정 중…</string>
+    <string name="settings_account_reset_available">사용 가능한 초기화 횟수 · %1$s</string>
+    <string name="settings_account_reset_expires_today">오늘 %1$s에 만료</string>
+    <string name="settings_account_reset_expires">%1$s %2$s에 만료</string>
+    <string name="settings_account_reset_confirm">재설정 크레딧 1개를 사용하여 %1$s의 현재 사용량 기간을 초기화합니다(남은 횟수 %2$s회). 이 작업은 취소할 수 없습니다.</string>
+    <string name="settings_account_reset_nothing">지금은 사용량을 초기화할 필요가 없습니다.</string>
+    <string name="settings_account_reset_no_credit">사용 가능한 재설정 크레딧이 없습니다.</string>
+    <string name="settings_account_reset_failed">사용량을 재설정하지 못했습니다.</string>
     <string name="settings_quota">할당량</string>
     <string name="settings_hour_quota">%1$d시간 할당량</string>
     <string name="settings_minute_quota">%1$d분 할당량</string>

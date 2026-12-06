@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Es necesario volver a conectar</string>
     <string name="settings_account_switching">Cambiando…</string>
     <string name="settings_account_switch_failed">No se pudo cambiar de cuenta de modelo.</string>
+    <string name="settings_account_reset_title">¿Restablecer el uso?</string>
+    <string name="settings_account_reset_action">Restablecer el uso</string>
+    <string name="settings_account_resetting">Restableciendo…</string>
+    <string name="settings_account_reset_available">Restablecimientos disponibles · %1$s</string>
+    <string name="settings_account_reset_expires_today">Caduca hoy a las %1$s</string>
+    <string name="settings_account_reset_expires">Caduca el %1$s a las %2$s</string>
+    <string name="settings_account_reset_confirm">Usa 1 crédito de restablecimiento para restablecer los períodos de uso actuales de %1$s (%2$s restantes). Esta acción no se puede deshacer.</string>
+    <string name="settings_account_reset_nothing">No es necesario restablecer el uso en este momento.</string>
+    <string name="settings_account_reset_no_credit">No hay créditos de restablecimiento disponibles.</string>
+    <string name="settings_account_reset_failed">No se pudo restablecer el uso.</string>
     <string name="settings_quota">Cuota</string>
     <string name="settings_hour_quota">Cuota de %1$d h</string>
     <string name="settings_minute_quota">Cuota de %1$d min</string>

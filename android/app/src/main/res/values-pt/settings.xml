@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Reconexão necessária</string>
     <string name="settings_account_switching">Trocando…</string>
     <string name="settings_account_switch_failed">Não foi possível trocar de conta do modelo.</string>
+    <string name="settings_account_reset_title">Redefinir o uso?</string>
+    <string name="settings_account_reset_action">Redefinir o uso</string>
+    <string name="settings_account_resetting">Redefinindo…</string>
+    <string name="settings_account_reset_available">Redefinições disponíveis · %1$s</string>
+    <string name="settings_account_reset_expires_today">Expira hoje às %1$s</string>
+    <string name="settings_account_reset_expires">Expira em %1$s às %2$s</string>
+    <string name="settings_account_reset_confirm">Usa 1 crédito de redefinição para zerar as janelas de uso atuais de %1$s (%2$s restantes). Essa ação não pode ser desfeita.</string>
+    <string name="settings_account_reset_nothing">Não é necessário redefinir o uso no momento.</string>
+    <string name="settings_account_reset_no_credit">Não há créditos de redefinição disponíveis.</string>
+    <string name="settings_account_reset_failed">Não foi possível redefinir o uso.</string>
     <string name="settings_quota">Cota</string>
     <string name="settings_hour_quota">Cota de %1$d h</string>
     <string name="settings_minute_quota">Cota de %1$d min</string>
