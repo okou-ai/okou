@@ -52,8 +52,8 @@ use std::path::{Component, Path, PathBuf};
 
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, CGROUP_V2_MOUNT_PATH, CONTROL_CGROUP_NAME, EXEC_CGROUP_BASE_PATH,
-    EXEC_CGROUP_NAME_PREFIX, REQUIRED_CGROUP_CONTROLLERS, WORKLOAD_CGROUP_NAME,
-    WorkloadResourcePolicy, parse_populated,
+    EXEC_CGROUP_NAME_PREFIX, WORKLOAD_CGROUP_NAME, WorkloadResourcePolicy,
+    missing_required_cgroup_controllers, parse_populated,
 };
 use guest_contracts::reuse_preparation::{
     FilesystemCapacity, REUSE_PREPARATION_EXIT_CLEANUP_FAILED,
@@ -638,11 +638,8 @@ pub(crate) fn verify_process_containment() -> io::Result<()> {
 }
 
 fn verify_required_controllers(content: &str, location: &str) -> io::Result<()> {
-    let controllers = content.split_ascii_whitespace().collect::<Vec<_>>();
-    let missing = REQUIRED_CGROUP_CONTROLLERS
-        .into_iter()
-        .filter(|controller| !controllers.contains(controller))
-        .collect::<Vec<_>>();
+    let missing =
+        missing_required_cgroup_controllers(content.split_ascii_whitespace()).collect::<Vec<_>>();
     if missing.is_empty() {
         return Ok(());
     }
