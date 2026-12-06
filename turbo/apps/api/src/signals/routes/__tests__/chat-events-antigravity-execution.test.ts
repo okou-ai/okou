@@ -31,6 +31,7 @@ import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
@@ -718,7 +719,12 @@ describe("Antigravity execution", () => {
               deadline?.abort(
                 new DOMException("Google refresh timeout", "TimeoutError"),
               );
-              return new HttpResponse(null, { status: 504 });
+              expect(request.signal.aborted).toBeTruthy();
+              return HttpResponse.json({
+                access_token: "must-not-succeed-after-timeout",
+                expires_in: 3599,
+                token_type: "Bearer",
+              });
             }
             return HttpResponse.json(
               { error: "invalid_grant" },
@@ -1365,6 +1371,57 @@ describe("Antigravity execution", () => {
           "test-google-refresh-reconnected",
           "test-google-refresh-no-expiry",
         ]);
+
+        // Overlapping reconnect while an Antigravity refresh is in flight must not be
+        // overwritten by the stale refresh and adopts the reconnected cached token.
+        const staleEntered = createDeferredPromise<void>(context.signal);
+        const staleRelease = createDeferredPromise<void>(context.signal);
+        server.use(
+          http.post(TOKEN_URL, async ({ request }) => {
+            const form = new URLSearchParams(await request.text());
+            if (form.get("grant_type") === "authorization_code") {
+              return HttpResponse.json({
+                access_token: "test-google-sign-in-race-winner",
+                refresh_token: "test-google-refresh-race-winner",
+                expires_in: 600,
+                scope:
+                  "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
+              });
+            }
+            staleEntered.resolve();
+            await staleRelease.promise;
+            return HttpResponse.json({
+              access_token: "stale-google-access-loser",
+              expires_in: 600,
+              token_type: "Bearer",
+            });
+          }),
+        );
+        const pendingRace = firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [200],
+        );
+        await staleEntered.promise;
+        await connectGoogleAccount(orgId, actor.userId, {
+          mode: "reconnect",
+          modelProviderId: accountId(),
+        });
+        staleRelease.resolve();
+        const raceResult = await pendingRace;
+        expect(raceResult.body).toMatchObject({
+          headers: { Authorization: "Bearer test-google-sign-in-race-winner" },
+          refreshedConnectors: [],
+        });
+        const afterRace = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: false },
+          [200],
+        );
+        expect(afterRace.body).toMatchObject({
+          headers: { Authorization: "Bearer test-google-sign-in-race-winner" },
+          refreshedConnectors: [],
+        });
       });
     },
   );

@@ -12,7 +12,7 @@ import { nowDate } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
-import { settle, settleIncludingAbort } from "../utils";
+import { settle, settleIncludingAbort, throwIfAbort } from "../utils";
 import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
@@ -172,19 +172,22 @@ async function refreshAccessToken(
       (isRetryableOAuthRefreshResponse(result.error) ||
         isFetchNetworkError(result.error))
     ) {
-      const retryDelay = await settleIncludingAbort(async () => {
-        await delay(REFRESH_RETRY_BACKOFF_MS * attempt, {
+      const retryDelay = await settleIncludingAbort(
+        delay(REFRESH_RETRY_BACKOFF_MS * attempt, {
           signal: refreshSignal,
-        });
-        refreshSignal.throwIfAborted();
-      });
-      refreshSignal.throwIfAborted();
+        }),
+      );
       if (!retryDelay.ok) {
+        const abortError = refreshSignal.aborted
+          ? refreshSignal.reason
+          : retryDelay.error;
+        throwIfAbort(abortError);
         throw new AntigravityTokenRefreshError(
           "Google AI access token refresh request failed",
-          { cause: retryDelay.error },
+          { cause: abortError },
         );
       }
+      refreshSignal.throwIfAborted();
       attempt += 1;
       continue;
     }
@@ -347,7 +350,11 @@ const executeAntigravityRefreshAndPublish$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly accessToken: string; readonly expiry: Date }> => {
+  ): Promise<{
+    readonly accessToken: string;
+    readonly expiry: Date;
+    readonly refreshed: boolean;
+  }> => {
     const startedAt = nowDate().getTime();
     const refreshed = await refreshAccessToken(args.refreshToken, signal);
     signal.throwIfAborted();
@@ -365,7 +372,7 @@ const executeAntigravityRefreshAndPublish$ = command(
       throw rejectionError;
     }
     const expiry = new Date(startedAt + refreshed.data.expires_in * 1000);
-    await set(
+    const persisted = await set(
       persistPersonalSubscriptionRefresh$,
       {
         ...args.scope,
@@ -385,9 +392,40 @@ const executeAntigravityRefreshAndPublish$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!persisted) {
+      const current = await set(
+        readAntigravityAccountCiphertexts$,
+        args.scope,
+        signal,
+      );
+      if (!current) {
+        throw new AntigravityAccountUnavailable("missing");
+      }
+      if (current.account.needsReconnect) {
+        throw new AntigravityAccountUnavailable(
+          "reconnect_required",
+          current.account.lastRefreshErrorCode,
+        );
+      }
+      const currentCached = await resolveCachedAntigravityAccessToken(
+        {
+          ciphertexts: current,
+          forceRefresh: false,
+          featureSwitchContext: args.featureSwitchContext,
+        },
+        signal,
+      );
+      if (currentCached) {
+        return currentCached;
+      }
+      throw new AntigravityTokenRefreshError(
+        "The Google AI account changed during token refresh",
+      );
+    }
     return {
       accessToken: refreshed.data.access_token,
       expiry,
+      refreshed: true,
     };
   },
 );
@@ -473,7 +511,7 @@ export const refreshAntigravityAccessToken$ = command(
     return {
       accessToken: published.accessToken,
       expiry: published.expiry,
-      refreshed: true,
+      refreshed: published.refreshed,
     };
   },
 );

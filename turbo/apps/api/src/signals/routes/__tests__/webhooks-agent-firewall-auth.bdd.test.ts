@@ -2215,16 +2215,23 @@ describe("FW-9: Codex model provider firewall", () => {
         timeoutDeadline = new AbortController();
         return timeoutDeadline.signal;
       });
-      fw.mockCodexTokenRefresh(() => {
-        refreshCalls += 1;
-        const deadline = timeoutDeadline;
-        timeoutDeadline = undefined;
-        context.mocks.abortSignal.timeout.mockReset();
-        deadline?.abort(
-          new DOMException("Codex refresh deadline", "TimeoutError"),
-        );
-        return new HttpResponse(null, { status: 504 });
-      });
+      server.use(
+        http.post("https://auth.openai.com/oauth/token", ({ request }) => {
+          refreshCalls += 1;
+          const deadline = timeoutDeadline;
+          timeoutDeadline = undefined;
+          context.mocks.abortSignal.timeout.mockReset();
+          deadline?.abort(
+            new DOMException("Codex refresh deadline", "TimeoutError"),
+          );
+          expect(request.signal.aborted).toBeTruthy();
+          return HttpResponse.json({
+            access_token: "must-not-succeed-after-timeout",
+            refresh_token: "must-not-rotate-after-timeout",
+            expires_in: 3600,
+          });
+        }),
+      );
 
       const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
       const failed = await fw.requestFirewallAuth(headers, body, [502]);
