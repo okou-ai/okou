@@ -68,7 +68,7 @@ internal fun chatChanges(topic: String?): ChatChanges? {
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")
-    if (!Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(id)) return null
+    if (!isChatId(id)) return null
     return when (name) {
         "chatThreadMessageCreated" -> ChatChanges(messageThreads = setOf(id))
         "chatThreadDetailChanged" -> ChatChanges(detailThreads = setOf(id))

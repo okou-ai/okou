@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.api.generated.ChatEventsEventsItem
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatSnapshotVariant1
 import ai.okou.android.api.generated.ChatSnapshotVariant2
@@ -105,9 +106,8 @@ class ChatListSync(
         initial.validate()
         var state = initial
         var cursor = state.cursor
-        val events = state.events.toMutableList()
-        val identities = events.mapTo(hashSetOf()) { checkNotNull(it.cursor().eventId) }
-        state.snapshotCursor.eventId?.let { identities.add(it) }
+        var events: MutableList<ChatEventsEventsItem>? = null
+        var identities: HashSet<String>? = null
         var replacement = fromSnapshot
         var cursorFromSnapshot = fromSnapshot
         var hasMore = true
@@ -119,9 +119,8 @@ class ChatListSync(
                     if (error.status != 410 || cursorFromSnapshot) throw error
                     state = snapshot()
                     cursor = state.cursor
-                    events.clear()
-                    identities.clear()
-                    state.snapshotCursor.eventId?.let { identities.add(it) }
+                    events = null
+                    identities = null
                     replacement = true
                     cursorFromSnapshot = true
                     continue
@@ -129,23 +128,28 @@ class ChatListSync(
             // Web ignores already covered rows; hasMore still requires actual forward progress.
             val incoming = page.events.filter { it.cursor().seqId > cursor.seqId }
             requireChatWire(!page.hasMore || incoming.isNotEmpty())
-            for (event in incoming) {
-                val next = event.cursor()
-                next.validate()
-                requireChatWire(
-                    next.seqId > cursor.seqId && identities.add(checkNotNull(next.eventId)),
-                )
-                events.add(event)
-                cursor = next
+            if (incoming.isNotEmpty()) {
+                val collected = events ?: state.events.toMutableList().also { events = it }
+                val seen =
+                    identities
+                        ?: HashSet<String>((collected.size + incoming.size + 1) * 2).apply {
+                            state.snapshotCursor.eventId?.let(::add)
+                            for (existing in collected) add(checkNotNull(existing.cursor().eventId))
+                            identities = this
+                        }
+                for (event in incoming) {
+                    val next = validateChatEvent(event, cursor.seqId, seen)
+                    collected.add(event)
+                    cursor = next
+                }
+                cursorFromSnapshot = false
             }
-            if (incoming.isNotEmpty()) cursorFromSnapshot = false
             hasMore = page.hasMore
         }
-        val changed = replacement || cursor != initial.cursor
+        val appended = events
+        val changed = replacement || appended != null
         val checkpoint =
-            if (changed)
-                state.copy(events = events.toList(), cursor = cursor).also { it.validate() }
-            else initial
+            if (appended != null) state.extendValidated(appended.toList(), cursor) else state
         return SynchronizedChats(checkpoint, replacement, changed)
     }
 }

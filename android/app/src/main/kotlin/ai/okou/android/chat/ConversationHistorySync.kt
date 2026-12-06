@@ -24,46 +24,55 @@ class ConversationHistorySync(
             var fromSnapshot = cached == null
             var confirmColdTail = fromSnapshot
             var rebuilt = false
-            val ids = state.rows.mapTo(hashSetOf()) { it.id }
-            val rows = state.rows.toMutableList()
+            var cursor = state.cursor
+            var ids: HashSet<String>? = null
+            var rows: MutableList<HistoryEvent>? = null
             var more = true
             while (more) {
                 val page =
                     try {
-                        service.historyRows(threadId, state.cursor)
+                        service.historyRows(threadId, cursor)
                     } catch (error: ApiFailure.Http) {
                         if (error.status != 410) throw error
                         // Match Web's rejection of immediately stale snapshots, with a bounded
                         // rebuild.
                         requireChatWire(!fromSnapshot && !rebuilt)
                         state = snapshot(threadId)
-                        rows.clear()
-                        rows.addAll(state.rows)
-                        ids.clear()
-                        ids.addAll(rows.map { it.id })
+                        cursor = state.cursor
+                        rows = null
+                        ids = null
                         fromSnapshot = true
                         confirmColdTail = true
                         rebuilt = true
                         continue
                     }
-                var cursor = state.cursor
-                for (row in page.rows) {
-                    requireChatWire(
-                        row.threadId == threadId && row.seqId > cursor.seqId && ids.add(row.id),
-                    )
-                    rows.add(row)
-                    cursor = HistoryCursor(row.id, row.seqId)
+                if (page.rows.isNotEmpty()) {
+                    val collected = rows ?: state.rows.toMutableList().also { rows = it }
+                    val seen =
+                        ids
+                            ?: HashSet<String>((collected.size + page.rows.size) * 2).apply {
+                                for (existing in collected) add(existing.id)
+                                ids = this
+                            }
+                    for (row in page.rows) {
+                        requireChatWire(
+                            row.threadId == threadId &&
+                                row.seqId > cursor.seqId &&
+                                seen.add(row.id),
+                        )
+                        collected.add(row)
+                        cursor = HistoryCursor(row.id, row.seqId)
+                    }
                 }
                 page.cursor.validate()
                 requireChatWire(page.cursor == cursor && (!page.hasMore || page.rows.isNotEmpty()))
-                state = state.copy(cursor = cursor)
                 // Web keeps cursorFromServer until this catch-up finishes.
                 more = page.hasMore || confirmColdTail
                 confirmColdTail = false
             }
             // A validated tail with no new rows keeps the original checkpoint and its projection.
-            if (cached != null && !fromSnapshot && state.cursor == cached.cursor) cached
-            else state.copy(rows = rows.toList()).also { it.validate() }
+            val appended = rows
+            if (appended == null) state else state.extendValidated(appended.toList(), cursor)
         }
 
     private suspend fun snapshot(threadId: String): HistoryCheckpoint {
@@ -74,6 +83,7 @@ class ConversationHistorySync(
                 if (error.status != 404 || error.code != "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
                     throw error
                 return HistoryCheckpoint(threadId, emptyList(), HistoryCursor(), replaced = true)
+                    .also { it.validate() }
             }
         val wire = historyJson.encodeToJsonElement(descriptor).jsonObject
         val cursor =

@@ -77,8 +77,8 @@ internal fun ReplayedChats.withLocalChanges(
         byThread[row.id].orEmpty().fold(row) { current, edit -> edit.apply(current) }
     }
     if (recentThreads.isNotEmpty()) {
-        val rows = recency.associateBy { it.id }
-        val touched = recentThreads.toSet()
+        val touched = recentThreads.toCollection(linkedSetOf())
+        val rows = findChatsByIds(recency, touched)
         recency = touched.mapNotNull(rows::get) + recency.filterNot { it.id in touched }
     }
     if (recentThreads.isNotEmpty() || edits.any { it.field == ChatRowField.Pin })

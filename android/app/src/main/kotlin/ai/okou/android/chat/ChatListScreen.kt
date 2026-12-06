@@ -215,7 +215,11 @@ internal fun ChatListScreen(
         ) {
             if (state.filter != ChatListFilter.Inbox || provisionalChats.isEmpty()) emptyMap()
             else {
-                val confirmedIds = state.threads.mapTo(hashSetOf()) { it.id }
+                val confirmedIds =
+                    findPresentChatIds(
+                        state.threads,
+                        provisionalChats.mapTo(hashSetOf()) { it.threadId },
+                    )
                 val archivedIds =
                     state.projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
                 val deletingIds = state.projectList.deletingProjectIds

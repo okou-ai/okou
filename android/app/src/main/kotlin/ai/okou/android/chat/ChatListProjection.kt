@@ -5,7 +5,9 @@ import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
 
 /** Main-thread owner of the published chat baseline and its optimistic list overlays. */
 internal class ChatListProjection {
-    private var confirmedCheckpoint: ChatCheckpoint? = null
+    internal var confirmedCheckpoint: ChatCheckpoint? = null
+        private set
+
     var replayedRows = ReplayedChats(emptyList(), emptyList())
         private set
 
@@ -316,11 +318,13 @@ internal class ChatListProjection {
 
     private fun unobservedNewChats(chats: List<ProvisionalChat>): List<ProvisionalChat> {
         if (chats.isEmpty()) return chats
-        val observed = confirmedRows.threads.mapTo(hashSetOf()) { it.id }
+        val targets = chats.mapTo(hashSetOf()) { it.threadId }
+        val observed = findPresentChatIds(confirmedRows.threads, targets).toMutableSet()
         confirmedCheckpoint?.events?.forEach { event ->
             if (
                 event is ChatEventsEventsItemVariant1 &&
-                    event.kind == ChatEventsEventsItemVariant1Kind.DELETED
+                    event.kind == ChatEventsEventsItemVariant1Kind.DELETED &&
+                    event.chatThreadId in targets
             )
                 observed.add(event.chatThreadId)
         }
@@ -350,16 +354,26 @@ internal class ChatListProjection {
                         checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
                     }
                     addAll(read.eventIdsBeforeRebase)
-                    if (editsBefore.any { it.edit.action == ChatRowAction.Delete }) {
-                        val present = rows.byRecency.mapTo(hashSetOf()) { it.id }
+                    val deleteTargets =
+                        editsBefore
+                            .asSequence()
+                            .filter { it.edit.action == ChatRowAction.Delete }
+                            .mapTo(hashSetOf()) { it.edit.threadId }
+                    if (deleteTargets.isNotEmpty()) {
+                        val present = findPresentChatIds(rows.byRecency, deleteTargets)
                         for (pending in editsBefore) {
                             val edit = pending.edit
                             if (edit.action == ChatRowAction.Delete && edit.threadId !in present)
                                 add(edit.eventId)
                         }
                     }
-                    if (editsBefore.any { it.unconfirmed && it.canRecoverByTarget }) {
-                        val byId = rows.byRecency.associateBy { it.id }
+                    val recoveryTargets =
+                        editsBefore
+                            .asSequence()
+                            .filter { it.unconfirmed && it.canRecoverByTarget }
+                            .mapTo(hashSetOf()) { it.edit.threadId }
+                    if (recoveryTargets.isNotEmpty()) {
+                        val byId = findChatsByIds(rows.byRecency, recoveryTargets)
                         for (pending in editsBefore) {
                             if (!pending.unconfirmed || !pending.canRecoverByTarget) continue
                             val edit = pending.edit
@@ -395,7 +409,7 @@ internal class ChatListProjection {
         acknowledgedBeforeRead: Set<String>,
     ): Boolean {
         if (acknowledgedModels.isEmpty()) return false
-        val byId = rows.threads.associateBy { it.id }
+        val byId = findChatsByIds(rows.threads, acknowledgedModels.keys)
         var changed = false
         val iterator = acknowledgedModels.iterator()
         while (iterator.hasNext()) {
@@ -434,13 +448,13 @@ internal class ChatListProjection {
         observed: Set<String>,
         acknowledgedBeforeRead: Set<String>,
     ): Set<String> {
-        if (
-            rowEdits.none {
-                it.renameAcknowledgement != null && it.edit.eventId !in observed
-            }
-        )
-            return emptySet()
-        val byId = rows.threads.associateBy { it.id }
+        val renameTargets =
+            rowEdits
+                .asSequence()
+                .filter { it.renameAcknowledgement != null && it.edit.eventId !in observed }
+                .mapTo(hashSetOf()) { it.edit.threadId }
+        if (renameTargets.isEmpty()) return emptySet()
+        val byId = findChatsByIds(rows.threads, renameTargets)
         return buildSet {
             for (pending in rowEdits) {
                 val (threadId, eventId) = pending.edit
