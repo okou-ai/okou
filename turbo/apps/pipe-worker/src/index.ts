@@ -2,10 +2,24 @@ import { DurableObject } from "cloudflare:workers";
 
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
-// exactly one socket per role and forwards binary messages verbatim. It does
-// not authenticate either side: the pipe ID is a 256-bit secret that travels
-// only through the authorized Desktop Shell channel, and the host enforces
-// what a stream may access. Flow control is end to end between the peers.
+// one socket per role and forwards binary messages verbatim. It does not
+// authenticate either side: the pipe ID is a 256-bit secret that travels only
+// through the authorized Desktop Shell channel, and the host enforces what a
+// stream may access.
+//
+// Peers own reliability: every data frame is sequenced and kept until the
+// other side acknowledges it, so a peer whose connection drops reconnects to
+// the same pipe and replays what was lost. The relay therefore treats every
+// socket close as a drop: it keeps the surviving side open while the other
+// side reconnects, drops frames that have no peer to go to, and announces
+// every (re)pairing so both sides resume. A pipe ends only when a peer sends
+// an explicit close message, never because of a close code that a proxy may
+// have rewritten.
+//
+// Text messages are relay control: "ping" is answered with "pong";
+// {"type":"close","reason"} from a peer ends the pipe; the relay sends
+// {"type":"paired"} on every pairing and {"type":"closed","reason"} before it
+// closes a socket for good.
 
 interface Env {
   readonly PIPE_RENDEZVOUS: DurableObjectNamespace<PipeRendezvous>;
@@ -19,10 +33,33 @@ const PIPE_PATH = /^\/v1\/pipes\/([A-Za-z0-9_-]{43})$/;
 // The host is woken through Desktop Shell after the client connects; allow
 // for queueing, Desktop claim latency, and Node startup on the host.
 const PAIR_TIMEOUT_MS = 90_000;
+// How long the surviving side waits for a dropped peer to reconnect.
+const PEER_RECONNECT_GRACE_MS = 90_000;
 // A Run lasts at most two hours; close forgotten pipes after that.
 const MAX_PIPE_LIFETIME_MS = 3 * 60 * 60 * 1000;
+const EXPIRES_AT_KEY = "expiresAt";
 
 const PAIRED_MESSAGE = JSON.stringify({ type: "paired" });
+
+const CLOSE_EXPIRED = 4408;
+const CLOSE_REPLACED = 4409;
+const CLOSE_PEER_GONE = 4410;
+
+/** Parses a peer's explicit close request. */
+function parseCloseRequest(message: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(message);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record.type !== "close") return null;
+  return typeof record.reason === "string" && record.reason
+    ? record.reason
+    : "Pipe closed";
+}
 
 function parseRole(value: string | null): Role | null {
   return value === "client" || value === "host" ? value : null;
@@ -32,79 +69,167 @@ function peerRole(role: Role): Role {
   return role === "client" ? "host" : "client";
 }
 
-// Close codes received from a peer may be reserved (1005/1006/1015) and
-// cannot be sent; map them to a sendable code.
-function forwardableCloseCode(code: number): number {
-  if (code === 1000 || (code >= 3000 && code <= 4999)) return code;
-  return 1011;
-}
-
 export class PipeRendezvous extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Liveness probes from both peers are answered without waking the
+    // object, so idle pipes stay hibernated.
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair("ping", "pong"),
+    );
+  }
+
   override async fetch(request: Request): Promise<Response> {
     const role = parseRole(new URL(request.url).searchParams.get("role"));
     if (!role) {
       return new Response("Invalid role", { status: 400 });
     }
-    if (this.ctx.getWebSockets(role).length > 0) {
-      return new Response("Pipe role already connected", { status: 409 });
+
+    // A reconnecting peer replaces a socket that may not have noticed the
+    // drop yet.
+    for (const previous of this.ctx.getWebSockets(role)) {
+      closeWithNotice(
+        previous,
+        CLOSE_REPLACED,
+        "Replaced by a newer connection",
+      );
     }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [role]);
 
-    const peers = this.ctx.getWebSockets(peerRole(role));
-    if (peers.length > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + MAX_PIPE_LIFETIME_MS);
+    const peer = this.current(peerRole(role));
+    let expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    if (peer) {
+      if (expiresAt === undefined) {
+        expiresAt = Date.now() + MAX_PIPE_LIFETIME_MS;
+        await this.ctx.storage.put(EXPIRES_AT_KEY, expiresAt);
+      }
+      await this.ctx.storage.setAlarm(expiresAt);
       server.send(PAIRED_MESSAGE);
-      for (const peer of peers) peer.send(PAIRED_MESSAGE);
+      peer.send(PAIRED_MESSAGE);
     } else {
-      await this.ctx.storage.setAlarm(Date.now() + PAIR_TIMEOUT_MS);
+      await this.ctx.storage.setAlarm(
+        expiresAt === undefined
+          ? Date.now() + PAIR_TIMEOUT_MS
+          : Math.min(expiresAt, Date.now() + PEER_RECONNECT_GRACE_MS),
+      );
     }
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  override webSocketMessage(
+  override async webSocketMessage(
     ws: WebSocket,
     message: string | ArrayBuffer,
-  ): void {
-    const role = parseRole(this.ctx.getTags(ws)[0] ?? null);
-    const peer = role ? this.ctx.getWebSockets(peerRole(role))[0] : undefined;
-    if (!peer) {
-      // Peers must wait for the paired message before sending.
-      ws.close(1008, "Pipe peer is not connected");
+  ): Promise<void> {
+    const role = this.roleOf(ws);
+    if (!role || this.current(role) !== ws) return;
+    if (typeof message === "string") {
+      const reason = parseCloseRequest(message);
+      if (reason !== null) await this.shutdown(1000, reason);
       return;
     }
-    peer.send(message);
+    // Without a peer the frame is dropped; the sender replays every frame
+    // its peer has not acknowledged once the peer reconnects.
+    this.current(peerRole(role))?.send(message);
   }
 
   override async webSocketClose(
-    _ws: WebSocket,
+    ws: WebSocket,
     code: number,
     reason: string,
   ): Promise<void> {
-    await this.shutdown(forwardableCloseCode(code), reason || "Peer closed");
+    // Complete the closing handshake; reserved codes cannot be echoed.
+    closeQuietly(
+      ws,
+      code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000,
+      reason,
+    );
+    await this.onDisconnect(ws);
   }
 
-  override async webSocketError(): Promise<void> {
-    await this.shutdown(1011, "Peer transport error");
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.onDisconnect(ws);
   }
 
   override async alarm(): Promise<void> {
-    await this.shutdown(4408, "Pipe expired");
+    const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    if (expiresAt !== undefined && Date.now() >= expiresAt) {
+      await this.shutdown(CLOSE_EXPIRED, "Pipe expired");
+      return;
+    }
+    if (
+      expiresAt !== undefined &&
+      this.current("client") &&
+      this.current("host")
+    ) {
+      // Both sides reconnected before an earlier grace period ended.
+      await this.ctx.storage.setAlarm(expiresAt);
+      return;
+    }
+    await this.shutdown(
+      expiresAt === undefined ? CLOSE_EXPIRED : CLOSE_PEER_GONE,
+      expiresAt === undefined
+        ? "The other end of the pipe did not connect"
+        : "The other end of the pipe did not reconnect",
+    );
+  }
+
+  /** Gives a dropped side time to reconnect before ending the pipe. */
+  private async onDisconnect(ws: WebSocket): Promise<void> {
+    const role = this.roleOf(ws);
+    // Ignore sockets that a reconnect already replaced.
+    if (!role || this.current(role, ws)) return;
+    const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    await this.ctx.storage.setAlarm(
+      Math.min(
+        expiresAt ?? Number.POSITIVE_INFINITY,
+        Date.now() +
+          (expiresAt === undefined ? PAIR_TIMEOUT_MS : PEER_RECONNECT_GRACE_MS),
+      ),
+    );
+  }
+
+  private roleOf(ws: WebSocket): Role | null {
+    return parseRole(this.ctx.getTags(ws)[0] ?? null);
+  }
+
+  /** The open socket for a role, ignoring `except` while it disconnects. */
+  private current(role: Role, except?: WebSocket): WebSocket | undefined {
+    return this.ctx.getWebSockets(role).find((ws) => {
+      return ws !== except && ws.readyState === WebSocket.OPEN;
+    });
   }
 
   private async shutdown(code: number, reason: string): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) {
-      try {
-        ws.close(code, reason.slice(0, 120));
-      } catch {
-        // Already closing; nothing else owns this socket.
-      }
+      closeWithNotice(ws, code, reason);
     }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+  }
+}
+
+/**
+ * Ends a socket for good. Peers act on the message rather than the close
+ * code, which proxies may rewrite and which can take a while to arrive.
+ */
+function closeWithNotice(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.send(JSON.stringify({ type: "closed", reason }));
+  } catch {
+    // Already closing.
+  }
+  closeQuietly(ws, code, reason);
+}
+
+function closeQuietly(ws: WebSocket, code: number, reason: string): void {
+  try {
+    ws.close(code, reason.slice(0, 120));
+  } catch {
+    // Already closing; nothing else owns this socket.
   }
 }
 

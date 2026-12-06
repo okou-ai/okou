@@ -1,6 +1,11 @@
 import { execFile } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createConnection, createServer, type AddressInfo } from "node:net";
+import {
+  createConnection,
+  createServer,
+  type AddressInfo,
+  type Socket,
+} from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -16,46 +21,96 @@ import {
   runRemoteExec,
   serveForward,
 } from "../client";
-import type { PipeConnection } from "../connection";
+import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
 
 const execFileAsync = promisify(execFile);
 
-// Test double for the pipe Worker: pairs one client and one host per path
-// and forwards binary messages verbatim, like the production relay.
-function startRelay(): Promise<{ url: string; close: () => Promise<void> }> {
-  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-  const pipes = new Map<string, Map<string, RelaySocket>>();
-  server.on("connection", (socket, request) => {
+type Role = "client" | "host";
+
+interface Relay {
+  readonly url: string;
+  /** Abruptly cuts a role's connection, as a network drop would. */
+  readonly drop: (role: Role) => void;
+  /** Stops answering and forwarding for a role, like a link that died silently. */
+  readonly freeze: (role: Role) => void;
+  readonly close: () => Promise<void>;
+}
+
+const PAIRED = JSON.stringify({ type: "paired" });
+
+// Test double for the pipe Worker with the same semantics: one current socket
+// per role (a reconnect replaces the old one), "paired" on every (re)pairing,
+// frames without a peer are dropped, "ping" is answered with "pong", every
+// socket close is a drop, and only a peer's close message ends the pipe.
+function startRelay(): Promise<Relay> {
+  const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const pipes = new Map<string, Map<Role, RelaySocket>>();
+  const frozen = new Set<RelaySocket>();
+  relayServer.on("connection", (socket, request) => {
     const url = new URL(request.url ?? "/", "http://relay");
-    const role = url.searchParams.get("role") ?? "";
-    const peers = pipes.get(url.pathname) ?? new Map<string, RelaySocket>();
+    const role: Role =
+      url.searchParams.get("role") === "host" ? "host" : "client";
+    const peers = pipes.get(url.pathname) ?? new Map<Role, RelaySocket>();
     pipes.set(url.pathname, peers);
+    peers.get(role)?.close(4409, "Replaced by a newer connection");
     peers.set(role, socket);
     const peerOf = () => {
       return peers.get(role === "client" ? "host" : "client");
     };
-    if (peers.size === 2) {
-      for (const peer of peers.values()) {
-        peer.send(JSON.stringify({ type: "paired" }));
-      }
+    const peer = peerOf();
+    if (peer) {
+      socket.send(PAIRED);
+      peer.send(PAIRED);
     }
     socket.on("message", (data, isBinary) => {
-      peerOf()?.send(data, { binary: isBinary });
+      if (frozen.has(socket) || peers.get(role) !== socket) return;
+      if (!isBinary) {
+        const text = String(data);
+        if (text === "ping") socket.send("pong");
+        const request: unknown = text === "ping" ? null : JSON.parse(text);
+        if (
+          typeof request === "object" &&
+          request !== null &&
+          "type" in request &&
+          request.type === "close"
+        ) {
+          const reason = "reason" in request ? String(request.reason) : "";
+          for (const other of peers.values()) {
+            other.send(JSON.stringify({ type: "closed", reason }));
+            other.close(1000, reason);
+          }
+          pipes.delete(url.pathname);
+        }
+        return;
+      }
+      const target = peerOf();
+      if (target && !frozen.has(target)) {
+        target.send(data, { binary: isBinary });
+      }
     });
     socket.on("close", () => {
-      peerOf()?.close(1000, "Peer closed");
+      if (peers.get(role) === socket) peers.delete(role);
     });
   });
   return new Promise((resolve) => {
-    server.on("listening", () => {
-      const { port } = server.address() as AddressInfo;
+    relayServer.on("listening", () => {
+      const { port } = relayServer.address() as AddressInfo;
       resolve({
         url: `ws://127.0.0.1:${port}`,
+        drop: (role) => {
+          for (const peers of pipes.values()) peers.get(role)?.terminate();
+        },
+        freeze: (role) => {
+          for (const peers of pipes.values()) {
+            const socket = peers.get(role);
+            if (socket) frozen.add(socket);
+          }
+        },
         close: () => {
           return new Promise<void>((done) => {
-            for (const client of server.clients) client.terminate();
-            server.close(() => {
+            for (const client of relayServer.clients) client.terminate();
+            relayServer.close(() => {
               done();
             });
           });
@@ -65,7 +120,7 @@ function startRelay(): Promise<{ url: string; close: () => Promise<void> }> {
   });
 }
 
-let relay: Awaited<ReturnType<typeof startRelay>>;
+let relay: Relay;
 let connection: PipeConnection | null = null;
 let directory: string;
 const hostLog: string[] = [];
@@ -89,15 +144,92 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function connectToInProcessHost(): Promise<PipeConnection> {
-  connection = await connectPipe(async (pipeUrl) => {
-    runPipeHost(pipeUrl, (message) => {
-      hostLog.push(message);
-    }).catch((error: unknown) => {
-      hostLog.push(`host failed: ${String(error)}`);
-    });
-  }, createPipeUrl(relay.url));
+async function connectToInProcessHost(
+  options: PipeConnectionOptions = {},
+): Promise<PipeConnection> {
+  connection = await connectPipe(
+    async (pipeUrl) => {
+      const { log: _clientLog, ...hostOptions } = options;
+      runPipeHost(
+        pipeUrl,
+        (message) => {
+          hostLog.push(message);
+        },
+        hostOptions,
+      ).then(
+        (reason) => {
+          hostLog.push(`host closed: ${reason}`);
+        },
+        (error: unknown) => {
+          hostLog.push(`host failed: ${String(error)}`);
+        },
+      );
+    },
+    { ...options, pipeUrl: createPipeUrl(relay.url) },
+  );
   return connection;
+}
+
+async function listen(
+  handler: (socket: Socket) => void,
+): Promise<{ readonly port: number; readonly close: () => void }> {
+  const target = createServer({ allowHalfOpen: true }, handler);
+  await new Promise<void>((resolve) => {
+    target.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    port: (target.address() as AddressInfo).port,
+    close: () => {
+      target.close();
+    },
+  };
+}
+
+/** Echo server; `onEchoed` observes the running total of echoed bytes. */
+async function echoServer(
+  onEchoed: (total: number) => void = () => {},
+): Promise<{
+  readonly port: number;
+  readonly close: () => void;
+}> {
+  let total = 0;
+  return listen((socket) => {
+    socket.on("data", (chunk: Buffer) => {
+      socket.write(chunk);
+      total += chunk.length;
+      onEchoed(total);
+    });
+    socket.on("end", () => {
+      socket.end();
+    });
+  });
+}
+
+function patterned(size: number, seed = 0): Buffer {
+  const payload = Buffer.alloc(size);
+  for (let index = 0; index < payload.length; index++) {
+    payload[index] = (index + seed) % 251;
+  }
+  return payload;
+}
+
+/** Sends `payload` through a forwarded port and collects as many bytes back. */
+function exchange(port: number, payload: Buffer): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const socket = createConnection(port, "127.0.0.1");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    socket.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size >= payload.length) {
+        socket.end();
+        resolve(Buffer.concat(chunks));
+      }
+    });
+    socket.on("error", reject);
+    socket.write(payload);
+  });
 }
 
 function collect(stream: PassThrough): () => Buffer {
@@ -111,43 +243,145 @@ function collect(stream: PassThrough): () => Buffer {
 }
 
 describe("okou pipe", () => {
-  it("forwards a sandbox port to the host's loopback, larger than the stream window", async () => {
+  it("forwards a sandbox port to the host's loopback, larger than the windows", async () => {
     // Echo server standing in for a development server on the computer.
-    const echo = createServer((socket) => {
-      socket.pipe(socket);
-    });
-    await new Promise<void>((resolve) => {
-      echo.listen(0, "127.0.0.1", resolve);
-    });
-    const remotePort = (echo.address() as AddressInfo).port;
+    const echo = await echoServer();
     const pipe = await connectToInProcessHost();
-    const forward = await serveForward(pipe, 0, remotePort, () => {});
+    const forward = await serveForward(pipe, 0, echo.port, () => {});
     const localPort = (forward.address() as AddressInfo).port;
 
-    // 10 MiB exceeds the 4 MiB per-stream window, so WINDOW updates must flow.
-    const payload = Buffer.alloc(10 * 1024 * 1024);
-    for (let index = 0; index < payload.length; index++) {
-      payload[index] = index % 251;
-    }
-    const received = await new Promise<Buffer>((resolve, reject) => {
-      const socket = createConnection(localPort, "127.0.0.1");
-      const chunks: Buffer[] = [];
-      let size = 0;
-      socket.on("data", (chunk: Buffer) => {
-        chunks.push(chunk);
-        size += chunk.length;
-        if (size >= payload.length) {
-          socket.end();
-          resolve(Buffer.concat(chunks));
-        }
-      });
-      socket.on("error", reject);
-      socket.write(payload);
-    });
+    // 10 MiB exceeds the 4 MiB stream and connection windows, so WINDOW
+    // updates and ACKs must flow.
+    const payload = patterned(10 * 1024 * 1024);
+    const received = await exchange(localPort, payload);
 
     expect(received.equals(payload)).toBe(true);
     forward.close();
     echo.close();
+  });
+
+  it("keeps streams intact while either side's relay connection drops", async () => {
+    // Cut a connection each time another 6 MiB has made it through.
+    const drops: Role[] = ["client", "host", "client", "host"];
+    let dropped = 0;
+    const echo = await echoServer((total) => {
+      const role = drops[dropped];
+      if (role && total >= (dropped + 1) * 6 * 1024 * 1024) {
+        relay.drop(role);
+        dropped += 1;
+      }
+    });
+    const pipe = await connectToInProcessHost();
+    const forward = await serveForward(pipe, 0, echo.port, () => {});
+    const localPort = (forward.address() as AddressInfo).port;
+
+    const payload = patterned(32 * 1024 * 1024);
+    const received = await exchange(localPort, payload);
+
+    expect(dropped).toBe(drops.length);
+    expect(received.equals(payload)).toBe(true);
+    expect(hostLog).toContain("pipe resumed");
+    forward.close();
+    echo.close();
+  });
+
+  it("replaces a relay connection that stops responding", async () => {
+    const echo = await echoServer();
+    const messages: string[] = [];
+    const pipe = await connectToInProcessHost({
+      heartbeatIntervalMs: 50,
+      relaySilenceTimeoutMs: 300,
+      log: (message) => {
+        messages.push(message);
+      },
+    });
+    const forward = await serveForward(pipe, 0, echo.port, () => {});
+    const localPort = (forward.address() as AddressInfo).port;
+
+    relay.freeze("client");
+    const payload = patterned(1024 * 1024, 7);
+    const received = await exchange(localPort, payload);
+
+    expect(received.equals(payload)).toBe(true);
+    expect(messages).toContain("relay stopped responding; reconnecting");
+  });
+
+  it("closes the pipe when the relay stays unreachable", async () => {
+    const messages: string[] = [];
+    const pipe = await connectToInProcessHost({
+      reconnectTimeoutMs: 500,
+      log: (message) => {
+        messages.push(message);
+      },
+    });
+
+    await relay.close();
+
+    await expect(pipe.waitForClose()).resolves.toMatch(
+      /^Lost the pipe relay connection/,
+    );
+    expect(
+      messages.some((message) => {
+        return message.endsWith("reconnecting");
+      }),
+    ).toBe(true);
+  });
+
+  it("carries more concurrent connections than the old 16-stream limit", async () => {
+    const echo = await echoServer();
+    const pipe = await connectToInProcessHost();
+    const forward = await serveForward(pipe, 0, echo.port, () => {});
+    const localPort = (forward.address() as AddressInfo).port;
+
+    const payloads = Array.from({ length: 40 }, (_, index) => {
+      return patterned(256 * 1024, index);
+    });
+    const received = await Promise.all(
+      payloads.map((payload) => {
+        return exchange(localPort, payload);
+      }),
+    );
+
+    expect(
+      received.every((bytes, index) => {
+        return bytes.equals(payloads[index] ?? Buffer.alloc(0));
+      }),
+    ).toBe(true);
+    forward.close();
+    echo.close();
+  });
+
+  it("keeps the response flowing after the local client half-closes", async () => {
+    // Replies only after the request side ends, like `nc -N` style clients.
+    const responder = await listen((socket) => {
+      let size = 0;
+      socket.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+      });
+      socket.on("end", () => {
+        socket.end(`received ${size} bytes`);
+      });
+    });
+    const pipe = await connectToInProcessHost();
+    const forward = await serveForward(pipe, 0, responder.port, () => {});
+    const localPort = (forward.address() as AddressInfo).port;
+
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection(localPort, "127.0.0.1");
+      const chunks: Buffer[] = [];
+      socket.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      socket.on("end", () => {
+        resolve(Buffer.concat(chunks).toString());
+      });
+      socket.on("error", reject);
+      socket.end(patterned(100_000));
+    });
+
+    expect(reply).toBe("received 100000 bytes");
+    forward.close();
+    responder.close();
   });
 
   it("runs rsync's server side with stdio, stderr and exit status", async () => {
@@ -178,6 +412,18 @@ describe("okou pipe", () => {
       `args:--server -a ${join(home, "dest")}\npayload`,
     );
     expect(errors().toString()).toBe("warning\n");
+  });
+
+  it("ends the host when the client closes the pipe", async () => {
+    const pipe = await connectToInProcessHost();
+
+    pipe.close("Done");
+
+    await expect
+      .poll(() => {
+        return hostLog.at(-1);
+      })
+      .toBe("host closed: Done");
   });
 
   it("refuses commands other than rsync's server side", async () => {

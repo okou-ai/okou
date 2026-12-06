@@ -2,7 +2,11 @@ import { spawn } from "node:child_process";
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { PipeConnection, type PipeStream } from "./connection";
+import {
+  PipeConnection,
+  type PipeConnectionOptions,
+  type PipeStream,
+} from "./connection";
 import {
   PIPE_PAIR_TIMEOUT_MS,
   PIPE_PROTOCOL_VERSION,
@@ -82,7 +86,9 @@ async function connectLoopback(port: number): Promise<Socket> {
   for (const host of ["127.0.0.1", "::1"]) {
     try {
       return await new Promise<Socket>((resolve, reject) => {
-        const socket = connect({ host, port });
+        // Half-close is forwarded as END, so keep each direction open until
+        // its own side ends.
+        const socket = connect({ host, port, allowHalfOpen: true });
         socket.once("connect", () => {
           socket.off("error", reject);
           resolve(socket);
@@ -104,6 +110,11 @@ function startTcp(
 ): void {
   connectLoopback(port).then(
     (socket) => {
+      if (stream.closed) {
+        // The client gave up while the local connection was being made.
+        socket.destroy();
+        return;
+      }
       log(`stream ${stream.id}: localhost:${port}`);
       stream.handlers = {
         onData: deliverTo(socket, stream),
@@ -148,8 +159,15 @@ export function serveOpenRequest(
 }
 
 /** Serves one pipe as the host until either side closes it. */
-export async function runPipeHost(url: string, log: Log): Promise<string> {
-  const connection = await PipeConnection.open(url, "host");
+export async function runPipeHost(
+  url: string,
+  log: Log,
+  options: PipeConnectionOptions = {},
+): Promise<string> {
+  const connection = await PipeConnection.open(url, "host", {
+    ...options,
+    log,
+  });
   connection.onOpenRequest = (stream, request) => {
     serveOpenRequest(connection, stream, request, log);
   };

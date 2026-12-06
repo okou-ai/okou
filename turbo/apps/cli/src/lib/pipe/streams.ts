@@ -10,7 +10,9 @@ export async function pumpToStream(
   stream: PipeStream,
   options: { readonly end: boolean } = { end: true },
 ): Promise<void> {
-  for await (const chunk of readable) {
+  // Keep the readable alive when it ends: for a socket, destroying it would
+  // also cut the direction that is still sending (TCP half-close).
+  for await (const chunk of readable.iterator({ destroyOnReturn: false })) {
     if (stream.closed) return;
     const bytes =
       chunk instanceof Uint8Array

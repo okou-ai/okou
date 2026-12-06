@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import type { Readable, Writable } from "node:stream";
-import { PipeConnection } from "./connection";
+import {
+  PipeConnection,
+  type PipeConnectionOptions,
+  type PipeStream,
+} from "./connection";
 import { PIPE_PAIR_TIMEOUT_MS, PIPE_PROTOCOL_VERSION } from "./frames";
 import { deliverTo, pumpToStream } from "./streams";
 
@@ -25,9 +29,10 @@ export type WakeHost = (pipeUrl: string) => Promise<void>;
  */
 export async function connectPipe(
   wakeHost: WakeHost,
-  pipeUrl = createPipeUrl(),
+  options: PipeConnectionOptions & { readonly pipeUrl?: string } = {},
 ): Promise<PipeConnection> {
-  const connection = await PipeConnection.open(pipeUrl, "client");
+  const pipeUrl = options.pipeUrl ?? createPipeUrl();
+  const connection = await PipeConnection.open(pipeUrl, "client", options);
   try {
     await wakeHost(pipeUrl);
     await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
@@ -83,12 +88,23 @@ function forwardSocket(
   log: (message: string) => void,
 ): void {
   socket.pause();
+  let stream: PipeStream | null = null;
+  // Listen before the stream opens: a local client can reset at any time.
+  socket.on("error", (error) => {
+    stream?.reset(error.message);
+    socket.destroy();
+  });
   connection
     .openStream({ v: PIPE_PROTOCOL_VERSION, service: "tcp", port: remotePort })
     .then(
-      (stream) => {
-        stream.handlers = {
-          onData: deliverTo(socket, stream),
+      (opened) => {
+        if (socket.destroyed) {
+          opened.reset("The local connection closed");
+          return;
+        }
+        stream = opened;
+        opened.handlers = {
+          onData: deliverTo(socket, opened),
           onEnd: () => {
             socket.end();
           },
@@ -97,11 +113,8 @@ function forwardSocket(
             socket.destroy();
           },
         };
-        socket.on("error", (error) => {
-          stream.reset(error.message);
-        });
         socket.resume();
-        void pumpToStream(socket, stream).catch(() => {
+        void pumpToStream(socket, opened).catch(() => {
           socket.destroy();
         });
       },
@@ -121,7 +134,9 @@ export async function serveForward(
   remotePort: number,
   log: (message: string) => void,
 ): Promise<Server> {
-  const server = createServer((socket) => {
+  // Half-close is forwarded as END, so keep each direction open until its
+  // own side ends.
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
     forwardSocket(connection, socket, remotePort, log);
   });
   await new Promise<void>((resolve, reject) => {

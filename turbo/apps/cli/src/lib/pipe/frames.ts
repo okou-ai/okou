@@ -1,16 +1,30 @@
 // Binary multiplexing frames carried over an `okou pipe` relay WebSocket.
-// Layout: [type u8][streamId u32 BE][payload]. The relay forwards frames
-// verbatim; both peers own framing, stream state and flow control.
+// Layout: [type u8][streamId u32 BE][seq u32 BE][payload]. The relay forwards
+// frames verbatim; both peers own framing, stream state and flow control.
+//
+// Every frame except ACK and RESUME is sequenced: `seq` numbers the frames one
+// side sends, and the sender keeps each frame until the peer acknowledges it.
+// When a relay connection drops, both sides reconnect to the same pipe and
+// RESUME from the last frame they received, so streams survive the drop.
 
 export const PIPE_PROTOCOL_VERSION = 1;
-export const FRAME_HEADER_BYTES = 5;
+export const FRAME_HEADER_BYTES = 9;
 export const MAX_FRAME_PAYLOAD_BYTES = 64 * 1024;
-// Per-stream receive window. Large enough for a trans-Pacific round trip,
-// small enough that the relay never buffers more than the open windows.
+// Per-stream receive window. Large enough for a trans-Pacific round trip.
 export const STREAM_WINDOW_BYTES = 4 * 1024 * 1024;
 export const WINDOW_UPDATE_THRESHOLD_BYTES = 256 * 1024;
-export const MAX_STREAMS = 16;
-export const KEEPALIVE_INTERVAL_MS = 30_000;
+// Unacknowledged bytes one side may have in flight across all streams. It
+// bounds what the relay and the replay buffer hold (Workers WebSockets have
+// no backpressure) and how long a new stream queues behind bulk transfers.
+export const CONNECTION_WINDOW_BYTES = 4 * 1024 * 1024;
+export const ACK_THRESHOLD_BYTES = 256 * 1024;
+export const MAX_STREAMS = 128;
+// Liveness probes to the relay, which answers `ping` with `pong`.
+export const HEARTBEAT_INTERVAL_MS = 10_000;
+// A relay connection that stays silent this long is considered dead.
+export const RELAY_SILENCE_TIMEOUT_MS = 30_000;
+// How long a side keeps trying to reconnect after its connection drops.
+export const RECONNECT_TIMEOUT_MS = 60_000;
 // The host is woken through Desktop Shell after the client connects.
 export const PIPE_PAIR_TIMEOUT_MS = 90_000;
 
@@ -21,9 +35,13 @@ export const FRAME = {
   WINDOW: 0x04,
   END: 0x05,
   RST: 0x06,
-  PING: 0x07,
   STDERR: 0x08,
   EXIT: 0x09,
+  // Unsequenced: the number of sequenced frames received so far.
+  ACK: 0x0a,
+  // Unsequenced: sent after every (re)pairing; asks the peer to replay its
+  // unacknowledged frames starting at the given count.
+  RESUME: 0x0b,
 } as const;
 
 export type FrameType = (typeof FRAME)[keyof typeof FRAME];
@@ -31,6 +49,7 @@ export type FrameType = (typeof FRAME)[keyof typeof FRAME];
 export interface Frame {
   readonly type: number;
   readonly streamId: number;
+  readonly seq: number;
   readonly payload: Uint8Array;
 }
 
@@ -47,6 +66,15 @@ export function encodeFrame(
   return frame;
 }
 
+/** Stamps the sender's sequence number into an encoded frame. */
+export function setFrameSeq(frame: Uint8Array, seq: number): void {
+  new DataView(frame.buffer, frame.byteOffset, frame.byteLength).setUint32(
+    5,
+    seq >>> 0,
+    false,
+  );
+}
+
 export function decodeFrame(data: ArrayBuffer | Uint8Array): Frame | null {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes.byteLength < FRAME_HEADER_BYTES) return null;
@@ -54,6 +82,7 @@ export function decodeFrame(data: ArrayBuffer | Uint8Array): Frame | null {
   return {
     type: view.getUint8(0),
     streamId: view.getUint32(1, false),
+    seq: view.getUint32(5, false),
     payload: bytes.subarray(FRAME_HEADER_BYTES),
   };
 }

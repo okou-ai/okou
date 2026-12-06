@@ -45,14 +45,31 @@ Examples:
 
 Notes:
   Requires Desktop Shell access and Node.js 22+ on the computer. Remote paths
-  are relative to the Mac home directory. Each rsync run opens its own pipe.`,
+  are relative to the Mac home directory. Each rsync run opens its own pipe,
+  which reconnects and resumes on its own if the network drops for up to a
+  minute.`,
   )
   .action(
     withErrorHandler(
       async (_host: string, command: string[], options: ConnectionOptions) => {
-        const connection = await connectPipe((pipeUrl) => {
-          return wakeDesktopHost(options.connectionId, pipeUrl);
-        });
+        const connection = await connectPipe(
+          (pipeUrl) => {
+            return wakeDesktopHost(options.connectionId, pipeUrl);
+          },
+          { log },
+        );
+        // Close the pipe explicitly when rsync goes away; otherwise the relay
+        // treats the silence as a drop and holds the computer's end open
+        // while waiting for a reconnect.
+        const stop = (reason: string) => {
+          return () => {
+            connection.close(reason);
+          };
+        };
+        process.stdout.on("error", stop("rsync closed the transport"));
+        process.once("SIGINT", stop("Interrupted"));
+        process.once("SIGTERM", stop("Terminated"));
+        process.once("SIGHUP", stop("Hung up"));
         try {
           process.exitCode = await runRemoteExec(connection, command, {
             stdin: process.stdin,
@@ -99,9 +116,12 @@ Notes:
         options: ConnectionOptions & { readonly remotePort?: number },
       ) => {
         const remotePort = options.remotePort ?? port;
-        const connection = await connectPipe((pipeUrl) => {
-          return wakeDesktopHost(options.connectionId, pipeUrl);
-        });
+        const connection = await connectPipe(
+          (pipeUrl) => {
+            return wakeDesktopHost(options.connectionId, pipeUrl);
+          },
+          { log },
+        );
         const server = await serveForward(connection, port, remotePort, log);
         log(
           `forwarding 127.0.0.1:${port} -> computer localhost:${remotePort}; press Ctrl+C to stop`,

@@ -1,8 +1,13 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
+  ACK_THRESHOLD_BYTES,
+  CONNECTION_WINDOW_BYTES,
   FRAME,
-  KEEPALIVE_INTERVAL_MS,
+  HEARTBEAT_INTERVAL_MS,
   MAX_FRAME_PAYLOAD_BYTES,
   MAX_STREAMS,
+  RECONNECT_TIMEOUT_MS,
+  RELAY_SILENCE_TIMEOUT_MS,
   STREAM_WINDOW_BYTES,
   WINDOW_UPDATE_THRESHOLD_BYTES,
   decodeFrame,
@@ -13,6 +18,7 @@ import {
   encodeOpenRequest,
   encodeReset,
   encodeUint32,
+  setFrameSeq,
   type Frame,
   type OpenRequest,
 } from "./frames";
@@ -57,6 +63,10 @@ export class PipeStream {
         await new Promise<void>((resolve) => {
           this.creditWaiters.push(resolve);
         });
+        continue;
+      }
+      if (!this.connection.hasWindow()) {
+        await this.connection.waitForWindow();
         continue;
       }
       const size = Math.min(
@@ -178,72 +188,140 @@ interface PendingOpen {
   readonly stream: PipeStream;
 }
 
+interface ReplayEntry {
+  readonly seq: number;
+  readonly frame: Uint8Array;
+}
+
 export type OpenRequestHandler = (
   stream: PipeStream,
   request: OpenRequest | null,
 ) => void;
 
+export interface PipeConnectionOptions {
+  /** Reports dropped and restored relay connections. */
+  readonly log?: (message: string) => void;
+  readonly reconnectTimeoutMs?: number;
+  readonly heartbeatIntervalMs?: number;
+  readonly relaySilenceTimeoutMs?: number;
+}
+
+const CONNECT_TIMEOUT_MS = 10_000;
+// After asking the relay to end the pipe, how long to wait for it to close
+// the socket before closing it ourselves.
+const CLOSE_LINGER_MS = 2000;
+const RECONNECT_DELAYS_MS = [100, 250, 500, 1000, 2000];
+// The relay ends a pipe with a {"type":"closed"} message followed by a 44xx
+// close. Any other close, whatever its code, may come from a proxy or a
+// network drop, so this end reconnects; if the pipe is really gone the relay
+// says so on the new connection.
+function isTerminalClose(code: number): boolean {
+  return code >= 4400 && code <= 4499;
+}
+const CLOSE_RECONNECTING = 4000;
+
+type RelayMessage =
+  | { readonly type: "paired" }
+  | { readonly type: "closed"; readonly reason: string };
+
+function parseRelayMessage(message: string): RelayMessage | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(message);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record.type === "paired") return { type: "paired" };
+  if (record.type === "closed") {
+    return {
+      type: "closed",
+      reason:
+        typeof record.reason === "string" && record.reason
+          ? record.reason
+          : "Pipe closed",
+    };
+  }
+  return null;
+}
+
+/**
+ * One end of a pipe. Frames are sequenced and kept until the peer
+ * acknowledges them; when the relay connection drops, this end reconnects to
+ * the same pipe, both ends exchange RESUME with the number of frames they
+ * received, and each replays what the other is missing. Streams therefore
+ * survive relay drops, relay restarts and silent network failures.
+ */
 export class PipeConnection {
+  private socket: WebSocket | null = null;
+  // Whether frames may go straight to the socket. False from (re)pairing until
+  // the peer's RESUME says where to replay from.
+  private live = false;
+  private nextSeq = 0;
+  private readonly replay: ReplayEntry[] = [];
+  private replayBytes = 0;
+  private acknowledged = 0;
+  private received = 0;
+  private lastAckSent = 0;
+  private unackedBytes = 0;
+  private lastHeard = Date.now();
+  // Set while the relay connection is down; cleared once a new connection
+  // delivers a message, so a connection that opens and drops again keeps
+  // counting toward the reconnect timeout.
+  private downSince: number | null = null;
+  private reconnectAttempts = 0;
+  private windowWaiters: Array<() => void> = [];
   private readonly streams = new Map<number, PipeStream>();
   private readonly pendingOpens = new Map<number, PendingOpen>();
   private nextStreamId: number;
   private paired = false;
   private pairWaiter: (() => void) | null = null;
-  private keepalive: ReturnType<typeof setInterval> | null = null;
+  private readonly heartbeat: ReturnType<typeof setInterval>;
   private closeReason: string | null = null;
   private inbound: Promise<void> = Promise.resolve();
   private readonly closeListeners: Array<(reason: string) => void> = [];
+  private readonly log: (message: string) => void;
+  private readonly reconnectTimeoutMs: number;
+  private readonly relaySilenceTimeoutMs: number;
   onOpenRequest: OpenRequestHandler | null = null;
 
   private constructor(
-    private readonly socket: WebSocket,
+    private readonly url: string,
     readonly role: PipeRole,
+    options: PipeConnectionOptions,
   ) {
     // Stream IDs never collide: clients open odd IDs, hosts open even IDs.
     this.nextStreamId = role === "client" ? 1 : 2;
-    socket.binaryType = "arraybuffer";
-    socket.addEventListener("message", (event) => {
-      const data: unknown = event.data;
-      // Some WebSocket implementations deliver Blob despite binaryType;
-      // decode in arrival order so frames are never reordered.
-      this.inbound = this.inbound.then(async () => {
-        this.onMessage(data instanceof Blob ? await data.arrayBuffer() : data);
+    this.log =
+      options.log ??
+      (() => {
+        // Diagnostics are optional.
       });
-    });
-    socket.addEventListener("close", (event) => {
-      this.shutdown(event.reason || `Pipe closed (${event.code})`);
-    });
-    socket.addEventListener("error", () => {
-      this.shutdown("Pipe transport error");
-    });
+    this.reconnectTimeoutMs =
+      options.reconnectTimeoutMs ?? RECONNECT_TIMEOUT_MS;
+    this.relaySilenceTimeoutMs =
+      options.relaySilenceTimeoutMs ?? RELAY_SILENCE_TIMEOUT_MS;
+    this.heartbeat = setInterval(() => {
+      this.onHeartbeat();
+    }, options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS);
+    this.heartbeat.unref();
   }
 
-  /** Opens the relay WebSocket; call `waitForPeer` before sending. */
-  static async open(url: string, role: PipeRole): Promise<PipeConnection> {
-    const target = new URL(url);
-    target.searchParams.set("role", role);
-    const socket = new WebSocket(target);
-    await new Promise<void>((resolve, reject) => {
-      const onOpen = () => {
-        cleanup();
-        resolve();
-      };
-      const onFailure = () => {
-        cleanup();
-        reject(
-          new Error(`Could not connect to the pipe relay at ${target.origin}`),
-        );
-      };
-      const cleanup = () => {
-        socket.removeEventListener("open", onOpen);
-        socket.removeEventListener("error", onFailure);
-        socket.removeEventListener("close", onFailure);
-      };
-      socket.addEventListener("open", onOpen);
-      socket.addEventListener("error", onFailure);
-      socket.addEventListener("close", onFailure);
-    });
-    return new PipeConnection(socket, role);
+  /** Connects to the relay; call `waitForPeer` before opening streams. */
+  static async open(
+    url: string,
+    role: PipeRole,
+    options: PipeConnectionOptions = {},
+  ): Promise<PipeConnection> {
+    const connection = new PipeConnection(url, role, options);
+    try {
+      await connection.dial();
+    } catch (error) {
+      connection.shutdown("Could not connect to the pipe relay");
+      throw error;
+    }
+    return connection;
   }
 
   get closed(): boolean {
@@ -303,18 +381,50 @@ export class PipeConnection {
     this.send(encodeFrame(FRAME.OPEN_OK, stream.id));
   }
 
-  send(frame: Uint8Array): void {
-    if (this.closeReason !== null) return;
-    this.socket.send(frame);
+  /** Whether unacknowledged bytes leave room for another DATA frame. */
+  hasWindow(): boolean {
+    return this.replayBytes < CONNECTION_WINDOW_BYTES;
   }
 
+  /** Resolves once the peer acknowledges frames or the pipe closes. */
+  async waitForWindow(): Promise<void> {
+    if (this.closeReason !== null || this.hasWindow()) return;
+    await new Promise<void>((resolve) => {
+      this.windowWaiters.push(resolve);
+    });
+  }
+
+  /** Sends a sequenced frame, keeping it until the peer acknowledges it. */
+  send(frame: Uint8Array): void {
+    if (this.closeReason !== null) return;
+    const seq = this.nextSeq;
+    this.nextSeq += 1;
+    setFrameSeq(frame, seq);
+    this.replay.push({ seq, frame });
+    this.replayBytes += frame.byteLength;
+    if (this.live) this.transmit(frame);
+  }
+
+  /** Ends the pipe for both sides. */
   close(reason = "Pipe closed"): void {
-    if (this.closeReason === null) {
-      try {
-        this.socket.close(1000, reason.slice(0, 120));
-      } catch {
-        // The socket is already closing.
-      }
+    const socket = this.socket;
+    if (this.closeReason === null && socket?.readyState === WebSocket.OPEN) {
+      // Ask the relay to end the pipe; a bare close would look like a drop
+      // and keep the peer waiting for a reconnect. The relay closes the
+      // socket once it has ended the pipe.
+      socket.send(JSON.stringify({ type: "close", reason }));
+      const finish = () => {
+        socket.close(1000, reason.slice(0, 120));
+      };
+      // The relay confirms with "closed"; don't wait for its close frame.
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data === "string" && event.data.includes('"closed"')) {
+          finish();
+        }
+      });
+      setTimeout(finish, CLOSE_LINGER_MS).unref();
+    } else {
+      socket?.close();
     }
     this.shutdown(reason);
   }
@@ -322,6 +432,152 @@ export class PipeConnection {
   /** Internal: removes a finished stream. */
   forget(id: number): void {
     this.streams.delete(id);
+  }
+
+  /** Opens a relay socket for this end; resolves once it is open. */
+  private dial(timeoutMs = CONNECT_TIMEOUT_MS): Promise<void> {
+    const target = new URL(this.url);
+    target.searchParams.set("role", this.role);
+    const socket = new WebSocket(target);
+    socket.binaryType = "arraybuffer";
+    this.socket = socket;
+    this.live = false;
+    return new Promise<void>((resolve, reject) => {
+      let opened = false;
+      const down = (code: number, reason: string) => {
+        clearTimeout(timer);
+        if (this.socket !== socket) return;
+        this.socket = null;
+        this.live = false;
+        if (!opened) {
+          reject(
+            new Error(
+              `Could not connect to the pipe relay at ${target.origin}`,
+            ),
+          );
+          return;
+        }
+        this.onSocketDown(code, reason);
+      };
+      const timer = setTimeout(() => {
+        down(1006, "Timed out connecting to the pipe relay");
+        socket.close();
+      }, timeoutMs);
+      socket.addEventListener("open", () => {
+        clearTimeout(timer);
+        opened = true;
+        this.lastHeard = Date.now();
+        // The relay's pong proves the new connection works end to end.
+        socket.send("ping");
+        resolve();
+      });
+      socket.addEventListener("message", (event) => {
+        const current = this.socket === socket;
+        if (current) this.onRelayHeard();
+        const data: unknown = event.data;
+        // Some WebSocket implementations deliver Blob despite binaryType;
+        // decode in arrival order so frames are never reordered.
+        this.inbound = this.inbound
+          .then(async () => {
+            this.onMessage(
+              data instanceof Blob ? await data.arrayBuffer() : data,
+              current,
+            );
+          })
+          .catch((error: unknown) => {
+            this.close(
+              `Pipe failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+      });
+      socket.addEventListener("close", (event) => {
+        down(
+          event.code,
+          event.reason || `relay connection closed (${event.code})`,
+        );
+      });
+      socket.addEventListener("error", () => {
+        down(1006, "relay connection failed");
+      });
+    });
+  }
+
+  private onSocketDown(code: number, reason: string): void {
+    if (this.closeReason !== null) return;
+    if (isTerminalClose(code)) {
+      this.shutdown(reason);
+      return;
+    }
+    if (this.downSince === null) {
+      this.downSince = Date.now();
+      this.log(`${reason}; reconnecting`);
+    }
+    this.reconnect(reason).catch((error: unknown) => {
+      this.shutdown(
+        `Lost the pipe relay connection: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }
+
+  private onRelayHeard(): void {
+    this.lastHeard = Date.now();
+    if (this.downSince === null) return;
+    this.log(
+      `relay connection restored after ${((Date.now() - this.downSince) / 1000).toFixed(1)} s`,
+    );
+    this.downSince = null;
+    this.reconnectAttempts = 0;
+  }
+
+  private async reconnect(reason: string): Promise<void> {
+    const deadline = (this.downSince ?? Date.now()) + this.reconnectTimeoutMs;
+    while (this.closeReason === null) {
+      if (Date.now() >= deadline) {
+        this.shutdown(`Lost the pipe relay connection: ${reason}`);
+        return;
+      }
+      const attempt = this.reconnectAttempts;
+      this.reconnectAttempts += 1;
+      await delay(
+        RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)],
+      );
+      if (this.closeReason !== null) return;
+      try {
+        await this.dial(
+          Math.min(CONNECT_TIMEOUT_MS, Math.max(1, deadline - Date.now())),
+        );
+        return;
+      } catch {
+        // Keep trying until the reconnect timeout.
+      }
+    }
+  }
+
+  private onHeartbeat(): void {
+    const socket = this.socket;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - this.lastHeard > this.relaySilenceTimeoutMs) {
+      // A connection that silently died (sleep, NAT or proxy drop) never
+      // reports a close; replace it.
+      this.socket = null;
+      this.live = false;
+      socket.close(CLOSE_RECONNECTING, "Relay stopped responding");
+      this.onSocketDown(1006, "relay stopped responding");
+      return;
+    }
+    socket.send("ping");
+    if (this.received !== this.lastAckSent) this.sendAck();
+  }
+
+  private transmit(frame: Uint8Array): void {
+    const socket = this.socket;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(frame);
+  }
+
+  private sendAck(): void {
+    this.unackedBytes = 0;
+    this.lastAckSent = this.received;
+    this.transmit(encodeFrame(FRAME.ACK, 0, encodeUint32(this.received)));
   }
 
   private onClose(listener: (reason: string) => void): () => void {
@@ -332,17 +588,20 @@ export class PipeConnection {
     };
   }
 
-  private onMessage(data: unknown): void {
+  /**
+   * Handles one relay message. `current` is false for a socket this end has
+   * already replaced: its frames are still valid (they are sequenced), but
+   * the relay's control messages on it, such as "closed" for a replaced
+   * socket, no longer describe this pipe.
+   */
+  private onMessage(data: unknown, current: boolean): void {
+    if (this.closeReason !== null) return;
     if (typeof data === "string") {
-      if (!this.paired && data.includes('"paired"')) {
-        this.paired = true;
-        this.keepalive = setInterval(() => {
-          this.send(encodeFrame(FRAME.PING, 0));
-        }, KEEPALIVE_INTERVAL_MS);
-        this.keepalive.unref();
-        this.pairWaiter?.();
-        this.pairWaiter = null;
-      }
+      if (!current) return;
+      // "pong" only proves liveness.
+      const message = parseRelayMessage(data);
+      if (message?.type === "paired") this.onPaired();
+      if (message?.type === "closed") this.shutdown(message.reason);
       return;
     }
     if (!(data instanceof ArrayBuffer)) return;
@@ -351,7 +610,71 @@ export class PipeConnection {
       this.close("Malformed pipe frame");
       return;
     }
-    if (frame.type === FRAME.PING) return;
+    if (frame.type === FRAME.ACK) {
+      this.acknowledge(decodeUint32(frame.payload));
+      return;
+    }
+    if (frame.type === FRAME.RESUME) {
+      this.onResume(decodeUint32(frame.payload));
+      return;
+    }
+    // Replays repeat frames already received, and frames sent while the peer
+    // was away arrive past a gap that its replay fills; skip both.
+    if (frame.seq !== this.received) return;
+    this.received += 1;
+    this.unackedBytes += data.byteLength;
+    if (this.unackedBytes >= ACK_THRESHOLD_BYTES) this.sendAck();
+    this.dispatch(frame);
+  }
+
+  private onPaired(): void {
+    this.live = false;
+    this.lastAckSent = this.received;
+    this.unackedBytes = 0;
+    this.transmit(encodeFrame(FRAME.RESUME, 0, encodeUint32(this.received)));
+    if (this.paired) {
+      this.log("pipe resumed");
+      return;
+    }
+    this.paired = true;
+    this.pairWaiter?.();
+    this.pairWaiter = null;
+  }
+
+  private onResume(count: number | null): void {
+    if (count === null || count < this.acknowledged) {
+      // Frames before `acknowledged` were already discarded.
+      this.close("Pipe peer lost data it had acknowledged");
+      return;
+    }
+    if (!this.acknowledge(count)) return;
+    for (const entry of this.replay) this.transmit(entry.frame);
+    this.live = true;
+  }
+
+  /** Discards replay frames the peer has received. */
+  private acknowledge(count: number | null): boolean {
+    if (count === null || count > this.nextSeq) {
+      this.close("Pipe peer acknowledged frames that were never sent");
+      return false;
+    }
+    if (count <= this.acknowledged) return true;
+    this.acknowledged = count;
+    let dropped = 0;
+    while (dropped < this.replay.length) {
+      const entry = this.replay[dropped];
+      if (!entry || entry.seq >= count) break;
+      this.replayBytes -= entry.frame.byteLength;
+      dropped += 1;
+    }
+    this.replay.splice(0, dropped);
+    if (this.hasWindow()) {
+      for (const resolve of this.windowWaiters.splice(0)) resolve();
+    }
+    return true;
+  }
+
+  private dispatch(frame: Frame): void {
     if (frame.type === FRAME.OPEN) {
       this.onOpen(frame);
       return;
@@ -398,7 +721,12 @@ export class PipeConnection {
   private shutdown(reason: string): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
-    if (this.keepalive) clearInterval(this.keepalive);
+    clearInterval(this.heartbeat);
+    this.socket = null;
+    this.live = false;
+    this.replay.length = 0;
+    this.replayBytes = 0;
+    for (const resolve of this.windowWaiters.splice(0)) resolve();
     for (const pending of this.pendingOpens.values()) {
       pending.reject(new Error(reason));
     }
