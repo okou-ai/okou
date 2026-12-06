@@ -872,7 +872,7 @@ function PlanPrice({
   const usdWholeFormat = useGet(usdWholeFormat$);
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="-mx-6 mt-4 border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
+    <div className="-mx-6 mt-4 flex flex-col border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
@@ -917,7 +917,7 @@ function PlanPrice({
           )}
         </p>
       )}
-      <p className="mt-2 text-sm leading-snug text-muted-foreground">
+      <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
         {i18n.t(
           ($) => {
             return $.billing.plans.usagePacks.memberPackageRange;
