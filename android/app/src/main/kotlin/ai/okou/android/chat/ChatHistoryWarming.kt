@@ -116,6 +116,28 @@ class ChatHistoryWarming(
         if (!closed && foreground && authorized()) demand.trySend(Unit)
     }
 
+    /**
+     * Bounded single-thread catch-up usable from background push delivery without changing lease.
+     */
+    internal suspend fun warmThread(threadId: String) {
+        if (closed || !authorized() || selected() == threadId) return
+        val cached = cache.historyCursors(listOf(threadId))
+        currentCoroutineContext().ensureActive()
+        if (closed || !authorized() || selected() == threadId) return
+        val baseline = cached[threadId]
+        val cursors = mapOf(threadId to (baseline ?: HistoryCursor()))
+        val batch = service.historyCatchUp(cursors)
+        withContext(dispatcher) { batch.validate(cursors) }
+        currentCoroutineContext().ensureActive()
+        if (closed || !authorized() || selected() == threadId) return
+        cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
+        if (threadId !in batch.notFoundThreads) return
+        val checkpoint = history.synchronize(threadId, null)
+        currentCoroutineContext().ensureActive()
+        if (closed || !authorized() || selected() == threadId) return
+        cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+    }
+
     private suspend fun warm(ids: List<String>, ticket: Long) {
         val cached = cache.historyCursors(ids)
         requireCurrent(ticket)
