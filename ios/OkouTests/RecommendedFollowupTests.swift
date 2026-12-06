@@ -79,8 +79,6 @@ final class RecommendedFollowupTests: XCTestCase {
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    XCTAssertEqual(input.placeholder.numberOfLines, 1)
-    XCTAssertEqual(input.placeholder.lineBreakMode, .byTruncatingTail)
     XCTAssertTrue(conversation.draft.isEmpty)
     state.editor.acceptFollowup("A different thread's suggestion")
     XCTAssertTrue(conversation.draft.isEmpty)

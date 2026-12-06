@@ -11,7 +11,7 @@ final class ChatComposerMentionTests: XCTestCase {
   func testCandidatesMatchWorkspaceScopeOrderingFilteringAndLimits() async throws {
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let source = workspace.mentionTestSource
     let chats = source.suggestions(for: "")
     XCTAssertEqual(chats.count, 25)
@@ -35,7 +35,7 @@ final class ChatComposerMentionTests: XCTestCase {
   {
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
@@ -104,7 +104,7 @@ final class ChatComposerMentionTests: XCTestCase {
   {
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
@@ -164,12 +164,10 @@ final class ChatComposerMentionTests: XCTestCase {
   func testQuotedNotesMixReferencesAndAttachmentsWithoutChangingQuoteSource() async throws {
     let fixture = AttachmentFlowFixture()
     let conversation = fixture.conversation()
+    defer { conversation.close() }
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer {
-      conversation.close()
-      workspace.close()
-    }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let message = ChatMessage(
       id: "quoted-event", role: .assistant, text: "A passage to compare", createdAt: .now,
       isQueued: false, isError: false)
@@ -215,13 +213,11 @@ final class ChatComposerMentionTests: XCTestCase {
   {
     let fixture = AttachmentFlowFixture(failSend: true)
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     let navigation = MentionNavigationFixture()
     let candidates = try await navigation.workspace()
-    defer {
-      workspace.close()
-      candidates.close()
-    }
+    addTeardownBlock { @MainActor in await candidates.close().value }
     let reference = try XCTUnwrap(
       candidates.mentionTestSource.suggestions(for: "plan").first)
     let draft = ChatDraftDocument(parts: [
@@ -266,7 +262,7 @@ final class ChatComposerMentionTests: XCTestCase {
   func testLateStructuredPasteAndCandidateStayWithTheirDraftAfterOpeningAChat() async throws {
     let navigation = MentionNavigationFixture()
     let workspace = try await navigation.workspace()
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let originalComposer = workspace.newComposer
     // Keep the old native editor mounted while its draft is no longer selected.
     // The callback must reach that owner rather than race SwiftUI's teardown.

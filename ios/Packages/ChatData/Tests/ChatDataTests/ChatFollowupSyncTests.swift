@@ -90,8 +90,7 @@ final class ChatFollowupSyncTests: XCTestCase {
   }
 
   func testSnapshotLateTailCacheRestartAndNewTurnAgreeOnTheFollowupKey() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let directory = CacheTestDirectory(owner: self)
     let tail = Mutex<[String]>([])
     let initial = [
       try row(1, type: "input.prompt", content: "Summarize"),
@@ -125,8 +124,8 @@ final class ChatFollowupSyncTests: XCTestCase {
     }
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")
-    let sync = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    let cache = directory.cache(scope: scope)
+    let sync = ChatSync(client: fixture.client, cache: cache)
     let first = try await sync.history(threadID: "thread")
     XCTAssertEqual(first.latestCompletedUserEventID, Self.id(1))
     // An old recommendations row still decodes without becoming a message or a new key.
@@ -137,8 +136,9 @@ final class ChatFollowupSyncTests: XCTestCase {
     XCTAssertEqual(late.latestCompletedUserEventID, Self.id(1))
     XCTAssertEqual(late.messages, first.messages)
 
-    let restarted = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    await cache.close()
+    let restartedCache = directory.cache(scope: scope)
+    let restarted = ChatSync(client: fixture.client, cache: restartedCache)
     let cached = await restarted.cachedHistory(threadID: "thread")
     XCTAssertEqual(cached, late)
     tail.withLock {
@@ -152,8 +152,8 @@ final class ChatFollowupSyncTests: XCTestCase {
     tail.withLock { $0.append(try! row(7, type: "run.completed", run: "next")) }
     let newer = try await restarted.history(threadID: "thread")
     XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(5))
-    let refreshed = ChatSync(
-      client: fixture.client, cache: ChatCache(scope: scope, directory: directory))
+    await restartedCache.close()
+    let refreshed = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let restoredNewer = await refreshed.cachedHistory(threadID: "thread")
     XCTAssertEqual(restoredNewer, newer)
   }

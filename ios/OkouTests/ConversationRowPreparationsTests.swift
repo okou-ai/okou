@@ -6,38 +6,60 @@ import XCTest
 
 @MainActor
 final class ConversationRowPreparationsTests: XCTestCase {
-  func testLateFinishedRowChangeKeepsTheRunningWindowAndMeasuresOnlyThatRow() throws {
+  func testLateFinishedRowChangeKeepsTheRunningWindowAndMeasuresOnlyThatRow() async throws {
     let preparations = ConversationRowPreparations()
     let answers = (0..<4).map { answer("answer-\($0)") }
     let window = answers + [finished("Finished")]
-    let running = start(window, in: preparations)
+    let latest = answers + [finished("Finished in 4s")]
+    let gate = ModelResponseGate()
+    let layout = measurementLayout(width: 393)
+    let sizes = Dictionary(
+      uniqueKeysWithValues: window.map { ($0.id, measurement($0, layout, 40)) })
+    var completed: [ConversationMeasurementCache.Measurement]?
+    var worker: Task<Void, Never>?
+    preparations.start(window) { id in
+      let task = Task {
+        await gate.wait()
+        guard !Task.isCancelled else { return }
+        completed = preparations.finish(id, measurements: sizes, requested: latest)
+      }
+      worker = task
+      return task
+    }
 
     // The finished row changes while the window is still being measured.
-    let uncovered = preparations.keep(covering: answers + [finished("Finished in 4s")])
+    let uncovered = preparations.keep(covering: latest)
+    gate.open()
+    let task = try XCTUnwrap(worker)
+    await task.value
 
     XCTAssertEqual(uncovered.map(\.id), ["conversation-finished"])
-    XCTAssertTrue(preparations.isRunning(running))
+    XCTAssertEqual(Set(try XCTUnwrap(completed).map(\.row.id)), Set(answers.map(\.id)))
     let changed = try XCTUnwrap(uncovered.first)
     XCTAssertEqual(changed, finished("Finished in 4s"))
   }
 
-  func testMeasurementWhoseRowsAreMostlyGoneStopsAndItsRowsMoveToTheNewOne() {
+  func testMeasurementWhoseRowsAreMostlyGoneStopsAndItsRowsMoveToTheNewOne() async {
     let preparations = ConversationRowPreparations()
-    let running = start((0..<4).map { answer("answer-\($0)") }, in: preparations)
+    let gate = ModelResponseGate()
+    let worker = Task { await gate.wait() }
+    preparations.start((0..<4).map { answer("answer-\($0)") }) { _ in worker }
 
     let missing = [answer("answer-0"), answer("answer-4"), answer("answer-5")]
     let uncovered = preparations.keep(covering: missing)
 
     XCTAssertEqual(uncovered, missing)
-    XCTAssertFalse(preparations.isRunning(running))
+    gate.open()
+    await worker.value
+    XCTAssertTrue(worker.isCancelled)
   }
 
   func testFinishedHeightsWaitForTheRestOfTheWindowAndClearWithANewLayout() throws {
     let preparations = ConversationRowPreparations()
     let layout = measurementLayout(width: 393)
     let row = finished("Finished in 4s")
-    let quick = start([row], in: preparations)
-    let cancelled = start([answer("answer-0")], in: preparations)
+    let quick = try start([row], in: preparations)
+    let cancelled = try start([answer("answer-0")], in: preparations)
     _ = preparations.keep(covering: [row])
 
     XCTAssertNil(
@@ -69,9 +91,9 @@ final class ConversationRowPreparationsTests: XCTestCase {
     let preparations = ConversationRowPreparations()
     let layout = measurementLayout(width: 393)
     let answers = (0..<4).map { answer("answer-\($0)") }
-    let window = start(answers + [finished("Finished")], in: preparations)
+    let window = try start(answers + [finished("Finished")], in: preparations)
     let latest = answers + [finished("Finished in 4s")]
-    let changed = start(preparations.keep(covering: latest), in: preparations)
+    let changed = try start(preparations.keep(covering: latest), in: preparations)
 
     let changedSizes = try XCTUnwrap(
       preparations.finish(
@@ -93,13 +115,13 @@ final class ConversationRowPreparationsTests: XCTestCase {
 
   private func start(
     _ rows: [ConversationCollectionRow], in preparations: ConversationRowPreparations
-  ) -> UUID {
+  ) throws -> UUID {
     var started: UUID?
     preparations.start(rows) { id in
       started = id
       return Task {}
     }
-    return started ?? UUID()
+    return try XCTUnwrap(started)
   }
 
   private func measurementLayout(width: CGFloat) -> ConversationMeasurementLayout {
