@@ -4,15 +4,16 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.committedSearchText
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
-import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
+import ai.okou.android.workspaceSegmentedListItemColors
+import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,19 +21,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +50,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -556,8 +552,6 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val keyboard = LocalSoftwareKeyboardController.current
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
-    val activeShape = MaterialTheme.shapes.extraLarge
-    val rowShapes = ListItemDefaults.shapes(pressedShape = activeShape, focusedShape = activeShape)
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
     LaunchedEffect(visit) {
         snapshotFlow { visit.input.committedSearchText() }
@@ -602,35 +596,21 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
             .testTag("conversation_find"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.widthIn(max = 720.dp)) {
-            WorkspaceSearchToolbar(
-                currentWindowSizeDp().width,
-                null,
-                leading = {
-                    IconButton(
-                        onClick = onClose,
-                        modifier =
-                            Modifier.size(workspaceSearchControlHeight())
-                                .workspaceSearchFocusOutline(CircleShape),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(R.string.back),
-                        )
-                    }
-                },
-                field = { modifier ->
-                    WorkspaceSearchInput(
-                        state = visit.input,
-                        label = label,
-                        onClear = searchClearAction(inputFocus) { visit.input.clearText() },
-                        modifier =
-                            modifier
-                                .focusRequester(inputFocus)
-                                .onFocusChanged { visit.onInputFocusChanged(it.isFocused) }
-                                .testTag("conversation_find_query"),
-                    )
-                },
+        Box(
+            Modifier.widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp),
+        ) {
+            WorkspaceSearchInput(
+                state = visit.input,
+                label = label,
+                onClear = searchClearAction(inputFocus) { visit.input.clearText() },
+                leadingAction = { WorkspaceSearchBackButton(onClose) },
+                containerModifier = Modifier.testTag("conversation_find_bar"),
+                modifier =
+                    Modifier.focusRequester(inputFocus)
+                        .onFocusChanged { visit.onInputFocusChanged(it.isFocused) }
+                        .testTag("conversation_find_query"),
             )
         }
         if (results != null) {
@@ -655,7 +635,9 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                         return@LazyColumn
                     }
                     item {
-                        Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp)) {
+                        Column(
+                            Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
+                        ) {
                             Text(
                                 when {
                                     keyword.isEmpty() && results.isEmpty() ->
@@ -682,7 +664,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                             )
                         }
                     }
-                    items(results, key = { it.id }) { result ->
+                    itemsIndexed(results, key = { _, it -> it.id }) { index, result ->
                         val focusModifier =
                             when {
                                 returnRow?.key == result.id ->
@@ -694,18 +676,23 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                                     }
                                 else -> Modifier
                             }
-                        ListItem(
+                        val position = SegmentedRowPosition(index, results.size)
+                        val rowShapes =
+                            ListItemDefaults.segmentedShapes(position.index, position.count)
+                        SegmentedListItem(
                             onClick = {
                                 keyboard?.hide()
                                 visit.open(result)
                             },
+                            shapes = rowShapes,
+                            colors = workspaceSegmentedListItemColors(),
                             modifier =
                                 Modifier.fillMaxWidth()
+                                    .workspaceSegmentedRowPadding(position)
                                     .then(focusModifier)
                                     .focusProperties { canFocus = true }
                                     .workspaceSearchFocusOutline(rowShapes.focusedShape)
                                     .semantics { role = Role.Button },
-                            shapes = rowShapes,
                             supportingContent =
                                 if (keyword.isEmpty()) null
                                 else {

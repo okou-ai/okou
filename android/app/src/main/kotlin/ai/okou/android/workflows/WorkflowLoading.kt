@@ -1,6 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.chat.ChatSkeletonBlock
@@ -30,10 +31,13 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun WorkflowDirectorySkeleton() {
     val typography = MaterialTheme.typography
+    val count = 5
     Column(Modifier.workflowLoading()) {
-        repeat(5) {
+        repeat(count) { index ->
             WorkspaceToolDirectoryRowSkeleton(
                 Modifier.heightIn(min = 88.dp),
+                segmented = SegmentedRowPosition(index, count),
+                topOffset = 8.dp,
                 supportingContent = {
                     Column {
                         WorkspaceToolDirectorySkeletonLine(

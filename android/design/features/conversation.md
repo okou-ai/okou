@@ -686,11 +686,15 @@ with shared empty and `Only searches loaded messages`. Clearing restores browse
 and input focus. To search earlier messages, first page in the chat
 and reopen Find. Cross-chat messages use workspace search.
 
-Use the [shared search](../shared/components.md#search-bars-and-filters)
-and Back area, with 720dp content cap. Results fill the pane and use native
-Material 3 `ListItem` rows with 16dp side insets, scrolling under the fixed
-field and accommodating IME. Use `titleSmall` (14/20sp, weight 500) supporting
-group heading aligned at 16dp with `bodyMedium` scope caption, default row
+Use the integrated 56dp-minimum [shared search
+pill](../shared/components.md#search-bars-and-filters) (with leading Back and
+trailing Clear `IconButton`s, 16dp horizontal outer margin, 8dp top and 4dp
+bottom padding) within the 720dp content cap. Results and browse turns use
+16dp-inset Material 3 segmented [list rows](../shared/components.md#list-rows)
+scrolling under the fixed field and accommodating IME, so card outer edges
+align at 16dp while row text sits at a 32dp inset. Use `titleSmall` (14/20sp,
+weight 500) supporting group heading aligned at 16dp with `bodyMedium` scope
+caption and 8dp bottom padding above the segmented cards, default row
 typography and max two lines for result excerpt
 or turn title. Bold matched text. Expose full content. Use full page on phone
 and detail pane on wide.
@@ -704,7 +708,8 @@ Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
 
-Align section headings with the leading icon slot of resource rows at 16dp.
+Align section headings at 16dp with the outer start edge of each segmented
+resource group, using 8dp bottom padding before the cards.
 
 More opens Conversation Resources in the same pane. Artifacts first
 lists permitted results newest-first, including earlier unloaded
@@ -726,9 +731,13 @@ Dismiss the displayed notice when the list leaves. Announce a still-current
 failure that arrives while covered when the list returns. Keep first-read
 failures and access-loss feedback in their own sections.
 
-Use up to 768dp width, `titleSmall` (14/20sp, weight 500) headings with 12dp top spacing on initial and
-subsequent groups, and shared Material 3 `ListItem` rows that own their 16dp
-side insets, with a 40dp leading area and 24dp end icon. Use 16/24sp title and 14/20sp supporting text.
+Use up to 768dp width, `titleSmall` (14/20sp, weight 500) headings with 12dp top
+spacing on initial and subsequent groups and 8dp bottom spacing above segmented
+cards, and 16dp-inset Material 3 segmented [list rows](../shared/components.md#list-rows)
+(and matching segmented loading placeholders) per section (`Artifacts`,
+`Origin`, `Workflows`, and `Related chats` combining an originating forwarded
+chat with related chats), with a 40dp leading area and 24dp end icon. Use
+16/24sp title and 14/20sp supporting text.
 Open the resource with its own permitted action. Back restores item
 focus and scrolling, then the original conversation anchor. Closing an
 artifact preview returns to the artifact that opened it, including after

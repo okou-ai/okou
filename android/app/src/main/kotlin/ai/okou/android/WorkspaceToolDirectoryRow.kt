@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,17 +39,45 @@ import androidx.compose.ui.unit.dp
 private val mediaShape = RoundedCornerShape(12.dp)
 private val trailingSize = 18.dp
 
+internal data class SegmentedRowPosition(val index: Int, val count: Int)
+
+@Composable
+internal fun workspaceSegmentedListItemColors(): ListItemColors {
+    val container = MaterialTheme.colorScheme.surfaceContainerLow
+    return ListItemDefaults.segmentedColors(
+        containerColor = container,
+        disabledContainerColor = container,
+    )
+}
+
+internal fun Modifier.workspaceSegmentedRowPadding(
+    position: SegmentedRowPosition,
+    topOffset: Dp = 0.dp,
+): Modifier =
+    padding(
+        start = 16.dp,
+        end = 16.dp,
+        top = if (position.index == 0) topOffset else 0.dp,
+        bottom = if (position.index < position.count - 1) ListItemDefaults.SegmentedGap else 0.dp,
+    )
+
 @Composable
 internal fun WorkspaceToolDirectoryControls(
     modifier: Modifier = Modifier,
-    endPadding: Dp = 16.dp,
-    content: @Composable () -> Unit,
+    search: @Composable () -> Unit,
+    filters: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(start = 16.dp, top = 4.dp, end = endPadding),
+        modifier.fillMaxWidth().padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        content()
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            search()
+        }
+        filters()
     }
 }
 
@@ -69,9 +99,43 @@ internal fun WorkspaceToolDirectoryRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    segmented: SegmentedRowPosition? = null,
+    topOffset: Dp = 0.dp,
     leading: @Composable () -> Unit,
     supportingContent: @Composable (() -> Unit)? = null,
 ) {
+    val trailing: @Composable () -> Unit = {
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            modifier = Modifier.size(trailingSize),
+        )
+    }
+    if (segmented != null) {
+        val shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count)
+        val colors = workspaceSegmentedListItemColors()
+        val foreground = if (selected) colors.selectedContentColor else colors.contentColor
+        SegmentedListItem(
+            selected = selected,
+            onClick = onClick,
+            shapes = shapes,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .workspaceSegmentedRowPadding(segmented, topOffset)
+                    .then(modifier)
+                    .focusProperties { canFocus = enabled }
+                    .semantics { role = Role.Button }
+                    .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
+            enabled = enabled,
+            leadingContent = { DirectoryRowMedia(leading) },
+            trailingContent = trailing,
+            supportingContent = supportingContent,
+            colors = colors,
+        ) {
+            Text(title)
+        }
+        return
+    }
     val shapes = workspaceToolListItemShapes()
     val colors = ListItemDefaults.colors(containerColor = containerColor)
     val foreground = if (selected) colors.selectedContentColor else colors.contentColor
@@ -86,13 +150,7 @@ internal fun WorkspaceToolDirectoryRow(
                 .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
         enabled = enabled,
         leadingContent = { DirectoryRowMedia(leading) },
-        trailingContent = {
-            Icon(
-                painterResource(R.drawable.ic_chevron_right),
-                contentDescription = null,
-                modifier = Modifier.size(trailingSize),
-            )
-        },
+        trailingContent = trailing,
         supportingContent = supportingContent,
         shapes = shapes,
         colors = colors,
@@ -105,9 +163,26 @@ internal fun WorkspaceToolDirectoryRow(
 internal fun WorkspaceToolDirectoryRowSkeleton(
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Unspecified,
+    segmented: SegmentedRowPosition? = null,
+    topOffset: Dp = 0.dp,
     supportingContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    if (segmented != null) {
+        SegmentedListItem(
+            shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .workspaceSegmentedRowPadding(segmented, topOffset)
+                    .then(modifier),
+            colors = workspaceSegmentedListItemColors(),
+            leadingContent = { DirectoryRowMedia {} },
+            trailingContent = { Spacer(Modifier.size(trailingSize)) },
+            supportingContent = supportingContent,
+            content = content,
+        )
+        return
+    }
     ListItem(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = containerColor),

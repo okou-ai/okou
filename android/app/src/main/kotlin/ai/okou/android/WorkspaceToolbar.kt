@@ -119,6 +119,12 @@ internal fun workspaceSearchControlHeight(): Dp {
 }
 
 @Composable
+internal fun workspaceIntegratedSearchControlHeight(): Dp {
+    val lineHeight = workspaceSearchTextStyle().lineHeight
+    return with(LocalDensity.current) { maxOf(56.dp, lineHeight.toDp() + 16.dp) }
+}
+
+@Composable
 internal fun WorkspaceSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
@@ -161,32 +167,51 @@ internal fun WorkspaceSearchField(
     hasTrailingAction: Boolean = false,
     iconOnly: Boolean = false,
     shape: Shape = CircleShape,
+    leadingAction: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val integrated = leadingAction != null
+    val height =
+        if (integrated) workspaceIntegratedSearchControlHeight() else workspaceSearchControlHeight()
+    val startPadding =
+        when {
+            iconOnly -> 0.dp
+            integrated -> 4.dp
+            else -> searchFieldEdge
+        }
+    val endPadding =
+        when {
+            iconOnly -> 0.dp
+            integrated && hasTrailingAction -> 4.dp
+            integrated -> 16.dp
+            hasTrailingAction -> 0.dp
+            else -> searchFieldEdge
+        }
+    val gap = if (integrated) 4.dp else searchIconGap
     Row(
         modifier
-            .height(workspaceSearchControlHeight())
+            .height(height)
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(
                 if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
                 else Modifier,
             )
-            .padding(
-                start = if (iconOnly) 0.dp else searchFieldEdge,
-                end = if (iconOnly || hasTrailingAction) 0.dp else searchFieldEdge,
-            ),
-        horizontalArrangement =
-            if (iconOnly) Arrangement.Center else Arrangement.spacedBy(searchIconGap),
+            .padding(start = startPadding, end = endPadding),
+        horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_search),
-            contentDescription = null,
-            modifier = Modifier.size(searchIconSize),
-            tint = colors.onSurface,
-        )
+        if (leadingAction != null) {
+            leadingAction()
+        } else {
+            Icon(
+                painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(searchIconSize),
+                tint = colors.onSurface,
+            )
+        }
         content()
     }
 }

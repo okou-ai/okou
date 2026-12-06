@@ -5,11 +5,12 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactPageFailureNotice
 import ai.okou.android.artifacts.ArtifactPreviewVisit
@@ -21,8 +22,9 @@ import ai.okou.android.rememberReadFailureFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
-import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
+import ai.okou.android.workspaceSegmentedListItemColors
+import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,19 +41,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -76,7 +73,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -155,7 +151,6 @@ internal fun WorkspaceSearchScreen(
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
-    val colors = MaterialTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val inputFocus = remember { FocusRequester() }
@@ -185,43 +180,23 @@ internal fun WorkspaceSearchScreen(
             .testTag("chat_search"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WorkspaceSearchToolbar(
-            widthDp,
-            listWidth,
-            leading = {
-                CompositionLocalProvider(
-                    LocalMinimumInteractiveComponentSize provides workspaceSearchControlHeight(),
-                ) {
-                    IconButton(
-                        onClick = onClose,
-                        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_back),
-                            stringResource(R.string.back),
-                            tint = colors.onSurface,
-                        )
-                    }
-                }
-            },
-            field = { fieldModifier ->
-                WorkspaceSearchInput(
-                    value = query,
-                    onValueChange = search::edit,
-                    label = searchLabel,
-                    onClear = searchClearAction(inputFocus, search::clearQuery),
-                    modifier =
-                        fieldModifier
-                            .focusRequester(inputFocus)
-                            .onFocusChanged {
-                                inputFocused = it.isFocused
-                                if (it.isFocused) onInputFocusGained()
-                                else search.cancelComposition()
-                            }
-                            .testTag("chat_search_query"),
-                )
-            },
-        )
+        Box(contentWidth.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)) {
+            WorkspaceSearchInput(
+                value = query,
+                onValueChange = search::edit,
+                label = searchLabel,
+                onClear = searchClearAction(inputFocus, search::clearQuery),
+                leadingAction = { WorkspaceSearchBackButton(onClose) },
+                containerModifier = Modifier.testTag("chat_search_bar"),
+                modifier =
+                    Modifier.focusRequester(inputFocus)
+                        .onFocusChanged {
+                            inputFocused = it.isFocused
+                            if (it.isFocused) onInputFocusGained() else search.cancelComposition()
+                        }
+                        .testTag("chat_search_query"),
+            )
+        }
         SearchTypes(search.type, typeFocus, contentWidth, ::selectType)
         SearchResults(
             resultList,
@@ -259,7 +234,8 @@ private fun SearchTypes(
         selectedType,
         Role.Tab,
         label = { stringResource(it.label) },
-        modifier = modifier.padding(horizontal = 16.dp),
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp),
         optionModifier = {
             Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
@@ -733,6 +709,7 @@ private fun SearchResults(
             }
         }
     }
+    val segmentPositions = remember(items) { searchSegmentPositions(items) }
     BoxWithConstraints(modifier) {
         val viewportHeight = maxHeight
         LazyColumn(
@@ -746,7 +723,11 @@ private fun SearchResults(
                 if (showFailure && accessFailure == null) PaddingValues(horizontal = 16.dp)
                 else PaddingValues(bottom = 24.dp),
         ) {
-            items(items, key = { it.key }, contentType = { it.isResult }) { row ->
+            itemsIndexed(
+                items,
+                key = { _, it -> it.key },
+                contentType = { _, it -> it.isResult },
+            ) { index, row ->
                 when (row) {
                     is SearchItem.Group -> SearchGroup(row) { onSelectType(row.type) }
                     is SearchItem.Chat -> {
@@ -759,6 +740,7 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
+                            checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
                             metadata = metadata,
@@ -780,6 +762,7 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
+                            checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
                             snippet =
@@ -798,6 +781,7 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
+                            checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
                             snippet =
@@ -819,6 +803,7 @@ private fun SearchResults(
                         SearchResult(
                             search,
                             row.key,
+                            checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
                             metadata = stringResource(hit.kind.label()),
@@ -909,6 +894,25 @@ private fun SearchResults(
     }
 }
 
+private fun searchSegmentPositions(items: List<SearchItem>): List<SegmentedRowPosition?> {
+    val result = arrayOfNulls<SegmentedRowPosition>(items.size)
+    var start = 0
+    while (start < items.size) {
+        if (!items[start].isResult) {
+            start++
+            continue
+        }
+        var end = start + 1
+        while (end < items.size && items[end].isResult) end++
+        val count = end - start
+        for (i in start until end) {
+            result[i] = SegmentedRowPosition(i - start, count)
+        }
+        start = end
+    }
+    return result.asList()
+}
+
 @Composable
 private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
     val label = stringResource(group.title)
@@ -919,6 +923,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
                 start = 16.dp,
                 end = if (group.more) 4.dp else 16.dp,
                 top = if (group.separated) 12.dp else 8.dp,
+                bottom = if (group.more) 0.dp else 8.dp,
             ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -927,6 +932,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
             label,
             Modifier.weight(1f),
             topPadding = 0.dp,
+            bottomPadding = 0.dp,
         )
         if (group.more) {
             TextButton(
@@ -946,6 +952,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
 private fun SearchResult(
     search: ChatSearchState,
     key: String,
+    position: SegmentedRowPosition,
     restoreResultFocus: Boolean,
     title: AnnotatedString,
     snippet: @Composable (() -> Unit)? = null,
@@ -967,17 +974,18 @@ private fun SearchResult(
             )
         }
     }
-    val activeShape = MaterialTheme.shapes.extraLarge
-    val shapes = ListItemDefaults.shapes(pressedShape = activeShape, focusedShape = activeShape)
-    ListItem(
+    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
+    SegmentedListItem(
         onClick = onOpen,
+        shapes = shapes,
+        colors = workspaceSegmentedListItemColors(),
         modifier =
             Modifier.fillMaxWidth()
+                .workspaceSegmentedRowPadding(position)
                 .focusRequester(rowFocus)
                 .focusProperties { canFocus = true }
                 .workspaceSearchFocusOutline(shapes.focusedShape)
                 .semantics { role = Role.Button },
-        shapes = shapes,
         supportingContent =
             when {
                 metadata == null -> snippet
@@ -1002,11 +1010,17 @@ private fun SearchResult(
 private fun SearchResultSkeleton(@StringRes loadingLabel: Int, supporting: Boolean) {
     val label = stringResource(loadingLabel)
     val textMeasurer = rememberTextMeasurer()
+    val count = 6
     Column(Modifier.semantics { contentDescription = label }) {
         val widths = listOf(.56f, .70f, .44f)
-        repeat(6) { index ->
-            ListItem(
-                modifier = Modifier.fillMaxWidth(),
+        repeat(count) { index ->
+            val position = SegmentedRowPosition(index, count)
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
+                colors = workspaceSegmentedListItemColors(),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .workspaceSegmentedRowPadding(position, topOffset = 8.dp),
                 supportingContent =
                     if (supporting) {
                         { ListItemSkeletonLine(.4f, textMeasurer) }

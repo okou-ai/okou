@@ -112,6 +112,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [Return to latest](../features/conversation.md#reading-and-live-history)                                      | `SurfaceContainerLow` with `Outline` to distinguish the floating control from content                                                                                                                                                                                       |
 | Selected tool and connector filters                                                                           | `SecondaryContainer` and `OnSecondaryContainer`                                                                                                                                                                                                                             |
 | [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                                 |
+| Segmented search, directory, and resource rows                                                                | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background` to express group boundaries; selected rows use native `SecondaryContainer` and `OnSecondaryContainer`.                                                          |
 | Selected and current rows                                                                                     | Settings, workspaces, models, accounts, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                            |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                             |
@@ -138,26 +139,48 @@ Dismiss. Keep keyboard focus distinct from selection and hover.
 ## List rows
 
 Use Material 3 `ListItem` with the trailing `content` parameter for chat,
-Project, search, queue, and tool rows. Baseline content padding is 16dp at
-both ends and 10dp vertically. The component owns the precise-pointer value
-(12dp reference). Default minimum heights for one, two and three lines are
-56, 72 and 88dp. Let actual text and system size expand the row. The heading
-uses `bodyLarge`, supporting copy uses `bodyMedium`.
+Project, queue, and modal-sheet rows. Baseline content padding is 16dp at both
+ends and 10dp vertically. The component owns the precise-pointer value (12dp
+reference). Default minimum heights for one, two and three lines are 56, 72 and
+88dp. Let actual text and system size expand the row. The heading uses
+`bodyLarge`, supporting copy uses `bodyMedium`.
 
 Use `ListItemDefaults.shapes()` (default theme references are 4dp at rest,
 12dp on hover, and 28dp on selected, pressed, and focused states). The
 [chat row](../features/inbox.md#chat-and-project-rows) uses its specified
 full-pill treatment in the last three states.
 
+For full-page search, tool directory, and conversation resource lists
+(Workspace Search, Workflows, Artifacts, Connectors catalog, Find messages, and
+Conversation Resources), use Material 3 `SegmentedListItem` grouped by semantic
+section. Inset each segmented row 16dp horizontally from the content column
+edges so the outer card edges align with the 16dp search bar, filter strip, and
+section headings while `ListItemDefaults.ContentPadding` (16dp inner horizontal
+padding) places row content at a 32dp inset. Separate consecutive rows within a
+group by `ListItemDefaults.SegmentedGap` (2dp), use
+`ListItemDefaults.segmentedShapes(index, count)` (16dp `CornerLarge` outer
+corners, 4dp `CornerExtraSmall` inner corners, 16dp selected/pressed/focused,
+and 12dp hovered), and use `SurfaceContainerLow` for resting and disabled row
+containers (see [color exceptions](#color-exceptions)). Keep rows hosted inside
+a `SurfaceContainerLow` modal sheet (such as [connectors in
+chat](../features/connectors.md#connectors-in-chat)) as flat transparent
+`ListItem` rows.
+
 ## Search bars and filters
 
 Use the Material 3 `SearchBar` appearance for search and its normal focus
-behavior. The Okou bar height is the larger of 48dp and the dp equivalent of
-the scaled 24sp line height plus 16dp. Use a radius of half the resulting
-height, 12dp inner horizontal padding, a 20dp search icon and an 8dp gap to
-the 16/24sp text. The roles are `SurfaceContainerHigh`, `OnSurface`, and
-`OnSurfaceVariant`. Use a `Primary` cursor and the theme selection background
-(40% `Primary`). Keep the start and height stable across focus changes.
+behavior. Standalone directory and home search bars use the larger of 48dp and
+the dp equivalent of the scaled 24sp line height plus 16dp, a radius of half
+the resulting height, 12dp inner horizontal padding, a 20dp search icon, and an
+8dp gap to the 16/24sp text. Full-page search destinations (Workspace Search
+and Find messages) use an integrated search pill with a minimum height of the
+larger of 56dp and the scaled 24sp line height plus 16dp, inset 16dp
+horizontally from the content column, with 4dp leading padding around the
+48 × 48dp Back `IconButton`, a 4dp gap to the 16/24sp text, and symmetric 4dp
+trailing padding when the clear `IconButton` is shown (16dp when absent). The
+roles are `SurfaceContainerHigh`, `OnSurface`, and `OnSurfaceVariant`. Use a
+`Primary` cursor and the theme selection background (40% `Primary`). Keep the
+start and height stable across focus changes.
 
 With text present, show a clear `IconButton` with a 20dp icon in a 48 × 48dp
 target. Clearing keeps the scope and restores its default results and input
@@ -165,34 +188,42 @@ focus. Update results once IME composition commits. Give the field a localized
 name that includes the search scope. In a reference panel, keep the field
 under the title and 8dp above the independently scrolling results.
 
-Use [list rows](#list-rows) for results. Group headers use `titleSmall`
-(14/20sp, weight 500) with 0dp bottom padding above `ListItem` rows, 8dp top
-padding on a leading group, and 12dp top padding on subsequent groups. “View all” and “Search all types” use
-`TextButton` defaults, offsetting a trailing “View all” button by 4dp from the
-pane edge so its label aligns with the 16dp content inset. “Search all types”
+Use segmented [list rows](#list-rows) for search, directory, and resource
+results. Group headers use `titleSmall` (14/20sp, weight 500) aligned at 16dp
+with 8dp bottom padding above segmented cards (0dp bottom padding when a
+trailing 48dp “View all” `TextButton` already supplies vertical clearance), 8dp
+top padding on a leading group, and 12dp top padding on subsequent groups.
+Unheaded segmented lists and skeletons start 8dp below the filter strip. “View
+all” and “Search all types” use `TextButton` defaults, offsetting a trailing
+“View all” button by 4dp from the pane edge so its label aligns with the 16dp
+outer edge. “Search all types”
 returns focus to All. Horizontal scope and type filters use Material 3
 `FilterChip` without a leading check icon so selection changes color while
 preserving geometry. Chips use their default 32dp visual height, 48 × 48dp
 minimum touch target, 8dp corners, `labelLarge` text, `SecondaryContainer` /
 `OnSecondaryContainer` selected roles, `OutlineVariant` unselected border, and
-8dp horizontal gaps. In a narrow viewport, allow horizontal scroll with a 16dp
-fade on the side that has more options. Bring the chosen or keyboard-focused
-filter into view.
+8dp horizontal gaps. Standalone filter strips span the full content column and
+scroll edge-to-edge with 16dp internal start and end content padding and a 16dp
+fade on any side that has more options. Bring the chosen or keyboard-focused
+filter into view outside the edge fade.
 
 ## Tool directory and actions
 
-Workflow, connector, and artifact catalog rows and loading placeholders fill
-the pane and use the native [list row](#list-rows) padding. Omit the app bar
-divider above a fixed search header. Inset the search and filter controls by
-16dp so their outer edges align with the leading tile and trailing icon slot.
-Align group headings with the leading tile.
+Workflow, connector, and artifact catalog rows and loading placeholders use
+16dp-inset segmented [list rows](#list-rows) within the catalog's 730dp width
+cap so their outer card edges align flush with the 16dp-inset search bar and
+the leading chip start edge, while row media tiles sit at 32dp from the catalog
+edge. Omit the app bar divider above a fixed search header. Place the shared
+search bar 4dp below the toolbar with 16dp horizontal insets, leave a 4dp
+layout gap to the edge-to-edge `FilterChip` strip (12dp visual gap to the 32dp
+chip container), and start the scrolling results immediately below the strip's
+48dp touch bounds. Align group headings with the 16dp card start edge, using
+8dp top and 8dp bottom padding on a leading heading and 12dp top and 8dp bottom
+padding on subsequent headings; start unheaded segmented lists and loading
+skeletons 8dp below the filter strip.
 The leading icon or thumbnail region
 is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Place the shared search bar 4dp below the toolbar, leave a 4dp layout gap to
-the `FilterChip` strip (12dp visual gap to the 32dp chip container), and start
-the scrolling results immediately below the strip's 48dp touch bounds. A
-leading group heading uses 8dp top padding (16dp visual gap below the chip),
-and subsequent group headings use 12dp top padding. Filter and query updates
+Filter and query updates
 replace results in place. In an empty detail pane, center 14/20sp
 `OnSurfaceVariant` guidance within 16dp padding.
 

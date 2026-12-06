@@ -6,6 +6,7 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
@@ -51,7 +52,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -507,35 +508,37 @@ private fun ConnectorDirectory(
         ) directoryContent@{
             WorkspaceToolDirectoryControls(
                 Modifier.widthIn(max = 730.dp),
-                endPadding = 12.dp,
-            ) {
-                WorkspaceSearchInput(
-                    value = route.query,
-                    onValueChange = editQuery,
-                    label = stringResource(R.string.connector_search),
-                    onClear = clearQuery,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(end = 4.dp)
-                            .focusRequester(searchFocus)
-                            .testTag("connector-search"),
-                    clearLabel = stringResource(R.string.connector_clear),
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ConnectorScopes(selectedScope, scopeFocus, Modifier.weight(1f)) {
-                        route.connected = it
-                    }
-                    ConnectorCategoryFilter(
-                        route.category,
-                        directory.browse.data?.categories ?: catalogRead.data?.categories.orEmpty(),
-                        setCategory,
+                search = {
+                    WorkspaceSearchInput(
+                        value = route.query,
+                        onValueChange = editQuery,
+                        label = stringResource(R.string.connector_search),
+                        onClear = clearQuery,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .focusRequester(searchFocus)
+                                .testTag("connector-search"),
+                        clearLabel = stringResource(R.string.connector_clear),
                     )
-                }
-            }
+                },
+                filters = {
+                    Row(
+                        Modifier.fillMaxWidth().padding(end = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ConnectorScopes(selectedScope, scopeFocus, Modifier.weight(1f)) {
+                            route.connected = it
+                        }
+                        ConnectorCategoryFilter(
+                            route.category,
+                            directory.browse.data?.categories
+                                ?: catalogRead.data?.categories.orEmpty(),
+                            setCategory,
+                        )
+                    }
+                },
+            )
             if (entries == null && failure != null) {
                 val viewport =
                     if (failure == ConnectorReadFailure.Unavailable) Modifier
@@ -604,7 +607,9 @@ private fun ConnectorDirectory(
                                 )
                             }
                         }
-                        items(entries, key = { "connector-${it.slug}" }) { entry ->
+                        itemsIndexed(entries, key = { _, it -> "connector-${it.slug}" }) {
+                            index,
+                            entry ->
                             val rowKey = "connector-${entry.slug}"
                             val focusModifier =
                                 when {
@@ -632,6 +637,8 @@ private fun ConnectorDirectory(
                                 showDescription = !route.connected,
                                 selected == entry.slug,
                                 focusModifier.testTag(rowKey),
+                                segmented = SegmentedRowPosition(index, entries.size),
+                                topOffset = if (recommended) 0.dp else 8.dp,
                             ) {
                                 open(entry)
                             }
@@ -715,6 +722,7 @@ private fun ConnectorScopes(
             )
         },
         modifier = modifier,
+        contentPadding = PaddingValues(start = 16.dp),
         optionModifier = { index ->
             val direction = if (index == 0) towardConnected else towardDiscover
             Modifier.focusRequester(focus[index]).onPreviewKeyEvent { event ->
@@ -815,6 +823,8 @@ internal fun ConnectorDirectoryRow(
     accountCount: Int = accounts.size,
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
+    segmented: SegmentedRowPosition? = null,
+    topOffset: Dp = 0.dp,
     open: () -> Unit,
 ) {
     val hasDescription = (showDescription || accountCount == 0) && entry.description.isNotBlank()
@@ -825,6 +835,8 @@ internal fun ConnectorDirectoryRow(
         modifier = modifier,
         enabled = enabled,
         containerColor = containerColor,
+        segmented = segmented,
+        topOffset = topOffset,
         leading = { ConnectorMark(entry.icon, 20.dp) },
         supportingContent =
             if (hasDescription || accountCount > 0) {
@@ -921,9 +933,11 @@ internal fun ConnectorNavigationRow(
 internal fun ConnectorDirectorySkeleton(
     recommended: Boolean,
     containerColor: Color = Color.Unspecified,
+    segmented: Boolean = true,
 ) {
     val label = stringResource(R.string.connector_loading)
     val type = MaterialTheme.typography
+    val count = 3
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         if (recommended)
             WorkspaceSearchGroupHeading(
@@ -931,10 +945,12 @@ internal fun ConnectorDirectorySkeleton(
                 Modifier.padding(horizontal = 16.dp),
                 topPadding = 8.dp,
             )
-        repeat(3) {
+        repeat(count) { index ->
             WorkspaceToolDirectoryRowSkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
                 containerColor = containerColor,
+                segmented = if (segmented) SegmentedRowPosition(index, count) else null,
+                topOffset = if (recommended) 0.dp else 8.dp,
                 supportingContent = {
                     WorkspaceToolDirectorySkeletonLine(
                         type.bodyMedium.lineHeight,

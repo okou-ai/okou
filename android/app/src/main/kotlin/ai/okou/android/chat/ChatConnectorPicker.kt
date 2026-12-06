@@ -649,6 +649,7 @@ internal fun ChatConnectorOptionsButton(
                             ConnectorDirectorySkeleton(
                                 recommended = false,
                                 containerColor = Color.Transparent,
+                                segmented = false,
                             )
                         }
                     }

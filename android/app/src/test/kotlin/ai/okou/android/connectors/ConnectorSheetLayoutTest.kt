@@ -176,8 +176,8 @@ class ConnectorSheetLayoutTest {
                 val searchBounds = search.getUnclippedBoundsInRoot()
                 val filterBounds = filter.getUnclippedBoundsInRoot()
                 val rowBounds = compose.onNode(row).getUnclippedBoundsInRoot()
-                assertEquals(16.dp, searchBounds.left - rowBounds.left)
-                assertEquals(16.dp, rowBounds.right - filterBounds.right)
+                assertEquals(searchBounds.left, rowBounds.left)
+                assertEquals(filterBounds.right, rowBounds.right)
                 filter
                     .assertWidthIsEqualTo(40.dp)
                     .assertHeightIsEqualTo(40.dp)
@@ -316,7 +316,9 @@ class ConnectorSheetLayoutTest {
                     skeleton.assertHeightIsEqualTo(72.dp)
                     val search =
                         compose.onNodeWithTag("connector-search").getUnclippedBoundsInRoot()
-                    assertEquals(16.dp, search.left - skeleton.getUnclippedBoundsInRoot().left)
+                    val skeletonBounds = skeleton.getUnclippedBoundsInRoot()
+                    assertEquals(search.left, skeletonBounds.left)
+                    assertEquals(search.right, skeletonBounds.right)
                     val bars =
                         compose.onAllNodes(
                             hasTestTag("workspace_tool_skeleton_text") and
@@ -347,6 +349,7 @@ class ConnectorSheetLayoutTest {
                     }
                 assertEquals(16.dp, heading.left)
                 assertEquals(8.dp, heading.top - discoverTouchBottom)
+                assertEquals(8.dp, discoverRow.getUnclippedBoundsInRoot().top - heading.bottom)
                 discoverRow.assertHeightIsAtLeast(88.dp)
                 compose.onNodeWithText("Connected").performClick().assertIsSelected()
                 val categories = compose.onNode(hasContentDescription("Filter by service category"))

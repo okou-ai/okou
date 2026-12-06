@@ -1,9 +1,15 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -15,11 +21,14 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -94,5 +103,90 @@ class WorkspaceToolDirectoryRowTest {
         assertEquals(24.sp, headlineStyle.lineHeight)
         assertEquals(14.sp, supportingStyle.fontSize)
         assertEquals(20.sp, supportingStyle.lineHeight)
+    }
+
+    @Test
+    fun segmentedRowsUseSurfaceContainerLowSixteenDpOuterInsetAndTwoDpGap() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column {
+                    WorkspaceToolDirectoryRow(
+                        title = "First item",
+                        selected = false,
+                        onClick = {},
+                        modifier = Modifier.testTag("segmented_first"),
+                        segmented = SegmentedRowPosition(0, 2),
+                        leading = {},
+                    ) {
+                        Text("Resting details")
+                    }
+                    WorkspaceToolDirectoryRow(
+                        title = "Second item",
+                        selected = true,
+                        onClick = {},
+                        modifier = Modifier.testTag("segmented_second"),
+                        segmented = SegmentedRowPosition(1, 2),
+                        leading = {},
+                    ) {
+                        Text("Selected details")
+                    }
+                }
+            }
+        }
+
+        val firstNode = compose.onNodeWithTag("segmented_first").assertIsDisplayed()
+        val secondNode =
+            compose.onNodeWithTag("segmented_second").assertIsDisplayed().assertIsSelected()
+        val first = firstNode.getUnclippedBoundsInRoot()
+        val second = secondNode.getUnclippedBoundsInRoot()
+        val firstHeading =
+            compose.onNodeWithText("First item", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(16.dp, first.left)
+        assertEquals(320.dp - 16.dp, first.right)
+        assertEquals(16.dp, second.left)
+        assertEquals(2.dp, second.top - first.bottom)
+        assertEquals(68.dp, firstHeading.left - first.left)
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val restingPixels = firstNode.captureToImage().toPixelMap()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            restingPixels[restingPixels.width / 2, 2].toArgb(),
+        )
+        val selectedPixels = secondNode.captureToImage().toPixelMap()
+        assertEquals(
+            colors.secondaryContainer.toArgb(),
+            selectedPixels[selectedPixels.width / 2, 2].toArgb(),
+        )
+    }
+
+    @Test
+    fun filterRowContentPaddingAlignsFirstChipAtSixteenDpAndScrollsEdgeToEdge() {
+        val options = listOf("All", "Files", "Websites", "Images", "Presentations")
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceFilterRow(
+                    options = options,
+                    selected = options.first(),
+                    role = Role.RadioButton,
+                    label = { it },
+                    modifier = Modifier.fillMaxWidth().testTag("filter_strip"),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    optionModifier = { Modifier.testTag("filter_$it") },
+                    onSelect = {},
+                )
+            }
+        }
+
+        val strip = compose.onNodeWithTag("filter_strip").getUnclippedBoundsInRoot()
+        val first = compose.onNodeWithTag("filter_All").getUnclippedBoundsInRoot()
+        assertEquals(0.dp, strip.left)
+        assertEquals(320.dp, strip.right)
+        assertEquals(16.dp, first.left)
+
+        compose.onNodeWithTag("filter_strip").performTouchInput { swipeLeft() }
+        val last = compose.onNodeWithTag("filter_Presentations").getUnclippedBoundsInRoot()
+        assertTrue(compose.onNodeWithTag("filter_All").getUnclippedBoundsInRoot().left < 0.dp)
+        assertEquals(320.dp - 16.dp, last.right)
     }
 }

@@ -6,6 +6,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
@@ -19,6 +20,8 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSearchFocusOutline
+import ai.okou.android.workspaceSegmentedListItemColors
+import ai.okou.android.workspaceSegmentedRowPadding
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -49,7 +52,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.InputTransformation
@@ -64,6 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -202,28 +206,36 @@ internal fun ArtifactCatalogList(
             onClose,
             showDivider = false,
         )
-        WorkspaceToolDirectoryControls(Modifier.widthIn(max = 730.dp)) {
-            WorkspaceSearchInput(
-                state = input,
-                label = stringResource(R.string.artifact_search),
-                onClear = clearQuery,
-                modifier =
-                    Modifier.fillMaxWidth().focusRequester(searchFocus).testTag("artifact_query"),
-                inputTransformation = InputTransformation.maxLengthReject(256),
-            )
-            WorkspaceFilterRow(
-                ArtifactFilter.entries,
-                filter,
-                Role.RadioButton,
-                label = { stringResource(it.label()) },
-                modifier = Modifier.fillMaxWidth(),
-                optionModifier = {
-                    if (it == ArtifactFilter.All) Modifier.focusRequester(allFilterFocus)
-                    else Modifier
-                },
-                onSelect = onFilter,
-            )
-        }
+        WorkspaceToolDirectoryControls(
+            Modifier.widthIn(max = 730.dp),
+            search = {
+                WorkspaceSearchInput(
+                    state = input,
+                    label = stringResource(R.string.artifact_search),
+                    onClear = clearQuery,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .focusRequester(searchFocus)
+                            .testTag("artifact_query"),
+                    inputTransformation = InputTransformation.maxLengthReject(256),
+                )
+            },
+            filters = {
+                WorkspaceFilterRow(
+                    ArtifactFilter.entries,
+                    filter,
+                    Role.RadioButton,
+                    label = { stringResource(it.label()) },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    optionModifier = {
+                        if (it == ArtifactFilter.All) Modifier.focusRequester(allFilterFocus)
+                        else Modifier
+                    },
+                    onSelect = onFilter,
+                )
+            },
+        )
         if (page == null && failure != null) {
             ArtifactInitialReadFailure(
                 failure,
@@ -252,7 +264,15 @@ internal fun ArtifactCatalogList(
                 state = position,
                 contentPadding = PaddingValues(bottom = 20.dp),
             ) {
-                if (showSkeleton) items(4) { ArtifactRowPlaceholder() }
+                if (showSkeleton) {
+                    val count = 4
+                    items(count) { index ->
+                        ArtifactRowPlaceholder(
+                            segmented = SegmentedRowPosition(index, count),
+                            topOffset = 8.dp,
+                        )
+                    }
+                }
                 if (page?.items?.isEmpty() == true && page.nextCursor == null) {
                     item {
                         ArtifactEmpty(
@@ -277,7 +297,7 @@ internal fun ArtifactCatalogList(
                             )
                         }
                     }
-                    items(rows, key = { it.id }) { item ->
+                    itemsIndexed(rows, key = { _, it -> it.id }) { rowIndex, item ->
                         val focusModifier =
                             when {
                                 returnRequest != null && item.id == returnRow?.key ->
@@ -304,6 +324,8 @@ internal fun ArtifactCatalogList(
                                 ),
                             selected = item.id == selectedId,
                             model = model,
+                            segmented = SegmentedRowPosition(rowIndex, rows.size),
+                            topOffset = if (day == ArtifactDay.Search) 8.dp else 0.dp,
                             modifier = focusModifier,
                         ) {
                             val visit =
@@ -320,7 +342,11 @@ internal fun ArtifactCatalogList(
                         page?.items?.isEmpty() == true && page.nextCursor != null
                 ) {
                     item(key = "catalog-page-feedback") {
-                        ArtifactRowPlaceholder(pageFailed = failure == ArtifactCatalogFailure.More)
+                        ArtifactRowPlaceholder(
+                            pageFailed = failure == ArtifactCatalogFailure.More,
+                            segmented = SegmentedRowPosition(0, 1),
+                            topOffset = ListItemDefaults.SegmentedGap,
+                        )
                     }
                 }
             }
@@ -421,6 +447,8 @@ private fun ArtifactRow(
     date: String,
     selected: Boolean,
     model: ArtifactCatalogModel?,
+    segmented: SegmentedRowPosition,
+    topOffset: Dp,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
@@ -429,6 +457,8 @@ private fun ArtifactRow(
         selected = selected,
         onClick = onClick,
         modifier = modifier.testTag("artifact_row"),
+        segmented = segmented,
+        topOffset = topOffset,
         leading = { ArtifactThumbnail(item, model) },
     ) {
         Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))
@@ -467,6 +497,8 @@ internal fun ArtifactRowPlaceholder(
     chatResources: Boolean = false,
     hasSubtitle: Boolean = true,
     pageFailed: Boolean = false,
+    segmented: SegmentedRowPosition? = null,
+    topOffset: Dp = 0.dp,
 ) {
     val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
     val titleLineHeight = MaterialTheme.typography.bodyLarge.lineHeight
@@ -478,8 +510,17 @@ internal fun ArtifactRowPlaceholder(
     val verticalPadding =
         ListItemDefaults.ContentPadding.run { calculateTopPadding() + calculateBottomPadding() }
     val textHeight = titleSlot + if (hasSubtitle) subtitleSlot else 0.dp
+    val extraVerticalPadding =
+        if (segmented == null) 0.dp
+        else {
+            (if (segmented.index == 0) topOffset else 0.dp) +
+                (if (segmented.index < segmented.count - 1) ListItemDefaults.SegmentedGap else 0.dp)
+        }
     val bounds =
-        Modifier.fillMaxWidth().heightIn(min = maxOf(minimumHeight, verticalPadding + textHeight))
+        Modifier.fillMaxWidth()
+            .heightIn(
+                min = maxOf(minimumHeight, verticalPadding + textHeight) + extraVerticalPadding,
+            )
     if (pageFailed) {
         // Reserve the same space after a failed page so the lower scroll bound stays stable.
         Box(bounds) {
@@ -499,15 +540,36 @@ internal fun ArtifactRowPlaceholder(
     }
     val skeleton = Modifier.testTag("artifact_row_skeleton")
     if (chatResources) {
-        ListItem(
-            modifier = skeleton.fillMaxWidth(),
-            leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
-            trailingContent = { Box(Modifier.size(24.dp)) },
-            supportingContent = subtitle.takeIf { hasSubtitle },
+        if (segmented != null) {
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
+                colors = workspaceSegmentedListItemColors(),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .workspaceSegmentedRowPadding(segmented, topOffset)
+                        .then(skeleton),
+                leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
+                trailingContent = { Box(Modifier.size(24.dp)) },
+                supportingContent = subtitle.takeIf { hasSubtitle },
+                content = title,
+            )
+        } else {
+            ListItem(
+                modifier = skeleton.fillMaxWidth(),
+                leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
+                trailingContent = { Box(Modifier.size(24.dp)) },
+                supportingContent = subtitle.takeIf { hasSubtitle },
+                content = title,
+            )
+        }
+    } else {
+        WorkspaceToolDirectoryRowSkeleton(
+            skeleton,
+            segmented = segmented,
+            topOffset = topOffset,
+            supportingContent = subtitle,
             content = title,
         )
-    } else {
-        WorkspaceToolDirectoryRowSkeleton(skeleton, supportingContent = subtitle, content = title)
     }
 }
 
