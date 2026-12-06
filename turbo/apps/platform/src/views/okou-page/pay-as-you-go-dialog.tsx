@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -11,8 +11,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  IconButton,
 } from "@okouai/ui";
 
+import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import {
   numberFormat$,
   usdWholeFormat$,
@@ -30,62 +32,39 @@ function PayAsYouGoSummary({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="grid min-w-0 grid-cols-2 items-end gap-6">
-      <div className="min-w-0">
-        <p className="break-words text-3xl font-medium tracking-tight tabular-nums text-foreground">
-          {numberFormat.format(credits)}
+    <div className="grid min-w-0 gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-4 text-2xl leading-8 font-medium tracking-tight text-foreground tabular-nums max-[360px]:text-[22px]">
+        <p className="min-w-0 break-words">
+          {t(
+            ($) => {
+              return $.billing.plans.usagePacks.packCredits;
+            },
+            { credits: numberFormat.format(credits) },
+          )}
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.billing.plans.usagePacks.credits;
-          })}
-        </p>
+        <p className="whitespace-nowrap text-right">{amount}</p>
       </div>
-      <div className="min-w-0 text-right">
-        <p className="break-words text-3xl font-medium tracking-tight tabular-nums text-foreground">
-          {amount}
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">
+      <div className="grid gap-0.5 text-[13px] leading-5 text-muted-foreground">
+        <p>
           {t(($) => {
             return $.chat.billing.payAsYouGo.oneTime;
+          })}
+          {" · "}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.noSubscriptionTitle;
+          })}
+        </p>
+        <p>
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.neverExpireTitle;
+          })}
+          {" · "}
+          {t(($) => {
+            return $.chat.billing.payAsYouGo.flexibleTitle;
           })}
         </p>
       </div>
     </div>
-  );
-}
-
-function PayAsYouGoBenefits() {
-  const { t } = useTranslation();
-  const benefits = [
-    t(($) => {
-      return $.chat.billing.payAsYouGo.noSubscriptionTitle;
-    }),
-    t(($) => {
-      return $.chat.billing.payAsYouGo.neverExpireTitle;
-    }),
-    t(($) => {
-      return $.chat.billing.payAsYouGo.flexibleTitle;
-    }),
-  ];
-  return (
-    <ul className="grid min-w-0 gap-2.5">
-      {benefits.map((benefit) => {
-        return (
-          <li
-            key={benefit}
-            className="flex items-start gap-2.5 text-sm text-foreground"
-          >
-            <Check
-              aria-hidden="true"
-              size={16}
-              className="mt-0.5 shrink-0 text-muted-foreground"
-            />
-            {benefit}
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -96,9 +75,9 @@ function PayAsYouGoProOption({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="grid min-w-0 gap-1 border-t border-t-gray-400 pt-4">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-sm font-medium text-foreground">
+    <div className="grid min-w-0 gap-1.5 border-t border-t-gray-400 pt-4">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm font-medium text-foreground max-[360px]:text-[13px]">
           {t(($) => {
             return $.chat.billing.payAsYouGo.proTitle;
           })}
@@ -108,7 +87,7 @@ function PayAsYouGoProOption({
             <Button
               type="button"
               variant="link"
-              className="h-auto min-h-8 max-w-full justify-start whitespace-normal px-0 py-1 text-left"
+              className="h-auto min-h-7 max-w-full justify-start whitespace-normal px-0 py-1 text-left font-normal max-[360px]:text-xs [&_svg]:size-3.5"
             />
           }
           onClick={onComparePlans}
@@ -119,7 +98,7 @@ function PayAsYouGoProOption({
           <ArrowRight aria-hidden="true" />
         </DialogClose>
       </div>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-[13px] leading-5 text-muted-foreground">
         {t(($) => {
           return $.chat.billing.payAsYouGo.proHint;
         })}
@@ -146,9 +125,28 @@ export function PayAsYouGoDialog({
   return (
     <Dialog>
       <DialogTrigger render={trigger} />
-      <DialogContent smMaxWidth={420} contentClassName="gap-5">
+      <DialogContent
+        maxWidth={420}
+        contentClassName="gap-5 max-[360px]:p-5"
+        showCloseButton={false}
+      >
+        <div
+          aria-hidden="true"
+          className="-mx-6 -mt-6 flex h-40 items-center justify-center bg-[#F8F5F3] max-[360px]:-mx-5 max-[360px]:-mt-5"
+        >
+          <img
+            src={platformStaticAssetUrl(
+              "views/okou-page/assets/pay-as-you-go-top-up-5ec674f8a9af.webp",
+            )}
+            alt=""
+            width={720}
+            height={480}
+            decoding="async"
+            className="h-40 w-60 max-w-full object-contain"
+          />
+        </div>
         <DialogHeader className="min-w-0 gap-0 pr-8 text-left">
-          <DialogTitle className="break-words leading-tight">
+          <DialogTitle className="break-words leading-6">
             {t(($) => {
               return $.chat.billing.payAsYouGo.title;
             })}
@@ -160,7 +158,6 @@ export function PayAsYouGoDialog({
           </DialogDescription>
         </DialogHeader>
         <PayAsYouGoSummary amount={amount} credits={credits} />
-        <PayAsYouGoBenefits />
         <DialogClose
           render={
             <Button
@@ -181,6 +178,20 @@ export function PayAsYouGoDialog({
           )}
         </DialogClose>
         <PayAsYouGoProOption onComparePlans={onComparePlans} />
+        {/* The close control sits on artwork that stays light in both themes. */}
+        <DialogClose
+          render={
+            <IconButton
+              type="button"
+              aria-label={t(($) => {
+                return $.actions.close;
+              })}
+              className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
+            />
+          }
+        >
+          <X aria-hidden="true" size={18} />
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );

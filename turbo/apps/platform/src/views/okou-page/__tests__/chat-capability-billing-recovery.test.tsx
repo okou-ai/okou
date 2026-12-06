@@ -143,12 +143,13 @@ test("Let a free workspace admin choose a small top-up or the Pro plans flow", a
       name: "Pay as you go",
     });
     expect(
-      within(payAsYouGo).getByText((dollars * 1000).toLocaleString("en-US")),
+      within(payAsYouGo).getByText(
+        `${(dollars * 1000).toLocaleString("en-US")} credits`,
+      ),
     ).toBeInTheDocument();
     for (const value of [
-      "No subscription",
-      "Credits never expire",
-      "Top up anytime",
+      "One-time payment · No subscription",
+      "Credits never expire · Top up anytime",
       "Volume discounts on monthly credit packages, plus Pro-only features.",
     ]) {
       expect(within(payAsYouGo).getByText(value)).toBeInTheDocument();
