@@ -62,10 +62,11 @@ const STACK_LAYERS = [
 const STACK_CARD =
   "@container/suggestion col-start-1 row-start-1 flex min-h-0 origin-[50%_85%] touch-pan-y flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
 
-// Size the deck to its content, shrinking only when the page runs out of room.
-// The card body then scrolls while its bottom actions remain visible.
+// An empty grid item reserves the same height for loading and short cards.
+// Taller cards still size to their content. The reserve shrinks with the grid
+// when space is limited, so the body can scroll above the card's actions.
 const STACK_FRAME =
-  "pointer-events-none relative isolate mx-auto -mt-20 mb-12 grid min-h-64 w-full max-w-176 flex-initial grid-rows-[minmax(0,1fr)] sm:-mt-23";
+  "pointer-events-none relative isolate mx-auto -mt-20 mb-12 grid min-h-64 w-full max-w-176 flex-initial grid-rows-[minmax(0,1fr)] before:col-start-1 before:row-start-1 before:h-124 before:max-h-full sm:-mt-23 @min-[32rem]/for-you:before:h-144";
 
 // Cards size from the deck's own width rather than the viewport: an open
 // chat list can leave a wide window with a narrow deck. They use the For you
@@ -474,7 +475,7 @@ export function ForYouPage() {
             })}
             className={STACK_FRAME}
           >
-            <Skeleton className="size-full rounded-surface" />
+            <Skeleton className="col-start-1 row-start-1 size-full rounded-surface" />
           </div>
         ) : null}
         {listState === "hasError" && (
