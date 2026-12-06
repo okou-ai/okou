@@ -9,11 +9,17 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -168,6 +174,47 @@ class StructuredUserMessageLayoutTest {
         compose
             .onNodeWithText("Raw background", substring = true, useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    @Test
+    fun interveningAttachmentsStayGroupedAndInlineInRtl() {
+        val entry =
+            entry(
+                """{"type":"feedback","quote":"One","note":[]}""",
+                """{"type":"file","fileId":"f-1","filenameSnapshot":"notes.txt","contentType":"text/plain"}""",
+                """{"type":"feedback","quote":"Two","note":[]}""",
+                """{"type":"text","text":"See "}""",
+                """{"type":"file","fileId":"f-2","filenameSnapshot":"extra.txt","contentType":"text/plain"}""",
+                """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Spec"}""",
+            )
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OkouTheme { ConversationMessageRow(entry) }
+            }
+        }
+
+        compose
+            .onNodeWithText("Quoted 2 parts of your reply", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("One", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Two", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("See Spec", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun shortMultiQuoteGroupWithoutAttachmentsStaysCompact() {
+        val entry =
+            entry(
+                """{"type":"feedback","quote":"One","note":[]}""",
+                """{"type":"feedback","quote":"Two","note":[]}""",
+            )
+        compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
+
+        compose
+            .onNodeWithText("Quoted 2 parts of your reply", useUnmergedTree = true)
+            .assertIsDisplayed()
+        val bubble = compose.onNodeWithTag("message_body_${entry.message.id}")
+        assertTrue(bubble.getUnclippedBoundsInRoot().width < 260.dp)
     }
 
     private fun entry(vararg parts: String): ConversationMessage {

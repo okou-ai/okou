@@ -388,6 +388,30 @@ class StructuredUserMessageTest {
         assertEquals("Android Core", inlineHit.text.substring(inlineHit.match, inlineHit.matchEnd))
     }
 
+    @Test
+    fun interveningAttachmentsDoNotSplitInlineSummaryOrFindPassages() = runTest {
+        val mixed =
+            eventParts(
+                """{"type":"text","text":"See "}""",
+                """{"type":"file","fileId":"f-1","filenameSnapshot":"diagram.png","contentType":"image/png"}""",
+                """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Architecture"}""",
+            )
+        val projected = message(mixed)
+        assertEquals("See Architecture\ndiagram.png", projected.blocks.userSummaryText())
+        val hit =
+            conversationFindResults(
+                    listOf(projected),
+                    listOf(mixed),
+                    emptySet(),
+                    false,
+                    emptyMap(),
+                    "See Architecture",
+                )
+                .single()
+        assertEquals(mixed.id, hit.id)
+        assertEquals("See Architecture", hit.text)
+    }
+
     private fun suggestionContextPart(
         suggestionId: String = this.suggestionId,
         draftId: String = this.suggestionId,

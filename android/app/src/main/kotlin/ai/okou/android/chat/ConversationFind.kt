@@ -549,6 +549,7 @@ private fun MutableList<FindPassage>.appendUserFindPassages(
         context.ensureActive()
         val bodyIndex = bodyIndexOverride ?: index
         when {
+            block.kind == HistoryBlockKind.Attachment -> Unit
             block.isInlineUserContent() -> {
                 if (inlineBodyIndex < 0) inlineBodyIndex = bodyIndex
                 inline.append(
@@ -557,19 +558,15 @@ private fun MutableList<FindPassage>.appendUserFindPassages(
             }
             block.kind == HistoryBlockKind.Feedback -> {
                 flushInline()
-                val feedback = block.feedback
-                if (feedback != null) {
-                    appendNormalized(feedback.displayQuote, bodyIndex)
-                    appendUserFindPassages(
-                        feedback.note,
-                        buffer,
-                        withPassages,
-                        context,
-                        bodyIndexOverride = bodyIndex,
-                    )
-                } else {
-                    block.title?.let { appendNormalized(it, bodyIndex) }
-                }
+                val feedback = checkNotNull(block.feedback)
+                appendNormalized(feedback.displayQuote, bodyIndex)
+                appendUserFindPassages(
+                    feedback.note,
+                    buffer,
+                    withPassages,
+                    context,
+                    bodyIndexOverride = bodyIndex,
+                )
             }
             else -> flushInline()
         }

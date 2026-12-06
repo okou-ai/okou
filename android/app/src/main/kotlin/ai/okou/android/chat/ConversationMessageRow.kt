@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -767,49 +768,43 @@ private fun UserMessageBlocks(
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
 ) {
+    // Attachments render together in ChatMessageAttachments below the text body, so omit them here
+    // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
+    val visible = blocks.filterNot { it.kind == HistoryBlockKind.Attachment }
     var index = 0
-    while (index < blocks.size) {
-        val block = blocks[index]
+    while (index < visible.size) {
+        val block = visible[index]
         when {
-            block.kind == HistoryBlockKind.Attachment -> index += 1
             block.kind == HistoryBlockKind.Feedback -> {
-                val first = block.feedback
-                if (first == null) {
-                    ConversationMeta(
-                        block.title ?: stringResource(R.string.history_reference),
-                        color = mutedForeground,
+                val first = checkNotNull(block.feedback)
+                val group = mutableListOf(first)
+                var next = index + 1
+                while (next < visible.size) {
+                    val candidate =
+                        visible[next].takeIf { it.kind == HistoryBlockKind.Feedback }?.feedback
+                    if (
+                        candidate == null ||
+                            candidate.source != first.source ||
+                            candidate.forwardedChatTitle != first.forwardedChatTitle
                     )
-                    index += 1
-                } else {
-                    val group = mutableListOf(first)
-                    var next = index + 1
-                    while (next < blocks.size) {
-                        val candidate =
-                            blocks[next].takeIf { it.kind == HistoryBlockKind.Feedback }?.feedback
-                        if (
-                            candidate == null ||
-                                candidate.source != first.source ||
-                                candidate.forwardedChatTitle != first.forwardedChatTitle
-                        )
-                            break
-                        group += candidate
-                        next += 1
-                    }
-                    UserFeedbackGroup(
-                        items = group,
-                        bodyStyle = style,
-                        foreground = foreground,
-                        mutedForeground = mutedForeground,
-                        borderColor = quoteBorderColor,
-                    )
-                    index = next
+                        break
+                    group += candidate
+                    next += 1
                 }
+                UserFeedbackGroup(
+                    items = group,
+                    bodyStyle = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                    borderColor = quoteBorderColor,
+                )
+                index = next
             }
             block.isInlineUserContent() -> {
                 val run = mutableListOf(block)
                 var next = index + 1
-                while (next < blocks.size && blocks[next].isInlineUserContent()) {
-                    run += blocks[next]
+                while (next < visible.size && visible[next].isInlineUserContent()) {
+                    run += visible[next]
                     next += 1
                 }
                 if (
@@ -875,7 +870,10 @@ private fun UserFeedbackGroup(
     val heading = feedbackGroupHeading(items)
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = if (items.size > 1) Modifier.width(IntrinsicSize.Max) else Modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Text(heading, style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)
@@ -911,21 +909,10 @@ private fun UserFeedbackGroup(
 private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
     val first = items.first()
     val count = items.size
-    if (first.source is HistoryFeedbackSource.Suggestion) {
-        return stringResource(R.string.conversation_feedback_suggestion)
-    }
     val forwarded = first.forwardedChatTitle
-    if (forwarded != null && first.source !is HistoryFeedbackSource.Artifact) {
-        return if (count == 1) stringResource(R.string.conversation_feedback_forward_one, forwarded)
-        else
-            pluralStringResource(
-                R.plurals.conversation_feedback_forward_many,
-                count,
-                count,
-                forwarded,
-            )
-    }
     return when (val source = first.source) {
+        is HistoryFeedbackSource.Suggestion ->
+            stringResource(R.string.conversation_feedback_suggestion)
         is HistoryFeedbackSource.Artifact ->
             if (count == 1)
                 stringResource(R.string.conversation_feedback_source_one, source.filename)
@@ -937,6 +924,7 @@ private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
                     source.filename,
                 )
         is HistoryFeedbackSource.Mail -> {
+            if (forwarded != null) return forwardedFeedbackHeading(count, forwarded)
             val description =
                 stringResource(
                     when (source.status) {
@@ -955,12 +943,17 @@ private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
                     description,
                 )
         }
-        HistoryFeedbackSource.Reply,
-        is HistoryFeedbackSource.Suggestion ->
-            if (count == 1) stringResource(R.string.conversation_feedback_reply_one)
+        HistoryFeedbackSource.Reply ->
+            if (forwarded != null) forwardedFeedbackHeading(count, forwarded)
+            else if (count == 1) stringResource(R.string.conversation_feedback_reply_one)
             else pluralStringResource(R.plurals.conversation_feedback_reply_many, count, count)
     }
 }
+
+@Composable
+private fun forwardedFeedbackHeading(count: Int, title: String): String =
+    if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
+    else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
 
 private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean)
 

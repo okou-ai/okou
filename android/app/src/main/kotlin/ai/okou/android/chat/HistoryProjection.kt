@@ -74,7 +74,13 @@ data class HistoryBlock(
     val attachment: ChatAttachmentReference? = null,
     val inlineReference: Boolean = false,
     val feedback: HistoryFeedback? = null,
-)
+) {
+    init {
+        require(kind != HistoryBlockKind.Feedback || feedback != null) {
+            "Feedback blocks require a HistoryFeedback payload"
+        }
+    }
+}
 
 internal fun ChatAttachmentReference.historyBlock() =
     HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
@@ -451,6 +457,7 @@ internal fun HistoryBlock.isInlineUserContent(): Boolean =
 
 internal fun List<HistoryBlock>.userSummaryText(): String {
     val segments = mutableListOf<String>()
+    val attachmentTitles = mutableListOf<String>()
     val inline = StringBuilder()
 
     fun flushInline() {
@@ -463,23 +470,20 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
 
     for (block in this) {
         when {
+            block.kind == HistoryBlockKind.Attachment ->
+                block.title?.takeIf { it.isNotBlank() }?.let { attachmentTitles += it }
             block.isInlineUserContent() ->
                 inline.append(
                     if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
                 )
             block.kind == HistoryBlockKind.Feedback -> {
                 flushInline()
-                val feedback = block.feedback
-                if (feedback != null) {
-                    if (feedback.displayQuote.isNotBlank()) segments += feedback.displayQuote
-                    val noteText = feedback.note.userSummaryText()
-                    if (noteText.isNotBlank()) segments += noteText
-                } else {
-                    block.title?.takeIf { it.isNotBlank() }?.let { segments += it }
-                }
+                val feedback = checkNotNull(block.feedback)
+                if (feedback.displayQuote.isNotBlank()) segments += feedback.displayQuote
+                val noteText = feedback.note.userSummaryText()
+                if (noteText.isNotBlank()) segments += noteText
             }
-            block.kind == HistoryBlockKind.Reference ||
-                block.kind == HistoryBlockKind.Attachment -> {
+            block.kind == HistoryBlockKind.Reference -> {
                 flushInline()
                 block.title?.takeIf { it.isNotBlank() }?.let { segments += it }
             }
@@ -487,6 +491,7 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
         }
     }
     flushInline()
+    segments += attachmentTitles
     return segments.joinToString("\n")
 }
 
