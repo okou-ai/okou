@@ -454,7 +454,9 @@ internal suspend fun conversationFindResults(
         if (message.role != HistoryRole.User) return@mapNotNull null
         val references =
             message.blocks.filter {
-                it.kind == HistoryBlockKind.Attachment || it.kind == HistoryBlockKind.Reference
+                it.kind == HistoryBlockKind.Attachment ||
+                    it.kind == HistoryBlockKind.Reference ||
+                    it.kind == HistoryBlockKind.Feedback
             }
         if (keyword.isEmpty()) {
             if (text.isEmpty() && references.isEmpty()) return@mapNotNull null
@@ -487,25 +489,92 @@ private fun HistoryMessage.findText(
 ): FindText {
     val buffer = StringBuilder()
     val passages = buildList {
-        for ((bodyIndex, block) in blocks.withIndex()) {
-            if (block.kind != HistoryBlockKind.Text) continue
-            context.ensureActive()
-            val parts =
-                if (role == HistoryRole.Assistant)
-                    conversationMarkdownFindPassages(block.text, artifactCards, imageNames)
-                else listOf(MarkdownFindPassage(0, block.text))
-            for (part in parts) {
-                val normalized = normalizeFindText(part.text)
-                if (normalized.isEmpty()) continue
-                if (buffer.isNotEmpty()) buffer.append(' ')
-                val start = buffer.length
-                buffer.append(normalized)
-                if (withPassages)
-                    add(FindPassage(part.block, start, buffer.length, bodyIndex, part.imagePath))
+        if (role == HistoryRole.Assistant) {
+            for ((bodyIndex, block) in blocks.withIndex()) {
+                if (block.kind != HistoryBlockKind.Text) continue
+                context.ensureActive()
+                val parts = conversationMarkdownFindPassages(block.text, artifactCards, imageNames)
+                for (part in parts) {
+                    val normalized = normalizeFindText(part.text)
+                    if (normalized.isEmpty()) continue
+                    if (buffer.isNotEmpty()) buffer.append(' ')
+                    val start = buffer.length
+                    buffer.append(normalized)
+                    if (withPassages)
+                        add(
+                            FindPassage(
+                                part.block,
+                                start,
+                                buffer.length,
+                                bodyIndex,
+                                part.imagePath,
+                            ),
+                        )
+                }
             }
+        } else {
+            appendUserFindPassages(blocks, buffer, withPassages, context)
         }
     }
     return FindText(buffer.toString(), passages)
+}
+
+private fun MutableList<FindPassage>.appendUserFindPassages(
+    blocks: List<HistoryBlock>,
+    buffer: StringBuilder,
+    withPassages: Boolean,
+    context: CoroutineContext,
+    bodyIndexOverride: Int? = null,
+) {
+    val inline = StringBuilder()
+    var inlineBodyIndex = -1
+
+    fun appendNormalized(raw: String, bodyIndex: Int) {
+        val normalized = normalizeFindText(raw)
+        if (normalized.isEmpty()) return
+        if (buffer.isNotEmpty()) buffer.append(' ')
+        val start = buffer.length
+        buffer.append(normalized)
+        if (withPassages) add(FindPassage(0, start, buffer.length, bodyIndex, null))
+    }
+
+    fun flushInline() {
+        if (inline.isEmpty()) return
+        appendNormalized(inline.toString(), inlineBodyIndex)
+        inline.clear()
+        inlineBodyIndex = -1
+    }
+
+    for ((index, block) in blocks.withIndex()) {
+        context.ensureActive()
+        val bodyIndex = bodyIndexOverride ?: index
+        when {
+            block.isInlineUserContent() -> {
+                if (inlineBodyIndex < 0) inlineBodyIndex = bodyIndex
+                inline.append(
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
+                )
+            }
+            block.kind == HistoryBlockKind.Feedback -> {
+                flushInline()
+                val feedback = block.feedback
+                if (feedback != null) {
+                    appendNormalized(feedback.displayQuote, bodyIndex)
+                    appendUserFindPassages(
+                        feedback.note,
+                        buffer,
+                        withPassages,
+                        context,
+                        bodyIndexOverride = bodyIndex,
+                    )
+                } else {
+                    block.title?.let { appendNormalized(it, bodyIndex) }
+                }
+            }
+            else -> flushInline()
+        }
+    }
+    flushInline()
 }
 
 private const val FindPromptPreviewChars = 512
@@ -539,6 +608,7 @@ private fun HistoryMessage.excerpt(
 
 private fun HistoryBlock.isFindAttachment(): Boolean {
     if (kind == HistoryBlockKind.Attachment) return true
+    if (kind != HistoryBlockKind.Reference) return false
     val part = Json.parseToJsonElement(text) as? JsonObject
     return when (part?.text("type")) {
         "attachment",

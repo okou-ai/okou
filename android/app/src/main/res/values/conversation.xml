@@ -75,4 +75,22 @@
     <string name="conversation_code_full">Full code</string>
     <string name="conversation_code_expand">Expand code viewer</string>
     <string name="conversation_code_collapse">Collapse code viewer</string>
+    <string name="conversation_feedback_suggestion">Suggestion</string>
+    <string name="conversation_feedback_email_draft">an email draft</string>
+    <string name="conversation_feedback_sent_email">a sent email</string>
+    <string name="conversation_feedback_reply_one">Quoted from your reply</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">Quoted %1$d part of your reply</item>
+        <item quantity="other">Quoted %1$d parts of your reply</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">Quoted from %1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">Quoted %1$d part from %2$s</item>
+        <item quantity="other">Quoted %1$d parts from %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Forwarded from “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">Forwarded %1$d part from “%2$s”</item>
+        <item quantity="other">Forwarded %1$d parts from “%2$s”</item>
+    </plurals>
 </resources>

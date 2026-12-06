@@ -1,0 +1,409 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
+import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.foryou.ForYouCard
+import ai.okou.android.foryou.ForYouDirectionTarget
+import ai.okou.android.foryou.SuggestionContent
+import ai.okou.android.historyEventWire
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StructuredUserMessageTest {
+    private val suggestionId = "a1111111-1111-4111-8111-111111111111"
+    private val artifactId = "12345678-1234-4234-8234-123456789abc"
+    private val projectId = "22222222-2222-4222-8222-222222222222"
+    private val originRunId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+    @Test
+    fun suggestionContextMatchesOptimisticPreviewAndConfirmedHistory() {
+        val rawQuote =
+            "Issue #54434 diagnostic dump: ArtifactCatalogModel.readPreview lines 1283-1309."
+        val title = "Fix image save permission recovery"
+        val rationale = "Denied save permissions should stay denied after a 404."
+        val note = "Fix this with Option A"
+        val customDraft: ComposerDraft =
+            Json.decodeFromString(
+                """{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":${JsonPrimitive(rawQuote)},"note":[]}]},"draftAttachments":null}""",
+            )
+        val card =
+            ForYouCard.Suggestion(
+                id = suggestionId,
+                content =
+                    SuggestionContent(
+                        title = title,
+                        rationale = rationale,
+                        options = emptyList(),
+                        customOption = ForYouDirectionTarget(CHAT_PERSONAL, customDraft),
+                    ),
+                snapshot = null,
+                contextVersion = "v1-digest",
+            )
+        val parts = card.customMessage(note, emptyList())
+        val send =
+            SendRequestVariant1(
+                prompt = title,
+                threadId = CHAT_PERSONAL,
+                clientEventId = "event-1",
+                chatThreadSortEventId = "sort-1",
+                hasTextContent = true,
+                userMessage = wireMessage(parts),
+            )
+        val preview =
+            PendingText("event-1", CHAT_PERSONAL, null, send, TextStage.Sending)
+                .preview(sending = true)
+        val optimistic =
+            conversationContent(
+                    transcript = null,
+                    output = RunOutputState(),
+                    threadId = CHAT_PERSONAL,
+                    previews = listOf(preview),
+                    hiddenQueueInputs = emptySet(),
+                )
+                .messages
+                .single()
+                .message
+
+        val confirmedEvent =
+            event(
+                """{"version":1,"parts":${JsonArray(parts)}}""",
+            )
+        val confirmed = message(confirmedEvent)
+
+        assertEquals(confirmed.blocks, optimistic.blocks)
+        val block = confirmed.blocks.single()
+        assertEquals(HistoryBlockKind.Feedback, block.kind)
+        val feedback = checkNotNull(block.feedback)
+        assertEquals(HistoryFeedbackSource.Suggestion(suggestionId), feedback.source)
+        assertEquals(rawQuote, feedback.quote)
+        assertEquals(title, feedback.suggestionTitle)
+        assertEquals(rationale, feedback.suggestionRationale)
+        assertEquals("$title\n$rationale", feedback.displayQuote)
+        assertNull(feedback.forwardedChatTitle)
+        assertEquals(listOf(HistoryBlock(HistoryBlockKind.Text, note)), feedback.note)
+    }
+
+    @Test
+    fun invalidOrNonAdjacentSuggestionContextFallsBackToRawQuote() {
+        val validContext =
+            suggestionContextPart(
+                title = "Card title",
+                rationale = "Card rationale",
+            )
+        val nonAdjacent =
+            message(
+                eventParts(
+                    validContext,
+                    """{"type":"text","text":"Intervening text"}""",
+                    """{"type":"feedback","quote":"Raw background","note":[{"type":"text","text":"User note"}]}""",
+                ),
+            )
+        val nonAdjacentFeedback = checkNotNull(nonAdjacent.blocks.last().feedback)
+        assertEquals(HistoryFeedbackSource.Reply, nonAdjacentFeedback.source)
+        assertEquals("Raw background", nonAdjacentFeedback.displayQuote)
+        assertNull(nonAdjacentFeedback.suggestionTitle)
+
+        val invalidContexts =
+            listOf(
+                suggestionContextPart(optionId = "preset"),
+                suggestionContextPart(suggestionId = "not-a-uuid"),
+                suggestionContextPart(title = ""),
+                suggestionContextPart(title = "a".repeat(121)),
+                suggestionContextPart(rationale = "b".repeat(201)),
+                suggestionContextPart(extraField = true),
+                suggestionContextPart(attachmentIds = """[""]"""),
+                """{"type":"additional_info","text":"Okou suggestion context v1:\nnot-json"}""",
+            )
+        for (invalid in invalidContexts) {
+            val projected =
+                message(
+                    eventParts(
+                        invalid,
+                        """{"type":"feedback","quote":"Verbatim fallback","note":[]}""",
+                    ),
+                )
+            val feedback = checkNotNull(projected.blocks.single().feedback)
+            assertEquals(HistoryFeedbackSource.Reply, feedback.source)
+            assertEquals("Verbatim fallback", feedback.displayQuote)
+        }
+
+        val blankRationale =
+            message(
+                eventParts(
+                    suggestionContextPart(title = "Title only", rationale = "   "),
+                    """{"type":"feedback","quote":"Raw background","note":[]}""",
+                ),
+            )
+        assertEquals(
+            "Title only",
+            checkNotNull(blankRationale.blocks.single().feedback).displayQuote,
+        )
+    }
+
+    @Test
+    fun feedbackNoteProjectsAllSupportedPartsAndSkipsUnknownDiscriminants() {
+        val feedback =
+            """
+            {
+              "type": "feedback",
+              "quote": "Original line",
+              "source": {"type": "artifact", "fileId": "file-1", "filenameSnapshot": "spec.md", "artifactId": "$artifactId"},
+              "note": [
+                {"type": "text", "text": "Update "},
+                {"type": "artifact", "artifactId": "$artifactId", "titleSnapshot": "Report"},
+                {"type": "text", "text": " for "},
+                {"type": "project", "projectId": "$projectId", "nameSnapshot": "Launch"},
+                {"type": "text", "text": " using "},
+                {"type": "chat_thread", "threadId": "$CHAT_IN_PROJECT", "titleSnapshot": "Notes"},
+                {"type": "text", "text": " and "},
+                {"type": "template", "titleSnapshot": "Brief", "template": {"type": "document", "selection": {"slug": "brief"}}},
+                {"type": "future_note", "payload": {"keep": true}}
+              ]
+            }
+            """
+                .trimIndent()
+        val voice = """{"type":"voice","clips":[{"fileId":"$projectId"}]}"""
+        val event = eventParts(feedback, voice)
+        val projected = message(event)
+        assertEquals(
+            listOf(HistoryBlockKind.Feedback, HistoryBlockKind.Unsupported),
+            projected.blocks.map { it.kind },
+        )
+        val fb = checkNotNull(projected.blocks.first().feedback)
+        assertEquals(
+            HistoryFeedbackSource.Artifact("file-1", "spec.md", artifactId),
+            fb.source,
+        )
+        assertEquals(
+            listOf(
+                HistoryBlockKind.Text,
+                HistoryBlockKind.Reference,
+                HistoryBlockKind.Text,
+                HistoryBlockKind.Reference,
+                HistoryBlockKind.Text,
+                HistoryBlockKind.Reference,
+                HistoryBlockKind.Text,
+                HistoryBlockKind.Reference,
+            ),
+            fb.note.map { it.kind },
+        )
+        assertTrue(
+            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.inlineReference },
+        )
+        assertEquals(
+            "Original line\nUpdate Report for Launch using Notes and Brief",
+            projected.blocks.userSummaryText(),
+        )
+        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+    }
+
+    @Test
+    fun forwardedChatTitleAppliesToNonArtifactFeedbackWithoutMergingDistinctSources() {
+        val origin =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Release review"}"""
+        val replyFeedback = """{"type":"feedback","quote":"From chat","note":[]}"""
+        val mailFeedback =
+            """{"type":"feedback","quote":"From mail","source":{"type":"mail","id":"m-1","status":"draft"},"note":[]}"""
+        val artifactFeedback =
+            """{"type":"feedback","quote":"From doc","source":{"type":"artifact","fileId":"f-1","filenameSnapshot":"plan.md"},"note":[]}"""
+        val projected = message(eventParts(origin, replyFeedback, mailFeedback, artifactFeedback))
+        val items = projected.blocks.map { checkNotNull(it.feedback) }
+        assertEquals(3, items.size)
+        assertEquals(HistoryFeedbackSource.Reply, items[0].source)
+        assertEquals("Release review", items[0].forwardedChatTitle)
+        assertEquals(
+            HistoryFeedbackSource.Mail("m-1", HistoryFeedbackSource.Mail.MailStatus.Draft),
+            items[1].source,
+        )
+        assertEquals("Release review", items[1].forwardedChatTitle)
+        assertEquals(HistoryFeedbackSource.Artifact("f-1", "plan.md"), items[2].source)
+        assertNull(items[2].forwardedChatTitle)
+    }
+
+    @Test
+    fun automationWithFeedbackDoesNotSubstituteBriefOrForceSingleLine() {
+        val automation =
+            """{"type":"automation","workflowName":"Review","automationBrief":"Fallback brief"}"""
+        val feedback =
+            """{"type":"feedback","quote":"Quoted trigger","note":[{"type":"text","text":"Check this"}]}"""
+        val event = eventParts(automation, feedback, type = "input.automation")
+        val projected = message(event)
+        assertEquals(listOf(HistoryBlockKind.Feedback), projected.blocks.map { it.kind })
+        assertFalse(checkNotNull(projected.trigger).singleLine)
+    }
+
+    @Test
+    fun findAndQueueCoverSuggestionSummariesFeedbackNotesAndInlineReferences() = runTest {
+        val suggestionEvent =
+            eventParts(
+                suggestionContextPart(
+                    title = "Fix save permission",
+                    rationale = "Avoid restoring denied access.",
+                ),
+                """{"type":"feedback","quote":"Verbose internal stack trace","note":[{"type":"text","text":"Apply "},{"type":"artifact","artifactId":"$artifactId","titleSnapshot":"Design Spec"}]}""",
+                seq = 1,
+            )
+        val inlineEvent =
+            eventParts(
+                """{"type":"text","text":"Compare "}""",
+                """{"type":"project","projectId":"$projectId","nameSnapshot":"Android Core"}""",
+                """{"type":"text","text":" rollout"}""",
+                id = "77777777-7777-4777-8777-777777777777",
+                seq = 2,
+            )
+        val legacyRefOnly =
+            eventParts(
+                """{"type":"annotation"}""",
+                id = "88888888-8888-4888-8888-888888888888",
+                seq = 3,
+            )
+        val rows = listOf(suggestionEvent, inlineEvent, legacyRefOnly)
+        val transcript =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    rows,
+                    HistoryCursor(legacyRefOnly.id, legacyRefOnly.seqId),
+                ),
+            )
+
+        assertEquals(
+            "Fix save permission\nAvoid restoring denied access.\nApply Design Spec",
+            transcript.messages[0].blocks.userSummaryText(),
+        )
+        assertEquals(
+            "Compare Android Core rollout",
+            transcript.messages[1].blocks.userSummaryText(),
+        )
+
+        val browse =
+            conversationFindResults(
+                transcript.messages,
+                rows,
+                emptySet(),
+                false,
+                emptyMap(),
+                "",
+            )
+        assertEquals(
+            listOf(legacyRefOnly.id, inlineEvent.id, suggestionEvent.id),
+            browse.map { it.id },
+        )
+        assertEquals("", browse[0].text)
+        assertFalse(browse[0].attachmentOnly)
+        assertEquals("Compare Android Core rollout", browse[1].text)
+        assertEquals(
+            "Fix save permission Avoid restoring denied access. Apply Design Spec",
+            browse[2].text,
+        )
+
+        val noteHit =
+            conversationFindResults(
+                    transcript.messages,
+                    rows,
+                    emptySet(),
+                    false,
+                    emptyMap(),
+                    "Design Spec",
+                )
+                .single()
+        assertEquals(suggestionEvent.id, noteHit.id)
+        assertEquals("Design Spec", noteHit.text.substring(noteHit.match, noteHit.matchEnd))
+
+        val titleHit =
+            conversationFindResults(
+                    transcript.messages,
+                    rows,
+                    emptySet(),
+                    false,
+                    emptyMap(),
+                    "Fix save permission",
+                )
+                .single()
+        assertEquals(suggestionEvent.id, titleHit.id)
+
+        val rawQuoteMiss =
+            conversationFindResults(
+                transcript.messages,
+                rows,
+                emptySet(),
+                false,
+                emptyMap(),
+                "Verbose internal stack trace",
+            )
+        assertTrue(rawQuoteMiss.isEmpty())
+
+        val inlineHit =
+            conversationFindResults(
+                    transcript.messages,
+                    rows,
+                    emptySet(),
+                    false,
+                    emptyMap(),
+                    "Android Core",
+                )
+                .single()
+        assertEquals(inlineEvent.id, inlineHit.id)
+        assertEquals("Android Core", inlineHit.text.substring(inlineHit.match, inlineHit.matchEnd))
+    }
+
+    private fun suggestionContextPart(
+        suggestionId: String = this.suggestionId,
+        draftId: String = this.suggestionId,
+        optionId: String = "custom",
+        title: String = "Card title",
+        rationale: String = "Card rationale",
+        contextVersion: String = "digest-1",
+        attachmentIds: String = "[]",
+        extraField: Boolean = false,
+    ): String {
+        val extra = if (extraField) ""","extra":true""" else ""
+        val payload =
+            """{"suggestionId":"$suggestionId","draftId":"$draftId","optionId":"$optionId","titleSnapshot":${JsonPrimitive(title)},"rationaleSnapshot":${JsonPrimitive(rationale)},"contextVersion":"$contextVersion","attachmentIds":$attachmentIds$extra}"""
+        val text = "Okou suggestion context v1:\n$payload"
+        return """{"type":"additional_info","text":${JsonPrimitive(text)}}"""
+    }
+
+    private fun eventParts(
+        vararg parts: String,
+        id: String = HISTORY_RUN,
+        seq: Long = 1,
+        type: String = "input.prompt",
+    ): HistoryEvent = event("""{"version":1,"parts":[${parts.joinToString(",")}]}""", id, seq, type)
+
+    private fun event(
+        userMessageJson: String,
+        id: String = HISTORY_RUN,
+        seq: Long = 1,
+        type: String = "input.prompt",
+    ): HistoryEvent =
+        HistoryEvent.decode(
+            historyEventWire(
+                id,
+                seq,
+                type = type,
+                payload = """{"userMessage":$userMessageJson}""",
+            ),
+        )
+
+    private fun message(event: HistoryEvent): HistoryMessage =
+        projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(event),
+                    HistoryCursor(event.id, event.seqId),
+                ),
+            )
+            .messages
+            .single()
+}

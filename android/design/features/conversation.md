@@ -120,26 +120,56 @@ appears, changes or disappears, including a pending input's confirmed delivery.
 - Repeat notice insertion/removal at the bottom and while reading history.
   Inspect light/dark, 320dp, 200% fonts and TalkBack's single polite announcement.
 
-## Read-only artifact references
+## Structured feedback and inline references
 
-In received chat messages and feedback notes, show each artifact title verbatim
-as selectable plain text. Keep each reference in its original position in the
-message. In feedback, show the quote first and keep the note content in its
-original order.
+In received and optimistically previewed user messages, keep adjacent plain text
+and valid inline references (`chat_thread`, `project`, `artifact`, `template`)
+in one continuous selectable `bodyLarge` (16/24sp) `OnSurface` text paragraph,
+distinguishing inline reference titles with `Medium` weight. Display titles that
+look like URLs or Markdown literally. Keep inline references non-clickable with
+no navigation target, and keep reference-only messages visible. Retain
+`bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
+placeholders (unknown top-level parts such as `voice`, malformed artifacts, or
+degraded incomplete-file/legacy references).
 
-Keep a message visible when it contains only artifact references. Display titles
-that look like URLs or Markdown literally. References are non-clickable and have
-no action to open the artifact.
+Render `feedback` parts as structured quote groups inside the user bubble,
+grouping consecutive items that share the same source and forwarded-chat
+context. Place a `bodySmall` (12/16sp) `OnSurfaceVariant` heading above each
+group:
+- `Suggestion` when the `feedback` part is immediately preceded by a valid
+  `Okou suggestion context v1:` `additional_info` annotation;
+- Otherwise `Forwarded from “<title>”` (or count variant) when the message has a
+  forwarded chat source and the feedback source is not an artifact file;
+- Otherwise `Quoted from <filename>` for an artifact source, `Quoted from an
+  email draft` / `Quoted from a sent email` for a mail source, or `Quoted from
+  your reply` (with plural count variants for multi-quote groups).
 
-### Artifact reference acceptance
+Render each quote inside a `2dp` `OutlineVariant` start-bordered container
+(RTL-aware) with `12dp` start padding and selectable `bodyMedium` (14/20sp)
+`OnSurfaceVariant` text, separating multiple items in a group with a `1dp`
+`OutlineVariant` divider. When paired with a valid suggestion context, display
+`titleSnapshot` (and `rationaleSnapshot` on the next line when non-blank) rather
+than raw agent-facing `quote` text; fall back to verbatim `quote` whenever
+suggestion context is absent or invalid. Render `feedback.note` below its quote
+in original order using ordinary `bodyLarge` (16/24sp) `OnSurface` text and
+inline references, silently skipping unknown future note discriminants while
+keeping malformed artifact notes on the unsupported fallback path and preserving
+raw history archival unchanged. During Find highlight, use `OnSecondaryContainer`
+for headings, quotes, borders, and fallback text inside the highlighted bubble.
 
-- Read a message with text, artifact references, and another reference. Verify
-  that the content stays in order and the full, original titles can be selected.
-- Read a message containing only artifact references. Verify that the message
-  and its titles are visible.
-- Read feedback with a quote and several artifact references. Verify that the
-  quote appears first and the original titles appear in note order as selectable
-  plain text.
+### Structured feedback and reference acceptance
+
+- Read a For You `Write your own direction` message both while optimistically
+  pending/queued and after history confirmation. Verify the `Suggestion`
+  heading, `titleSnapshot`/`rationaleSnapshot` quote block, and user `note` in
+  `bodyLarge` body text, and verify invalid or non-adjacent suggestion context
+  falls back to verbatim `quote`.
+- Read reply, artifact-file, mail draft/sent, forwarded-chat, and multi-quote
+  feedback messages. Verify localized headings, dividers, quote-first order, and
+  verbatim `feedback.note` text and inline references.
+- Read a message with text, artifact references, and other inline references.
+  Verify they flow inline in order with selectable, literal, non-clickable
+  titles, and verify reference-only messages remain visible.
 - Check URL-like and Markdown-like titles in chat and feedback. Verify that they
   appear literally, have no clickable target, and offer no action to open the
   artifact.
@@ -676,7 +706,9 @@ ordering, and line breaks. Inline code stays with body text.
 ## Find messages
 
 Search the loaded snapshot at entry, covering current chat user and
-Okou text, available earlier replies, alt text and visible filenames.
+Okou text (including displayed feedback quotes, suggestion summaries, feedback
+notes, and inline reference titles), available earlier replies, alt text and
+visible filenames.
 No query shows `Browse turns`, newest request first, and shows the type for
 attachment- or reference-only messages. Use `No messages to search` when
 there is nothing loaded to browse. Trim the query, collapse whitespace

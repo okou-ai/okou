@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
@@ -13,6 +14,7 @@ import kotlinx.serialization.Required
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.Json
 
 internal const val CURRENT_COMPOSER_JOURNAL_FORMAT = 5
 
@@ -92,6 +94,7 @@ data class ComposerMessagePreview(
     val attachments: List<ChatAttachmentReference> = emptyList(),
     val attachmentFiles: Map<String, File> = emptyMap(),
     internal val rejectedSend: PendingText? = null,
+    val blocks: List<HistoryBlock>? = null,
 )
 
 @Serializable
@@ -369,19 +372,32 @@ internal fun PendingText.preview(
     disposition: TextDisposition? = null,
     sending: Boolean = false,
     sequence: Long? = null,
-) =
-    ComposerMessagePreview(
+): ComposerMessagePreview {
+    val attachments = attachmentReferences.ifEmpty {
+        firstInput?.draft?.attachments?.mapNotNull { it.reference }
+            ?: send.userMessage.parts
+                .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
+                .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
+    }
+    val blocks =
+        if (send.userMessage.parts.isEmpty()) null
+        else
+            projectUserMessageBlocks(
+                Json.encodeToJsonElement(
+                    SendRequestVariant1UserMessage.serializer(),
+                    send.userMessage,
+                ),
+                attachments,
+            )
+    return ComposerMessagePreview(
         eventId,
         threadId,
         displayText,
         disposition,
         sending,
         sequence,
-        attachmentReferences.ifEmpty {
-            firstInput?.draft?.attachments?.mapNotNull { it.reference }
-                ?: send.userMessage.parts
-                    .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
-                    .map { ChatAttachmentReference(it.fileId, it.filenameSnapshot, it.contentType) }
-        },
+        attachments,
         attachmentFiles.takeIf { sending }.orEmpty(),
+        blocks = blocks,
     )
+}

@@ -70,4 +70,19 @@
     <string name="conversation_code_full">完整代码</string>
     <string name="conversation_code_expand">展开代码查看器</string>
     <string name="conversation_code_collapse">收起代码查看器</string>
+    <string name="conversation_feedback_suggestion">建议</string>
+    <string name="conversation_feedback_email_draft">邮件草稿</string>
+    <string name="conversation_feedback_sent_email">已发送的邮件</string>
+    <string name="conversation_feedback_reply_one">引用自你的回复</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="other">引用了你回复中的 %1$d 段内容</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">引用自%1$s</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="other">从%2$s引用了 %1$d 段内容</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">转发自「%1$s」</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="other">从「%2$s」转发了 %1$d 段内容</item>
+    </plurals>
 </resources>

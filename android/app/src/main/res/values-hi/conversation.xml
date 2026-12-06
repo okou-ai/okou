@@ -74,4 +74,22 @@
     <string name="conversation_code_full">पूरा कोड</string>
     <string name="conversation_code_expand">कोड व्यूअर बड़ा करें</string>
     <string name="conversation_code_collapse">कोड व्यूअर छोटा करें</string>
+    <string name="conversation_feedback_suggestion">सुझाव</string>
+    <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
+    <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>
+    <string name="conversation_feedback_reply_one">आपके उत्तर से उद्धृत</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">आपके उत्तर से %1$d भाग उद्धृत</item>
+        <item quantity="other">आपके उत्तर से %1$d भाग उद्धृत</item>
+    </plurals>
+    <string name="conversation_feedback_source_one">%1$s से उद्धृत</string>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%2$s से %1$d भाग उद्धृत</item>
+        <item quantity="other">%2$s से %1$d भाग उद्धृत</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">“%1$s” से फ़ॉरवर्ड किया गया</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">“%2$s” से %1$d भाग फ़ॉरवर्ड किया गया</item>
+        <item quantity="other">“%2$s” से %1$d भाग फ़ॉरवर्ड किए गए</item>
+    </plurals>
 </resources>

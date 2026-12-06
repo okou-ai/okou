@@ -134,11 +134,12 @@ internal fun conversationContent(
                 preview.eventId,
                 null,
                 HistoryRole.User,
-                buildList {
-                    if (preview.text.isNotEmpty())
-                        add(HistoryBlock(HistoryBlockKind.Text, preview.text))
-                    preview.attachments.forEach { add(it.historyBlock()) }
-                },
+                preview.blocks
+                    ?: buildList {
+                        if (preview.text.isNotEmpty())
+                            add(HistoryBlock(HistoryBlockKind.Text, preview.text))
+                        preview.attachments.forEach { add(it.historyBlock()) }
+                    },
                 queued = preview.disposition == TextDisposition.Queued,
                 rejected = preview.disposition == TextDisposition.Rejected,
                 queueSequence = preview.sequence,
@@ -322,20 +323,7 @@ private fun QueueRow(
     val message = entry.message
     val workflow = message.queuedWorkflow
     val revoke = controls?.revoke(message.id, entry.preview)
-    val summary =
-        remember(message) {
-            workflow?.name
-                ?: message.blocks
-                    .mapNotNull {
-                        when (it.kind) {
-                            HistoryBlockKind.Text -> it.text
-                            HistoryBlockKind.Reference,
-                            HistoryBlockKind.Attachment -> it.title
-                            else -> null
-                        }
-                    }
-                    .joinToString("\n")
-        }
+    val summary = remember(message) { workflow?.name ?: message.blocks.userSummaryText() }
     val attachments =
         remember(message.blocks) {
             message.blocks.count {
