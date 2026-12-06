@@ -309,6 +309,7 @@ async function awaitPendingAdmission(
     return null;
   }
   waitUntil(settle(admitted.resources.memory));
+  waitUntil(settle(admitted.resources.networkPolicyInputs));
   const pending = await settleIncludingAbort(admitted.pending);
   // Dispatch joins successful preparation. An abandoned read has no consumer.
   if (admitted.early && (!pending.ok || pending.value?.kind !== "pending")) {
@@ -646,9 +647,6 @@ function createPickObjects() {
               signal,
             )
           : null;
-        if (admitted) {
-          waitUntil(settle(admitted.resources.networkPolicyInputs));
-        }
         const pending = await awaitPendingAdmission(admitted);
         signal.throwIfAborted();
         if (pending?.kind === "org-full") {

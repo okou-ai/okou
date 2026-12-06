@@ -450,6 +450,11 @@ describe("connector catalog v4 preparation", () => {
       expect(thirdExecution.networkPolicies?.reap).toStrictEqual(
         secondExecution.networkPolicies?.reap,
       );
+      expect(
+        thirdExecution.startupInputs.contentBundles.skills.map((skill) => {
+          return skill.name;
+        }),
+      ).not.toContain("figma");
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")

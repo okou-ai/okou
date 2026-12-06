@@ -1827,6 +1827,7 @@ export function createThreadClaimRunObjects(
       }
       const preparedInputReadyAt = performance.now();
       const { args, runPrompt } = input;
+      let routeWaitMs = 0;
       let connectorAdmissionWaitMs = 0;
       let usageWaitMs = 0;
       const usage = (async () => {
@@ -1857,7 +1858,9 @@ export function createThreadClaimRunObjects(
         return usageError === null ? runtime : providerUnavailable(usageError);
       })();
       const [route, connector, runtimeResult] = await Promise.all([
-        get(authorizedRunRoute$),
+        get(authorizedRunRoute$).finally(() => {
+          routeWaitMs = performance.now() - preparedInputReadyAt;
+        }),
         get(connectorAdmission$).finally(() => {
           connectorAdmissionWaitMs = performance.now() - preparedInputReadyAt;
         }),
@@ -1912,6 +1915,7 @@ export function createThreadClaimRunObjects(
         networkPolicyInputs: connector.networkPolicyInputs,
         timingDimensions: {
           run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
+          run_plan_route_wait_ms: routeWaitMs,
           run_plan_connector_admission_wait_ms: connectorAdmissionWaitMs,
           run_plan_usage_wait_ms: usageWaitMs,
           run_plan_finalize_ms: finalizedAt - dependenciesReadyAt,
@@ -2985,9 +2989,11 @@ export function createThreadClaimRunObjects(
           : await set(failRunAdmission$, committed.error, signal);
       })();
       const networkPolicyInputs = (async () => {
-        // Yield once so commitThreadLaunch$ sends the atomic launch SQL before
-        // cold builtin firewall permission indexes derive on the event loop.
-        await setImmediate();
+        if (context.networkPolicyInputs !== null) {
+          // Yield once so commitThreadLaunch$ sends the atomic launch SQL before
+          // cold builtin firewall permission indexes derive on the event loop.
+          await setImmediate();
+        }
         signal.throwIfAborted();
         return await set(prepareExecutionNetworkPolicy$, {
           connectorRuntimeTargets:
