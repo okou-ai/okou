@@ -598,7 +598,8 @@ internal fun MessageArtifactCard(
     imageKey: String? = null,
 ) {
     val gallery = actions.openInlineImage.takeIf { imageKey != null }
-    val focusKey = if (gallery == null) "$turnKey/artifact/$link" else checkNotNull(imageKey)
+    val focusKey =
+        if (gallery == null) "$turnKey/artifact/${link.hashCode()}" else checkNotNull(imageKey)
     val restoreFocus = actions.restored.takeIf { actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
     val shape = RoundedCornerShape(16.dp)
@@ -636,11 +637,12 @@ internal fun MessageArtifactCard(
                 else Modifier.size(20.dp)
             val thumbnail =
                 if (visualCard && actions.images != null) {
-                    remember(actions.images, actions.threadId, link) {
-                            actions.images.observeThumbnail(actions.threadId, link)
+                    val thumbnailSource = remember(link) { inlineImageSource(link) ?: link }
+                    remember(actions.images, actions.threadId, thumbnailSource) {
+                            actions.images.observeThumbnail(actions.threadId, thumbnailSource)
                         }
                         .collectAsStateWithLifecycle(
-                            actions.images.thumbnail(actions.threadId, link),
+                            actions.images.thumbnail(actions.threadId, thumbnailSource),
                         )
                         .value
                 } else null
@@ -737,7 +739,16 @@ private sealed interface HistoryMarkdownBlock {
 
     data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
 
-    data class Quote(val blocks: List<HistoryMarkdownBlock>) : HistoryMarkdownBlock
+    data class Quote(val blocks: List<HistoryMarkdownBlock>) : HistoryMarkdownBlock {
+        override val startsWithCard = blocks.firstOrNull()?.startsWithCard == true
+        override val endsWithCard = blocks.lastOrNull()?.endsWithCard == true
+
+        override fun startsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            blocks.firstOrNull()?.startsWithVisibleCard(showArtifactCards) == true
+
+        override fun endsWithVisibleCard(showArtifactCards: Boolean): Boolean =
+            blocks.lastOrNull()?.endsWithVisibleCard(showArtifactCards) == true
+    }
 
     data class ListItems(val items: List<HistoryMarkdownListItem>) : HistoryMarkdownBlock {
         override val startsWithCard = items.firstOrNull()?.startsWithCard == true

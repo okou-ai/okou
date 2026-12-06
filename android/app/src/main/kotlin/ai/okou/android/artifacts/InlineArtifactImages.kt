@@ -12,6 +12,7 @@ internal fun inlineImageSource(destination: String): String? =
     when (val artifact = parseMessageArtifact(destination)) {
         is MessageArtifact.Reference -> artifact.canonicalLink
         is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
+        is MessageArtifact.PublishedFile -> "$ExternalImagePreviewPrefix${artifact.url}"
         else -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
     }
 

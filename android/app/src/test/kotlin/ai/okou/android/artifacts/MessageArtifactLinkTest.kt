@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.BuildConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,5 +169,32 @@ class MessageArtifactLinkTest {
         val published = knownMessageSiteInfo("https://pv-demo.okou.app/")
         assertTrue(published?.resource is ArtifactResource.ResolvedHtml)
         assertEquals("https://pv-demo.okou.app/", published?.browserUrl?.toString())
+    }
+
+    @Test
+    fun inlineImageSourcesAndSavedStateGuardsNormalizePublishedFilesAndBoundLinks() {
+        assertEquals(
+            "external-image:https://cdn.vm0.io/artifacts/user_reader/id/photo.png",
+            inlineImageSource("/f/reader/id/photo.png"),
+        )
+        assertEquals(
+            "external-image:https://cdn.vm0.io/artifacts/user_1/dir/photo.png",
+            inlineImageSource("https://cdn.okou.io/artifacts/user_1/dir/photo.png"),
+        )
+        assertEquals(
+            "/api/web/file-url?file_id=file-1&filename=photo.png",
+            inlineImageSource("/api/web/file-url?file_id=file-1&filename=photo.png"),
+        )
+
+        assertTrue("external-image:https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
+        assertTrue("https://pv-demo.okou.app/slide.html".isInMemoryOnlyArtifactLink())
+        assertTrue("https://ps-demo.sites.vm0.io/".isInMemoryOnlyArtifactLink())
+        assertTrue(
+            ("/api/web/file-url?file_id=1&filename=" + "a".repeat(600))
+                .isInMemoryOnlyArtifactLink(),
+        )
+        assertFalse("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf".isInMemoryOnlyArtifactLink())
+        assertFalse("https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
+        assertFalse("https://launch.okou.app/".isInMemoryOnlyArtifactLink())
     }
 }

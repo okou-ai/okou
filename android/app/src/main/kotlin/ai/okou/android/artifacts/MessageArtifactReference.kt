@@ -297,4 +297,14 @@ private fun normalizedLegacyArtifactUrl(url: HttpUrl, webOrigin: String): HttpUr
         .build()
 }
 
+internal const val MAX_SAVED_ARTIFACT_LINK_CHARS = 512
+
+internal fun String.isInMemoryOnlyArtifactLink(): Boolean {
+    if (startsWith(ExternalImagePreviewPrefix) || length > MAX_SAVED_ARTIFACT_LINK_CHARS) {
+        return true
+    }
+    val host = toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
+    return publishedSiteSlugPrefixes.any { prefix -> host.startsWith(prefix) }
+}
+
 private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
