@@ -275,7 +275,7 @@ import {
 } from "./member-memory-head.service";
 import {
   buildMemberMemoryMount,
-  executionMemoryMount,
+  executionMemoryInput,
   prepareExecutionMemoryArchive$,
   type AcceptedMemoryMount,
 } from "./execution-storage.service";
@@ -2959,7 +2959,7 @@ export function createThreadClaimRunObjects(
             signal,
           ));
         signal.throwIfAborted();
-        return executionMemoryMount(mount, archive);
+        return executionMemoryInput(mount, archive);
       })();
       const dispatchInput = threadDispatchInput(context);
       const pending = (async () => {

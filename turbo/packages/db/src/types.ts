@@ -12,7 +12,6 @@ export interface PersistedStorageMount {
   name: string;
   storageId: string;
   version?: string;
-  optional?: boolean;
   writeback?: boolean;
   missingRootPolicy?: ArtifactMissingRootPolicy;
 }

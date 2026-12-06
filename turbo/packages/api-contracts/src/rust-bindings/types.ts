@@ -727,7 +727,6 @@ export const rustTypeBindings = [
         fields: {
           name: ["Storage name referenced by the Run."],
           version: ["Storage version selected for the Run output."],
-          mountPath: ["Guest filesystem path where the Storage is mounted."],
           missingRootPolicy: [
             "Optional policy retained when the Storage mount root is missing.",
           ],

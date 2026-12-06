@@ -28,13 +28,11 @@ const MEMORY_ARTIFACT_NAME: &str = "memory";
 fn build_artifact_snapshot_entry(
     name: &str,
     version: &str,
-    mount_path: &str,
     missing_root_policy: Option<ArtifactEntryMissingRootPolicy>,
 ) -> complete::RequestCompletionStorageOutput {
     complete::RequestCompletionStorageOutput {
         name: name.to_string(),
         version: version.to_string(),
-        mount_path: mount_path.to_string(),
         missing_root_policy: missing_root_policy.map(super::completion_missing_root_policy),
     }
 }
@@ -111,7 +109,6 @@ async fn snapshot_artifact_plan(
                 build_artifact_snapshot_entry(
                     &entry.name,
                     &entry.version_id,
-                    &entry.mount_path,
                     entry.missing_root_policy,
                 ),
                 false,
@@ -142,7 +139,6 @@ async fn snapshot_artifact_plan(
             build_artifact_snapshot_entry(
                 &entry.name,
                 &entry.version_id,
-                &entry.mount_path,
                 entry.missing_root_policy,
             ),
             false,
@@ -178,12 +174,7 @@ async fn snapshot_artifact_plan(
         snapshot.version_id
     );
     Ok((
-        build_artifact_snapshot_entry(
-            &entry.name,
-            &snapshot.version_id,
-            &entry.mount_path,
-            entry.missing_root_policy,
-        ),
+        build_artifact_snapshot_entry(&entry.name, &snapshot.version_id, entry.missing_root_policy),
         entry.name == MEMORY_ARTIFACT_NAME && snapshot.changed_archive_version,
     ))
 }

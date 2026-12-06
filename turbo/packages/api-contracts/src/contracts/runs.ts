@@ -98,20 +98,13 @@ const runEventSchema = object({
 export const runStorageOutputSchema = object({
   name: string(),
   version: string(),
-  mountPath: string(),
   missingRootPolicy: zEnum(["fail", "preserveParentVersion"]).optional(),
-});
-
-// Persisted Run results retain Guest-reported mountPath when present and omit
-// it when absent.
-const persistedRunStorageOutputSchema = runStorageOutputSchema.extend({
-  mountPath: string().optional(),
 });
 
 /** Completion outputs, including those saved after failure/cancellation recovery. */
 const runResultSchema = object({
   // Only writeback outputs are persisted. Read-only versions belong to launch mounts.
-  storageOutputs: array(persistedRunStorageOutputSchema).optional(),
+  storageOutputs: array(runStorageOutputSchema).optional(),
   framework: zEnum(["pi", "claude-code", "codex", "antigravity"]).optional(),
   frameworkSessionId: string().optional(),
 });

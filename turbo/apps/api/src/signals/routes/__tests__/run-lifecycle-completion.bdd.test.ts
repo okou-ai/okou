@@ -18,7 +18,6 @@ import {
   runsCancelContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import {
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   runnersHeartbeatContract,
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
@@ -1288,16 +1287,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const reportedStorageOutputs = [
         {
           name: "memory",
-          mountPath: "/home/user/runner-memory",
           version: committed.body.versionId,
           ...(memory.missingRootPolicy === undefined
             ? {}
             : { missingRootPolicy: memory.missingRootPolicy }),
         },
       ];
-      const alternateMountPathOutputs = reportedStorageOutputs.map((output) => {
-        return { ...output, mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH };
-      });
       const completionBody = {
         runId: launched.runId,
         exitCode: 0,
@@ -1313,7 +1308,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         reportedStorageOutputs.map((output) => {
           return { ...output, name: "unmounted" };
         }),
-        [...reportedStorageOutputs, ...alternateMountPathOutputs],
+        [...reportedStorageOutputs, ...reportedStorageOutputs],
       ]) {
         const rejected = await accept(
           webhooksAgentCompleteApi.complete({
@@ -1347,25 +1342,17 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(runAfterComplete.status).toBe("completed");
       expect(runAfterComplete.framework).toBe("claude-code");
 
-      for (const storageOutputs of [
-        reportedStorageOutputs,
-        alternateMountPathOutputs,
-      ]) {
-        const replayed = await accept(
-          webhooksAgentCompleteApi.complete({
-            headers,
-            body: {
-              ...completionBody,
-              completion: { ...completionBody.completion, storageOutputs },
-            },
-          }),
-          [200],
-        );
-        expect(replayed.body).toStrictEqual({
-          success: true,
-          status: "completed",
-        });
-      }
+      const replayed = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers,
+          body: completionBody,
+        }),
+        [200],
+      );
+      expect(replayed.body).toStrictEqual({
+        success: true,
+        status: "completed",
+      });
       for (const storageOutputs of [
         reportedStorageOutputs.map((output) => {
           return { ...output, version: memory.versionId };

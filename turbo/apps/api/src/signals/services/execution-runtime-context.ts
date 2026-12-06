@@ -15,7 +15,7 @@ import {
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
 import { dataRouterEnvironment } from "./data-router-environment";
-import type { ExecutionMemoryMount } from "./execution-storage.service";
+import type { ExecutionMemoryInput } from "./execution-storage.service";
 import type { ModelFirstPin } from "./model-selection.service";
 import {
   emptyEnvironment,
@@ -57,7 +57,7 @@ type ExecutionInput = {
 };
 
 export interface ExecutionRuntimeResources {
-  readonly memory: Promise<ExecutionMemoryMount>;
+  readonly memory: Promise<ExecutionMemoryInput>;
   readonly networkPolicyInputs: ReturnType<
     (typeof prepareExecutionNetworkPolicy$)["write"]
   >;
@@ -198,7 +198,7 @@ export const prepareExecutionRuntimeContext$ = command(
             featureFlags: facts.featureFlags,
             realAgentInPreview: facts.realAgentInPreview,
             apiStartTime: facts.apiStartTime,
-            storageMounts: [memory.mount],
+            memory: memory.memory,
             nativeContinuation: {
               ...facts.nativeContinuation,
               recoveryPrompt:

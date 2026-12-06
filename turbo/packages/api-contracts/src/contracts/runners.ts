@@ -421,81 +421,24 @@ export const artifactMissingRootPolicySchema = zEnum([
   "preserveParentVersion",
 ]);
 
-/**
- * Canonical resolved Storage mount prepared by the API before direct dispatch.
- * Ownership is API-only metadata and is intentionally omitted from the Runner
- * wire representation; Runner owns sandbox mount placement.
- */
-export const storedStorageMountEntrySchema = object({
-  orgId: string(),
-  userId: string(),
-  name: string(),
+export const startupMemoryInputSchema = object({
   storageId: string(),
   versionId: string(),
   archiveUrl: string().optional(),
   archiveSize: archiveSizeSchema.optional(),
   empty: boolean().optional(),
   missingRootPolicy: artifactMissingRootPolicySchema.optional(),
-  writeback: boolean().optional(),
-}).superRefine((mount, ctx) => {
-  const writeback = mount.writeback ?? false;
-  if (mount.archiveUrl === undefined && !(writeback && mount.empty === true)) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["archiveUrl"],
-      message:
-        "archiveUrl is required unless an empty writeback mount is requested",
-    });
-  }
-  if (!writeback && mount.empty === true) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["empty"],
-      message: "empty is only valid for writeback mounts",
-    });
-  }
-  if (!writeback && mount.missingRootPolicy !== undefined) {
-    ctx.addIssue({
-      code: ZodIssueCode.custom,
-      path: ["missingRootPolicy"],
-      message: "missingRootPolicy is only valid for writeback mounts",
-    });
-  }
-});
-
-function uniqueStorageMountNames<T extends { readonly name: string }>(
-  mounts: readonly T[],
-  ctx: RefinementCtx,
-): void {
-  const names = new Set<string>();
-  for (const [index, mount] of mounts.entries()) {
-    if (names.has(mount.name)) {
-      ctx.addIssue({
-        code: ZodIssueCode.custom,
-        path: [index, "name"],
-        message: `Duplicate Storage mount name "${mount.name}"`,
-      });
-    }
-    names.add(mount.name);
-  }
-}
+})
+  .refine((memory) => {
+    return (
+      memory.empty === true ||
+      (memory.archiveUrl !== undefined && memory.archiveSize !== undefined)
+    );
+  })
+  .nullable();
 
 const startupInputsSchema = object({
-  memory: object({
-    storageId: string(),
-    versionId: string(),
-    archiveUrl: string().optional(),
-    archiveSize: archiveSizeSchema.optional(),
-    empty: boolean().optional(),
-    missingRootPolicy: artifactMissingRootPolicySchema.optional(),
-  })
-    .refine((memory) => {
-      return (
-        memory.empty === true ||
-        (memory.archiveUrl !== undefined && memory.archiveSize !== undefined)
-      );
-    })
-    .nullable(),
+  memory: startupMemoryInputSchema,
   contentBundles: executionContentBundlesSchema,
 });
 
@@ -828,9 +771,7 @@ export const integrationHeartbeatConfigSchema = object({
  * Complete API-owned runtime preparation, assembled before direct dispatch.
  */
 const preparedExecutionContextObjectSchema = object({
-  storageMounts: array(storedStorageMountEntrySchema).superRefine(
-    uniqueStorageMountNames,
-  ),
+  memory: startupMemoryInputSchema,
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
   // Connector-owned runtime vars used by proxy/firewall template resolution.
@@ -1288,9 +1229,7 @@ export type RunnerBuiltinFirewallCatalogResponse = zInfer<
 export type SecretConnectorMetadata = zInfer<
   typeof secretConnectorMetadataSchema
 >;
-export type StoredStorageMountEntry = zInfer<
-  typeof storedStorageMountEntrySchema
->;
+export type StartupMemoryInput = zInfer<typeof startupMemoryInputSchema>;
 export type IntegrationHeartbeatType = zInfer<
   typeof integrationHeartbeatTypeSchema
 >;

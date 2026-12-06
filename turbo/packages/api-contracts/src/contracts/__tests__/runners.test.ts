@@ -20,7 +20,7 @@ import {
   RUNNER_CANCELLATION_RECOVERY_GRACE_MS,
   runnersConnectorRuntimeSyncContract,
   sandboxReuseResultSchema as runnersSandboxReuseResultSchema,
-  storedStorageMountEntrySchema,
+  startupMemoryInputSchema,
   preparedExecutionContextSchema,
   homeReuseResultSchema as runnersHomeReuseResultSchema,
   runnerPreferenceSchema,
@@ -153,7 +153,7 @@ function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
     debugRun: false,
-    storageMounts: [],
+    memory: null,
     connectorRuntimeTargets: [],
     environment: null,
     platformEnvironment: {},
@@ -946,90 +946,54 @@ describe("connector runtime synchronization contract", () => {
   });
 });
 
-describe("prepared storage mount contract", () => {
-  it("accepts canonical read-only and writeback mounts without mountPath", () => {
+describe("startup memory input contract", () => {
+  it("accepts archive-backed, empty, and null memory inputs", () => {
+    expect(startupMemoryInputSchema.parse(null)).toBeNull();
     expect(
-      storedStorageMountEntrySchema.parse({
-        orgId: "org_1",
-        userId: "user_1",
-        name: "workspace",
+      startupMemoryInputSchema.parse({
         storageId: "storage-id-1",
         versionId: "version-1",
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-      }),
-    ).toMatchObject({
-      orgId: "org_1",
-      userId: "user_1",
-      name: "workspace",
-      storageId: "storage-id-1",
-      versionId: "version-1",
-    });
-
-    expect(
-      storedStorageMountEntrySchema.parse({
-        orgId: "org_1",
-        userId: "user_1",
-        name: "memory",
-        storageId: "storage-id-2",
-        versionId: "version-2",
-        empty: true,
-        writeback: true,
+        archiveUrl: "https://storage.example/memory.tar.gz",
+        archiveSize: 128,
         missingRootPolicy: "preserveParentVersion",
       }),
-    ).toMatchObject({
-      name: "memory",
-      empty: true,
-      writeback: true,
+    ).toStrictEqual({
+      storageId: "storage-id-1",
+      versionId: "version-1",
+      archiveUrl: "https://storage.example/memory.tar.gz",
+      archiveSize: 128,
       missingRootPolicy: "preserveParentVersion",
     });
+    expect(
+      preparedExecutionContextSchema.safeParse({
+        ...preparedExecutionContextFixture(),
+        memory: {
+          storageId: "storage-id-2",
+          versionId: "version-2",
+          empty: true,
+          missingRootPolicy: "preserveParentVersion",
+        },
+      }).success,
+    ).toBe(true);
   });
 
-  it("rejects canonical mounts that cannot preserve current behavior", () => {
+  it("rejects non-empty memory inputs missing archiveUrl or archiveSize", () => {
     const base = {
-      orgId: "org_1",
-      userId: "user_1",
-      name: "workspace",
       storageId: "storage-id-1",
       versionId: "version-1",
     };
 
-    expect(storedStorageMountEntrySchema.safeParse(base).success).toBe(false);
+    expect(startupMemoryInputSchema.safeParse(base).success).toBe(false);
     expect(
-      storedStorageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        empty: true,
+        archiveUrl: "https://storage.example/memory.tar.gz",
       }).success,
     ).toBe(false);
     expect(
-      storedStorageMountEntrySchema.safeParse({
+      startupMemoryInputSchema.safeParse({
         ...base,
-        archiveUrl: "https://storage.example/workspace.tar.gz",
-        missingRootPolicy: "fail",
-      }).success,
-    ).toBe(false);
-  });
-
-  it("rejects duplicate Storage mount names on prepared execution context", () => {
-    const memoryMount = {
-      orgId: "org_1",
-      userId: "user_1",
-      name: "memory",
-      storageId: "storage-id-2",
-      versionId: "version-2",
-      empty: true,
-      writeback: true,
-    };
-    expect(
-      preparedExecutionContextSchema.safeParse({
-        ...preparedExecutionContextFixture(),
-        storageMounts: [memoryMount],
-      }).success,
-    ).toBe(true);
-    expect(
-      preparedExecutionContextSchema.safeParse({
-        ...preparedExecutionContextFixture(),
-        storageMounts: [memoryMount, memoryMount],
+        archiveSize: 128,
       }).success,
     ).toBe(false);
   });

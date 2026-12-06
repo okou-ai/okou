@@ -1,4 +1,4 @@
-import type { StoredStorageMountEntry } from "@okouai/api-contracts/contracts/runners";
+import type { StartupMemoryInput } from "@okouai/api-contracts/contracts/runners";
 import {
   MEMORY_ARTIFACT_NAME,
   SYSTEM_ORG_ID,
@@ -44,8 +44,8 @@ export function buildMemberMemoryMount(
   return { mount, head };
 }
 
-export interface ExecutionMemoryMount {
-  readonly mount: StoredStorageMountEntry;
+export interface ExecutionMemoryInput {
+  readonly memory: NonNullable<StartupMemoryInput>;
   readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
 }
 
@@ -56,13 +56,17 @@ interface ExecutionMemoryArchive {
   readonly cacheWrites: readonly StoragePresignedUrlCacheWrite[];
 }
 
-export function executionMemoryMount(
+export function executionMemoryInput(
   mount: AcceptedMemoryMount["mount"],
   archive: ExecutionMemoryArchive,
-): ExecutionMemoryMount {
-  const { version, ...identity } = mount;
+): ExecutionMemoryInput {
   return {
-    mount: { ...identity, versionId: version, ...archive.entry },
+    memory: {
+      storageId: mount.storageId,
+      versionId: mount.version,
+      missingRootPolicy: mount.missingRootPolicy,
+      ...archive.entry,
+    },
     cacheWrites: archive.cacheWrites,
   };
 }

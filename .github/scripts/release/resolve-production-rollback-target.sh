@@ -1486,10 +1486,9 @@ if ! git merge-base --is-ancestor "$catalog_get_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Runner firewall catalog GET: ${catalog_get_floor}."
 fi
 
-# #54573 stopped persisting API-derived mountPath in agent_runs.storage_mounts.
-# #54587 updated agent-run-completion-sql.ts and persistedRunStorageOutputSchema
-# to accept optional mountPath so rollbacks to api-v2.179.0 remain valid while
-# earlier APIs reject /complete on runs without agent_runs.storage_mounts[].mountPath.
+# #54573 stopped persisting mountPath in agent_runs.storage_mounts and
+# agent_runs.result.storageOutputs. #54587 updated completion readers to accept
+# mountPath-free rows, while earlier APIs reject /complete without mountPath.
 optional_storage_mount_path_floor_path=.github/rollback-floors/optional-storage-mount-path-completion-reader
 if ! optional_storage_mount_path_floor=$(git show "origin/main:${optional_storage_mount_path_floor_path}"); then
   fail "Cannot read the optional storage mountPath completion reader rollback floor from main."

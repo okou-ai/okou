@@ -78,7 +78,6 @@ function validResult(value: SQL) {
         WHERE jsonb_typeof(item) IS DISTINCT FROM 'object'
           OR jsonb_typeof(item->'name') IS DISTINCT FROM 'string'
           OR jsonb_typeof(item->'version') IS DISTINCT FROM 'string'
-          OR (item ? 'mountPath' AND jsonb_typeof(item->'mountPath') IS DISTINCT FROM 'string')
           OR (item ? 'missingRootPolicy' AND (jsonb_typeof(item->'missingRootPolicy') IS DISTINCT FROM 'string' OR item->>'missingRootPolicy' NOT IN ('fail','preserveParentVersion')))))`;
 }
 
@@ -87,23 +86,13 @@ function normalizedResult(value: SQL) {
     || (CASE WHEN ${value} ? 'frameworkSessionId' THEN jsonb_build_object('frameworkSessionId',${value}->'frameworkSessionId') ELSE '{}'::jsonb END)
     || (CASE WHEN ${value} ? 'storageOutputs' THEN jsonb_build_object('storageOutputs',
       (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
-        || CASE WHEN item ? 'mountPath' THEN jsonb_build_object('mountPath',item->'mountPath') ELSE '{}'::jsonb END
         || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
       FROM ${arrayElements(sql`${value}->'storageOutputs'`)} WITH ORDINALITY AS entry(item,ord))) ELSE '{}'::jsonb END)`;
-}
-
-function storageOutputIdentity(value: SQL) {
-  return sql`(SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
-    || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
-  FROM ${arrayElements(value)} WITH ORDINALITY AS entry(item,ord))`;
 }
 
 function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
-  // Runner owns local placement. Bind outputs to the unique captured writable
-  // identity and retain Guest-reported mountPath when present.
-  const resolvedMountPath = sql`NULLIF(requested->'mountPath','null'::jsonb)`;
   return sql`SELECT r.*,
     EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
       WHERE (SELECT ${count()} FROM ${arrayElements(sql`r.storage_mounts`)} AS mount
@@ -114,8 +103,6 @@ function outputFacts(input: CompletionPublicationInput) {
       AND NOT EXISTS (SELECT 1 FROM ${arrayElements(requested)} AS requested
         WHERE mount->'writeback' = 'true'::jsonb AND mount->>'name' = requested->>'name')) AS missing_version,
     (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',mount->'name','version',COALESCE(requested->'version',mount->'version'))
-      || CASE WHEN ${resolvedMountPath} IS NULL THEN '{}'::jsonb
-        ELSE jsonb_build_object('mountPath',${resolvedMountPath}) END
       || CASE WHEN COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy') IS NULL THEN '{}'::jsonb
         ELSE jsonb_build_object('missingRootPolicy',COALESCE(requested->'missingRootPolicy',mount->'missingRootPolicy')) END ORDER BY ord)
       FILTER (WHERE mount->'writeback' = 'true'::jsonb),'[]'::jsonb)
@@ -150,7 +137,7 @@ function outputDecision(input: CompletionPublicationInput) {
   const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
     AND r.existing_valid AND r.result ? 'storageOutputs'
     AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}
-    AND ${storageOutputIdentity(sql`r.existing_result->'storageOutputs'`)} = ${storageOutputIdentity(sql`r.output_storage`)}`;
+    AND r.existing_result->'storageOutputs' = r.output_storage`;
   return sql`SELECT r.*, ${exactRetry} AS exact_retry,
     (CASE WHEN ${exactRetry} THEN r.existing_result ELSE jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
