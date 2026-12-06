@@ -135,4 +135,6 @@
         <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">चैट अपडेट</string>
+    <string name="push_channel_chat_runs_description">पूर्ण और विफल उत्तर</string>
 </resources>

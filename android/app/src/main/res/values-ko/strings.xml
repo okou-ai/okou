@@ -134,4 +134,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">보내기 전에 초안에서 첨부 파일 %1$d개가 삭제됩니다.</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">채팅 업데이트</string>
+    <string name="push_channel_chat_runs_description">완료되거나 실패한 응답</string>
 </resources>

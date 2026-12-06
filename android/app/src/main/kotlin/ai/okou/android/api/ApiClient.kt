@@ -34,6 +34,7 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -46,6 +47,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
 import ai.okou.android.api.generated.UpdateInstructionsRequest
@@ -539,6 +541,14 @@ class ApiClient(
 
     suspend fun updatePreferences(body: UpdatePreferencesRequest): UserPreferences = write {
         updatePreferences(it, body)
+    }
+
+    suspend fun registerAndroidPush(body: RegisterAndroidPushRequest) {
+        send(204, renewOnUnauthorized = true) { writes.registerAndroidPush(it, body) }
+    }
+
+    suspend fun unregisterAndroidPush(body: UnregisterAndroidPushRequest) {
+        send(204, renewOnUnauthorized = true) { writes.unregisterAndroidPush(it, body) }
     }
 
     private fun checkAccess() {

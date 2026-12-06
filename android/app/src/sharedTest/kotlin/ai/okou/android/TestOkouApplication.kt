@@ -29,6 +29,10 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.AndroidPushService
+import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.PushTokenResult
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -42,6 +46,7 @@ import coil3.imageDecoderEnabled
 import coil3.request.allowHardware
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import okio.Path.Companion.toOkioPath
@@ -52,6 +57,7 @@ internal fun testImageContext(): android.content.Context =
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
     private var ownedImageLoader: coil3.ImageLoader? = null
+    private var testPushScope: kotlinx.coroutines.CoroutineScope? = null
     private val testMediaDirectory by lazy { cacheDir.resolve("test-media-${UUID.randomUUID()}") }
     var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
 
@@ -72,6 +78,8 @@ open class TestOkouApplication : OkouApplication() {
 
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
+        testPushScope?.cancel()
+        testPushScope = null
         releaseMediaCacheIfInitialized()
         ownedImageLoader?.shutdown()
         ownedImageLoader?.diskCache?.shutdown()
@@ -90,6 +98,45 @@ open class TestOkouApplication : OkouApplication() {
         }
 
     override fun startCrashReporting() = Unit
+
+    override fun startPushRegistration() = Unit
+
+    var pushRegistrarOverride: AndroidPushRegistrar? = null
+    override val pushRegistrar: AndroidPushRegistrar
+        get() = pushRegistrarOverride ?: super.pushRegistrar
+
+    override fun createPushRegistrar(): AndroidPushRegistrar {
+        val scope =
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+            )
+        testPushScope = scope
+        return AndroidPushRegistrar(
+            authentication = authentication,
+            store =
+                AndroidPushStore.create(scope) {
+                    noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
+                },
+            service =
+                object : AndroidPushService {
+                    override suspend fun register(
+                        session: NativeSession,
+                        request: ai.okou.android.api.generated.RegisterAndroidPushRequest,
+                    ) = Unit
+
+                    override suspend fun unregister(
+                        session: NativeSession,
+                        request: ai.okou.android.api.generated.UnregisterAndroidPushRequest,
+                    ) = Unit
+                },
+            tokenProvider = { PushTokenResult.Unavailable },
+            apiOrigin = BuildConfig.API_ORIGIN,
+            applicationId = null,
+            notificationsEnabled = { false },
+            ensureChannel = {},
+            scope = scope,
+        )
+    }
 
     var updateService: UpdateService? = null
     var updateOwner: AppUpdates? = null

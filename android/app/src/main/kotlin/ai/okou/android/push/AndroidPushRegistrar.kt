@@ -1,0 +1,405 @@
+package ai.okou.android.push
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
+import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.auth.Authentication
+import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.NativeSession
+import android.util.Log
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+sealed interface PushRegistrationState {
+    data object Idle : PushRegistrationState
+
+    data object PermissionDenied : PushRegistrationState
+
+    data object Unavailable : PushRegistrationState
+
+    data class Registered(val installationId: String, val revision: Long) : PushRegistrationState
+
+    data object TransientFailure : PushRegistrationState
+}
+
+private data class PushAuthKey(
+    val initialized: Boolean,
+    val failed: Boolean,
+    val complete: Boolean,
+    val userId: String?,
+    val sessionId: String?,
+    val active: Boolean,
+)
+
+private fun AuthenticationState.pushKey(): PushAuthKey =
+    PushAuthKey(
+        initialized = initialized,
+        failed = failed,
+        complete = complete,
+        userId = session?.userId,
+        sessionId = session?.sessionId,
+        active = session?.active == true,
+    )
+
+/**
+ * Application-owned coordinator for FCM token registration, OS permission reconciliation, and
+ * session-fenced Sign Out teardown.
+ */
+class AndroidPushRegistrar
+internal constructor(
+    private val authentication: Authentication,
+    private val store: AndroidPushStore,
+    private val service: AndroidPushService,
+    private val tokenProvider: PushTokenProvider,
+    private val apiOrigin: String,
+    private val applicationId: RegisterAndroidPushRequestApplicationId?,
+    private val notificationsEnabled: () -> Boolean,
+    private val ensureChannel: () -> Unit,
+    private val scope: CoroutineScope,
+    private val signOutTimeoutMillis: Long = 5_000L,
+    private val authWaitTimeoutMillis: Long = 5_000L,
+) {
+    private val started = AtomicBoolean(false)
+    private val operationMutex = Mutex()
+    private val jobLock = Any()
+    private var syncJob: Job? = null
+    private var resyncRequested = false
+    @Volatile private var latestToken: String? = null
+
+    private val mutableState = MutableStateFlow<PushRegistrationState>(PushRegistrationState.Idle)
+    val state: StateFlow<PushRegistrationState> = mutableState.asStateFlow()
+
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
+        scope.launch {
+            authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
+                requestSync(cancelInFlight = true)
+            }
+        }
+    }
+
+    fun onForeground() {
+        requestSync(cancelInFlight = false)
+    }
+
+    suspend fun onNewToken(token: String) {
+        if (token.isBlank()) return
+        latestToken = token
+        cancelScheduledSync()
+        authentication.initialize()
+        withTimeoutOrNull(authWaitTimeoutMillis) {
+            authentication.state.first { it.initialized || it.failed }
+        }
+        syncNow()
+    }
+
+    /**
+     * Best-effort bounded unregister fenced ahead of [Authentication.signOut]. Cancels any
+     * in-flight registration sync so the incremented [revision] cannot be overtaken by an earlier
+     * POST, while never trapping offline users from signing out.
+     */
+    suspend fun unregisterForSignOut(session: NativeSession) {
+        cancelScheduledSync()
+        withTimeoutOrNull(signOutTimeoutMillis) {
+            operationMutex.withLock {
+                val record = store.read()
+                if (!record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)) {
+                    return@withLock
+                }
+                val (installationId, revision) =
+                    try {
+                        store.nextMutation()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: IOException) {
+                        return@withLock
+                    }
+                try {
+                    service.unregister(
+                        session,
+                        UnregisterAndroidPushRequest(installationId, revision),
+                    )
+                    store.clearBindingForSession(
+                        apiOrigin,
+                        session.userId,
+                        session.sessionId,
+                        revision,
+                    )
+                    mutableState.value = PushRegistrationState.Idle
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: ApiFailure.Http) {
+                    if (error.status == 409) {
+                        store.clearBindingForSession(
+                            apiOrigin,
+                            session.userId,
+                            session.sessionId,
+                            revision,
+                        )
+                        mutableState.value = PushRegistrationState.Idle
+                    }
+                } catch (_: Exception) {
+                    // Server-side Clerk session validation and local userId checks remain active.
+                }
+            }
+        }
+    }
+
+    private fun requestSync(cancelInFlight: Boolean) {
+        val previous =
+            synchronized(jobLock) {
+                if (!cancelInFlight && syncJob?.isActive == true) {
+                    resyncRequested = true
+                    return
+                }
+                resyncRequested = false
+                val old = syncJob
+                syncJob = launchSyncLoop()
+                old
+            }
+        previous?.cancel()
+    }
+
+    private fun launchSyncLoop(): Job {
+        lateinit var launched: Job
+        launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    while (true) {
+                        syncNow()
+                        val repeat =
+                            synchronized(jobLock) {
+                                if (syncJob !== launched) {
+                                    false
+                                } else if (resyncRequested) {
+                                    resyncRequested = false
+                                    true
+                                } else {
+                                    syncJob = null
+                                    false
+                                }
+                            }
+                        if (!repeat) break
+                    }
+                } finally {
+                    synchronized(jobLock) {
+                        if (syncJob === launched) {
+                            syncJob = null
+                            resyncRequested = false
+                        }
+                    }
+                }
+            }
+        launched.start()
+        return launched
+    }
+
+    private fun cancelScheduledSync() {
+        val previous =
+            synchronized(jobLock) {
+                resyncRequested = false
+                syncJob.also { syncJob = null }
+            }
+        previous?.cancel()
+    }
+
+    internal suspend fun syncNow() {
+        operationMutex.withLock {
+            // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
+            // a session that already signed out or switched accounts.
+            val snapshot = authentication.state.value
+            val snapshotKey = snapshot.pushKey()
+            if (!snapshot.initialized || snapshot.failed) return
+            val session = snapshot.session
+            if (session == null || !snapshot.complete || !session.active) {
+                store.clearBindingsOutsideSession(apiOrigin, session?.userId, session?.sessionId)
+                mutableState.value = PushRegistrationState.Idle
+                return
+            }
+
+            store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
+            ensureChannel()
+
+            val targetApplicationId = applicationId
+            if (targetApplicationId == null) {
+                mutableState.value = PushRegistrationState.Unavailable
+                return
+            }
+
+            if (!notificationsEnabled()) {
+                unregisterWhenDisabled(session)
+                return
+            }
+
+            val token = resolveToken() ?: return
+            val record = store.read()
+            val confirmed = record.confirmed
+            if (
+                confirmed != null &&
+                    record.installationId != null &&
+                    confirmed.apiOrigin == apiOrigin &&
+                    confirmed.userId == session.userId &&
+                    confirmed.sessionId == session.sessionId &&
+                    confirmed.applicationId == targetApplicationId &&
+                    confirmed.fcmToken == token
+            ) {
+                mutableState.value =
+                    PushRegistrationState.Registered(record.installationId, confirmed.revision)
+                return
+            }
+
+            val (installationId, revision) =
+                try {
+                    store.nextMutation(
+                        AttemptedPushSession(apiOrigin, session.userId, session.sessionId),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: IOException) {
+                    mutableState.value = PushRegistrationState.TransientFailure
+                    return
+                }
+
+            try {
+                service.register(
+                    session,
+                    RegisterAndroidPushRequest(
+                        installationId = installationId,
+                        revision = revision,
+                        fcmToken = token,
+                        applicationId = targetApplicationId,
+                    ),
+                )
+                if (authentication.state.value.pushKey() != snapshotKey) {
+                    if (authentication.state.value.session == null) {
+                        mutableState.value = PushRegistrationState.Idle
+                    }
+                    return
+                }
+                store.confirmRegistration(
+                    ConfirmedPushBinding(
+                        apiOrigin = apiOrigin,
+                        userId = session.userId,
+                        sessionId = session.sessionId,
+                        applicationId = targetApplicationId,
+                        fcmToken = token,
+                        revision = revision,
+                    ),
+                )
+                mutableState.value = PushRegistrationState.Registered(installationId, revision)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: ApiFailure.Unauthenticated) {
+                mutableState.value =
+                    if (authentication.state.value.pushKey() == snapshotKey)
+                        PushRegistrationState.TransientFailure
+                    else PushRegistrationState.Idle
+            } catch (error: ApiFailure.Http) {
+                when (error.status) {
+                    400 -> {
+                        latestToken = null
+                        mutableState.value = PushRegistrationState.TransientFailure
+                    }
+                    401,
+                    403 -> mutableState.value = PushRegistrationState.Idle
+                    409 -> {
+                        Log.w(TAG, "Push registration revision conflict")
+                        mutableState.value = PushRegistrationState.TransientFailure
+                    }
+                    else -> mutableState.value = PushRegistrationState.TransientFailure
+                }
+            } catch (_: Exception) {
+                mutableState.value = PushRegistrationState.TransientFailure
+            }
+        }
+    }
+
+    private suspend fun unregisterWhenDisabled(session: NativeSession) {
+        val record = store.read()
+        if (!record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)) {
+            mutableState.value = PushRegistrationState.PermissionDenied
+            return
+        }
+        val (installationId, revision) =
+            try {
+                store.nextMutation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                mutableState.value = PushRegistrationState.PermissionDenied
+                return
+            }
+        try {
+            service.unregister(session, UnregisterAndroidPushRequest(installationId, revision))
+            store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiFailure.Http) {
+            if (error.status == 409) {
+                store.clearBindingForSession(apiOrigin, session.userId, session.sessionId, revision)
+            }
+        } catch (_: Exception) {
+            // Keep attempted/confirmed state so a later foreground sync retries DELETE.
+        }
+        mutableState.value = PushRegistrationState.PermissionDenied
+    }
+
+    private suspend fun resolveToken(): String? {
+        val cached = latestToken?.takeIf { it.isNotBlank() }
+        if (cached != null) return cached
+        return when (val result = tokenProvider.fetchToken()) {
+            is PushTokenResult.Available -> {
+                val newer = latestToken?.takeIf { it.isNotBlank() }
+                if (newer != null) newer
+                else {
+                    latestToken = result.token
+                    result.token
+                }
+            }
+            PushTokenResult.Unavailable -> {
+                mutableState.value = PushRegistrationState.Unavailable
+                null
+            }
+            PushTokenResult.TransientFailure -> {
+                mutableState.value = PushRegistrationState.TransientFailure
+                null
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "AndroidPushRegistrar"
+    }
+}
+
+private fun AndroidPushRecord.hasRegistrationFor(
+    apiOrigin: String,
+    userId: String,
+    sessionId: String,
+): Boolean {
+    val matchesConfirmed =
+        confirmed != null &&
+            confirmed.apiOrigin == apiOrigin &&
+            confirmed.userId == userId &&
+            confirmed.sessionId == sessionId
+    val matchesAttempted =
+        attempted != null &&
+            attempted.apiOrigin == apiOrigin &&
+            attempted.userId == userId &&
+            attempted.sessionId == sessionId
+    return matchesConfirmed || matchesAttempted
+}
