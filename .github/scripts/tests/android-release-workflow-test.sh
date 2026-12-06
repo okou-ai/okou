@@ -539,7 +539,7 @@ else:
         'SENTRY_PROJECT': 'android',
     }
     pub_sentry_install, = (s for s in job['steps'] if s.get('name') == 'Install verified Android Sentry CLI')
-    assert '48eb3b98cbe1cc2331b6d04591c22fa9c0d948d0b3da33164bb76f038f290750' in manual_sentry_install['run']
+    assert '.github/scripts/download-verified.sh' in manual_sentry_install['run']
     assert manual_sentry_install['run'].replace('set -euo pipefail\n', '').strip() == pub_sentry_install['run'].strip()
     for critical in (manual_build, manual_sign, manual_sentry_install, manual_sentry_upload, manual_artifact):
         assert not critical.get('continue-on-error', False)
