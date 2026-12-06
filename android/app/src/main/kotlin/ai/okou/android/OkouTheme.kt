@@ -73,7 +73,7 @@ private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
                 loadVariableGeistApi29(context, font.resId, font.weight.weight)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
                 loadWeightedGeistApi28(context, font.resId, font.weight.weight)
-            else -> loadLegacyGeist(context, font.resId, font.weight)
+            else -> loadLegacyGeist(context, font.resId)
         }
     }
 
@@ -113,19 +113,16 @@ private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
         return Typeface.create(base, weight, false)
     }
 
-    private fun loadLegacyGeist(
-        context: Context,
-        @FontRes resId: Int,
-        weight: FontWeight,
-    ): Typeface {
-        val base =
-            checkNotNull(ResourcesCompat.getFont(context, resId)) { "Missing font resource $resId" }
-        return if (weight >= FontWeight.SemiBold) Typeface.create(base, Typeface.BOLD) else base
-    }
+    private fun loadLegacyGeist(context: Context, @FontRes resId: Int): Typeface =
+        checkNotNull(ResourcesCompat.getFont(context, resId)) { "Missing font resource $resId" }
 }
 
 internal val GeistFontFamily =
-    FontFamily(GeistRegisteredWeights.map { weight -> GeistVariableFont(R.font.geist, weight) })
+    FontFamily(
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GeistRegisteredWeights
+            else listOf(FontWeight.Normal))
+            .map { weight -> GeistVariableFont(R.font.geist, weight) },
+    )
 
 internal val OkouTypography = Typography(fontFamily = GeistFontFamily)
 

@@ -124,11 +124,21 @@ class OkouThemeTest {
         val medium = resolver.resolve(GeistFontFamily, FontWeight.Medium).value as Typeface
         val semiBold = resolver.resolve(GeistFontFamily, FontWeight.SemiBold).value as Typeface
         val bold = resolver.resolve(GeistFontFamily, FontWeight.Bold).value as Typeface
+        val italic =
+            resolver.resolve(GeistFontFamily, FontWeight.Normal, FontStyle.Italic).value as Typeface
+        val semiBoldItalic =
+            resolver.resolve(GeistFontFamily, FontWeight.SemiBold, FontStyle.Italic).value
+                as Typeface
+        val boldItalic =
+            resolver.resolve(GeistFontFamily, FontWeight.Bold, FontStyle.Italic).value as Typeface
 
         assertEquals(Typeface.NORMAL, normal.style)
         assertEquals(Typeface.NORMAL, medium.style)
         assertEquals(Typeface.BOLD, semiBold.style)
         assertEquals(Typeface.BOLD, bold.style)
+        assertEquals(Typeface.ITALIC, italic.style)
+        assertEquals(Typeface.BOLD_ITALIC, semiBoldItalic.style)
+        assertEquals(Typeface.BOLD_ITALIC, boldItalic.style)
     }
 
     @Test
