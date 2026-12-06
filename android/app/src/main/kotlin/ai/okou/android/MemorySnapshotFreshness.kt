@@ -51,8 +51,6 @@ internal fun freshestMemorySnapshotMark(marks: Iterable<TimeMark?>): TimeMark? =
 internal data class TimedMemorySnapshot<out T>(val value: T, val confirmedAt: TimeMark) {
     fun isFresh(): Boolean = confirmedAt.isFreshMemorySnapshot()
 
-    fun valueIfFresh(): T? = value.takeIf { isFresh() }
-
     fun forEntry(): TimedMemorySnapshot<T>? = takeIf { isFresh() }
 }
 
@@ -70,9 +68,6 @@ internal class TimedLruSnapshots<K, V>(
     val keys: Set<K>
         get() = entries.keys
 
-    val size: Int
-        get() = entries.size
-
     fun put(key: K, value: V): TimedMemorySnapshot<V> =
         TimedMemorySnapshot(value, clock.markNow()).also { putSnapshot(key, it) }
 
@@ -86,11 +81,9 @@ internal class TimedLruSnapshots<K, V>(
         evictOverflow()
     }
 
-    fun getFresh(key: K): V? = getSnapshotIfFresh(key)?.value
-
-    fun getSnapshotIfFresh(key: K): TimedMemorySnapshot<V>? {
+    fun getFresh(key: K): V? {
         val snapshot = entries[key] ?: return null
-        if (snapshot.isFresh()) return snapshot
+        if (snapshot.isFresh()) return snapshot.value
         entries.remove(key)
         return null
     }
@@ -99,10 +92,6 @@ internal class TimedLruSnapshots<K, V>(
 
     fun clear() {
         entries.clear()
-    }
-
-    fun pruneExpired() {
-        entries.entries.removeAll { !it.value.isFresh() }
     }
 
     fun updateValues(transform: (K, V) -> V) {
@@ -119,6 +108,10 @@ internal class TimedLruSnapshots<K, V>(
             val next = transform(entry.key, entry.value)?.takeIf { it.isFresh() }
             if (next == null) iterator.remove() else entry.setValue(next)
         }
+    }
+
+    private fun pruneExpired() {
+        entries.entries.removeAll { !it.value.isFresh() }
     }
 
     private fun evictOverflow() {

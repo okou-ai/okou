@@ -45,7 +45,6 @@ class MemorySnapshotFreshnessTest {
         val second = TimedMemorySnapshot("two", clock.markNow())
 
         assertTrue(first.isFresh())
-        assertEquals("one", first.valueIfFresh())
         assertEquals(first, first.forEntry())
         assertEquals(
             second.confirmedAt,
@@ -54,7 +53,6 @@ class MemorySnapshotFreshnessTest {
 
         clock += 5.minutes
         assertFalse(first.isFresh())
-        assertNull(first.valueIfFresh())
         assertNull(first.forEntry())
         assertTrue(second.isFresh())
         assertEquals(
@@ -89,14 +87,14 @@ class MemorySnapshotFreshnessTest {
         clock += 9.minutes
         assertNull(cache.getFresh("a"))
         assertEquals("GAMMA", cache.getFresh("c"))
-        assertEquals(1, cache.size)
+        assertEquals(setOf("c"), cache.keys)
 
         // Expired entries are pruned before LRU eviction.
         clock += 1.minutes
         cache.put("d", "delta")
         assertEquals(setOf("d"), cache.keys)
         assertNotNull(cache.remove("d"))
-        assertEquals(0, cache.size)
+        assertTrue(cache.keys.isEmpty())
     }
 
     @Test
