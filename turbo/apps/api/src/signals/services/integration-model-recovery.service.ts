@@ -1,14 +1,5 @@
-import { command, computed } from "ccstate";
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { command } from "ccstate";
+import { and, eq, gt, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { object, string, uuid } from "zod";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -68,31 +59,6 @@ interface ModelRecoveryIdentity {
   readonly eventId: string;
   readonly userId: string;
   readonly orgId: string;
-}
-
-/** Web model changes must retain the external conversation's continuation route. */
-export function latestThreadModelRecovery(args: {
-  readonly threadId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}) {
-  return computed(async (get) => {
-    const [event] = await get(db$)
-      .select({ eventId: chatEvents.id })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
-          inArray(chatEvents.eventType, ["run.failed", "output.error"]),
-        ),
-      )
-      .orderBy(desc(chatEvents.seqId))
-      .limit(1);
-    return event ? { ...args, eventId: event.eventId } : null;
-  });
 }
 
 /** The event is the identity of the recovery, never a client-supplied thread. */
