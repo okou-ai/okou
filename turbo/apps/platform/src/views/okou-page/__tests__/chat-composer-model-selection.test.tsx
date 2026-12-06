@@ -202,3 +202,15 @@ test.each([
     await composerModelTrigger(label);
   },
 );
+
+test("chat-composer-model-selection-012 temporary model notice formats xhigh effort as xHigh", async () => {
+  accountModels(context, [sol, luna], sol, {
+    [sol]: { effort: "high" },
+    [luna]: { effort: "xhigh" },
+  });
+  await setupPage({ context, path: "/" });
+  const panel = await openModelPanel("GPT 5.6 Sol");
+  click(await findModelOption("GPT 5.6 Luna", panel));
+  await screen.findByText("Use this for future chats");
+  expect(screen.getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
+});

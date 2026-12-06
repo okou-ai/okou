@@ -1,6 +1,7 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -376,4 +377,178 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
       return button.textContent?.trim() === "Configure model";
     }),
   ).toBeUndefined();
+});
+
+test.each([
+  {
+    name: "expired terminal 400",
+    status: 400 as const,
+    code: ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+    message: "Sign-in expired. Start again.",
+  },
+  {
+    name: "missing session 404",
+    status: 404 as const,
+    code: "NOT_FOUND",
+    message: "Sign-in session not found",
+  },
+  {
+    name: "account conflict 409",
+    status: 409 as const,
+    code: "CONFLICT",
+    message:
+      "The subscription account changed concurrently. Refresh and try again.",
+  },
+])(
+  "resets the Google AI sign-in session on $name so the member can restart without closing",
+  async ({ status, code, message }) => {
+    const calls = {
+      start: [] as { mode?: string; modelProviderId?: string }[],
+      complete: [] as string[],
+      cancel: 0,
+    };
+    let connected = false;
+    let failFirst = true;
+    context.mocks.api(
+      antigravityDeviceAuthContract.start,
+      ({ body, respond }) => {
+        calls.start.push(body);
+        return respond(200, {
+          sessionToken: `session-${calls.start.length}`,
+          type: "antigravity",
+          status: "pending",
+          browserUrl,
+          expiresIn: 900,
+        });
+      },
+    );
+    context.mocks.api(
+      antigravityDeviceAuthContract.complete,
+      ({ body, respond }) => {
+        calls.complete.push(body.sessionToken);
+        if (failFirst) {
+          failFirst = false;
+          return respond(status, { error: { code, message } });
+        }
+        connected = true;
+        return respond(200, {
+          status: "complete",
+          created: true,
+          provider: antigravityAccount(),
+        });
+      },
+    );
+    context.mocks.api(antigravityDeviceAuthContract.cancel, ({ respond }) => {
+      calls.cancel += 1;
+      return respond(200, { status: "cancelled" });
+    });
+    context.mocks.api(
+      thirdPartySubscriptionsMainContract.list,
+      ({ respond }) => {
+        return respond(200, {
+          subscriptions: connected ? [antigravityAccount()] : [],
+        });
+      },
+    );
+
+    await openModels(true);
+    const group = await providerGroup("Google AI");
+    click(group.button("Connect account"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Connect Google AI",
+    });
+    await findAction("link", "Open Google sign-in", dialog);
+    await fill(
+      within(dialog).getByRole("textbox", {
+        name: "Address from your browser",
+      }),
+      redirect,
+    );
+    click(getAction("button", "Connect", dialog));
+
+    await expect(
+      within(dialog).findByText(message),
+    ).resolves.toBeInTheDocument();
+    const restart = await findAction("button", "Sign in with Google", dialog);
+    expect(
+      queryAllByRoleFast("button", dialog).find((button) => {
+        return button.textContent?.trim() === "Connect";
+      }),
+    ).toBeUndefined();
+
+    click(restart);
+    await findAction("link", "Open Google sign-in", dialog);
+    expect(calls.start).toStrictEqual([{ mode: "add" }, { mode: "add" }]);
+    const freshAddress = within(dialog).getByRole("textbox", {
+      name: "Address from your browser",
+    });
+    expect(freshAddress).toHaveValue("");
+    await fill(freshAddress, redirect);
+    click(getAction("button", "Connect", dialog));
+
+    await waitFor(() => {
+      return expect(dialog).not.toBeInTheDocument();
+    });
+    expect(calls.complete).toStrictEqual(["session-1", "session-2"]);
+    expect(calls.cancel).toBe(0);
+    const updated = await providerGroup("Google AI");
+    await updated.findByText("pilot@gmail.com");
+  },
+);
+
+test("refreshes the Google AI account list when sign-in completion hits a 409 conflict", async () => {
+  let concurrentAccount: ModelProviderResponse | null = null;
+  context.mocks.api(antigravityDeviceAuthContract.start, ({ respond }) => {
+    return respond(200, {
+      sessionToken: "session-conflict",
+      type: "antigravity",
+      status: "pending",
+      browserUrl,
+      expiresIn: 900,
+    });
+  });
+  context.mocks.api(antigravityDeviceAuthContract.complete, ({ respond }) => {
+    concurrentAccount = antigravityAccount({
+      accountEmail: "concurrent@gmail.com",
+    });
+    return respond(409, {
+      error: {
+        code: "CONFLICT",
+        message:
+          "The subscription account changed concurrently. Refresh and try again.",
+      },
+    });
+  });
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: concurrentAccount ? [concurrentAccount] : [],
+    });
+  });
+
+  await openModels(true);
+  const group = await providerGroup("Google AI");
+  click(group.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect Google AI",
+  });
+  await findAction("link", "Open Google sign-in", dialog);
+  await fill(
+    within(dialog).getByRole("textbox", { name: "Address from your browser" }),
+    redirect,
+  );
+  click(getAction("button", "Connect", dialog));
+
+  await expect(
+    within(dialog).findByText(
+      "The subscription account changed concurrently. Refresh and try again.",
+    ),
+  ).resolves.toBeInTheDocument();
+  click(getAction("button", "Close", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  const refreshed = await providerGroup("Google AI");
+  await expect(
+    refreshed.findByText("concurrent@gmail.com"),
+  ).resolves.toBeInTheDocument();
 });

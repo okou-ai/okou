@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { AntigravityDeviceAuthMode } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
@@ -114,6 +115,7 @@ type CompleteResult =
       readonly recoveries: readonly SubscriptionRecovery[];
     }
   | { readonly status: "invalid_token"; readonly message: string }
+  | { readonly status: "session_ended"; readonly message: string }
   | { readonly status: "forbidden"; readonly message: string }
   | {
       readonly status: "auth_error";
@@ -515,6 +517,12 @@ const importClaimedSession$ = command(
         },
         signal,
       );
+      if (imported.value.status === 400) {
+        return {
+          status: "session_ended",
+          message: imported.value.body.error.message,
+        };
+      }
       return { status: "auth_error", response: imported.value };
     }
     return {
@@ -554,7 +562,7 @@ export const completeAntigravityDeviceAuth$ = command(
   ): Promise<CompleteResult> => {
     const session = await set(loadSession$, args, args.sessionToken, signal);
     if (session === null) {
-      return { status: "invalid_token", message: "Invalid sign-in session" };
+      return { status: "session_ended", message: "Invalid sign-in session" };
     }
     if (session === "missing") {
       return { status: "forbidden", message: "Sign-in session not found" };
@@ -568,12 +576,12 @@ export const completeAntigravityDeviceAuth$ = command(
       });
       signal.throwIfAborted();
       return {
-        status: "invalid_token",
+        status: "session_ended",
         message: "Sign-in expired. Start again.",
       };
     }
     if (session.status !== "awaiting_user_approval") {
-      return { status: "invalid_token", message: "Sign-in is not pending" };
+      return { status: "session_ended", message: "Sign-in is not pending" };
     }
     const providerState = await decodeProviderState(session);
     signal.throwIfAborted();
@@ -615,7 +623,7 @@ export const completeAntigravityDeviceAuth$ = command(
     signal.throwIfAborted();
     if (!claimed) {
       return {
-        status: "invalid_token",
+        status: "session_ended",
         message: "Sign-in is already completing",
       };
     }
@@ -651,11 +659,26 @@ export const cancelAntigravityDeviceAuth$ = command(
   },
 );
 
+export function antigravityDeviceAuthSessionEnded(message: string) {
+  return {
+    status: 400 as const,
+    body: {
+      error: {
+        message,
+        code: ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED,
+      },
+    },
+  };
+}
+
 export function antigravityDeviceAuthUnavailable(message: string) {
   return {
     status: 503 as const,
     body: {
-      error: { message, code: "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE" },
+      error: {
+        message,
+        code: ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.UNAVAILABLE,
+      },
     },
   };
 }

@@ -1,4 +1,5 @@
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/client/antigravity-device-auth";
+import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
@@ -170,19 +171,24 @@ export const submitAntigravitySignIn$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200, 400, 503],
+      [200, 400, 404, 409, 503],
     );
     signal.throwIfAborted();
     if (get(internalSession$) !== session) {
       return;
     }
-    if (completed.status === 400) {
-      set(internalError$, completed.body.error.message);
-      return;
-    }
-    if (completed.status === 503) {
-      // The server ended this sign-in; the member starts a new one.
-      set(internalSession$, null);
+    if (completed.status !== 200) {
+      const sessionEnded =
+        completed.status !== 400 ||
+        completed.body.error.code ===
+          ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES.SESSION_ENDED;
+      if (sessionEnded) {
+        // The server ended this sign-in; the member starts a new one.
+        set(internalSession$, null);
+      }
+      if (completed.status === 404 || completed.status === 409) {
+        set(reloadPersonalModelProvider$);
+      }
       set(internalError$, completed.body.error.message);
       return;
     }
