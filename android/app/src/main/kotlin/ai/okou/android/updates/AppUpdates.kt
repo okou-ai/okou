@@ -91,6 +91,11 @@ data class UpdateUiState(
     val problem: UpdateProblem? = null,
     val sdk: Int,
 ) {
+    private val canonicalInstalledVersion =
+        requireNotNull(canonicalInstalledAndroidVersion(installedVersion)) {
+            "Installed Android version must be stable x.y.z or x.y.z+<sha>"
+        }
+
     val candidate
         get() = info?.release
 
@@ -116,14 +121,14 @@ data class UpdateUiState(
     val available
         get() =
             displayedRelease?.let {
-                checkNotNull(compareAndroidVersions(it.version, installedVersion)) > 0
+                checkNotNull(compareAndroidVersions(it.version, canonicalInstalledVersion)) > 0
             } == true
 
     internal val offeredRelease
         get() = displayedRelease?.takeIf(::meetsVersionRequirement)
 
     private fun meetsVersionRequirement(release: AndroidUpdatesRelease) =
-        checkNotNull(compareAndroidVersions(release.version, installedVersion)) > 0 &&
+        checkNotNull(compareAndroidVersions(release.version, canonicalInstalledVersion)) > 0 &&
             (minimum == null || checkNotNull(compareAndroidVersions(release.version, minimum)) >= 0)
 
     fun isEligible(release: AndroidUpdatesRelease) =
@@ -208,6 +213,10 @@ class AppUpdates(
     private val now: () -> Long = System::currentTimeMillis,
     private val clock: TimeSource = TimeSource.Monotonic,
 ) : Closeable {
+    private val canonicalVersion =
+        requireNotNull(canonicalInstalledAndroidVersion(version)) {
+            "Installed Android version must be stable x.y.z or x.y.z+<sha>"
+        }
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutable = MutableStateFlow(UpdateUiState(version, sdk = sdk))
     val state = mutable.asStateFlow()
@@ -342,7 +351,8 @@ class AppUpdates(
         val floor = higherMinimum(mutable.value.minimum, info.minimumSupportedVersion)
         val blocked =
             mutable.value.required ||
-                floor?.let { checkNotNull(compareAndroidVersions(it, version)) > 0 } == true
+                floor?.let { checkNotNull(compareAndroidVersions(it, canonicalVersion)) > 0 } ==
+                    true
         checkedAt = now()
         nextVisibleCheck = clock.markNow() + updateCheckInterval
         mutable.update {

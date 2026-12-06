@@ -465,6 +465,36 @@ class ApiClientTest {
         }
     }
 
+    @Test
+    fun commitStampedVersionSendsCanonicalHeaderAndRejectsInvalidVersions() = runTest {
+        ApiClient(
+                server.url("/"),
+                WorkspaceTokenProvider { "workspace-token" },
+                version = "0.90.1+9fd9119f",
+            )
+            .use { api ->
+                server.enqueue(MockResponse().setBody(organization))
+                assertEquals(OrganizationRole.ADMIN, api.organization().role)
+                assertEquals("0.90.1", server.takeRequest().getHeader("X-Client-Version"))
+            }
+        for (invalid in
+            listOf(
+                "0.90.1-9fd9119f",
+                "0.90.1+9FD9119F",
+                "0.90.1+abc",
+                "${"1".repeat(25)}.0.0+${"a".repeat(40)}",
+            )) {
+            failure<IllegalArgumentException> {
+                ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "unused" },
+                        version = invalid,
+                    )
+                    .close()
+            }
+        }
+    }
+
     private companion object {
         const val organization =
             """{"id":"org_one","name":"Workspace","role":"admin","futureField":true}"""

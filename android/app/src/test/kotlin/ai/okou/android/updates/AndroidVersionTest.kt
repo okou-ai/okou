@@ -31,4 +31,28 @@ class AndroidVersionTest {
             assertNull(compareAndroidVersions("1.2.3", version))
         }
     }
+
+    @Test
+    fun normalizesInstalledBuildMetadataWithoutRelaxingReleasePolicy() {
+        assertEquals("0.90.1", canonicalInstalledAndroidVersion("0.90.1"))
+        assertEquals("0.90.1", canonicalInstalledAndroidVersion("0.90.1+9fd9119"))
+        assertEquals("0.90.1", canonicalInstalledAndroidVersion("0.90.1+9fd9119f"))
+        assertEquals("0.90.1", canonicalInstalledAndroidVersion("0.90.1+${"a".repeat(40)}"))
+
+        assertFalse(isAndroidVersion("0.90.1+9fd9119f"))
+        assertNull(compareAndroidVersions("0.90.1+9fd9119f", "0.90.1"))
+
+        for (invalid in
+            listOf(
+                "0.90.1-9fd9119f",
+                "0.90.1+9fd911",
+                "0.90.1+${"a".repeat(41)}",
+                "0.90.1+9FD9119F",
+                "0.90.1+build123",
+                "0.90.1+",
+                "${"1".repeat(25)}.0.0+${"a".repeat(40)}",
+            )) {
+            assertNull(invalid, canonicalInstalledAndroidVersion(invalid))
+        }
+    }
 }

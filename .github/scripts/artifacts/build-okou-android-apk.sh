@@ -1,27 +1,37 @@
 #!/usr/bin/env bash
 # Build/align the Android release and retain its R8 map without signing credentials.
-# Arguments: expected x.y.z and output directory. Requires ANDROID_HOME and JDK.
+# Arguments: expected x.y.z or x.y.z+<sha> and output directory. Requires ANDROID_HOME and JDK.
 set -euo pipefail
 umask 077
 
-if [ "$#" -ne 2 ] || [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ "$#" -ne 2 ] || [ "${#1}" -gt 64 ] || [[ ! "$1" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(\+([0-9a-f]{7,40}))?$ ]]; then
   echo 'Usage: build-okou-android-apk.sh <version> <output-directory>' >&2
   exit 2
 fi
 version=$1
+base_version=${BASH_REMATCH[1]}
+build_metadata=${BASH_REMATCH[3]:-}
 root=$(git rev-parse --show-toplevel)
 version_code=$(bash "$root/android/scripts/version-code.sh")
 output=$(realpath -m "$2")
-[ "$(cat "$root/android/version.txt")" = "$version" ] || {
+[ "$(cat "$root/android/version.txt")" = "$base_version" ] || {
   echo 'Android release version does not match version.txt' >&2
   exit 1
 }
+if [ -n "$build_metadata" ] && [[ "$(git -C "$root" rev-parse HEAD)" != "$build_metadata"* ]]; then
+  echo 'Android build metadata does not match HEAD commit' >&2
+  exit 1
+fi
 : "${ANDROID_HOME:?Android SDK is required}"
 tools="$ANDROID_HOME/build-tools/37.0.0"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$root/android"
-./gradlew :app:assembleRelease --no-daemon
+gradle_args=(:app:assembleRelease --no-daemon)
+if [ -n "$build_metadata" ]; then
+  gradle_args+=("-Pokou.versionBuildMetadata=$build_metadata")
+fi
+./gradlew "${gradle_args[@]}"
 unsigned="$root/android/app/build/outputs/apk/release/app-release.apk"
 mapping="$root/android/app/build/outputs/mapping/release/mapping.txt"
 test -s "$mapping"

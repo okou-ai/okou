@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Sign an aligned release APK using the three production signing inputs.
-# Arguments: x.y.z, unsigned APK, output APK (must not exist). Requires JDK,
+# Arguments: x.y.z or x.y.z+<sha>, unsigned APK, output APK (must not exist). Requires JDK,
 # Python 3, complete Git history and ANDROID_HOME/build-tools/37.0.0. No Gradle or remote writes.
 set +x
 set -euo pipefail
 umask 077
 
-if [ "$#" -ne 3 ] || [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ "$#" -ne 3 ] || [ "${#1}" -gt 64 ] || [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9a-f]{7,40})?$ ]]; then
   echo 'Usage: sign-okou-android-apk.sh <version> <unsigned-apk> <output-apk>' >&2
   exit 2
 fi
