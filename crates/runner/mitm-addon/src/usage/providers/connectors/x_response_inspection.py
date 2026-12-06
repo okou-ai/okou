@@ -279,9 +279,7 @@ class _NdjsonExtractor:
                 yield
                 return
 
-            line = bytes(self._line_buf)
-            self._line_buf.clear()
-            self._finish_line(line)
+            self._finish_line()
             start = newline + 1
             yield
 
@@ -296,11 +294,11 @@ class _NdjsonExtractor:
             return
         if not self._line_buf:
             return
-        line = bytes(self._line_buf)
-        self._line_buf.clear()
-        self._finish_line(line)
+        self._finish_line()
 
-    def _finish_line(self, raw_line: bytes) -> None:
+    def _finish_line(self) -> None:
+        raw_line = bytes(self._line_buf)
+        self._line_buf.clear()
         line = raw_line.rstrip(b"\r")
         self._row_bytes_fed = 0
         if not line:
