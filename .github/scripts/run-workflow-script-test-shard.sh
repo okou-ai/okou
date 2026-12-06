@@ -188,10 +188,15 @@ if ((JOBS == 1 || total_tests <= 1)); then
     echo "::group::${test_script}"
     test_started_ns="$(date +%s%N)"
     if [[ "$test_script" == crates/* ]]; then
-      bash "${REPO_ROOT}/${test_script}" &
+      seq_path="${REPO_ROOT}/${test_script}"
     else
-      bash "${TESTS_DIR}/${test_script}" &
+      seq_path="${TESTS_DIR}/${test_script}"
     fi
+    # Restore SIGINT/SIGQUIT to SIG_DFL before exec so sequential background
+    # execution behaves identically to foreground execution while allowing
+    # immediate SIGTERM interruption of wait.
+    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+      bash "$seq_path" &
     seq_pid=$!
     worker_pids=("$seq_pid")
     set +e

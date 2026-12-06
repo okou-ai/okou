@@ -322,11 +322,14 @@ def isolated_caddy_unit(repo, caddy, ansible, definition, account_lock, used_por
             )
             raise
         finally:
+            unit_removed = False
             if unit_path.exists():
                 run(["systemctl", "stop", unit])
                 unit_path.unlink()
-                run(["systemctl", "daemon-reload"])
+                unit_removed = True
             with account_lock:
+                if unit_removed:
+                    run(["systemctl", "daemon-reload"])
                 if created_user:
                     run(["userdel", account])
                 if created_group:
@@ -412,7 +415,7 @@ def scenario_config_reloads(repo, caddy, ansible, definition, account_lock, used
     return cases
 
 
-def scenario_failed_reload_and_restart(
+def scenario_failed_reload(
     repo, caddy, ansible, definition, account_lock, used_ports
 ):
     cases = []
@@ -458,7 +461,17 @@ def scenario_failed_reload_and_restart(
         ctx.provision(marker="after", status=410)
         assert ctx.process_state() == before and ctx.http_status() == 410
         cases.append("failed reload restores the source for a later start")
+    return cases
 
+
+def scenario_restart_and_idempotency(
+    repo, caddy, ansible, definition, account_lock, used_ports
+):
+    cases = []
+    with isolated_caddy_unit(
+        repo, caddy, ansible, definition, account_lock, used_ports
+    ) as ctx:
+        ctx.provision(marker="after", status=410)
         run(["systemctl", "restart", ctx.unit])
         restarted = ctx.process_state()
         ctx.provision(marker="after", status=410)
@@ -492,7 +505,8 @@ def main():
     used_ports = set()
 
     scenarios = [
-        scenario_failed_reload_and_restart,
+        scenario_failed_reload,
+        scenario_restart_and_idempotency,
         scenario_unit_and_combined,
         scenario_config_reloads,
     ]

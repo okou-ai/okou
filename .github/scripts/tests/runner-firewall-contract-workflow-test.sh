@@ -486,6 +486,9 @@ cat "$CARGO_METADATA_FIXTURE"
                    'native-kerberos-runtime': 'skipped', 'native-gssapi-independent-peer': 'success'}
         assert_gate(values, results | {standalone: 'skipped'}, True, operation)
 
+    # Restore the baseline commit before cloning per-mutation fixture repos.
+    run(['git', 'reset', '--hard', base], repo)
+
     # Charge actual deleted/renamed harness and transitive crate inputs.
     required_inputs = [
         ('crates/guest-agent/src/reuse_preparation.rs', False, False),
