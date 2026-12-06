@@ -7,16 +7,17 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.R
 import ai.okou.android.RenameFieldError
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsRadioRow
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
 import ai.okou.android.chat.ContentReadFeedback
+import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.okouFormSupportingTextHeight
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.updates.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -25,13 +26,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -41,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldLabelPosition
@@ -55,10 +52,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -66,7 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -89,10 +83,15 @@ internal fun ConnectorRenameSheet(
     readFeedback: SnackbarHostState,
 ) {
     val draft = editor.draft
-    LaunchedEffect(editor, confirmedLabel, action?.busy) {
-        if (confirmedLabel != null) editor.receive(confirmedLabel, readOnly = action?.busy == true)
+    val saving = action?.busy == true
+    val acknowledged = !saving && action?.result == ConnectorResult.Renamed
+    LaunchedEffect(editor, confirmedLabel, saving, acknowledged) {
+        if (confirmedLabel != null && !acknowledged) {
+            editor.receive(confirmedLabel, readOnly = saving)
+        }
     }
-    val form = draft.form(confirmedLabel, canModify, CONNECTOR_ACCOUNT_NAME_LIMIT)
+    if (acknowledged && editor.matchesSubmitted) return
+    val form = draft.form(confirmedLabel, canModify && !saving, CONNECTOR_ACCOUNT_NAME_LIMIT)
     val errorMessage =
         when (form.error) {
             RenameFieldError.Required -> stringResource(R.string.connector_rename_required)
@@ -100,8 +99,12 @@ internal fun ConnectorRenameSheet(
                 stringResource(R.string.connector_rename_too_long, CONNECTOR_ACCOUNT_NAME_LIMIT)
             null -> null
         }
-    val saving = action?.busy == true
-    val problem = action?.problem
+    val problem =
+        action?.problem?.takeUnless {
+            editor.submitted != null &&
+                confirmedLabel != null &&
+                editor.submitted == normalizedRenameName(confirmedLabel)
+        }
     val saveFailureMessage = stringResource(R.string.chat_rename_save_failed)
     val supportingLineHeight = okouFormSupportingLineHeight(saveFailureMessage)
     val feedback =
@@ -128,7 +131,7 @@ internal fun ConnectorRenameSheet(
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = action?.busy != true,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                useMaterialButtonDefaults = true,
+                keepConfirmFocusWhilePending = saving,
             )
         },
     ) {
@@ -137,7 +140,8 @@ internal fun ConnectorRenameSheet(
         ConnectorInput(
             stringResource(R.string.connector_account_name),
             draft.input,
-            readOnly = !canModify,
+            // Keeping the field editable during save retains its IME session.
+            readOnly = !canModify && !saving,
             modifier =
                 Modifier.focusRequester(focus).onFocusChanged { fieldFocused = it.isFocused },
             showLabel = false,
@@ -152,10 +156,10 @@ internal fun ConnectorRenameSheet(
             errorMessage = errorMessage ?: feedback,
         )
         LaunchedEffect(editor) {
-            editor.focusedSelection?.let { selection ->
-                focus.requestFocus()
-                if (draft.input.selection != selection)
-                    draft.input.edit { this.selection = selection }
+            focus.requestFocus()
+            val retainedSelection = editor.focusedSelection
+            if (draft.input.selection != retainedSelection) {
+                draft.input.edit { this.selection = retainedSelection }
             }
             // Window teardown may collapse the native selection after the field loses focus.
             snapshotFlow { draft.input.selection.takeIf { fieldFocused } }
@@ -384,7 +388,6 @@ internal fun ConnectorAuthorizationSheet(
                             else -> emptyList()
                         },
                     keepConfirmFocusWhilePending = checkingAuthorization || waitingForDevice,
-                    useMaterialButtonDefaults = true,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
                             ConnectorButton(
@@ -429,7 +432,12 @@ internal fun ConnectorAuthorizationSheet(
                     if (methods.size > 1) {
                         Column(Modifier.fillMaxWidth().selectableGroup()) {
                             for (item in methods) {
-                                ConnectorChoice(item.label, item.id == method.id, canModify) {
+                                SettingsRadioRow(
+                                    item.label,
+                                    selected = item.id == method.id,
+                                    enabled = canModify,
+                                    supportingText = null,
+                                ) {
                                     selectedId = item.id
                                 }
                             }
@@ -609,33 +617,6 @@ private fun ConnectorAuthorizationAccount(label: String?) {
             style = connectorFeedbackType(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-}
-
-@Composable
-private fun ConnectorChoice(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    choose: () -> Unit,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = choose)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected,
-            onClick = null,
-            enabled = enabled,
-        )
-        Text(label, style = connectorBodyType())
-    }
 }
 
 @Composable

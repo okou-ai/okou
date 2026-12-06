@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -420,11 +421,28 @@ class ProactiveSettingsPageTest {
         compose.waitUntilExactlyOneExists(hasText("Partially enabled"), 10_000)
         compose.onNodeWithText("Partially enabled").performClick()
         compose.onNodeWithText("Currently only delivers suggestion cards.").assertIsDisplayed()
-        compose.onNodeWithText("Turn both on").performClick()
+        compose.onNodeWithText("Turn both on").assertIsNotFocused().performClick()
         compose.waitUntilExactlyOneExists(hasText("Suggestions") and nativeSwitch, 10_000)
         compose.onNode(hasText("Suggestions") and nativeSwitch).assertIsOn()
         compose.waitUntil(10_000) { fixture.cardsEnabled && fixture.suggestionsEnabled }
         assertEquals(listOf(ProactiveSetting.Suggestions to true), fixture.writes)
+    }
+
+    @Test
+    fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            app.proactive.cardsEnabled = true
+            openOverview()
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasText("Partially enabled"), 10_000)
+            compose.onNodeWithText("Partially enabled").performClick()
+            compose.onNodeWithText("Turn both on").assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     private fun openOverview() {

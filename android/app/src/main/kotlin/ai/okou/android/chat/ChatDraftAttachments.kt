@@ -295,7 +295,7 @@ private fun ChatDraftAttachmentCard(
                     .padding(thumbnailInset)
                     .heightIn(min = maxOf(72.dp, base * 2 + 32.dp))
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.surfaceVariant)
+                    .background(colors.surfaceContainerHigh)
                     .then(imageFocus)
                     .then(primaryAction),
                 contentAlignment = Alignment.Center,

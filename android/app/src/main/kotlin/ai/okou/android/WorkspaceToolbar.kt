@@ -234,7 +234,10 @@ internal fun WorkspaceListToolbar(
                 if (avatar == null) {
                     Box(
                         Modifier.matchParentSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                CircleShape,
+                            ),
                     )
                 } else avatar()
             }

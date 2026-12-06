@@ -131,7 +131,10 @@ private fun DefaultModelUnavailableRow(title: String, value: String?, status: St
         Box(
             Modifier.width(64.dp)
                 .height(12.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    RoundedCornerShape(4.dp),
+                ),
         )
     }
     SettingsRow(

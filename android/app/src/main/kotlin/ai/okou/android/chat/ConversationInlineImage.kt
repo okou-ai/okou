@@ -267,7 +267,7 @@ internal fun ConversationInlineImage(
                     }
                 }
                 .clip(shape)
-                .background(colors.surfaceVariant)
+                .background(colors.surfaceContainerHigh)
                 .border(1.dp, colors.outlineVariant, shape)
                 .semantics {
                     contentDescription = description

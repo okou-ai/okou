@@ -277,7 +277,13 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         editor.performTextReplacement("  Personal chat  ")
         save.assertIsNotEnabled()
         publishTitle(27, "00000027-0000-4000-8000-000000000000", "Final title")
-        editor.assertTextContains("Final title")
+        editor.assertTextContains("  Personal chat  ")
+        save.assertIsEnabled()
+
+        editor.performTextReplacement("Final title")
+        save.assertIsNotEnabled()
+        publishTitle(28, "00000028-0000-4000-8000-000000000000", "Settled title")
+        editor.assertTextContains("Settled title")
         save.assertIsNotEnabled()
     }
 

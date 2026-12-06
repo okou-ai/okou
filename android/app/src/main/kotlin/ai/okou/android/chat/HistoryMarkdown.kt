@@ -573,7 +573,7 @@ internal fun MessageArtifactCard(
                 if (visualCard)
                     Modifier.size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.surfaceVariant)
+                        .background(colors.surfaceContainerHigh)
                 else Modifier.size(20.dp)
             val thumbnail =
                 if (visualCard && actions.images != null) {
@@ -1259,7 +1259,8 @@ private fun HistoryMarkdownTable(
                 for ((index, row) in rows.withIndex()) {
                     if (index != 0) HorizontalDivider(color = colors.outlineVariant)
                     Row(
-                        if (index == 0 && !highlighted) Modifier.background(colors.surfaceVariant)
+                        if (index == 0 && !highlighted)
+                            Modifier.background(colors.surfaceContainerHigh)
                         else Modifier,
                     ) {
                         for ((column, cell) in row.withIndex()) {

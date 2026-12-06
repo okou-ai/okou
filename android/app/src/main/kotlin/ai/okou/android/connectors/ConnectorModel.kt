@@ -586,7 +586,11 @@ class ConnectorModel(
     }
 
     internal fun submitRename(editor: ConnectorRenameEditor, name: String) {
-        if (renameEditor === editor) rename(editor.accountId, name)
+        if (renameEditor !== editor) return
+        val submitted = normalizedRenameName(name)
+        if (rename(editor.accountId, submitted)) {
+            editor.submitted = submitted
+        }
     }
 
     internal fun closeRename(editor: ConnectorRenameEditor) {
@@ -597,16 +601,16 @@ class ConnectorModel(
         if (renameEditor?.target?.slug == slug) renameEditor = null
     }
 
-    internal fun rename(id: String, name: String) {
+    internal fun rename(id: String, name: String): Boolean {
         val label = normalizedRenameName(name)
-        if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return
+        if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return false
         val state = mutableState.value
-        val slug = state.slug ?: return
-        val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return
+        val slug = state.slug ?: return false
+        val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
         val confirmedName = account.displayName ?: account.identity
-        if (confirmedName != null && label == normalizedRenameName(confirmedName)) return
+        if (confirmedName != null && label == normalizedRenameName(confirmedName)) return false
         val target = ConnectorAccountTarget(slug, id)
-        change(target, ConnectorResult.Renamed) {
+        return change(target, ConnectorResult.Renamed) {
             val saved = service.rename(target.slug, id, label)
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
@@ -635,9 +639,9 @@ class ConnectorModel(
         target: ConnectorAccountTarget,
         result: ConnectorResult,
         write: suspend () -> Unit,
-    ) {
-        if (!canStart()) return
-        runAction(ConnectorAction(target), refreshOnFailure = false) {
+    ): Boolean {
+        if (!canStart()) return false
+        return runAction(ConnectorAction(target), refreshOnFailure = false) {
             try {
                 write()
             } catch (error: ApiFailure) {
@@ -1150,8 +1154,8 @@ class ConnectorModel(
         mayAuthorize: Boolean = false,
         refreshOnFailure: Boolean = true,
         block: suspend () -> Unit,
-    ) {
-        if (!authorized() || actionJob?.isActive == true) return
+    ): Boolean {
+        if (!authorized() || actionJob?.isActive == true) return false
         mutableState.update { it.copy(action = action.copy(busy = true, problem = null)) }
         actionJob = viewModelScope.launch {
             try {
@@ -1224,6 +1228,7 @@ class ConnectorModel(
                 scheduleVerification()
             }
         }
+        return true
     }
 
     private fun scheduleVerification() {

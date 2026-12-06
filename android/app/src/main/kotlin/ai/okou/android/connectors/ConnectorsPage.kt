@@ -976,7 +976,7 @@ internal fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
                 Box(
                     Modifier.size(40.dp)
                         .background(
-                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
                             RoundedCornerShape(12.dp),
                         ),
                 )
@@ -986,7 +986,7 @@ internal fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
                             .fillMaxWidth()
                             .height(14.dp)
                             .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
                                 RoundedCornerShape(4.dp),
                             ),
                     )
@@ -995,7 +995,7 @@ internal fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
                             .fillMaxWidth()
                             .height(10.dp)
                             .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
                                 RoundedCornerShape(4.dp),
                             ),
                     )

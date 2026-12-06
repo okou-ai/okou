@@ -18,8 +18,9 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settingsDetailsStacked
-import ai.okou.android.settingsRowClickable
+import ai.okou.android.settingsRowRipple
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.updates.updateFocusOutline
 import android.icu.util.Calendar
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -33,14 +34,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +60,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -335,7 +341,7 @@ internal fun SettingsPlaceholder(
                             Modifier.width(width)
                                 .height(14.dp)
                                 .background(
-                                    MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
                                     RoundedCornerShape(8.dp),
                                 ),
                         )
@@ -415,20 +421,23 @@ internal fun ModelAccounts(
                                 Modifier.padding(16.dp).heightIn(min = 24.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
-                        }
-                        group.forEachIndexed { index, account ->
-                            key(account.id) {
-                                if (index > 0) HorizontalDivider()
-                                val switch = state.switching[provider]
-                                ModelAccountRow(
-                                    account,
-                                    providerName,
-                                    index + 1,
-                                    switch == account.id,
-                                    switch != null,
-                                    actionsEnabled,
-                                    activateAccount,
-                                )
+                        } else {
+                            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                                group.forEachIndexed { index, account ->
+                                    key(account.id) {
+                                        if (index > 0) HorizontalDivider()
+                                        val switch = state.switching[provider]
+                                        ModelAccountRow(
+                                            account,
+                                            providerName,
+                                            index + 1,
+                                            switch == account.id,
+                                            switch != null,
+                                            actionsEnabled,
+                                            activateAccount,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -460,40 +469,63 @@ private fun ModelAccountRow(
             switching -> stringResource(R.string.settings_account_switching)
             else -> stringResource(R.string.settings_account_select)
         }
+    val colors = MaterialTheme.colorScheme
     val isActive = account.isActive == true
+    val foreground = if (isActive) colors.onSecondaryContainer else colors.onSurface
+    val supportingColor = if (isActive) colors.onSecondaryContainer else colors.onSurfaceVariant
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
     val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
-    Row(
-        Modifier.fillMaxWidth()
-            .semantics { if (groupSwitching) disabled() }
-            .settingsRowClickable(
-                enabled = actionsEnabled && !account.needsReconnect,
-                onClick = { if (!groupSwitching) activateAccount(account.id) },
-            )
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge)
-            account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Row(
+            Modifier.fillMaxWidth()
+                .semantics { if (groupSwitching) disabled() }
+                .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
+                .then(if (isActive) Modifier.background(colors.secondaryContainer) else Modifier)
+                .selectable(
+                    selected = isActive,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = actionsEnabled && !account.needsReconnect,
+                    role = Role.RadioButton,
+                    onClick = { if (!groupSwitching) activateAccount(account.id) },
+                )
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
+                account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+                    Text(
+                        it.replaceFirstChar { letter -> letter.titlecase() },
+                        style = selectionStyle,
+                        color = supportingColor,
+                    )
+                }
+                if (showStacked) {
+                    Text(
+                        selection,
+                        color = foreground,
+                        style = selectionStyle,
+                        fontWeight = selectionWeight,
+                    )
+                }
+            }
+            if (!showStacked) {
                 Text(
-                    it.replaceFirstChar { letter -> letter.titlecase() },
+                    selection,
+                    color = foreground,
                     style = selectionStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = selectionWeight,
                 )
             }
-            if (showStacked) Text(selection, style = selectionStyle, fontWeight = selectionWeight)
-        }
-        if (!showStacked) {
-            Text(selection, style = selectionStyle, fontWeight = selectionWeight)
         }
     }
 
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (account.needsReconnect) {

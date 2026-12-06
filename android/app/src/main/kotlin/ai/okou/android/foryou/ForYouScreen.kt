@@ -58,7 +58,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -107,6 +106,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -253,7 +253,7 @@ internal fun ForYouScreen(
                     )
                 }
             } else if (card != null) {
-                ForYouPager(model, state, card.id, cardWidth)
+                ForYouPager(model, state, card.id)
             }
         }
     }
@@ -715,40 +715,55 @@ private fun ForYouPager(
     model: ForYouModel,
     state: ForYouState,
     cardId: String,
-    modifier: Modifier,
 ) {
     val count = state.cards.orEmpty().size
     val position = state.position + 1
     val positionDescription = stringResource(R.string.for_you_position_description, position, count)
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().testTag("for_you_pager"),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(
-            onClick = { model.browse(cardId, -1) },
-            enabled = position > 1 && !state.pagingLocked,
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(
+            Modifier.widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painterResource(R.drawable.ic_arrow_back),
-                stringResource(R.string.for_you_previous),
-            )
-        }
-        Badge(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = positionDescription },
-        ) {
-            Text(stringResource(R.string.for_you_position, position, count))
-        }
-        IconButton(
-            onClick = { model.browse(cardId, 1) },
-            enabled = position < count && !state.pagingLocked,
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_arrow_forward),
-                stringResource(R.string.for_you_next),
-            )
+            IconButton(
+                onClick = { model.browse(cardId, -1) },
+                enabled = position > 1 && !state.pagingLocked,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_left),
+                    stringResource(R.string.for_you_previous),
+                )
+            }
+            Box(
+                Modifier.weight(1f, fill = false).clearAndSetSemantics {
+                    contentDescription = positionDescription
+                },
+            ) {
+                Text(
+                    stringResource(R.string.for_you_position, position, count),
+                    Modifier.testTag("for_you_pager_position"),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            IconButton(
+                onClick = { model.browse(cardId, 1) },
+                enabled = position < count && !state.pagingLocked,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_right),
+                    stringResource(R.string.for_you_next),
+                )
+            }
         }
     }
 }
