@@ -206,15 +206,15 @@ def _observe_server_lifecycle(
         )
         state.pending_intent = None
         return
+    if not lifecycle.is_valid:
+        if state.pending_intent is not None or state.active_response is not None:
+            _mark_correlation_ambiguous(
+                flow,
+                state,
+                _lifecycle_ambiguity_reason(lifecycle),
+            )
+        return
     if lifecycle.is_terminal:
-        if not lifecycle.is_valid:
-            if state.pending_intent is not None or state.active_response is not None:
-                _mark_correlation_ambiguous(
-                    flow,
-                    state,
-                    _lifecycle_ambiguity_reason(lifecycle),
-                )
-            return
         if lifecycle.response_id in state.ignored_response_diagnostics:
             # A pending request has no bound ID yet, so this could be either an
             # old duplicate or that request's terminal after a missing created
@@ -233,14 +233,6 @@ def _observe_server_lifecycle(
         ):
             _mark_correlation_ambiguous(flow, state, "invalid_lifecycle")
         return
-    if not lifecycle.is_valid and (
-        state.pending_intent is not None or state.active_response is not None
-    ):
-        _mark_correlation_ambiguous(
-            flow,
-            state,
-            _lifecycle_ambiguity_reason(lifecycle),
-        )
 
 
 def should_inspect_server_lifecycle(
