@@ -19,20 +19,23 @@ draw a 2dp `Primary` outline inside the same bounds. Use 16/26sp
 and line height in supporting color. Align the empty cursor and hint
 starts. Draft and selection include only actual input.
 
-| Area                 | Specification                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                                                            |
-| Input interior       | No frame-level horizontal padding. Vertical 5dp per edge in one pane, 4dp in two, including the outline. The input row has 5dp end inset in one pane, 4dp in two. Text has 8dp end inset; no start inset after `+`, or 4dp after the compact attachment count.                                                                                                                              |
-| Single and multiline | Set the ordinary text region's minimum to the larger of 48dp or one line height plus 22dp. Center a single line within it. Give the text 6dp above and below as it grows beyond the minimum, whether wrapped or entered. Anchor expansion upward and scroll the text within its cap. A default single-line two-pane composer has 56dp outer height.                                         |
-| Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                                                                    |
-| Actions              | `+` at the frame start uses the standard `IconButton` with a 24dp supporting-color icon and an independent 48dp target. Place input directly after that target, without another gap. Keep compact action targets adjacent. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
+| Area                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outer insets         | 20dp per side on phone, 24dp from 600dp window width. Bottom 14dp on phone, 16dp in two panes shared with Inbox's floating action. Calculate from the available bottom edge after system insets.                                                                                                                                                                                                                                                            |
+| Input interior       | No frame-level horizontal padding. Vertical 5dp per edge in one pane, 4dp in two, including the outline. The input row has a 2dp start inset to clear the 2dp focus outline, and 5dp end inset in one pane or 4dp in two. Text has 8dp end inset; no start inset after `+`, or 4dp after the compact attachment count.                                                                                                                                      |
+| Single and multiline | Set the ordinary text region's minimum to the larger of 48dp or one line height plus 22dp. Center a single line within it. Give the text 6dp above and below as it grows beyond the minimum, whether wrapped or entered. Anchor expansion upward and scroll the text within its cap. A default single-line two-pane composer has 56dp outer height.                                                                                                         |
+| Height cap           | At standard text size cap the text area at 30% of pre-IME window height, clamped to 48–160dp. Measure attachments and outer padding separately. Grow for larger text while preserving available content.                                                                                                                                                                                                                                                    |
+| Actions              | `+` at the input row start (2dp inside the frame edge, clear of the 2dp focus outline) uses the standard `IconButton` with a 24dp supporting-color icon and an independent 48dp target. Place input directly after that target, without another gap. Keep compact action targets adjacent. End action is a Material 3 `FilledIconButton` with a 48dp touch area, 40dp circular visible container and 20dp send symbol. Use its enabled and disabled colors. |
 
 At the default ordinary single-line size, the Send circle has equal top, bottom and
-end clearance: 9dp in one pane and 8dp in two. Keep the leading and trailing
+end clearance: 9dp in one pane and 8dp in two. The 2dp start inset balances `+`
+between the 2dp focused outline and the editor start (`17dp` clear on both sides
+of the `14dp` cross glyph, and `4dp` on both sides of the `40dp` press circle)
+without shifting horizontally on focus changes. Keep the leading and trailing
 touch targets at 48dp without overlap with the editor. Always retain `+` at
-the frame start, including while capabilities are unavailable or editing is
+the row start, including while capabilities are unavailable or editing is
 locked. Disable it when the editor is locked or no option is available.
-A 320dp-wide ordinary frame leaves 211dp for text, starting 48dp from the
+A 320dp-wide ordinary frame leaves 209dp for text, starting 50dp from the
 frame start.
 
 Give inline draft attachments their own 8dp horizontal `LazyRow` content
@@ -465,7 +468,10 @@ position throughout.
   wrapped lines at default and large text. Verify that the one-line field
   keeps its height and that multiline growth uses 6dp above and below the
   laid-out text. The lower edge and horizontal bounds follow the keyboard.
-- Check text starts immediately after the 48dp `+` target and retains an
+- Check `+` sits 2dp inside the frame start (clear of the 2dp focus outline),
+  keeping balanced horizontal clearance from the focused outline to `+` and from
+  `+` to the text/cursor start without shifting horizontally on focus changes.
+  Check text starts immediately after the 48dp `+` target and retains an
   independent hit area. Tap the first text position to edit and the leading
   target to open Chat Options. Verify Send keeps its full 48dp target. Check
   compact attachment count spacing and the disabled fixed `+` when no action

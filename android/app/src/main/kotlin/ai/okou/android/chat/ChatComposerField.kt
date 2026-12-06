@@ -491,6 +491,7 @@ internal fun ChatComposerField(
         onDispose { lifecycle.removeObserver(observer) }
     }
     val cardOutline = 1.dp
+    val focusOutline = 2.dp
     // The normal outline is drawn inside the measured card, along with the inner padding.
     val cardVerticalPadding =
         when {
@@ -531,7 +532,7 @@ internal fun ChatComposerField(
                     .clip(cardShape)
                     .background(colors.surfaceContainerLow, cardShape)
                     .border(
-                        width = if (inputFocused) 2.dp else cardOutline,
+                        width = if (inputFocused) focusOutline else cardOutline,
                         color = if (inputFocused) colors.primary else colors.outline,
                         shape = cardShape,
                     )
@@ -580,7 +581,8 @@ internal fun ChatComposerField(
                 else if (!compactAttachments && attachments.isNotEmpty())
                     Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 Row(
-                    Modifier.fillMaxWidth().padding(end = if (wide) 4.dp else 5.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(start = focusOutline, end = if (wide) 4.dp else 5.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     ChatConnectorOptionsButton(
