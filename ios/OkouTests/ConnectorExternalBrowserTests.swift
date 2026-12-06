@@ -103,16 +103,13 @@ final class ConnectorExternalBrowserTests: XCTestCase {
         return ChatHTTPResponse(body: account)
       }
       if request.httpMethod == "POST", path == "/api/connectors/github/oauth/start" {
-        struct Body: Decodable {
-          struct Account: Decodable {
-            let intent: String
-            let connectionId: String
-          }
-          let account: Account
-        }
-        let body = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
-        XCTAssertEqual(body.account.intent, "reconnect")
-        XCTAssertEqual(body.account.connectionId, FixtureData.accountID)
+        let body =
+          try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: Any]
+        guard
+          body?["account"] as? [String: String] == [
+            "intent": "reconnect", "connectionId": FixtureData.accountID
+          ]
+        else { throw URLError(.unsupportedURL) }
         let index = starts.withLock { value in
           value += 1
           return value
@@ -133,7 +130,7 @@ final class ConnectorExternalBrowserTests: XCTestCase {
           ? ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
           : ChatHTTPResponse(status: 404, body: "{}")
       }
-      throw APIClientError.invalidResponse
+      throw URLError(.unsupportedURL)
     }
     let store = ConnectorActionStore(
       service: ChatConnectorService(client: fixture.client), graph: makeTestWorkspaceGraph(),
