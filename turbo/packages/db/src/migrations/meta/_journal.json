@@ -4292,6 +4292,20 @@
       "when": 1796551644925,
       "tag": "1691_add_android_push_registrations",
       "breakpoints": true
+    },
+    {
+      "idx": 1692,
+      "version": "7",
+      "when": 1796563313006,
+      "tag": "1692_drop_retired_run_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1693,
+      "version": "7",
+      "when": 1796563367592,
+      "tag": "1693_validate_run_metadata_presence",
+      "breakpoints": true
     }
   ]
 }

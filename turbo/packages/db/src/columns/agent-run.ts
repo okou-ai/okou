@@ -15,7 +15,6 @@ import {
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreads } from "../schema/chat-thread";
-import { workflowAutomations } from "../schema/workflow";
 import type {
   AgentRunLaunchSnapshot,
   AgentRunResult,
@@ -74,19 +73,8 @@ export function agentRunColumns() {
     // product metadata is absent. Product runs write both fields together.
     triggerSource: varchar("trigger_source", { length: 20 }),
     autonomyBudget: integer("autonomy_budget"),
-    workflowAutomationId: uuid("workflow_automation_id").references(
-      (): AnyPgColumn => {
-        return workflowAutomations.id;
-      },
-      { onDelete: "set null" },
-    ),
     modelProvider: varchar("model_provider", { length: 100 }),
     modelProviderId: uuid("model_provider_id"),
-    // Proven upstream identity at admission, never a token/ciphertext hash.
-    // Null historical bindings cannot authorize failed-run account management.
-    modelProviderAccountIdentity: varchar("model_provider_account_identity", {
-      length: 64,
-    }),
     modelProviderCredentialScope: varchar("model_provider_credential_scope", {
       length: 20,
     }),

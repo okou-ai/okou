@@ -21,10 +21,7 @@ import {
 import { db$ } from "../external/db";
 import { usagePricingByKey } from "./built-in-route-pricing";
 import { personalSubscriptionAccountAccessCondition } from "./model-provider-account.service";
-import {
-  personalSubscriptionAccountIdentity,
-  type ModelSourceSnapshot,
-} from "./execution-model-source.service";
+import type { ModelSourceSnapshot } from "./execution-model-source.service";
 import type { MemberModelBootstrap } from "./model-bootstrap.service";
 
 function providerProjection() {
@@ -82,9 +79,6 @@ const accountSourceColumns = Object.freeze({
   isActive: modelProviderAccounts.isActive,
   needsReconnect: modelProviderAccounts.needsReconnect,
   externalAccountId: modelProviderAccounts.externalAccountId,
-  // Older Claude accounts bind Runs by email/workspace instead of upstream ID.
-  accountEmail: modelProviderAccounts.accountEmail,
-  workspaceName: modelProviderAccounts.workspaceName,
 });
 
 type AccountSourceRow = Pick<
@@ -173,7 +167,6 @@ export function memberAccountSourceFromSnapshot(
       kind: "member",
       accountId,
       externalAccountId: first.account.externalAccountId,
-      accountIdentity: personalSubscriptionAccountIdentity(first.account),
     },
     configuration: {
       providerType: first.account.type,

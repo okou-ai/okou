@@ -3101,11 +3101,7 @@ interface ThreadRunPersistenceContext {
   readonly launchSnapshot: AgentRunFullLaunchSnapshot;
   readonly modelProvider: Pick<
     ResolvedModelProviderEnvironment,
-    | "accountIdentity"
-    | "id"
-    | "type"
-    | "builtInModelRuntimeRoute"
-    | "upstreamModel"
+    "id" | "type" | "builtInModelRuntimeRoute" | "upstreamModel"
   >;
 }
 
@@ -3146,7 +3142,6 @@ function launchRunValues(
     userId: args.userId,
     orgId: args.orgId,
     status: "pending",
-    modelProviderAccountIdentity: args.modelProvider.accountIdentity,
     prompt: args.content.prompt,
     storageMounts: [args.memoryMount],
     runnerGroup: args.runnerGroup,
@@ -3191,13 +3186,11 @@ function modelLaunchMetadataValues(
 
 function agentRunLaunchMetadataInput(metadata: AgentRunMetadata): {
   readonly autonomyBudget: number | undefined;
-  readonly workflowAutomationId: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly reasoningEffort: ReasoningEffort | null;
 } {
   return {
     autonomyBudget: metadata.autonomyBudget,
-    workflowAutomationId: metadata.workflowAutomationId ?? null,
     codexServiceTier: metadata.codexServiceTier ?? null,
     reasoningEffort: metadata.reasoningEffort ?? null,
   };
@@ -3372,13 +3365,6 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
 
   const updatedThread = launchThreadBindingCte(args.commit);
   ctes.push(updatedThread);
-  const automationId = metadata.workflowAutomationId;
-  // A deleted source has the same nullable history link as ON DELETE SET NULL.
-  // The key-share lock protects only the foreign key while publishing the Run.
-  const workflowAutomationId = automationId
-    ? sql`(SELECT ${workflowAutomations.id} FROM ${workflowAutomations}
-        WHERE ${eq(workflowAutomations.id, automationId)} FOR KEY SHARE)`
-    : null;
   const insertedRun = new QueryBuilder()
     .$with("inserted_launch_run", {
       id: agentRuns.id,
@@ -3390,7 +3376,6 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
         {
           ...launchRunValues(rowsArgs, createdAt, metadata),
           id: pendingLaunchGuardedRunId(args, updatedThread),
-          workflowAutomationId,
         },
         ["id", "createdAt"],
         sql`EXISTS (SELECT 1 FROM inserted)`,
@@ -3471,14 +3456,12 @@ function recordAtomicLaunchTiming(args: {
 // --- Thread-private implementation: model provider environment ---
 
 function persistedModelProvider({
-  accountIdentity,
   id,
   type,
   upstreamModel,
   builtInModelRuntimeRoute,
 }: ResolvedModelProviderEnvironment): RunPlan["persisted"]["modelProvider"] {
   return {
-    accountIdentity,
     id,
     type,
     upstreamModel,

@@ -10,7 +10,6 @@ type StoredRunMetadataValues = Pick<
   typeof agentRuns.$inferSelect,
   | "triggerSource"
   | "autonomyBudget"
-  | "workflowAutomationId"
   | "modelProvider"
   | "modelProviderId"
   | "modelProviderCredentialScope"
@@ -110,7 +109,6 @@ export function normalizeRunMetadata(
   return {
     triggerSource: input.triggerSource,
     autonomyBudget: input.autonomyBudget ?? AUTONOMY_BUDGET_CEILING,
-    workflowAutomationId: input.workflowAutomationId ?? null,
     ...normalizeRunModelMetadata(input),
     selectedImageModel: input.selectedImageModel ?? null,
     chatThreadId: input.chatThreadId ?? null,
