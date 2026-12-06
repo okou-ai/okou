@@ -717,7 +717,7 @@ private fun WorkspaceAvatar(
 }
 
 @Composable
-private fun WorkspaceChooser(
+internal fun WorkspaceChooser(
     currentId: String,
     memberships: List<WorkspaceMembership>,
     workspaceSwitch: WorkspaceSwitch?,
@@ -763,7 +763,7 @@ private fun WorkspaceChooser(
                                 workspace.id,
                                 workspace.name,
                                 workspace.uploadedImageUrl,
-                                28.dp,
+                                40.dp,
                             )
                         },
                         selectionIndicator =
@@ -785,7 +785,7 @@ private fun WorkspaceChooser(
             if (failed) {
                 Text(
                     stringResource(R.string.auth_switch_workspace_failed),
-                    Modifier.padding(horizontal = 12.dp).semantics {
+                    Modifier.padding(horizontal = 16.dp).semantics {
                         liveRegion = LiveRegionMode.Polite
                     },
                     color = MaterialTheme.colorScheme.error,

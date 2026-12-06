@@ -48,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.core.app.LocaleManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -245,7 +246,7 @@ internal fun TimezoneScheduleFeedback(
 }
 
 @Composable
-private fun PaletteSelectionSheet(
+internal fun PaletteSelectionSheet(
     title: String,
     dismiss: () -> Unit,
     selected: UserPreferencesColorTheme,
@@ -253,6 +254,25 @@ private fun PaletteSelectionSheet(
     onSelect: (UserPreferencesColorTheme) -> Unit,
 ) {
     val palettes = UserPreferencesColorTheme.entries
+    val labels = palettes.map { stringResource(paletteLabel(it)) }
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.bodyLarge
+    val density = LocalDensity.current
+    val minTwoColumnWidth =
+        remember(labels, labelStyle, measurer, density) {
+            val widestWordPx =
+                labels
+                    .asSequence()
+                    .flatMap { it.splitToSequence(' ') }
+                    .filter { it.isNotEmpty() }
+                    .maxOfOrNull { word ->
+                        measurer.measure(word, style = labelStyle, softWrap = false).size.width
+                    } ?: 0
+            val widestWordDp = with(density) { widestWordPx.toDp() }
+            // Each SettingsChoiceRow uses 16dp*2 padding + 24dp swatch + 12dp*2 gaps + 24dp check =
+            // 104dp.
+            maxOf(352.dp, (widestWordDp + 104.dp) * 2 + 8.dp)
+        }
     val scroll = rememberLazyGridState(initialFirstVisibleItemIndex = selected.ordinal)
     SettingsChoicePanel(
         title,
@@ -261,7 +281,7 @@ private fun PaletteSelectionSheet(
         isAvailable = { name -> palettes.any { it.name == name } },
     ) { position ->
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth < 312.dp || LocalDensity.current.fontScale > 1.3f) 1 else 2
+            val columns = if (maxWidth < minTwoColumnWidth || density.fontScale > 1.3f) 1 else 2
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
@@ -271,7 +291,7 @@ private fun PaletteSelectionSheet(
             ) {
                 items(palettes, key = { it.name }) { palette ->
                     SettingsChoiceRow(
-                        stringResource(paletteLabel(palette)),
+                        labels[palette.ordinal],
                         selected = palette == selected,
                         enabled = true,
                         onClick = {

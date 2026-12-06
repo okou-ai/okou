@@ -38,8 +38,8 @@ complete labels, titles, and status, including text ellipsized on screen.
 | --- | --- | --- |
 | `headlineLarge` | 32/40sp, 400 | Full-screen entry brand title |
 | `headlineMedium` | 28/36sp, 400 (`600` on entry/welcome titles) | Full-screen entry and new-chat welcome titles (regular height) |
-| `headlineSmall` | 24/32sp, 400 (`500` on Credits balance, `600` on detail titles) | Confirmation and app update detail titles, workflow/connector detail titles, Credits balance |
-| `titleLarge` | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1) | Small `TopAppBar` titles, adaptive panel titles, compact confirmation/update/entry/welcome titles, monospace device codes, Markdown H1 |
+| `headlineSmall` | 24/32sp, 400 (`500` on Credits balance, `600` on detail titles) | Confirmation dialog titles, workflow/connector detail titles, Credits balance |
+| `titleLarge` | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1) | Small `TopAppBar` titles, adaptive panel titles (including app update detail), compact confirmation/entry/welcome titles, monospace device codes, Markdown H1 |
 | `titleMedium` | 16/24sp, 500 (`700` on Markdown H2–H6) | Markdown H2–H6 headings, failure/recovery card headings, empty/load-failure titles |
 | `titleSmall` | 14/20sp, 500 | Section and group headings across Settings, catalogs, workspace search, conversation Find, resources, and Chat Options |
 | `bodyLarge` | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, setting choices |
@@ -280,9 +280,11 @@ uses `Surface`. Off track uses 12% of its track color, outline 12%
 
 Text-only single-choice settings use the shared adaptive panel with its
 16dp side padding and 28dp grouped shape. Use `titleLarge` and leave
-8dp below the header. At least 56dp row height, 12dp corner radius,
-12dp horizontal and 8dp vertical padding, with 16/24sp wrapping label.
-Reserve a 20dp trailing selection mark and an 8dp gap. Use the shared
+8dp below the header. At least 56dp row height (72dp with supporting text),
+12dp corner radius, 16dp horizontal and 8dp vertical padding, 12dp element
+spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
+supporting text. Reserve a 24dp trailing selection mark slot (or centered
+20dp progress indicator while switching). Use the shared
 selected-row and 2dp focus treatment. Where specified, use a default
 Material 3 `RadioButton` in this trailing slot. The entire row is one
 selectable target and announces its complete label and selection.
@@ -316,11 +318,13 @@ for its two-line variant.
   drag handle. Use shared side padding of 16dp, bottom padding of 22dp
   (12dp in a short window) and separate system insets. A reading or editing
   panel at compact height fills the available window with square corners
-  and the small `TopAppBar`. Use `titleLarge` (22/28sp) for panel titles
-  unless the feature specifies another size. Panel options are 16/24sp,
-  at least 56dp high, with 12dp corners. Leading icons on options
-  such as Move to Project are 20dp, with 12dp horizontal padding and gap.
-  Panel explanations use `bodyMedium` (14/20sp) supporting text unless specified.
+  and the small `TopAppBar`. Use `titleLarge` (22/28sp) for panel titles.
+  Panel option and action rows align with Material 3 `ListItem` geometry:
+  56dp one-line or 72dp two-line minimum height, 12dp corners, 16dp
+  horizontal padding, 12dp element spacing, `bodyLarge` (16/24sp) titles,
+  `bodyMedium` (14/20sp) supporting text, and 24dp standard leading icons
+  and trailing selection mark slots. Panel explanations use `bodyMedium`
+  (14/20sp) supporting text unless specified.
 - Use the shared centered Material 3 confirmation dialog for delete, discard,
   disconnect, sign-out, usage reset, skipping unuploaded attachments, and
   install-source explanation. Use `SurfaceContainerHigh`, 28dp corners, a
@@ -398,7 +402,14 @@ Use Material Symbols Outlined. Use Google's 24dp Android vectors with weight
 400, grade 0, fill 0, and component-provided tint. Use native
 `Icon(painterResource(...))`. Preserve the source viewport and
 `android:autoMirrored` setting. Directional navigation mirrors in RTL.
-A toolbar icon is 24dp and the stop icon is 20dp.
+A toolbar icon is 24dp and the stop icon is 20dp. Trailing disclosure
+chevrons (`chevron_right`) and expand arrows (`expand_more`) follow three
+Material 3 host-default tiers: 24dp on standard list rows, directory/resource
+rows, settings rows, workspace rows, artifact cards, and outlined selection
+fields; 18dp (`ButtonDefaults.IconSize` / `InputChipDefaults.IconSize`, with
+`ButtonDefaults.IconSpacing` inside buttons) on `TextButton` and `InputChip`
+controls; and 16dp on compact inline text actions and Project group-header
+collapse chevrons paired with 16dp leading icons.
 Standalone icons have localized action names. Decorative icons inherit a
 visible label or parent semantics.
 

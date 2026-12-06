@@ -614,7 +614,6 @@ internal fun MessageArtifactCard(
             Icon(
                 painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
             )
         }
     }

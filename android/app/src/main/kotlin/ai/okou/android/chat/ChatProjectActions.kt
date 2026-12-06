@@ -5,18 +5,15 @@ import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 
 internal data class ProjectMoveFocus(val threadId: String, val projectId: String)
 
@@ -65,10 +62,7 @@ internal fun ProjectMovePicker(
                     enabled = true,
                     onClick = { move(destination.id) },
                     modifier = position(key),
-                    leading = {
-                        Icon(painterResource(icon), contentDescription = null, Modifier.size(20.dp))
-                    },
-                    leadingGap = 12.dp,
+                    leading = { Icon(painterResource(icon), contentDescription = null) },
                     selectable = false,
                 )
             }
@@ -118,8 +112,7 @@ internal fun FirstInputDestinationSheet(
             ),
         )
     }
-    val selectedIndex = options.indexOfFirst { it.selected }
-    val initialIndex = remember { if (selectedIndex in options.indices) selectedIndex else 0 }
+    val initialIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     SettingsChoicePanel(
         title = stringResource(R.string.composer_send_to),
@@ -136,14 +129,7 @@ internal fun FirstInputDestinationSheet(
                     enabled = true,
                     onClick = option.onSelect,
                     modifier = position(option.key),
-                    leading = {
-                        Icon(
-                            painterResource(option.icon),
-                            contentDescription = null,
-                            Modifier.size(20.dp),
-                        )
-                    },
-                    leadingGap = 12.dp,
+                    leading = { Icon(painterResource(option.icon), contentDescription = null) },
                 )
             }
         }

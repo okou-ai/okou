@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 private val mediaShape = RoundedCornerShape(12.dp)
-private val trailingSize = 18.dp
+private val trailingSize = 24.dp
 
 internal data class SegmentedRowPosition(val index: Int, val count: Int)
 

@@ -35,12 +35,12 @@ import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
+import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,11 +59,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -87,7 +89,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -710,10 +711,7 @@ internal fun ChatConnectorOptionsButton(
             }
         } else {
             val serviceSlug = summary.entry.slug
-            ConnectorOptionFeedback(
-                R.string.connector_access_scope,
-                Modifier.padding(horizontal = 8.dp),
-            )
+            ConnectorOptionFeedback(R.string.connector_access_scope)
             if (rows.isEmpty()) ConnectorOptionFeedback(R.string.connector_empty_connected)
             val policies = detail.policies
             Column {
@@ -768,7 +766,7 @@ private fun ChatConnectorReadPlaceholder(
 private fun ChatOptionsHeading(label: Int) {
     Text(
         stringResource(label),
-        modifier = Modifier.padding(start = 12.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 16.dp).semantics { heading() },
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -791,7 +789,7 @@ private fun ChatConnectorRow(
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
             .then(if (!needsRepair && modifier != Modifier) modifier.focusable() else Modifier)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -828,7 +826,7 @@ private fun ChatConnectorRow(
 }
 
 @Composable
-private fun ConnectorOptionRow(
+internal fun ConnectorOptionRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -837,33 +835,40 @@ private fun ConnectorOptionRow(
     supportingText: String? = null,
     chevron: Boolean = true,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val disabledColor = colors.onSurface.copy(alpha = 0.38f)
+    val primaryColor = if (enabled) colors.onSurface else disabledColor
+    val secondaryColor = if (enabled) colors.onSurfaceVariant else disabledColor
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .settingsRowClickable(enabled, onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painterResource(icon),
-            null,
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            contentDescription = null,
+            tint = secondaryColor,
         )
         Column(Modifier.weight(1f)) {
-            Text(title, style = connectorBodyType())
+            Text(title, color = primaryColor, style = connectorBodyType())
             supportingText?.let {
                 Text(
                     it,
                     style = connectorFeedbackType(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = secondaryColor,
                 )
             }
         }
-        if (chevron) ConnectorChevron()
+        if (chevron) {
+            CompositionLocalProvider(LocalContentColor provides secondaryColor) {
+                ConnectorChevron()
+            }
+        }
     }
 }
 
@@ -871,7 +876,7 @@ private fun ConnectorOptionRow(
 private fun ConnectorOptionFeedback(message: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(message),
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = connectorFeedbackType(),
     )

@@ -42,12 +42,14 @@ Give the whole SDK view a bounded window.
 | Membership read failure            | Until there is an active workspace, use shared ongoing backoff. Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure while retries continue in the foreground, or immediately on terminal read failure. A successful read goes to the current membership result. Once in the workspace, list reads use the list's own feedback. |
 | Confirmed loss of workspace access | Remove the affected content on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`. Keep other authorized workspaces available and use their normal reads when selected.                                                                                                                                                                               |
 
-The full-screen picker uses a 16dp outer radius, 1dp theme outline and
-row separators, scrollable contents, and selected name left aligned.
-Whole-row targets are at least 64dp high, with 8dp vertical and 16dp
-horizontal insets. Use a 36dp avatar, 12dp text gap, and 16/24sp wrapping
-names. Keep the initiating control and focus while an access or membership
-check runs. Place failure and recovery copy in the same feedback slot.
+The full-screen picker uses the default Settings group container
+(`SurfaceContainerLow`, 16dp outer radius, 1dp `OutlineVariant` border and
+row separators), scrollable contents, and left-aligned workspace names.
+Whole-row targets share the workspace list-row specification: at least 56dp
+high, 8dp vertical and 16dp horizontal padding, a 40dp circular avatar,
+12dp spacing, `bodyLarge` (16/24sp) wrapping names, and a default 24dp
+trailing chevron. Keep the initiating control and focus while an access or
+membership check runs. Place failure and recovery copy in the same feedback slot.
 
 ## Cold-start entry and readiness
 
@@ -88,15 +90,20 @@ brand textures by the workspace palette. Keep the chosen texture across
 light and dark. Overlay the first letter, number, or written character,
 skipping leading emoji and symbols. A generated name or no usable
 character uses the texture alone. On artwork load failure, use the themed
-light surface with the initial at weight 600, 16sp on Home and 12sp in the
-switcher. Announce the switch action and the full current workspace name.
+neutral surface with the initial at weight 600 (`SemiBold`), 16sp in the
+toolbar and across workspace list rows (capped to fit the circle at large
+font scales). Announce the switch action and the full current workspace name.
 
 The toolbar Logo is circular and has the same visible and touch diameter as
 the [search bar](../shared/components.md#search-bars-and-filters). Use a 2dp
-focus outline offset 2dp outwards. The switcher uses 28dp avatars in the
-shared `ModalBottomSheet` on phone or centered panel on wide windows. It
-opens on release with the default ripple clipped to the circle. Use the same
-panel from Settings. Current workspace uses the shared selected-row treatment.
+focus outline offset 2dp outwards. The switcher uses the shared workspace
+list-row presentation (40dp circular avatars, 56dp minimum height, 16dp
+horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
+names, and a 24dp trailing selection mark or centered 20dp switching
+progress slot) in the shared `ModalBottomSheet` on phone or centered panel
+on wide windows. It opens on release with the default ripple clipped to the
+circle. Use the same panel from Settings. Current workspace uses the shared
+selected-row treatment.
 
 Selecting a different authorized workspace switches the session scope.
 On confirmation, update Logo, list, search and appearance together, show

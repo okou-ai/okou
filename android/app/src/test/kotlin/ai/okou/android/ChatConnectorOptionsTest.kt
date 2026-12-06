@@ -826,6 +826,42 @@ class ChatConnectorOptionsTest {
         waitPolicy(expectedPolicy)
     }
 
+    @Test
+    fun chatOptionsHeadingsRowsAndAccountRowsAlignAtSixteenDpInset() {
+        openNewChat()
+        waitTag("chat-options-button")
+        compose.onNodeWithTag("chat-options-button").performClick()
+        waitTag("chat-options-connectors")
+
+        val settingsHeading = compose.activity.getString(R.string.chat_options_settings)
+        val heading =
+            compose.onNodeWithText(settingsHeading).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val connectorsRow =
+            compose
+                .onNodeWithTag("chat-options-connectors")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val connectorsLabel =
+            compose.onNodeWithText("Connectors", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        // ChatOptionsHeading has 16dp start inset, matching ConnectorOptionRow's 16dp start padding
+        // before its 24dp leading icon + 12dp gap (= 52dp text start).
+        assertEquals(16.dp, heading.left - connectorsRow.left)
+        assertEquals(52.dp, connectorsLabel.left - connectorsRow.left)
+        assertTrue((connectorsRow.bottom - connectorsRow.top) >= 56.dp)
+
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(primaryPolicy)
+
+        val accountRowHeading =
+            compose.onNodeWithText("工作日历", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val scopeNote = compose.activity.getString(R.string.connector_access_scope)
+        val scopeFeedback =
+            compose.onNodeWithText(scopeNote, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(scopeFeedback.left, accountRowHeading.left)
+    }
+
     private fun openOverview(waitForRows: Boolean = true) {
         waitTag("chat-options-button")
         val options = compose.onNodeWithTag("chat-options-button")

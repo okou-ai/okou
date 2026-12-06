@@ -52,31 +52,34 @@ show the entry without a result.
 
 ### Detail panel
 
-Use the shared adaptive panel titled `App updates` with `headlineSmall` (24/32sp) title,
-24dp side padding and 14/20sp version, size, state and error text.
-Put installed version first. Place the shared result area 8dp down
-and reserve two 20sp lines with 4dp gap. Put known target version
-and size on the first row with 16dp between them, wrapping with
-4dp vertical gap. Put status or failure below. Retain the result
-area during checking and downloading. Use `Unknown` for absent package
-size and preserve it across later steps. Wrap large text and make
-the body scroll when necessary.
+Use the shared adaptive panel (`SettingsSheet`) titled `App updates` with
+`titleLarge` (22/28sp) title, 16dp side padding, 22dp bottom padding (12dp
+in short windows below 480dp), and `bodyMedium` (14/20sp) version, size,
+state and error text. Put installed version first. Place the shared result
+area 8dp down and reserve two 20sp lines with 4dp gap. Put known target
+version and size on the first row with 16dp between them (12dp in short
+windows), wrapping with 4dp vertical gap. Put status or failure below.
+Retain the result area during checking and downloading. Use `Unknown` for
+absent package size and preserve it across later steps. Wrap large text and
+make the body scroll when necessary.
 
-Keep Close and the main action in a separate bottom group, 16dp
-from results with 8dp gap. Close minimum width is 72dp, primary
-uses the remainder. Minimum action height is 48dp and grows with
-20sp line height and 8dp top/bottom padding. Announce status
-changes and preserve scroll and active focus. Use default panel
-transitions and replace progress, outcome and recovery in place.
+Keep Close and the main action in a pinned bottom group, 16dp from results
+(12dp in short windows below 480dp) with 8dp gap. Close minimum width is
+72dp, primary uses the remainder. Minimum action height is 48dp and grows
+with 20sp line height and 8dp top/bottom padding. Announce status changes
+and preserve scroll and active focus. Use default panel transitions and
+replace progress, outcome and recovery in place.
 
-At available height below 13 base-font units after system bars,
-use 16dp sides, 12dp vertical padding, `titleLarge` (22/28sp) title, and 12dp
-above actions. Condense version and size while retaining units and
-accessible package label. Below nine units, use 8dp vertical padding,
-4dp after title and before results, and 8dp above actions. Keep
-title and buttons fixed and allow all body text to scroll.
-Make the body keyboard-focusable with 2dp focus styling when
-overflowing. Close or system Back dismisses detail.
+In short windows below 480dp (the shared short-window threshold), hide the
+bottom-sheet drag handle (using 12dp top padding on phone), use 12dp bottom
+padding and 12dp above actions, and condense version and size while
+retaining units and the full accessible package size label. Keep title and
+pinned bottom actions fixed whenever one line of body text fits between
+them; when available height cannot hold the fixed title, one body line, and
+pinned actions simultaneously, fold the title into the top of the
+scrollable body while keeping Close and the main action pinned. Make the
+body keyboard-focusable with 2dp focus styling and `PageUp`/`PageDown`
+scrolling when overflowing. Close or system Back dismisses detail.
 
 ### Action and progress appearance
 
