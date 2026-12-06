@@ -179,9 +179,7 @@ class SseUsageScanner:
         if self._state == "data_prefix_space":
             self._start_data_line()
         elif self._state == "line" and self._line_buf:
-            line = bytes(self._line_buf)
-            self._line_buf.clear()
-            self._process_control_line(line)
+            self._process_control_line()
 
         self._state = "line"
         self._line_buf.clear()
@@ -197,7 +195,8 @@ class SseUsageScanner:
         byte = chunk[i]
         if _is_line_ending(byte):
             self._at_stream_start = False
-            self._finish_control_line(byte)
+            self._process_control_line()
+            self._finish_line(byte)
             return i + 1
 
         self._line_buf.append(byte)
@@ -247,19 +246,15 @@ class SseUsageScanner:
         self._finish_line(chunk[line_end])
         return line_end + 1
 
-    def _finish_control_line(self, line_ending: int) -> None:
-        line = bytes(self._line_buf)
-        self._line_buf.clear()
-        self._process_control_line(line)
-        self._finish_line(line_ending)
-
     def _finish_line(self, line_ending: int) -> None:
         self._state = "line"
         self._line_ending_hint = line_ending
         if line_ending == _CR:
             self._skip_next_lf = True
 
-    def _process_control_line(self, line: bytes) -> None:
+    def _process_control_line(self) -> None:
+        line = bytes(self._line_buf)
+        self._line_buf.clear()
         if line == b"":
             self._finish_event()
             return
