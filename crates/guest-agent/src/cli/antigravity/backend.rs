@@ -197,6 +197,10 @@ async fn run_antigravity_acp(
     let mut active_session_id: Option<String> = None;
     let mut in_flight_prompts: VecDeque<i64> = VecDeque::new();
     let mut pending_steered: HashMap<i64, ActiveInputFrame> = HashMap::new();
+    // Steers whose own `session/prompt` request ID settled early with `end_turn`
+    // while another prompt ID remained in flight (`agy` bundles concurrent steers
+    // into the active turn and hands off completion ownership to a single ID).
+    let mut handed_off_steered: Vec<ActiveInputFrame> = Vec::new();
 
     let run = async {
         // 1. Initialize and configure the session before accepting prompts.
@@ -305,6 +309,7 @@ async fn run_antigravity_acp(
                         &session_id,
                         &mut in_flight_prompts,
                         &mut pending_steered,
+                        &mut handed_off_steered,
                         &mut projector,
                         &mut sink,
                         heartbeat_monitor,
@@ -318,7 +323,11 @@ async fn run_antigravity_acp(
                     active_input_open = false;
                 }
                 AcpRunEvent::Incoming(Err(error)) => {
-                    fail_all_pending_steered(&mut pending_steered, &active_input);
+                    fail_all_pending_steered(
+                        &mut pending_steered,
+                        &mut handed_off_steered,
+                        &active_input,
+                    );
                     active_input.close_terminal();
                     return handle_acp_transport_or_rpc_error(error, &mut projector, &mut sink)
                         .await;
@@ -329,6 +338,7 @@ async fn run_antigravity_acp(
                         confirm_active_pending_steer(
                             &in_flight_prompts,
                             &mut pending_steered,
+                            &mut handed_off_steered,
                             &active_input,
                         )?;
                     }
@@ -339,13 +349,29 @@ async fn run_antigravity_acp(
                     match outcome {
                         Ok(result) => {
                             let flushed = projector.record_prompt_response(&result);
+                            let failed_or_cancelled =
+                                result.get("stopReason").and_then(Value::as_str)
+                                    == Some("cancelled")
+                                    || projector.has_terminal_prompt_failure();
                             if let Some(frame) = pending_steered.remove(&id) {
-                                let cancelled = result.get("stopReason").and_then(Value::as_str)
-                                    == Some("cancelled");
-                                if cancelled || projector.has_terminal_prompt_failure() {
+                                if failed_or_cancelled {
                                     active_input.mark_backend_failed(&frame);
                                 } else {
-                                    active_input.mark_backend_accepted_without_replay(&frame)?;
+                                    handed_off_steered.push(frame);
+                                }
+                            }
+                            if in_flight_prompts.is_empty() {
+                                if failed_or_cancelled {
+                                    fail_all_pending_steered(
+                                        &mut pending_steered,
+                                        &mut handed_off_steered,
+                                        &active_input,
+                                    );
+                                } else {
+                                    for frame in handed_off_steered.drain(..) {
+                                        active_input
+                                            .mark_backend_accepted_without_replay(&frame)?;
+                                    }
                                 }
                             }
                             sink.ingest_all(flushed).await?;
@@ -364,6 +390,7 @@ async fn run_antigravity_acp(
                                         &session_id,
                                         &mut in_flight_prompts,
                                         &mut pending_steered,
+                                        &mut handed_off_steered,
                                         &mut projector,
                                         &mut sink,
                                         heartbeat_monitor,
@@ -390,7 +417,11 @@ async fn run_antigravity_acp(
                             }
                         }
                         Err(rpc_error) => {
-                            fail_all_pending_steered(&mut pending_steered, &active_input);
+                            fail_all_pending_steered(
+                                &mut pending_steered,
+                                &mut handed_off_steered,
+                                &active_input,
+                            );
                             active_input.close_terminal();
                             return finish_rpc_error_result(rpc_error, &mut projector, &mut sink)
                                 .await;
@@ -408,7 +439,7 @@ async fn run_antigravity_acp(
         &active_input_controller,
     )
     .await;
-    fail_all_pending_steered(&mut pending_steered, &active_input);
+    fail_all_pending_steered(&mut pending_steered, &mut handed_off_steered, &active_input);
     active_input.close_terminal();
 
     let cancelled_cleanly = if run_outcome.is_timeout_or_cancellation()
@@ -506,6 +537,7 @@ async fn send_steered_prompt(
     session_id: &str,
     in_flight_prompts: &mut VecDeque<i64>,
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut Vec<ActiveInputFrame>,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
@@ -535,7 +567,7 @@ async fn send_steered_prompt(
         }
         Ok(Err(error)) => {
             active_input.mark_backend_failed(&frame);
-            fail_all_pending_steered(pending_steered, active_input);
+            fail_all_pending_steered(pending_steered, handed_off_steered, active_input);
             active_input.close_terminal();
             handle_acp_transport_or_rpc_error(error, projector, sink)
                 .await
@@ -543,7 +575,7 @@ async fn send_steered_prompt(
         }
         Err(heartbeat_err) => {
             active_input.mark_backend_failed(&frame);
-            fail_all_pending_steered(pending_steered, active_input);
+            fail_all_pending_steered(pending_steered, handed_off_steered, active_input);
             active_input.close_terminal();
             Err(heartbeat_err)
         }
@@ -559,21 +591,30 @@ fn remove_in_flight_prompt(in_flight_prompts: &mut VecDeque<i64>, id: i64) {
 fn confirm_active_pending_steer(
     in_flight_prompts: &VecDeque<i64>,
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut Vec<ActiveInputFrame>,
     active_input: &ActiveInputWriter,
 ) -> Result<(), AgentError> {
     let Some(&active_id) = in_flight_prompts.front() else {
         return Ok(());
     };
-    if let Some(frame) = pending_steered.remove(&active_id) {
+    let Some(active_frame) = pending_steered.remove(&active_id) else {
+        return Ok(());
+    };
+    for frame in handed_off_steered.drain(..) {
         active_input.mark_backend_accepted_without_replay(&frame)?;
     }
+    active_input.mark_backend_accepted_without_replay(&active_frame)?;
     Ok(())
 }
 
 fn fail_all_pending_steered(
     pending_steered: &mut HashMap<i64, ActiveInputFrame>,
+    handed_off_steered: &mut Vec<ActiveInputFrame>,
     active_input: &ActiveInputWriter,
 ) {
+    for frame in handed_off_steered.drain(..) {
+        active_input.mark_backend_failed(&frame);
+    }
     for (_, frame) in pending_steered.drain() {
         active_input.mark_backend_failed(&frame);
     }

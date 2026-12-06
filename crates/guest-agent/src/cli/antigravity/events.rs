@@ -1,7 +1,7 @@
 //! Translate Antigravity ACP notifications and prompt results into the Guest
 //! message/event contract.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
@@ -126,11 +126,33 @@ impl UsageTotals {
 
 pub(super) struct ProjectedNotification {
     pub(super) events: Vec<Value>,
-    /// True when the notification carries active non-error turn progress
-    /// (reasoning/thought chunks, visible assistant text appended outside
-    /// candidate error notices, or non-duplicate tool activity). Async session
-    /// metadata updates stay false.
+    /// True when the notification carries active non-error turn progress for
+    /// the current prompt (reasoning/thought chunks, visible assistant text
+    /// appended outside candidate error notices, or non-duplicate activity on
+    /// a tool call started in the current prompt). Async session metadata and
+    /// updates for tool calls inherited from already-settled prompts stay false.
     pub(super) turn_progress: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolState {
+    /// Observed via non-terminal `tool_call_update` before `tool_use` emission.
+    PendingUse { started_at_prompt: u64 },
+    /// `tool_use` emitted; awaiting a terminal status to emit `tool_result`.
+    Active { started_at_prompt: u64 },
+    /// Both `tool_use` and `tool_result` emitted.
+    Completed,
+}
+
+impl ToolState {
+    fn started_at_prompt(self) -> Option<u64> {
+        match self {
+            Self::PendingUse { started_at_prompt } | Self::Active { started_at_prompt } => {
+                Some(started_at_prompt)
+            }
+            Self::Completed => None,
+        }
+    }
 }
 
 struct ActiveText<'a> {
@@ -145,8 +167,7 @@ pub(super) struct EventProjector<'a> {
     masker: &'a SecretMasker,
     active_text: Option<ActiveText<'a>>,
     next_message_seq: u64,
-    active_tools: HashSet<String>,
-    completed_tools: HashSet<String>,
+    tools: HashMap<String, ToolState>,
     last_text: String,
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
@@ -173,8 +194,7 @@ impl<'a> EventProjector<'a> {
             masker,
             active_text: None,
             next_message_seq: 0,
-            active_tools: HashSet::new(),
-            completed_tools: HashSet::new(),
+            tools: HashMap::new(),
             last_text: String::new(),
             pending_notice: String::new(),
             settled_prompt_failure: None,
@@ -500,9 +520,14 @@ impl<'a> EventProjector<'a> {
         };
         let status = update.get("status").and_then(Value::as_str);
         let terminal = is_terminal_tool_status(status);
-        let duplicate = self.completed_tools.contains(tool_call_id)
-            || (!terminal && self.active_tools.contains(tool_call_id));
-        if !duplicate || terminal_notice_detail(&self.pending_notice).is_none() {
+        let existing = self.tools.get(tool_call_id).copied();
+        let duplicate = matches!(existing, Some(ToolState::Completed))
+            || (!terminal && matches!(existing, Some(ToolState::Active { .. })));
+        let started_at_prompt = existing
+            .and_then(ToolState::started_at_prompt)
+            .unwrap_or(self.completed_prompts);
+        let inherited = started_at_prompt < self.completed_prompts;
+        if (!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none() {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
@@ -514,16 +539,16 @@ impl<'a> EventProjector<'a> {
         }
         // Fast tools can finish before ACP observes an in-progress snapshot, so
         // agy emits their first and only notification as a terminal `tool_call`.
-        if !self.active_tools.remove(tool_call_id) {
-            events.push(self.project_new_tool_use(tool_call_id, update)?);
+        if !matches!(existing, Some(ToolState::Active { .. })) {
+            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
         }
         if terminal {
-            self.completed_tools.insert(tool_call_id.to_owned());
+            self.set_tool_state(tool_call_id, ToolState::Completed)?;
             events.push(project_tool_result(tool_call_id, status, update));
         } else {
-            self.active_tools.insert(tool_call_id.to_owned());
+            self.set_tool_state(tool_call_id, ToolState::Active { started_at_prompt })?;
         }
-        Ok((events, true))
+        Ok((events, !inherited))
     }
 
     fn handle_tool_call_update(
@@ -535,33 +560,58 @@ impl<'a> EventProjector<'a> {
                 "Missing Antigravity toolCallId".into(),
             ));
         };
-        if self.completed_tools.contains(tool_call_id) {
+        let existing = self.tools.get(tool_call_id).copied();
+        if matches!(existing, Some(ToolState::Completed)) {
             return Ok((Vec::new(), false));
         }
+        let started_at_prompt = existing
+            .and_then(ToolState::started_at_prompt)
+            .unwrap_or(self.completed_prompts);
+        let inherited = started_at_prompt < self.completed_prompts;
         let status = update.get("status").and_then(Value::as_str);
         if !is_terminal_tool_status(status) {
-            return Ok((Vec::new(), true));
+            if existing.is_none() {
+                self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
+            }
+            return Ok((Vec::new(), !inherited));
         }
 
-        self.release_pending_notice();
+        if !inherited || terminal_notice_detail(&self.pending_notice).is_none() {
+            self.release_pending_notice();
+        }
         let mut events = Vec::new();
-        if !self.active_tools.remove(tool_call_id) {
+        if !matches!(existing, Some(ToolState::Active { .. })) {
             if let Some(text_event) = self.flush_active_text() {
                 events.push(text_event);
             }
-            events.push(self.project_new_tool_use(tool_call_id, update)?);
+            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
         }
-        self.completed_tools.insert(tool_call_id.to_owned());
+        self.set_tool_state(tool_call_id, ToolState::Completed)?;
         events.push(project_tool_result(tool_call_id, status, update));
-        Ok((events, true))
+        Ok((events, !inherited))
+    }
+
+    fn set_tool_state(&mut self, tool_call_id: &str, state: ToolState) -> Result<(), AgentError> {
+        if let Some(existing) = self.tools.get_mut(tool_call_id) {
+            *existing = state;
+            return Ok(());
+        }
+        if self.tools.len() >= MAX_TOOL_CALLS {
+            return Err(AgentError::Execution(
+                "Antigravity tool call count exceeded the guest limit".into(),
+            ));
+        }
+        self.tools.insert(tool_call_id.to_owned(), state);
+        Ok(())
     }
 
     fn project_new_tool_use(
         &mut self,
         tool_call_id: &str,
+        already_tracked: bool,
         update: &Map<String, Value>,
     ) -> Result<Value, AgentError> {
-        if self.active_tools.len() + self.completed_tools.len() >= MAX_TOOL_CALLS {
+        if !already_tracked && self.tools.len() >= MAX_TOOL_CALLS {
             return Err(AgentError::Execution(
                 "Antigravity tool call count exceeded the guest limit".into(),
             ));
