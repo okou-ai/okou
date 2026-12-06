@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.257.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.11...runner-rs-v0.257.0) (2026-12-06)
+
+
+### Features
+
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+
+### Bug Fixes
+
+* **antigravity:** handle terminal tool_call events and stabilize behavior tests ([#54568](https://github.com/okou-ai/okou/issues/54568)) ([9c84167](https://github.com/okou-ai/okou/commit/9c84167183c57f85cc9c028ac87881c9497df25e))
+
+
+### Refactoring
+
+* **python:** centralize x ndjson row buffer consumption ([#54577](https://github.com/okou-ai/okou/issues/54577)) ([a6bb055](https://github.com/okou-ai/okou/commit/a6bb0552c8ef168823599c4e7cd3085103baebe3))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.256.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.256.10...runner-rs-v0.256.11) (2026-12-06)
 
 

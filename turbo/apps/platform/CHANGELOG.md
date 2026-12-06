@@ -14,6 +14,31 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1230.0](https://github.com/okou-ai/okou/compare/app-v0.1229.5...app-v0.1230.0) (2026-12-06)
+
+
+### Features
+
+* **platform:** add illustrated pay-as-you-go dialog ([#54207](https://github.com/okou-ai/okou/issues/54207)) ([619644d](https://github.com/okou-ai/okou/commit/619644df5c3cc39e2fc6f8c57f6709704f8fae9f))
+* report actual runner storage mounts in activity debug ([#54587](https://github.com/okou-ai/okou/issues/54587)) ([5298676](https://github.com/okou-ai/okou/commit/5298676a8619c4d502dc8af50aba2bb3ac65704b))
+
+
+### Bug Fixes
+
+* **app:** allow free users to download chat uploads ([#54607](https://github.com/okou-ai/okou/issues/54607)) ([717fd8e](https://github.com/okou-ai/okou/commit/717fd8e4264204b0a8b135d119e462a4b93dcee9))
+* **app:** keep the for you loading skeleton at card height ([#54598](https://github.com/okou-ai/okou/issues/54598)) ([f3605c3](https://github.com/okou-ai/okou/commit/f3605c39696a5a7c2549dabf877426d935e8bf40))
+* **app:** size the for you deck to its content ([#54211](https://github.com/okou-ai/okou/issues/54211)) ([f48b974](https://github.com/okou-ai/okou/commit/f48b974201c7928d55e5a8a5e44746854f3b0137))
+* **billing:** clarify plan value and align pricing cards ([#54206](https://github.com/okou-ai/okou/issues/54206)) ([7d60fdb](https://github.com/okou-ai/okou/commit/7d60fdb547fbfd65d1df20802de507a1563d9f45))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.168.0
+    * @okouai/core bumped to 8.916.1
+    * @okouai/ui bumped to 1.25.16
+
 ## [0.1229.5](https://github.com/okou-ai/okou/compare/app-v0.1229.4...app-v0.1229.5) (2026-12-06)
 
 
