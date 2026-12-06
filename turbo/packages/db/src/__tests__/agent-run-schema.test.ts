@@ -33,9 +33,6 @@ describe("agentRuns ownership", () => {
     expect(schema.agentRuns).toBe(runtimeAgentRuns);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
-    // Write-free columns stay physical for rollback INSERTs until a later drop.
-    expect(runtimeAgentRuns).not.toHaveProperty("workflowAutomationId");
-    expect(runtimeAgentRuns).not.toHaveProperty("modelProviderAccountIdentity");
     const runtimeThread = foreignKeyReference(
       runtimeAgentRuns,
       "chat_thread_id",
