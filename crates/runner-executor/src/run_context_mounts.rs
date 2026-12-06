@@ -165,9 +165,14 @@ impl StorageMountsObservation {
         let mut storage_mounts =
             Vec::with_capacity(manifest.artifacts.len() + manifest.storages.len());
         for artifact in &manifest.artifacts {
+            let name = if artifact.vas_storage_name.is_empty() {
+                MEMORY_STORAGE_NAME.to_string()
+            } else {
+                artifact.vas_storage_name.clone()
+            };
             storage_mounts.push(RunContextStorageMount {
                 kind: MountKind::Memory,
-                name: artifact.vas_storage_name.clone(),
+                name,
                 mount_path: artifact.mount_path.clone(),
                 version: artifact.vas_version_id.clone(),
                 writeback: true,
@@ -229,7 +234,7 @@ impl StorageMountsObservation {
 
     pub(crate) fn into_record(self, run_id: RunId) -> RunContextStorageMountsRecord {
         RunContextStorageMountsRecord {
-            time: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            time: Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true),
             run_id,
             record_type: RUNNER_STORAGE_MOUNTS_RECORD_TYPE,
             storage_mounts: self.storage_mounts,

@@ -305,7 +305,7 @@ function SkillsMountGroup({
   const ui = skillsUiByRunId[runId];
   const expanded = ui?.expanded ?? false;
   const filter = ui?.filter ?? "";
-  const panelId = `storage-skills-panel-${runId}`;
+  const panelId = `storage-skills-panel-${encodeURIComponent(runId)}`;
 
   const outcomeCounts = outcomeOrder()
     .map((outcome) => {

@@ -470,6 +470,8 @@ impl StoragePreparation {
     pub(super) fn new(
         context: &ExecutionContext,
         previous_storage: Option<&StorageFingerprints>,
+        config: &ExecutorConfig,
+        cancel: &CancellationToken,
         telemetry: &mut JobTelemetry,
     ) -> RunnerResult<Self> {
         let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
@@ -477,12 +479,16 @@ impl StoragePreparation {
         let started = Instant::now();
         let plan = build_storage_plan(manifest, previous_storage)
             .map_err(RunnerError::from)
-            .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
+            .inspect_err(|error| {
+                Self::record_failure(started, error, telemetry);
+                Self::emit_manifest_failure(context, config, cancel, error);
+            })?;
         Ok(Self { plan, started })
     }
 
     pub(super) async fn prepare(
         self,
+        context: &ExecutionContext,
         config: &ExecutorConfig,
         cancel: &CancellationToken,
         telemetry: &mut JobTelemetry,
@@ -498,7 +504,10 @@ impl StoragePreparation {
         )
         .await
         .map_err(RunnerError::from)
-        .inspect_err(|error| Self::record_failure(started, error, telemetry))?;
+        .inspect_err(|error| {
+            Self::record_failure(started, error, telemetry);
+            Self::emit_manifest_failure(context, config, cancel, error);
+        })?;
         Ok(PreparedStorage { plan, delivery })
     }
 
@@ -510,6 +519,30 @@ impl StoragePreparation {
             Some(&error.to_string()),
         );
     }
+
+    fn emit_manifest_failure(
+        context: &ExecutionContext,
+        config: &ExecutorConfig,
+        cancel: &CancellationToken,
+        error: &RunnerError,
+    ) {
+        if cancel.is_cancelled() || matches!(error, RunnerError::Cancelled) {
+            return;
+        }
+        let Some(sink) = &config.run_context_mounts else {
+            return;
+        };
+        let empty_manifest = runner_types::storage_manifest::StorageManifest::default();
+        let manifest = context.storage_manifest.as_ref().unwrap_or(&empty_manifest);
+        sink.emit(
+            crate::run_context_mounts::StorageMountsObservation::from_manifest_failure(
+                &context.cli_agent_type,
+                manifest,
+                crate::run_context_mounts::InstructionStage::Failed,
+            )
+            .into_record(context.run_id),
+        );
+    }
 }
 
 pub(super) async fn prepare_storage(
@@ -519,8 +552,8 @@ pub(super) async fn prepare_storage(
     cancel: &CancellationToken,
     telemetry: &mut JobTelemetry,
 ) -> RunnerResult<Option<PreparedStorage>> {
-    StoragePreparation::new(context, previous_storage, telemetry)?
-        .prepare(config, cancel, telemetry)
+    StoragePreparation::new(context, previous_storage, config, cancel, telemetry)?
+        .prepare(context, config, cancel, telemetry)
         .await
         .map(Some)
 }
@@ -599,7 +632,13 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
         .as_ref()
         .and_then(HomeImageLease::previous_storage);
     let storage: RunnerResult<Option<StoragePreparation>> = async {
-        let storage = StoragePreparation::new(context, previous_storage, telemetry)?;
+        let storage = StoragePreparation::new(
+            context,
+            previous_storage,
+            config,
+            &controls.cancel,
+            telemetry,
+        )?;
         let overlap = preparation == FreshPreparation::Initial
             && previous_storage.is_none()
             && !home_image
@@ -609,8 +648,11 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
         if overlap {
             return Ok(Some(storage));
         }
-        controls.prepared_storage =
-            Some(storage.prepare(config, &controls.cancel, telemetry).await?);
+        controls.prepared_storage = Some(
+            storage
+                .prepare(context, config, &controls.cancel, telemetry)
+                .await?,
+        );
         Ok(None)
     }
     .await;
@@ -1228,7 +1270,7 @@ async fn create_started_sandbox(
                 sandbox_config,
                 controls,
                 telemetry,
-                async |cancel, telemetry| storage.prepare(config, cancel, telemetry).await,
+                async |cancel, telemetry| storage.prepare(context, config, cancel, telemetry).await,
             )
             .await?
         }

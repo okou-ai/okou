@@ -728,8 +728,13 @@ impl StoragePlan {
                     PlannedMountAction::PrepareEmpty { cached: *cached }
                 }
             };
+            let name = if artifact.vas_storage_name.is_empty() {
+                wire::MEMORY_STORAGE_NAME.to_string()
+            } else {
+                artifact.vas_storage_name.clone()
+            };
             entries.push(PlannedMountEntry {
-                name: artifact.vas_storage_name.clone(),
+                name,
                 vas_storage_name: artifact.vas_storage_name.clone(),
                 mount_path: artifact.mount_path.clone(),
                 version: artifact.vas_version_id.clone(),

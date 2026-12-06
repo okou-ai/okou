@@ -624,6 +624,7 @@ test("A user can inspect steps, context, and network details from an exported lo
     throw new Error("Expected the Skills (2) disclosure button");
   }
   expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
   expect(skillsToggle).toHaveTextContent("Applied: 1");
   expect(skillsToggle).toHaveTextContent("Reused: 1");
   expect(
@@ -632,6 +633,10 @@ test("A user can inspect steps, context, and network details from an exported lo
 
   await user.click(skillsToggle);
   expect(skillsToggle).toHaveAttribute("aria-expanded", "true");
+  expect(skillsToggle).toHaveAttribute(
+    "aria-controls",
+    "storage-skills-panel-d0000000-0000-4000-a000-000000000f51",
+  );
   expect(
     screen.getByText("/home/user/.gemini/skills/github"),
   ).toBeInTheDocument();
