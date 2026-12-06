@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -19,8 +18,12 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -33,84 +36,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-@Composable
-internal fun WorkspaceSearchInput(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    label: String,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-    clearLabel: String = stringResource(R.string.chat_search_clear),
-    enabled: Boolean = true,
-    leadingAction: (@Composable () -> Unit)? = null,
-    containerModifier: Modifier = Modifier,
-) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
-    if (leadingAction != null) {
-        val hasText = value.text.isNotEmpty()
-        WorkspaceSearchField(
-            containerModifier.fillMaxWidth(),
-            hasTrailingAction = hasText,
-            leadingAction = leadingAction,
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                modifier =
-                    Modifier.weight(1f).fillMaxHeight().then(modifier).semantics {
-                        contentDescription = label
-                    },
-                textStyle = style,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { input ->
-                    SearchInputPlaceholderBox(
-                        hasText,
-                        label,
-                        style,
-                        Modifier.fillMaxSize()
-                            .padding(start = 4.dp, end = if (hasText) 4.dp else 12.dp),
-                        input,
-                    )
-                },
-            )
-            if (hasText) {
-                SearchClearIconButton(onClear, clearLabel, enabled)
-            }
-        }
-        return
-    }
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        modifier = modifier.semantics { contentDescription = label },
-        textStyle = style,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        decorationBox = { input ->
-            SearchInputDecoration(
-                value.text.isNotEmpty(),
-                label,
-                clearLabel,
-                style,
-                onClear,
-                input,
-                enabled = enabled,
-            )
-        },
-    )
-}
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 internal fun WorkspaceSearchInput(
@@ -118,13 +46,14 @@ internal fun WorkspaceSearchInput(
     label: String,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    clearLabel: String = stringResource(R.string.chat_search_clear),
+    enabled: Boolean = true,
     inputTransformation: InputTransformation? = null,
     leadingAction: (@Composable () -> Unit)? = null,
     containerModifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
-    val clearLabel = stringResource(R.string.chat_search_clear)
     if (leadingAction != null) {
         val hasText = state.text.isNotEmpty()
         WorkspaceSearchField(
@@ -134,6 +63,7 @@ internal fun WorkspaceSearchInput(
         ) {
             BasicTextField(
                 state = state,
+                enabled = enabled,
                 inputTransformation = inputTransformation,
                 modifier =
                     Modifier.weight(1f).fillMaxHeight().then(modifier).semantics {
@@ -156,13 +86,14 @@ internal fun WorkspaceSearchInput(
                 },
             )
             if (hasText) {
-                SearchClearIconButton(onClear, clearLabel, enabled = true)
+                SearchClearIconButton(onClear, clearLabel, enabled)
             }
         }
         return
     }
     BasicTextField(
         state = state,
+        enabled = enabled,
         inputTransformation = inputTransformation,
         modifier = modifier.semantics { contentDescription = label },
         textStyle = style,
@@ -178,6 +109,7 @@ internal fun WorkspaceSearchInput(
                 style,
                 onClear,
                 input,
+                enabled = enabled,
             )
         },
     )
@@ -275,6 +207,14 @@ internal fun searchClearAction(focus: FocusRequester, clear: () -> Unit): () -> 
 
 internal fun TextFieldState.committedSearchText(): String? =
     if (composition == null) text.toString() else null
+
+@Composable
+internal fun ObserveCommittedSearchInput(input: TextFieldState, onCommit: (String) -> Unit) {
+    val commit by rememberUpdatedState(onCommit)
+    LaunchedEffect(input) {
+        snapshotFlow { input.committedSearchText() }.filterNotNull().collect { commit(it) }
+    }
+}
 
 // An IME can mark an already committed word while offering suggestions.
 internal fun hasPendingSearchText(

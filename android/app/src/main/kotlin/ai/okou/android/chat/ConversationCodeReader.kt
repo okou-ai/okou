@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
@@ -79,7 +80,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -491,49 +491,35 @@ private fun FullCodePage(
     }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {
-            val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
-            val minimumHeight =
-                with(LocalDensity.current) { maxOf(64.dp, titleLineHeight.toDp() + 16.dp) }
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = minimumHeight)
-                    .padding(horizontal = 12.dp)
-                    .testTag("conversation_code_toolbar"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CodeIconButton(
-                    R.drawable.ic_arrow_back,
-                    R.string.back,
-                    back,
+            WorkspaceDetailTopBar(
+                title = stringResource(R.string.conversation_code_full),
+                modifier = Modifier.testTag("conversation_code_toolbar"),
+                onBack = back,
+                backModifier =
                     Modifier.focusRequester(backFocus).onFocusChanged {
                         if (it.isFocused) expansionFocused = false
                     },
-                )
-                Text(
-                    stringResource(R.string.conversation_code_full),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (wide) {
+                containerColor = colors.surface,
+                actions = {
+                    if (wide) {
+                        CodeIconButton(
+                            if (expanded) R.drawable.ic_fullscreen_exit
+                            else R.drawable.ic_fullscreen,
+                            if (expanded) R.string.conversation_code_collapse
+                            else R.string.conversation_code_expand,
+                            expand,
+                            Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
+                        )
+                    }
                     CodeIconButton(
-                        if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                        if (expanded) R.string.conversation_code_collapse
-                        else R.string.conversation_code_expand,
-                        expand,
-                        Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
+                        R.drawable.ic_content_copy,
+                        R.string.conversation_code_copy,
+                        copy,
+                        Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
+                        enabled = source != null,
                     )
-                }
-                CodeIconButton(
-                    R.drawable.ic_content_copy,
-                    R.string.conversation_code_copy,
-                    copy,
-                    Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
-                    enabled = source != null,
-                )
-            }
+                },
+            )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val vertical = rememberScrollState()
                 val horizontal = rememberScrollState()

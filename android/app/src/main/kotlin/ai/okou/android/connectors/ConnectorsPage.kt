@@ -3,11 +3,13 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -17,7 +19,8 @@ import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
-import ai.okou.android.hasPendingSearchText
+import ai.okou.android.WorkspaceTwoPaneLayout
+import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -38,8 +41,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,8 +57,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -65,9 +64,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,7 +85,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,7 +100,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -155,20 +149,20 @@ internal fun ConnectorsPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val filter =
         if (route.connected) ConnectorBrowseFilter.of("", route.category)
-        else ConnectorBrowseFilter.of(route.committedQuery.text, route.category)
+        else ConnectorBrowseFilter.of(route.committedQuery, route.category)
     val returnFocus =
         rememberDirectoryReturnFocus(
             route.connected,
             filter?.keyword,
             filter?.category,
-            route.committedQuery.text.trim(),
+            route.committedQuery.trim(),
         )
     var openingRow by
         rememberDirectoryOpeningRow(
             route.connected,
             filter?.keyword,
             filter?.category,
-            route.committedQuery.text.trim(),
+            route.committedQuery.trim(),
         )
     val wide = listWidth != null
     val selected = route.slug
@@ -225,13 +219,20 @@ internal fun ConnectorsPage(
         }
     }
 
-    fun setQuery(value: TextFieldValue) {
-        if (value.composition == null && route.committedQuery.text != value.text) {
+    ObserveCommittedSearchInput(route.input) { text ->
+        if (route.commitQuery(text)) {
             openingRow = null
             discoverPosition.requestScrollToItem(0)
             connectedPosition.requestScrollToItem(0)
         }
-        route.editQuery(value)
+    }
+
+    fun clearQuery() {
+        if (route.clearQuery()) {
+            openingRow = null
+            discoverPosition.requestScrollToItem(0)
+            connectedPosition.requestScrollToItem(0)
+        }
     }
 
     fun setCategory(value: String?) {
@@ -242,13 +243,15 @@ internal fun ConnectorsPage(
     }
 
     BackHandler(onBack = ::back)
-    Row(
-        Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .imePadding(),
-    ) {
-        if (directoryVisible) {
+    WorkspaceTwoPaneLayout(
+        listWidth = listWidth,
+        showList = directoryVisible,
+        showDetail = selected != null || wide,
+        modifier =
+            Modifier.background(MaterialTheme.colorScheme.background)
+                .safeDrawingPadding()
+                .imePadding(),
+        list = { listModifier ->
             ConnectorDirectory(
                 route,
                 state,
@@ -265,12 +268,12 @@ internal fun ConnectorsPage(
                                 connectedTab = route.connected,
                                 category = route.category,
                                 filter = filter,
-                                query = route.committedQuery.text.trim(),
+                                query = route.committedQuery.trim(),
                             )
                             ?.any { it.slug == slug } == true
                 },
                 onBack = ::back,
-                editQuery = ::setQuery,
+                onClearQuery = ::clearQuery,
                 waitingForWorkspace = model == null,
                 startupRecovery = startupRecovery,
                 setCategory = ::setCategory,
@@ -288,89 +291,69 @@ internal fun ConnectorsPage(
                     route.slug = entry.slug
                     model?.select(entry.slug, entry)
                 },
-                modifier =
-                    (if (listWidth == null) Modifier.weight(1f) else Modifier.width(listWidth.dp))
-                        .fillMaxHeight(),
+                modifier = listModifier,
             )
-        }
-        if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selected != null) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!wide) ConnectorTopBar(stringResource(R.string.connector_title), ::back)
-                val matchingState = state.takeIf { it.slug == selected }
-                val entry =
-                    remember(
-                        state.browse.data,
-                        state.matches,
-                        state.connected.data,
-                        route.connected,
-                        filter,
-                        selected,
-                    ) {
-                        val catalog =
-                            state.matches
-                                ?.takeIf { it.filter == filter }
-                                ?.entries
-                                ?.data
-                                ?.entries
-                                ?.find { it.slug == selected }
-                                ?: state.browse.data?.entries?.find { it.slug == selected }
-                        val connected = state.connected.data?.get(selected)?.entry
-                        if (route.connected && connected != null) {
-                            catalog?.copy(icon = connected.icon) ?: connected
-                        } else catalog ?: connected
+        },
+        detail = { detailModifier ->
+            if (selected != null) {
+                Column(detailModifier) {
+                    if (!wide) {
+                        WorkspaceDetailTopBar(
+                            title = stringResource(R.string.connector_title),
+                            onBack = ::back,
+                        )
                     }
-                key(selected) {
-                    ConnectorDetails(
-                        model,
-                        matchingState ?: ConnectorUiState(),
-                        entry ?: matchingState?.selectedPreview,
-                        wide,
-                        detailAnnouncements,
-                        actionsEnabled = actionsEnabled,
-                        startupRecovery = startupRecovery,
-                        initialAccountId = initialAccountId.takeIf { selected == initialSlug },
-                        onCloseInitialAccount = ::closePage,
+                    val matchingState = state.takeIf { it.slug == selected }
+                    val entry =
+                        remember(
+                            state.browse.data,
+                            state.matches,
+                            state.connected.data,
+                            route.connected,
+                            filter,
+                            selected,
+                        ) {
+                            val catalog =
+                                state.matches
+                                    ?.takeIf { it.filter == filter }
+                                    ?.entries
+                                    ?.data
+                                    ?.entries
+                                    ?.find { it.slug == selected }
+                                    ?: state.browse.data?.entries?.find { it.slug == selected }
+                            val connected = state.connected.data?.get(selected)?.entry
+                            if (route.connected && connected != null) {
+                                catalog?.copy(icon = connected.icon) ?: connected
+                            } else catalog ?: connected
+                        }
+                    key(selected) {
+                        ConnectorDetails(
+                            model,
+                            matchingState ?: ConnectorUiState(),
+                            entry ?: matchingState?.selectedPreview,
+                            wide,
+                            detailAnnouncements,
+                            actionsEnabled = actionsEnabled,
+                            startupRecovery = startupRecovery,
+                            initialAccountId = initialAccountId.takeIf { selected == initialSlug },
+                            onCloseInitialAccount = ::closePage,
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    detailModifier.padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.connector_choose),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = connectorFeedbackType(),
                     )
                 }
             }
-        } else if (wide) {
-            Box(
-                Modifier.weight(1f).fillMaxHeight().padding(16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(R.string.connector_choose),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = connectorFeedbackType(),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ConnectorTopBar(title: String, back: () -> Unit, showDivider: Boolean = true) {
-    val lineHeight = MaterialTheme.typography.titleLarge.lineHeight
-    val height = with(LocalDensity.current) { (lineHeight.toDp() + 16.dp).coerceAtLeast(64.dp) }
-    TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
-            IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-            }
         },
-        expandedHeight = height,
-        windowInsets = WindowInsets(0),
-        colors =
-            TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-            ),
     )
-    if (showDivider) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
 }
 
 @Composable
@@ -384,17 +367,17 @@ private fun ConnectorDirectory(
     returnFocus: DirectoryReturnFocus,
     rowStillPresent: (String) -> Boolean,
     onBack: () -> Unit,
-    editQuery: (TextFieldValue) -> Unit,
+    onClearQuery: () -> Unit,
     waitingForWorkspace: Boolean,
     startupRecovery: (@Composable () -> Unit)?,
     setCategory: (String?) -> Unit,
     open: (ConnectorEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val query = route.committedQuery.text.trim()
+    val query = route.committedQuery.trim()
     val restoreRow = returnFocus.pending?.rowKey
     val searchFocus = remember { FocusRequester() }
-    val clearQuery = searchClearAction(searchFocus) { editQuery(TextFieldValue()) }
+    val clearQuery = searchClearAction(searchFocus, onClearQuery)
     val directory =
         key(
             route,
@@ -406,10 +389,7 @@ private fun ConnectorDirectory(
             state.matches?.entries?.failure == ConnectorReadFailure.Unavailable,
             state.accounts.failure == ConnectorReadFailure.Unavailable,
         ) {
-            retainSearchResultsWhileComposing(
-                state,
-                hasPendingSearchText(route.query.text, route.query.composition, query),
-            )
+            retainSearchResultsWhileComposing(state, route.hasPendingInput)
         }
     val recommended = !route.connected && filter == null
     val connected = directory.connected.data
@@ -501,7 +481,11 @@ private fun ConnectorDirectory(
             refreshInProgress = refreshInProgress,
         ),
     ) {
-        ConnectorTopBar(stringResource(R.string.connector_title), onBack, showDivider = false)
+        WorkspaceDetailTopBar(
+            title = stringResource(R.string.connector_title),
+            onBack = onBack,
+            showDivider = false,
+        )
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -510,8 +494,7 @@ private fun ConnectorDirectory(
                 Modifier.widthIn(max = 730.dp),
                 search = {
                     WorkspaceSearchInput(
-                        value = route.query,
-                        onValueChange = editQuery,
+                        state = route.input,
                         label = stringResource(R.string.connector_search),
                         onClear = clearQuery,
                         modifier =
@@ -970,35 +953,16 @@ internal fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
         repeat(rows) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(12.dp),
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 72.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(40.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            RoundedCornerShape(12.dp),
-                        ),
-                )
+                ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier.widthIn(max = 144.dp)
-                            .fillMaxWidth()
-                            .height(14.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                RoundedCornerShape(4.dp),
-                            ),
-                    )
-                    Box(
-                        Modifier.widthIn(max = 220.dp)
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                RoundedCornerShape(4.dp),
-                            ),
-                    )
+                    ChatSkeletonBlock(Modifier.widthIn(max = 144.dp).fillMaxWidth().height(14.dp))
+                    ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(14.dp))
                 }
             }
         }

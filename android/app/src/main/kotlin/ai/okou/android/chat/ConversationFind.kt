@@ -2,12 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.committedSearchText
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
@@ -606,11 +606,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    LaunchedEffect(visit) {
-        snapshotFlow { visit.input.committedSearchText() }
-            .filterNotNull()
-            .collect(visit::commitQuery)
-    }
+    ObserveCommittedSearchInput(visit.input, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
     val returnRequest = visit.returnFocus.pending

@@ -127,7 +127,7 @@ internal fun WorkspaceToolDirectoryRow(
                     .semantics { role = Role.Button }
                     .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
             enabled = enabled,
-            leadingContent = { DirectoryRowMedia(leading) },
+            leadingContent = { WorkspaceToolDirectoryMedia(leading) },
             trailingContent = trailing,
             supportingContent = supportingContent,
             colors = colors,
@@ -149,7 +149,7 @@ internal fun WorkspaceToolDirectoryRow(
                 .semantics { role = Role.Button }
                 .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
         enabled = enabled,
-        leadingContent = { DirectoryRowMedia(leading) },
+        leadingContent = { WorkspaceToolDirectoryMedia(leading) },
         trailingContent = trailing,
         supportingContent = supportingContent,
         shapes = shapes,
@@ -176,7 +176,7 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
                     .workspaceSegmentedRowPadding(segmented, topOffset)
                     .then(modifier),
             colors = workspaceSegmentedListItemColors(),
-            leadingContent = { DirectoryRowMedia {} },
+            leadingContent = { WorkspaceToolDirectoryMedia {} },
             trailingContent = { Spacer(Modifier.size(trailingSize)) },
             supportingContent = supportingContent,
             content = content,
@@ -186,7 +186,7 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
     ListItem(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = containerColor),
-        leadingContent = { DirectoryRowMedia {} },
+        leadingContent = { WorkspaceToolDirectoryMedia {} },
         trailingContent = { Spacer(Modifier.size(trailingSize)) },
         supportingContent = supportingContent,
         content = content,
@@ -210,7 +210,7 @@ internal fun WorkspaceToolDirectorySkeletonLine(
 }
 
 @Composable
-private fun DirectoryRowMedia(content: @Composable () -> Unit) {
+internal fun WorkspaceToolDirectoryMedia(content: @Composable () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(mediaShape).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,

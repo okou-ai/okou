@@ -1,8 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.R
 import ai.okou.android.ReadFailureAnnouncement
+import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -24,13 +26,11 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +38,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +46,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -67,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 @Composable
@@ -141,21 +138,19 @@ internal fun ArtifactsRoute(
     LaunchedEffect(model, selectedId, gallery) {
         if (gallery == null) model?.select(selectedId)
     }
-    LaunchedEffect(model, input, searchArtifactId) {
-        if (model == null || searchArtifactId != null) return@LaunchedEffect
-        snapshotFlow { input.committedSearchText()?.trim() }
-            .filterNotNull()
-            .collect { keyword ->
-                val query = ArtifactQuery(page.filter, keyword)
-                if (query != model.state.value.query) {
-                    returnFocus.cancel()
-                    position.requestScrollToItem(0)
-                    model.query(
-                        query,
-                        debounce = keyword.isNotEmpty(),
-                    )
-                }
+    if (model != null && searchArtifactId == null) {
+        ObserveCommittedSearchInput(input) { text ->
+            val keyword = text.trim()
+            val query = ArtifactQuery(page.filter, keyword)
+            if (query != model.state.value.query) {
+                returnFocus.cancel()
+                position.requestScrollToItem(0)
+                model.query(
+                    query,
+                    debounce = keyword.isNotEmpty(),
+                )
             }
+        }
     }
 
     fun back() {
@@ -192,8 +187,12 @@ internal fun ArtifactsRoute(
 
     BackHandler(onBack = ::back)
     val wide = searchArtifactId == null && listWidth != null
-    Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        if (wide || selectedId == null) {
+    WorkspaceTwoPaneLayout(
+        listWidth = listWidth.takeIf { wide },
+        showList = wide || selectedId == null,
+        showDetail = selectedId != null || wide,
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
+        list = { listModifier ->
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
                     model,
@@ -244,107 +243,106 @@ internal fun ArtifactsRoute(
                     keyboard?.hide()
                     onClose()
                 },
-                modifier =
-                    if (listWidth == null) Modifier.weight(1f)
-                    else Modifier.width((listWidth - 1).dp),
+                modifier = listModifier,
             )
-        }
-        if (wide) VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (selectedId != null) {
-            Column(Modifier.weight(1f)) {
-                val backLabel =
-                    if (searchArtifactId == null) R.string.artifact_return_list
-                    else R.string.chat_search_close_artifact_preview
-                val openingFilter =
-                    gallery?.query?.filter
-                        ?: page.catalogOpening?.query?.filter
-                        ?: ArtifactFilter.All
-                val scopeTitle =
-                    stringResource(
-                        when {
-                            searchArtifactId != null -> R.string.chat_search_preview_scope
-                            openingFilter == ArtifactFilter.All -> R.string.artifact_title
-                            else -> openingFilter.label()
-                        },
-                    )
-                if (model != null && saveLauncher != null && previewRecovery == null) {
-                    ArtifactSelectionPreview(
-                        model,
-                        state,
-                        page,
-                        selectedId,
-                        wide,
-                        saveLauncher,
-                        onBack = ::back,
-                        backLabel = backLabel,
-                        threads = threads,
-                        onSource = onSource,
-                        scopeTitle = scopeTitle,
-                        startupLoading = startupPreviewLoading,
-                        startupBackFocus = startupBackFocus,
-                        openingIsImage = openingIsImage,
-                        openingIsVideo = openingIsVideo,
-                    )
-                } else {
-                    ImageViewerToolbar(
-                        backLabel,
-                        ::back,
-                        wide,
-                        expanded = false,
-                        onExpand = null,
-                        saveEnabled = false,
-                        onSave = null,
-                        onShare = null,
-                        onSource = null,
-                        links = null,
-                        scopeTitle = scopeTitle,
-                        imageActions = openingIsImage,
-                        wideDetailInset = !openingFullScreenMedia,
-                        startupBackFocus = startupBackFocus,
-                    )
-                    if (previewRecovery != null) {
-                        Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
-                    } else if (openingIsImage) {
-                        ArtifactImageStartupPlaceholder(
-                            startupPreviewLoading == true,
-                            Modifier.weight(1f).fillMaxSize(),
+        },
+        detail = { detailModifier ->
+            if (selectedId != null) {
+                Column(detailModifier) {
+                    val backLabel =
+                        if (searchArtifactId == null) R.string.artifact_return_list
+                        else R.string.chat_search_close_artifact_preview
+                    val openingFilter =
+                        gallery?.query?.filter
+                            ?: page.catalogOpening?.query?.filter
+                            ?: ArtifactFilter.All
+                    val scopeTitle =
+                        stringResource(
+                            when {
+                                searchArtifactId != null -> R.string.chat_search_preview_scope
+                                openingFilter == ArtifactFilter.All -> R.string.artifact_title
+                                else -> openingFilter.label()
+                            },
                         )
-                    } else if (openingIsVideo) {
-                        ArtifactVideoStartupPlaceholder(
-                            startupPreviewLoading == true,
-                            Modifier.weight(1f).fillMaxSize(),
+                    if (model != null && saveLauncher != null && previewRecovery == null) {
+                        ArtifactSelectionPreview(
+                            model,
+                            state,
+                            page,
+                            selectedId,
+                            wide,
+                            saveLauncher,
+                            onBack = ::back,
+                            backLabel = backLabel,
+                            threads = threads,
+                            onSource = onSource,
+                            scopeTitle = scopeTitle,
+                            startupLoading = startupPreviewLoading,
+                            startupBackFocus = startupBackFocus,
+                            openingIsImage = openingIsImage,
+                            openingIsVideo = openingIsVideo,
                         )
                     } else {
-                        ArtifactPreview(
-                            preview = null,
-                            position = rememberScrollState(),
-                            wide = wide,
-                            source = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onSource = {},
-                            saveResult = null,
-                            sharing = false,
-                            shareSnackbar = null,
-                            startupLoading = startupPreviewLoading,
+                        ImageViewerToolbar(
+                            backLabel,
+                            ::back,
+                            wide,
+                            expanded = false,
+                            onExpand = null,
+                            saveEnabled = false,
+                            onSave = null,
+                            onShare = null,
+                            onSource = null,
+                            links = null,
+                            scopeTitle = scopeTitle,
+                            imageActions = openingIsImage,
+                            wideDetailInset = !openingFullScreenMedia,
+                            startupBackFocus = startupBackFocus,
                         )
+                        if (previewRecovery != null) {
+                            Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
+                        } else if (openingIsImage) {
+                            ArtifactImageStartupPlaceholder(
+                                startupPreviewLoading == true,
+                                Modifier.weight(1f).fillMaxSize(),
+                            )
+                        } else if (openingIsVideo) {
+                            ArtifactVideoStartupPlaceholder(
+                                startupPreviewLoading == true,
+                                Modifier.weight(1f).fillMaxSize(),
+                            )
+                        } else {
+                            ArtifactPreview(
+                                preview = null,
+                                position = rememberScrollState(),
+                                wide = wide,
+                                source = null,
+                                restoreSourceFocus = false,
+                                onSourceFocusRestored = {},
+                                onSource = {},
+                                saveResult = null,
+                                sharing = false,
+                                shareSnackbar = null,
+                                startupLoading = startupPreviewLoading,
+                            )
+                        }
                     }
                 }
+            } else {
+                Box(
+                    detailModifier.padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.artifact_select_prompt),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-        } else if (wide) {
-            Box(
-                Modifier.weight(1f).fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(R.string.artifact_select_prompt),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+        },
+    )
 }
 
 /** Register with the route so a document result can arrive after a preview closes. */

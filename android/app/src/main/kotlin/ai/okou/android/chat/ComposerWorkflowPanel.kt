@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.committedSearchText
 import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.hasPendingSearchText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
@@ -32,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -179,15 +183,23 @@ internal fun ComposerWorkflowPickerContent(
 ) {
     val input = pickerState.input
     val position = pickerState.position
-    val query = retainSearchResultsWhileComposing(input.text.toString(), input.composition != null)
+    var committedQuery by remember(input) { mutableStateOf(input.committedSearchText().orEmpty()) }
+    ObserveCommittedSearchInput(input) { committedQuery = it }
     val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
+    val displayedState =
+        key(input, committedQuery) {
+            retainSearchResultsWhileComposing(
+                state,
+                hasPendingSearchText(input.text, input.composition, committedQuery.trim()),
+            )
+        }
     val candidates =
-        remember(state.snapshot, query) {
-            state.snapshot?.candidates(query) ?: WorkflowCandidates()
+        remember(displayedState.snapshot, committedQuery) {
+            displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
         }
     LaunchedEffect(catalog) { catalog.refresh() }
-    LaunchedEffect(query) { position.requestScrollToItem(0) }
+    LaunchedEffect(committedQuery) { position.requestScrollToItem(0) }
     val bodyHeight = currentSettingsSheetBodyHeight()
     val grouped = candidates.recent.isNotEmpty()
     Layout(
@@ -195,14 +207,18 @@ internal fun ComposerWorkflowPickerContent(
             WorkspaceSearchInput(
                 state = input,
                 label = stringResource(R.string.composer_workflow_search),
-                onClear = searchClearAction(searchFocus) { input.clearText() },
+                onClear =
+                    searchClearAction(searchFocus) {
+                        input.clearText()
+                        committedQuery = ""
+                    },
                 modifier =
                     Modifier.fillMaxWidth()
                         .focusRequester(searchFocus)
                         .testTag("composer-workflow-search"),
             )
             ComposerWorkflowRows(
-                state,
+                displayedState,
                 candidates,
                 position,
                 null,

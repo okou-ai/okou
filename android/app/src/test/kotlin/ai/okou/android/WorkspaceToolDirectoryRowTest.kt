@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -50,7 +52,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -249,8 +250,7 @@ class WorkspaceToolDirectoryRowTest {
                 OkouTheme(false) {
                     Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                         WorkspaceSearchInput(
-                            value = TextFieldValue("Launch"),
-                            onValueChange = {},
+                            state = remember { TextFieldState("Launch") },
                             label = "Search workspace",
                             onClear = {},
                             leadingAction = { WorkspaceSearchBackButton({}) },

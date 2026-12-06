@@ -9,22 +9,22 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.preferences.TimezoneScheduleFeedback
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -290,33 +290,23 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
     Row(
         Modifier.fillMaxWidth()
-            .height(72.dp)
+            .heightIn(min = 72.dp)
             .alpha(if (visible) 1f else 0f)
-            .padding(horizontal = 16.dp)
             .semantics {
                 if (visible) {
                     contentDescription = label
                     liveRegion = LiveRegionMode.Polite
                 }
-            },
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PlaceholderBlock(Modifier.width(20.dp).height(20.dp))
+        ChatSkeletonBlock(Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlaceholderBlock(Modifier.width(96.dp).height(16.dp))
-            PlaceholderBlock(Modifier.width(164.dp).height(12.dp))
+            ChatSkeletonBlock(Modifier.width(96.dp).height(14.dp))
+            ChatSkeletonBlock(Modifier.width(164.dp).height(14.dp))
         }
-        PlaceholderBlock(Modifier.width(52.dp).height(32.dp), radius = 16)
+        ChatSkeletonBlock(Modifier.width(52.dp).height(32.dp), cornerRadius = 16.dp)
     }
-}
-
-@Composable
-private fun PlaceholderBlock(modifier: Modifier, radius: Int = 4) {
-    Box(
-        modifier.background(
-            MaterialTheme.colorScheme.surfaceContainerHigh,
-            RoundedCornerShape(radius.dp),
-        ),
-    )
 }
