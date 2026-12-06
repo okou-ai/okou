@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -471,5 +474,80 @@ class BareUrlMarkdownLayoutTest {
         // Only the second quote (which has prose) renders the quote marker
         compose.onNode(hasText("│ Quoted prose", substring = true)).assertIsDisplayed()
         compose.onAllNodes(hasText("│", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    fun sameArtifactIdentityDeduplicatesCardsAndReplyCopyOmitsInternalFileUrlEndpoint() {
+        val uploadedNamed = "/api/web/file-url?file_id=file-9&filename=diagram.png"
+        val uploadedBare = "/api/web/file-url?file_id=file-9"
+        val pageOne = "/f/reader/id/spec.pdf#page=1"
+        val pageTwo = "/f/reader/id/spec.pdf#page=2"
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "dedupe-identity",
+                    artifactTurnKey = "dedupe-identity",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        val isButtonCard = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.onAllNodes(hasText("diagram.png") and isButtonCard).assertCountEquals(1)
+        compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
+        // Duplicate artifact identities stay inline links instead of promoting extra block cards
+        compose.onAllNodes(isButtonCard).assertCountEquals(2)
+
+        val copied =
+            conversationMarkdownForCopy(
+                "![Architecture]($uploadedNamed)",
+                "Image",
+                mapOf(uploadedNamed to "diagram.png"),
+            )
+        assertEquals("Architecture", copied)
+    }
+
+    @Test
+    fun tableCellWithEscapedPipeSlicesBareUrlCleanly() {
+        val url = "https://example.com/docs"
+        val source =
+            """
+            | Col | Value |
+            | --- | --- |
+            | Note | A \| B $url |
+            """
+                .trimIndent()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = null,
+                    messageId = "table-pipe",
+                    artifactTurnKey = "table-pipe",
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNodeWithText("A | B $url").assertIsDisplayed()
     }
 }

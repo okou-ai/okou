@@ -6,6 +6,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
@@ -660,7 +661,9 @@ private fun MessageBody(
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
-                focus == key || page.source !in unavailable
+                focus == key ||
+                    (page.source !in unavailable &&
+                        (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source

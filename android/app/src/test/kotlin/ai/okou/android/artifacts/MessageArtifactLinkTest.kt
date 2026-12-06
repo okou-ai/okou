@@ -197,4 +197,26 @@ class MessageArtifactLinkTest {
         assertFalse("https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
         assertFalse("https://launch.okou.app/".isInMemoryOnlyArtifactLink())
     }
+
+    @Test
+    fun artifactIdentityKeysDeduplicateAcrossExtensionsFilenamesAndFragments() {
+        val withExt = parseMessageArtifact("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png")
+        val withoutExt = parseMessageArtifact("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f")
+        assertEquals("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f", withExt?.identityKey)
+        assertEquals(withExt?.identityKey, withoutExt?.identityKey)
+
+        val namedUpload =
+            parseMessageArtifact("/api/web/file-url?file_id=file-7&filename=Chart%20v1.png")
+        val bareUpload = parseMessageArtifact("/api/web/file-url?file_id=file-7")
+        assertEquals("/api/web/file-url?file_id=file-7", namedUpload?.identityKey)
+        assertEquals(namedUpload?.identityKey, bareUpload?.identityKey)
+
+        val pageOne = parseMessageArtifact("/f/reader/id/report.pdf#page=1")
+        val pageTwo = parseMessageArtifact("/f/reader/id/report.pdf#page=2")
+        assertEquals(
+            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf",
+            pageOne?.identityKey,
+        )
+        assertEquals(pageOne?.identityKey, pageTwo?.identityKey)
+    }
 }
