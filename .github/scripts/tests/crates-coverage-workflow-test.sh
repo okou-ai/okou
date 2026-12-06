@@ -14,8 +14,8 @@ import tempfile
 root = Path(sys.argv[1])
 relative = '.github/scripts/checks/crates-coverage-needed.sh'
 exempt = [
-    '.github/scripts/tests/clerk-test-resource-workflow-test.sh',
-    '.github/scripts/tests/turbo-playwright-runner-workflow-test.sh',
+    '.github/scripts/tests/staging-workflow-test.sh',
+    '.github/scripts/tests/web-api-env-action-test.sh',
 ]
 manifest = (root / '.github/scripts/workflow-script-test-shards.txt').read_text()
 for script in exempt:
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='coverage-inputs-', dir=target) as tempo
         'ansible/files/shared.py',
         '.github/scripts/checks/changed-base-ref.sh',
         '.github/scripts/tests/unknown-web-workflow-test.sh',
-        '.github/scripts/tests/clerk-test-resource-workflow-test.sh.new',
+        '.github/scripts/tests/staging-workflow-test.sh.new',
         '.github/scripts/tests/path with\nnewline.sh',
     ]
     for path in [*exempt, *required, 'README.md']:

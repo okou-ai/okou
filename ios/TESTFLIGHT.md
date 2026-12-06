@@ -176,7 +176,6 @@ node --test ios/scripts/{testflight,distribution-availability}.test.mjs
 python3 ios/scripts/archive-promotion.test.py
 python3 ios/scripts/archive-proof.test.py
 python3 ios/scripts/upload-sentry-symbols.test.py
-bash .github/scripts/tests/ios-testflight-workflow-test.sh
 ```
 
 The HTTP tests use a real loopback server and generated test signing keys. They

@@ -376,14 +376,12 @@ jobs:
             .github/scripts/tests/check-pr-ci-capacity-test.sh \
             .github/scripts/tests/ci-source-revision-workflow-test.sh \
             .github/scripts/tests/cleanup-stale-runners-test.sh \
-            .github/scripts/tests/clerk-test-resource-workflow-test.sh \
             .github/scripts/tests/cloudflare-ssh-command-test.sh \
             .github/scripts/tests/cloudflare-ssh-preconnect-test.sh \
             .github/scripts/tests/cloudflare-ssh-proxy-test.sh \
             .github/scripts/tests/cloudflare-ssh-native-diagnostics-test.sh \
             .github/scripts/tests/cloudflare-ssh-tcp-test.sh \
             .github/scripts/tests/deploy-desktop-workflow-test.sh \
-            .github/scripts/tests/ios-testflight-workflow-test.sh \
             .github/scripts/tests/android-published-version-test.sh \
             .github/scripts/tests/android-release-workflow-test.sh \
             .github/scripts/tests/deploy-okou-app-worker-workflow-test.sh \
@@ -395,7 +393,6 @@ jobs:
             .github/scripts/tests/release-r2-credential-mask-test.sh \
             .github/scripts/tests/neon-connection-string-ssl-test.sh \
             .github/scripts/tests/okou-desktop-artifact-test.sh \
-            .github/scripts/tests/provision-runner-kvm-test.sh \
             .github/scripts/tests/provision-runner-caddy-test.sh \
             .github/scripts/tests/resolve-desktop-version-change-test.sh \
             .github/scripts/tests/runner-attribution-ansible-test.sh \
@@ -409,7 +406,6 @@ jobs:
             .github/scripts/tests/toolchain-image-references-test.sh \
             .github/scripts/tests/runner-lifecycle-lock-test.sh \
             .github/scripts/tests/runner-lifecycle-lock-diagnostics-test.sh \
-            .github/scripts/tests/runner-release-build-workflow-test.sh \
             .github/scripts/tests/run-semgrep-test.sh \
             .github/scripts/tests/semgrep-results-test.sh \
             crates/runner/tests/behavior/tests/runner-behavior-agent-ready-benchmark-test.sh \
@@ -427,8 +423,7 @@ jobs:
             e2e/tests/02-browser/brw-t01-platform-e2e.bats
           shellcheck .github/scripts/tests/runner-binary-early-publication-test.sh .github/scripts/tests/runner-binary-test-inputs-test.sh
           shellcheck crates/kerberos-worker/native/build.sh crates/kerberos-worker/native/build-dependencies.sh \
-            crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh \
-            .github/scripts/tests/crates-parallel-checks-workflow-test.sh
+            crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
           shellcheck -x crates/runner-remote/tests/check-native-vnc-kerberos.sh
           shellcheck -x -P .github/scripts/runner/runner-binary-build .github/scripts/runner/runner-binary-build/*.sh
           shellcheck -x -P .github/scripts/artifacts \
@@ -487,7 +482,7 @@ jobs:
 
   workflow-script-tests:
     needs: [detect-release]
-    name: Workflow Script Tests (${{ matrix.shard }}/4)
+    name: Workflow Script Tests (${{ matrix.shard }}/6)
     # Skip for release-please PRs, commits, and merge queue entries
     if: needs.detect-release.outputs.skip != 'true'
     runs-on: ubuntu-latest
@@ -495,7 +490,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

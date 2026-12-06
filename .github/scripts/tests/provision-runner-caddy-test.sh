@@ -25,16 +25,22 @@ export XDG_DATA_HOME="$tmp/caddy-data"
 export XDG_CONFIG_HOME="$tmp/caddy-config"
 
 # Ordinary provisioning must reach ingress validation without an enable flag.
-if ansible-playbook -i 'localhost,' -c local --tags runner_caddy \
-  -e "ansible_python_interpreter=${python_bin}" \
-  "$playbook" >"$tmp/invalid" 2>&1; then
-  echo 'non-public inventory hostname unexpectedly enabled ingress' >&2
-  exit 1
-fi
-if ! grep -Fq 'Caddy requires the exact public Runner inventory hostname' "$tmp/invalid"; then
-  cat "$tmp/invalid" >&2
-  exit 1
-fi
+# Run it concurrently with Caddy download and the isolated runtime suites.
+(
+  set -euo pipefail
+  if ansible-playbook -i 'localhost,' -c local --tags runner_caddy \
+    -e "ansible_python_interpreter=${python_bin}" \
+    "$playbook" >"$tmp/invalid" 2>&1; then
+    echo 'non-public inventory hostname unexpectedly enabled ingress' >&2
+    exit 1
+  fi
+  if ! grep -Fq 'Caddy requires the exact public Runner inventory hostname' "$tmp/invalid"; then
+    cat "$tmp/invalid" >&2
+    exit 1
+  fi
+) >"$tmp/invalid.log" 2>&1 &
+invalid_pid=$!
+child_pids+=("$invalid_pid")
 
 readarray -t release < <(python3 - "$repo_root" "$tmp/caddy-tasks.json" <<'PY'
 from pathlib import Path
@@ -110,6 +116,8 @@ activation_pid=$!
 child_pids+=("$activation_pid")
 
 status=0
+wait "$invalid_pid" || status=1
+cat "$tmp/invalid.log"
 wait "$install_pid" || status=1
 cat "$tmp/install.log"
 wait "$route_pid" || status=1

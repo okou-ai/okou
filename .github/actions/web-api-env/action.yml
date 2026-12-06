@@ -86,14 +86,36 @@ runs:
         fi
         env_file="${RUNNER_TEMP}/web-api-${INPUT_APP}-${INPUT_ENVIRONMENT}.env"
 
-        json_get() {
-          local json="$1"
-          local key="$2"
-          jq -r --arg key "$key" '.[$key] // ""' <<< "$json"
+        declare -A REPO_VARS_MAP=()
+        declare -A REPO_SECRETS_MAP=()
+        declare -A DOPPLER_SECRETS_MAP=()
+
+        # Parse each JSON object once via NUL-delimited jq output so individual
+        # lookups stay in-process while preserving exact `.[$key] // ""` behavior
+        # and keeping secrets off process argument lists.
+        load_json_map() {
+          local target_name="$1"
+          local json="$2"
+          local entry_key entry_val
+          while IFS= read -r -d '' entry_key && IFS= read -r -d '' entry_val; do
+            [[ -n "$entry_key" ]] || continue
+            case "$target_name" in
+              vars) REPO_VARS_MAP["$entry_key"]="$entry_val" ;;
+              secrets) REPO_SECRETS_MAP["$entry_key"]="$entry_val" ;;
+              doppler) DOPPLER_SECRETS_MAP["$entry_key"]="$entry_val" ;;
+            esac
+          done < <(
+            jq -j 'if . == null then empty else to_entries[] | .key, "\u0000", ((.value // "") | tostring), "\u0000" end' <<< "$json"
+          )
+          wait "$!"
         }
 
+        load_json_map vars "$vars_json"
+        load_json_map secrets "$secrets_json"
+        load_json_map doppler "$doppler_secrets_json"
+
         repo_var() {
-          json_get "$vars_json" "$1"
+          printf '%s' "${REPO_VARS_MAP[$1]:-}"
         }
 
         boolean_repo_var() {
@@ -118,11 +140,11 @@ runs:
         }
 
         repo_secret() {
-          json_get "$secrets_json" "$1"
+          printf '%s' "${REPO_SECRETS_MAP[$1]:-}"
         }
 
         doppler_secret() {
-          json_get "$doppler_secrets_json" "$1"
+          printf '%s' "${DOPPLER_SECRETS_MAP[$1]:-}"
         }
 
         first_non_empty() {

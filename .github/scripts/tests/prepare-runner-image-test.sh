@@ -4,7 +4,69 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREPARE="${SCRIPT_DIR}/runner/prepare-runner-image.sh"
 TMPDIR="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR"' EXIT
+BG_PIDS=()
+BG_LOGS=()
+cleanup() {
+  if (( ${#BG_PIDS[@]} > 0 )); then
+    kill "${BG_PIDS[@]}" 2>/dev/null || true
+    wait "${BG_PIDS[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$TMPDIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+resolve_internal_jobs() {
+  local jobs="${WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS:-}"
+  if [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "$jobs"
+    return
+  fi
+  local cpus=1
+  if command -v nproc >/dev/null 2>&1; then
+    cpus="$(nproc)"
+  fi
+  if (( cpus > 4 )); then
+    cpus=4
+  elif (( cpus < 1 )); then
+    cpus=1
+  fi
+  printf '%s\n' "$cpus"
+}
+
+MAX_JOBS="$(resolve_internal_jobs)"
+JOB_SLOT=0
+
+drain_oldest_job() {
+  local pid="${BG_PIDS[0]}"
+  local log="${BG_LOGS[0]}"
+  if ! wait "$pid"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  BG_PIDS=("${BG_PIDS[@]:1}")
+  BG_LOGS=("${BG_LOGS[@]:1}")
+}
+
+wait_all_jobs() {
+  while (( ${#BG_PIDS[@]} > 0 )); do
+    drain_oldest_job
+  done
+}
+
+queue_job() {
+  local fn=$1
+  shift
+  JOB_SLOT=$((JOB_SLOT + 1))
+  local log="${TMPDIR}/job-${JOB_SLOT}.log"
+  ("$fn" "$@") >"$log" 2>&1 &
+  BG_PIDS+=("$!")
+  BG_LOGS+=("$log")
+  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
+    drain_oldest_job
+  fi
+}
 
 fail() {
   echo "FAIL: $1" >&2
@@ -764,42 +826,57 @@ grep -Fq 'runner generation already has a different binary' "${generation_confli
 grep -Fxq 'runner from the existing generation' "${generation_conflict_case}/uploads/runner" || fail "a retry must preserve the published binary"
 [ "$(< "${generation_conflict_case}/gc-count")" -eq 0 ] || fail "an incompatible retry must not start GC"
 
-for status in 255 124 141; do
-  for statuses in "${status},0" "${status},${status},0"; do
-    upload_retry_case="${TMPDIR}/upload-retry-${statuses}"
-    prepare_remote_case "$upload_retry_case"
-    REMOTE_REACH_GC=1 REMOTE_GC_STATUSES=0 REMOTE_UPLOAD_STATUSES="$statuses" \
-      run_remote_case "$upload_retry_case"
-    IFS=',' read -r -a expected_statuses <<< "$statuses"
-    expected_attempts=${#expected_statuses[@]}
-    [ "$(< "${upload_retry_case}/upload-count")" -eq "$expected_attempts" ] || fail "transient upload failures must recover within three attempts"
-    cmp "$runner" "${upload_retry_case}/uploads/runner" || fail "retry must restart input and publish only the complete candidate"
-    failed_candidate=$(< "${upload_retry_case}/uploads/failed-candidate")
-    grep -Fxq 'late stale bytes' "$failed_candidate" || fail "expected a late write to the failed candidate"
-    grep -Fqx -- "$setup_command" "${upload_retry_case}/ssh.log" || fail "recovered upload must continue to setup"
-    [ ! -s "${upload_retry_case}/systemctl.log" ] || fail "PR image preparation must not mutate preview services or runtime directories"
-    [ "$(find "${upload_retry_case}/uploads" -name '.image-owner-*' | wc -l)" -eq 1 ] || fail "preparation must preserve current owner admission"
-    [ "$(< "${upload_retry_case}/gc-count")" -eq 1 ] || fail "upload retry must not repeat GC"
-    grep -Fq "runner upload failed: host=dev-arm-1 attempt=1/3 status=${status} elapsed_seconds=" "${upload_retry_case}/out" || fail "expected original upload status and timing"
-    grep -Fq "runner upload completed: host=dev-arm-1 attempt=${expected_attempts}/3 elapsed_seconds=" "${upload_retry_case}/out" || fail "expected recovered upload timing"
-    grep -Fq "expected_bytes=${runner_size}" "${upload_retry_case}/out" || fail "expected upload size diagnostic"
-    grep -Fq 'fixture transfer interrupted' "${upload_retry_case}/out" || fail "expected original upload stderr"
-  done
-done
+run_upload_retry_case() {
+  local status=$1 statuses=$2
+  local upload_retry_case="${TMPDIR}/upload-retry-${statuses}"
+  prepare_remote_case "$upload_retry_case"
+  REMOTE_REACH_GC=1 REMOTE_GC_STATUSES=0 REMOTE_UPLOAD_STATUSES="$statuses" \
+    run_remote_case "$upload_retry_case"
+  local -a expected_statuses=()
+  IFS=',' read -r -a expected_statuses <<< "$statuses"
+  local expected_attempts=${#expected_statuses[@]}
+  [ "$(< "${upload_retry_case}/upload-count")" -eq "$expected_attempts" ] || fail "transient upload failures must recover within three attempts"
+  cmp "$runner" "${upload_retry_case}/uploads/runner" || fail "retry must restart input and publish only the complete candidate"
+  local failed_candidate
+  failed_candidate=$(< "${upload_retry_case}/uploads/failed-candidate")
+  grep -Fxq 'late stale bytes' "$failed_candidate" || fail "expected a late write to the failed candidate"
+  grep -Fqx -- "$setup_command" "${upload_retry_case}/ssh.log" || fail "recovered upload must continue to setup"
+  [ ! -s "${upload_retry_case}/systemctl.log" ] || fail "PR image preparation must not mutate preview services or runtime directories"
+  [ "$(find "${upload_retry_case}/uploads" -name '.image-owner-*' | wc -l)" -eq 1 ] || fail "preparation must preserve current owner admission"
+  [ "$(< "${upload_retry_case}/gc-count")" -eq 1 ] || fail "upload retry must not repeat GC"
+  grep -Fq "runner upload failed: host=dev-arm-1 attempt=1/3 status=${status} elapsed_seconds=" "${upload_retry_case}/out" || fail "expected original upload status and timing"
+  grep -Fq "runner upload completed: host=dev-arm-1 attempt=${expected_attempts}/3 elapsed_seconds=" "${upload_retry_case}/out" || fail "expected recovered upload timing"
+  grep -Fq "expected_bytes=${runner_size}" "${upload_retry_case}/out" || fail "expected upload size diagnostic"
+  grep -Fq 'fixture transfer interrupted' "${upload_retry_case}/out" || fail "expected original upload stderr"
+}
 
-for statuses in 255,255,255 124,124,124 141,141,141 7 130 137 143 124,143; do
-  upload_failure_case="${TMPDIR}/upload-failure-${statuses}"
+run_upload_failure_case() {
+  local statuses=$1
+  local upload_failure_case="${TMPDIR}/upload-failure-${statuses}"
   prepare_remote_case "$upload_failure_case"
   REMOTE_REACH_GC=1 REMOTE_UPLOAD_STATUSES="$statuses" \
     run_remote_case "$upload_failure_case"
+  local -a expected_statuses=()
   IFS=',' read -r -a expected_statuses <<< "$statuses"
-  expected_attempts=${#expected_statuses[@]}
+  local expected_attempts=${#expected_statuses[@]}
   [ "$(< "${upload_failure_case}/upload-count")" -eq "$expected_attempts" ] || fail "upload failures must respect retry and cancellation boundaries"
   [ ! -e "${upload_failure_case}/uploads/runner" ] || fail "failed upload must not publish an executable"
   [ ! -e "${upload_failure_case}/manifest.json" ] || fail "failed upload must not publish a manifest"
   [ "$(< "${upload_failure_case}/gc-count")" -eq 0 ] || fail "failed upload must not reach GC"
   grep -Fq "attempt=${expected_attempts}/3 status=${statuses##*,}" "${upload_failure_case}/out" || fail "expected terminal upload status"
+}
+
+for status in 255 124 141; do
+  for statuses in "${status},0" "${status},${status},0"; do
+    queue_job run_upload_retry_case "$status" "$statuses"
+  done
 done
+
+for statuses in 255,255,255 124,124,124 141,141,141 7 130 137 143 124,143; do
+  queue_job run_upload_failure_case "$statuses"
+done
+
+wait_all_jobs
 
 upload_corrupt_case="${TMPDIR}/upload-corrupt"
 prepare_remote_case "$upload_corrupt_case"

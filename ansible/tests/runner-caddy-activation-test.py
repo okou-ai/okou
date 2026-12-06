@@ -1,10 +1,13 @@
 """Exercise native Caddy activation recovery through the owning Ansible tasks."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 import copy
 import grp
 import http.client
 import json
 import os
+from pathlib import Path
 import pwd
 import re
 import shutil
@@ -13,9 +16,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
-from contextlib import closing
-from pathlib import Path
 
 
 def run(command, **kwargs):
@@ -28,46 +30,143 @@ def run(command, **kwargs):
     return result.stdout
 
 
-def main():
-    repo, caddy, ansible, task_definition = map(Path, sys.argv[1:])
-    assert os.getuid() == 0, "native activation fixture requires root"
-    run(["systemctl", "show", "--property=Version", "--value"])
+class IsolatedUnit:
+    """One synthetic systemd unit, user/group, temp root, and loopback port."""
+
+    def __init__(
+        self,
+        unit,
+        unit_path,
+        identity,
+        port,
+        config,
+        saved_config,
+        applied,
+        config_template,
+        unit_template,
+        tasks,
+        definition,
+        playbook,
+        command,
+        environment,
+    ):
+        self.unit = unit
+        self.unit_path = unit_path
+        self.identity = identity
+        self.port = port
+        self.config = config
+        self.saved_config = saved_config
+        self.applied = applied
+        self.config_template = config_template
+        self.unit_template = unit_template
+        self.tasks = tasks
+        self.definition = definition
+        self.playbook = playbook
+        self.command = command
+        self.environment = environment
+
+    def provision(self, selected=None, marker="before", status=404, listen=None):
+        if selected is None:
+            selected = self.tasks
+        if listen is None:
+            listen = self.port
+        self.playbook.write_text(
+            json.dumps(
+                [
+                    {
+                        "name": "Native Caddy activation recovery",
+                        "hosts": "all",
+                        "gather_facts": False,
+                        "vars": {
+                            **self.definition["vars"],
+                            "runner_caddy_binary": {"changed": False},
+                            "fixture_marker": marker,
+                            "fixture_status": status,
+                            "fixture_port": listen,
+                        },
+                        "tasks": selected,
+                    }
+                ]
+            )
+        )
+        return run(self.command, env=self.environment)
+
+    def process_state(self):
+        pid = run(
+            ["systemctl", "show", self.unit, "--property=MainPID", "--value"]
+        ).strip()
+        entries = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        marker = next(
+            value.decode()
+            for value in entries
+            if value.startswith(b"OKOU_CADDY_FIXTURE=")
+        )
+        return pid, marker
+
+    def http_status(self):
+        with closing(
+            http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        ) as peer:
+            peer.request("GET", "/")
+            response = peer.getresponse()
+            response.read()
+            return response.status
+
+    def unchanged(self, marker, status):
+        before = self.process_state()
+        output = self.provision(marker=marker, status=status)
+        assert re.search(r"\bchanged=0\b", output), output
+        assert self.process_state() == before and self.http_status() == status
+
+
+@contextmanager
+def isolated_caddy_unit(repo, caddy, ansible, definition, account_lock, used_ports):
     account = f"caddyreview-{uuid.uuid4().hex[:12]}"
     unit = f"{account}.service"
     unit_path = Path("/run/systemd/system") / unit
     assert not unit_path.exists()
-    for lookup in [pwd.getpwnam, grp.getgrnam]:
-        try:
-            lookup(account)
-        except KeyError:
-            pass
-        else:
-            raise AssertionError("test identity already exists")
     created_group = created_user = False
-    cases = []
     with tempfile.TemporaryDirectory(prefix=f"{account}-", dir="/var/lib") as name:
         root = Path(name)
         root.chmod(0o755)
         print(json.dumps({"nativeUnit": unit, "ownedRoot": str(root)}), flush=True)
         try:
-            run(["groupadd", "--system", account])
-            created_group = True
-            run(
-                [
-                    "useradd",
-                    "--system",
-                    "--gid",
-                    account,
-                    "--no-create-home",
-                    "--home-dir",
-                    str(root / "state"),
-                    "--shell",
-                    "/usr/sbin/nologin",
-                    account,
-                ]
-            )
-            created_user = True
-            identity = pwd.getpwnam(account)
+            # Serialize /etc/passwd and /etc/group mutations plus ephemeral port
+            # allocation across concurrent activation scenarios.
+            with account_lock:
+                for lookup in [pwd.getpwnam, grp.getgrnam]:
+                    try:
+                        lookup(account)
+                    except KeyError:
+                        pass
+                    else:
+                        raise AssertionError("test identity already exists")
+                run(["groupadd", "--system", account])
+                created_group = True
+                run(
+                    [
+                        "useradd",
+                        "--system",
+                        "--gid",
+                        account,
+                        "--no-create-home",
+                        "--home-dir",
+                        str(root / "state"),
+                        "--shell",
+                        "/usr/sbin/nologin",
+                        account,
+                    ]
+                )
+                created_user = True
+                identity = pwd.getpwnam(account)
+                while True:
+                    with socket.socket() as reservation:
+                        reservation.bind(("127.0.0.1", 0))
+                        port = reservation.getsockname()[1]
+                    if port not in used_ports:
+                        used_ports.add(port)
+                        break
+
             state = root / "state"
             state.mkdir(mode=0o700)
             os.chown(state, identity.pw_uid, identity.pw_gid)
@@ -87,9 +186,6 @@ def main():
             }
             shutil.copy2(caddy, binary)
             binary.chmod(0o755)
-            with socket.socket() as reservation:
-                reservation.bind(("127.0.0.1", 0))
-                port = reservation.getsockname()[1]
             config_template = root / "Caddyfile.j2"
             config_template.write_text(
                 "{\n\tadmin off\n}\nhttp://127.0.0.1:{{ fixture_port }} {\n"
@@ -114,7 +210,6 @@ def main():
                 .replace("/etc/okou-runner-caddy/Caddyfile", str(config))
             )
             unit_template.write_text(source)
-            definition = json.loads(task_definition.read_text())
             tasks = copy.deepcopy(
                 [
                     task
@@ -199,169 +294,21 @@ def main():
                 f"ansible_python_interpreter={sys.executable}",
                 str(playbook),
             ]
-
-            def provision(selected=tasks, marker="before", status=404, listen=port):
-                playbook.write_text(
-                    json.dumps(
-                        [
-                            {
-                                "name": "Native Caddy activation recovery",
-                                "hosts": "all",
-                                "gather_facts": False,
-                                "vars": {
-                                    **definition["vars"],
-                                    "runner_caddy_binary": {"changed": False},
-                                    "fixture_marker": marker,
-                                    "fixture_status": status,
-                                    "fixture_port": listen,
-                                },
-                                "tasks": selected,
-                            }
-                        ]
-                    )
-                )
-                return run(command, env=environment)
-
-            def process_state():
-                pid = run(
-                    ["systemctl", "show", unit, "--property=MainPID", "--value"]
-                ).strip()
-                entries = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-                marker = next(
-                    value.decode()
-                    for value in entries
-                    if value.startswith(b"OKOU_CADDY_FIXTURE=")
-                )
-                return pid, marker
-
-            def http_status():
-                with closing(
-                    http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                ) as peer:
-                    peer.request("GET", "/")
-                    response = peer.getresponse()
-                    response.read()
-                    return response.status
-
-            def unchanged(marker, status):
-                before = process_state()
-                output = provision(marker=marker, status=status)
-                assert re.search(r"\bchanged=0\b", output), output
-                assert process_state() == before and http_status() == status
-
-            provision()
-            listeners = run(["ss", "-ltnH", f"sport = :{port}"])
-            assert listeners and all(
-                line.split()[3] == f"127.0.0.1:{port}"
-                for line in listeners.splitlines()
-            ), listeners
-            initial = process_state()
-            # Simulate an interrupted run that wrote the updated unit file before
-            # activating it, then verify full provisioning recovers via restart.
-            unit_path.write_text(
-                unit_template.read_text().replace("{{ fixture_marker }}", "after")
-            )
-            unit_path.chmod(0o644)
-            assert process_state() == initial
-            provision(marker="after")
-            assert process_state()[0] != initial[0]
-            assert process_state()[1] == "OKOU_CADDY_FIXTURE=after"
-            cases.append("interrupted unit publication")
-
-            # Simulate an interrupted run that preserved the last confirmed config
-            # and published a new Caddyfile before reloading, then verify recovery.
-            before = process_state()
-            saved_config.write_bytes(config.read_bytes())
-            saved_config.chmod(0o600)
-            os.chown(saved_config, 0, 0)
-            config.write_text(
-                config_template.read_text()
-                .replace("{{ fixture_port }}", str(port))
-                .replace("{{ fixture_status }}", "410")
-            )
-            config.chmod(0o640)
-            os.chown(config, 0, identity.pw_gid)
-            assert process_state() == before and http_status() == 404
-            provision(marker="after", status=410)
-            assert process_state() == before and http_status() == 410
-            cases.append("interrupted config publication reloads in place")
-
-            provision(marker="after", status=418)
-            assert process_state() == before and http_status() == 418
-            cases.append("ordinary config publication reloads in place")
-
-            committed_state = applied.read_bytes()
-            confirmed_source = config.read_bytes()
-            try:
-                provision(marker="combined", status=409)
-            except subprocess.CalledProcessError:
-                assert process_state() == before and http_status() == 418
-                assert config.read_bytes() == confirmed_source
-                assert applied.read_bytes() == committed_state
-            else:
-                raise AssertionError(
-                    "combined config and unit activation restarted Caddy"
-                )
-            unit_path.write_text(
-                unit_template.read_text().replace("{{ fixture_marker }}", "after")
-            )
-            unit_path.chmod(0o644)
-            cases.append(
-                "combined config and process changes require separate deployment"
-            )
-
-            with socket.socket() as occupied:
-                occupied.bind(("127.0.0.1", 0))
-                occupied.listen()
-                occupied_port = occupied.getsockname()[1]
-                saved_config.write_bytes(confirmed_source)
-                saved_config.chmod(0o600)
-                os.chown(saved_config, 0, 0)
-                config.write_text(
-                    config_template.read_text()
-                    .replace("{{ fixture_port }}", str(occupied_port))
-                    .replace("{{ fixture_status }}", "410")
-                )
-                config.chmod(0o640)
-                os.chown(config, 0, identity.pw_gid)
-                assert config.read_bytes() != confirmed_source and http_status() == 418
-                try:
-                    provision(marker="after", status=410, listen=occupied_port)
-                except subprocess.CalledProcessError:
-                    assert config.read_bytes() == confirmed_source
-                    assert process_state() == before and http_status() == 418
-                    assert applied.read_bytes() == committed_state
-                    run(["systemctl", "restart", unit])
-                    before = process_state()
-                    assert http_status() == 418
-                else:
-                    raise AssertionError(
-                        "Caddy unexpectedly activated on an occupied port"
-                    )
-            provision(marker="after", status=410)
-            assert process_state() == before and http_status() == 410
-            cases.append("failed reload restores the source for a later start")
-
-            run(["systemctl", "restart", unit])
-            restarted = process_state()
-            provision(marker="after", status=410)
-            assert process_state() == restarted
-            unchanged("after", 410)
-            cases.append("new service invocation is verified without another restart")
-            metadata = applied.stat()
-            assert (
-                stat.S_IMODE(metadata.st_mode) == 0o600
-                and metadata.st_uid == metadata.st_gid == 0
-            )
-            assert (
-                subprocess.run(
-                    ["test", "-r", str(applied)],
-                    check=False,
-                    user=identity.pw_uid,
-                    group=identity.pw_gid,
-                    extra_groups=[],
-                ).returncode
-                == 1
+            yield IsolatedUnit(
+                unit=unit,
+                unit_path=unit_path,
+                identity=identity,
+                port=port,
+                config=config,
+                saved_config=saved_config,
+                applied=applied,
+                config_template=config_template,
+                unit_template=unit_template,
+                tasks=tasks,
+                definition=definition,
+                playbook=playbook,
+                command=command,
+                environment=environment,
             )
         except BaseException:
             sys.stderr.write(
@@ -375,20 +322,189 @@ def main():
             )
             raise
         finally:
+            unit_removed = False
             if unit_path.exists():
                 run(["systemctl", "stop", unit])
                 unit_path.unlink()
-                run(["systemctl", "daemon-reload"])
-            if created_user:
-                run(["userdel", account])
-            if created_group:
-                try:
-                    grp.getgrnam(account)
-                except KeyError:
-                    pass
-                else:
-                    run(["groupdel", account])
+                unit_removed = True
+            with account_lock:
+                if unit_removed:
+                    run(["systemctl", "daemon-reload"])
+                if created_user:
+                    run(["userdel", account])
+                if created_group:
+                    try:
+                        grp.getgrnam(account)
+                    except KeyError:
+                        pass
+                    else:
+                        run(["groupdel", account])
     assert not root.exists() and not unit_path.exists()
+
+
+def scenario_publication_and_reload(
+    repo, caddy, ansible, definition, account_lock, used_ports
+):
+    cases = []
+    with isolated_caddy_unit(
+        repo, caddy, ansible, definition, account_lock, used_ports
+    ) as ctx:
+        ctx.provision()
+        listeners = run(["ss", "-ltnH", f"sport = :{ctx.port}"])
+        assert listeners and all(
+            line.split()[3] == f"127.0.0.1:{ctx.port}"
+            for line in listeners.splitlines()
+        ), listeners
+        initial = ctx.process_state()
+        # Simulate an interrupted run that wrote the updated unit file before
+        # activating it, then verify full provisioning recovers via restart.
+        ctx.unit_path.write_text(
+            ctx.unit_template.read_text().replace("{{ fixture_marker }}", "after")
+        )
+        ctx.unit_path.chmod(0o644)
+        assert ctx.process_state() == initial
+        ctx.provision(marker="after")
+        before = ctx.process_state()
+        assert before[0] != initial[0]
+        assert before[1] == "OKOU_CADDY_FIXTURE=after"
+        cases.append("interrupted unit publication")
+
+        # Simulate an interrupted run that preserved the last confirmed config
+        # and published a new Caddyfile before reloading, then verify recovery.
+        ctx.saved_config.write_bytes(ctx.config.read_bytes())
+        ctx.saved_config.chmod(0o600)
+        os.chown(ctx.saved_config, 0, 0)
+        ctx.config.write_text(
+            ctx.config_template.read_text()
+            .replace("{{ fixture_port }}", str(ctx.port))
+            .replace("{{ fixture_status }}", "410")
+        )
+        ctx.config.chmod(0o640)
+        os.chown(ctx.config, 0, ctx.identity.pw_gid)
+        assert ctx.process_state() == before and ctx.http_status() == 404
+        ctx.provision(marker="after", status=410)
+        assert ctx.process_state() == before and ctx.http_status() == 410
+        cases.append("interrupted config publication reloads in place")
+
+        ctx.provision(marker="after", status=418)
+        assert ctx.process_state() == before and ctx.http_status() == 418
+        cases.append("ordinary config publication reloads in place")
+
+        committed_state = ctx.applied.read_bytes()
+        confirmed_source = ctx.config.read_bytes()
+        try:
+            ctx.provision(marker="combined", status=409)
+        except subprocess.CalledProcessError:
+            assert ctx.process_state() == before and ctx.http_status() == 418
+            assert ctx.config.read_bytes() == confirmed_source
+            assert ctx.applied.read_bytes() == committed_state
+        else:
+            raise AssertionError(
+                "combined config and unit activation restarted Caddy"
+            )
+        cases.append(
+            "combined config and process changes require separate deployment"
+        )
+    return cases
+
+
+def scenario_failed_reload_and_restart(
+    repo, caddy, ansible, definition, account_lock, used_ports
+):
+    cases = []
+    with isolated_caddy_unit(
+        repo, caddy, ansible, definition, account_lock, used_ports
+    ) as ctx:
+        ctx.provision(marker="after", status=418)
+        before = ctx.process_state()
+        committed_state = ctx.applied.read_bytes()
+        confirmed_source = ctx.config.read_bytes()
+
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            occupied_port = occupied.getsockname()[1]
+            ctx.saved_config.write_bytes(confirmed_source)
+            ctx.saved_config.chmod(0o600)
+            os.chown(ctx.saved_config, 0, 0)
+            ctx.config.write_text(
+                ctx.config_template.read_text()
+                .replace("{{ fixture_port }}", str(occupied_port))
+                .replace("{{ fixture_status }}", "410")
+            )
+            ctx.config.chmod(0o640)
+            os.chown(ctx.config, 0, ctx.identity.pw_gid)
+            assert (
+                ctx.config.read_bytes() != confirmed_source
+                and ctx.http_status() == 418
+            )
+            try:
+                ctx.provision(marker="after", status=410, listen=occupied_port)
+            except subprocess.CalledProcessError:
+                assert ctx.config.read_bytes() == confirmed_source
+                assert ctx.process_state() == before and ctx.http_status() == 418
+                assert ctx.applied.read_bytes() == committed_state
+                run(["systemctl", "restart", ctx.unit])
+                before = ctx.process_state()
+                assert ctx.http_status() == 418
+            else:
+                raise AssertionError(
+                    "Caddy unexpectedly activated on an occupied port"
+                )
+        ctx.provision(marker="after", status=410)
+        assert ctx.process_state() == before and ctx.http_status() == 410
+        cases.append("failed reload restores the source for a later start")
+
+        run(["systemctl", "restart", ctx.unit])
+        restarted = ctx.process_state()
+        ctx.provision(marker="after", status=410)
+        assert ctx.process_state() == restarted
+        ctx.unchanged("after", 410)
+        cases.append("new service invocation is verified without another restart")
+        metadata = ctx.applied.stat()
+        assert (
+            stat.S_IMODE(metadata.st_mode) == 0o600
+            and metadata.st_uid == metadata.st_gid == 0
+        )
+        assert (
+            subprocess.run(
+                ["test", "-r", str(ctx.applied)],
+                check=False,
+                user=ctx.identity.pw_uid,
+                group=ctx.identity.pw_gid,
+                extra_groups=[],
+            ).returncode
+            == 1
+        )
+    return cases
+
+
+def main():
+    repo, caddy, ansible, task_definition = map(Path, sys.argv[1:])
+    assert os.getuid() == 0, "native activation fixture requires root"
+    run(["systemctl", "show", "--property=Version", "--value"])
+    definition = json.loads(task_definition.read_text())
+    account_lock = threading.Lock()
+    used_ports = set()
+
+    # Split the 9 sequential activation playbooks into two balanced 5-playbook
+    # isolated units so Caddy halves its wall time without oversubscribing
+    # sibling tests on a 4-vCPU shard runner.
+    scenarios = [
+        scenario_publication_and_reload,
+        scenario_failed_reload_and_restart,
+    ]
+    cases = []
+    with ThreadPoolExecutor(max_workers=len(scenarios)) as pool:
+        futures = [
+            pool.submit(
+                fn, repo, caddy, ansible, definition, account_lock, used_ports
+            )
+            for fn in scenarios
+        ]
+        for future in futures:
+            cases.extend(future.result())
+
     print(json.dumps({"cases": cases, "ownedNativeStateRemoved": True}))
 
 

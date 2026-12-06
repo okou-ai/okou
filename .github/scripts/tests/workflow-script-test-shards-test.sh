@@ -249,46 +249,116 @@ if [[ -e "$queued_marker" ]]; then
   fail "parallel shard runner must not start queued tests after an earlier failure"
 fi
 
-# Verify SIGTERM cancellation retires active parallel child test processes
-# instead of leaving them orphaned.
+# Verify SIGTERM cancellation promptly retires active child test processes
+# in both parallel (JOBS=2, 2 tests) and sequential (JOBS=1, 1 test) modes.
 cancel_dir="${TEST_ROOT}/cancel-tests"
 cancel_manifest="${TEST_ROOT}/cancel-manifest"
-cancel_ready_fifo="${TEST_ROOT}/cancel-ready.fifo"
-cancel_pid_file="${TEST_ROOT}/cancel-child.pid"
+cancel_ready_fifo_1="${TEST_ROOT}/cancel-ready-1.fifo"
+cancel_ready_fifo_2="${TEST_ROOT}/cancel-ready-2.fifo"
+cancel_pid_file_1="${TEST_ROOT}/cancel-child-1.pid"
+cancel_pid_file_2="${TEST_ROOT}/cancel-child-2.pid"
 mkdir -p "$cancel_dir"
-mkfifo "$cancel_ready_fifo"
-cat > "${cancel_dir}/blocking-test.sh" <<SCRIPT
+mkfifo "$cancel_ready_fifo_1" "$cancel_ready_fifo_2"
+cat > "${cancel_dir}/blocking-one-test.sh" <<SCRIPT
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "\$\$" > "${cancel_pid_file}"
-printf 'ready\n' > "${cancel_ready_fifo}"
+child_sleep=""
+trap 'if [[ -n "\$child_sleep" ]]; then kill "\$child_sleep" 2>/dev/null || true; wait "\$child_sleep" 2>/dev/null || true; fi; exit 143' TERM
 sleep 30 &
 child_sleep=\$!
-trap 'kill "\$child_sleep" 2>/dev/null || true; wait "\$child_sleep" 2>/dev/null || true; exit 143' TERM
+printf '%s\n' "\$\$" > "${cancel_pid_file_1}"
+printf 'ready\n' > "${cancel_ready_fifo_1}"
+wait "\$child_sleep"
+SCRIPT
+cat > "${cancel_dir}/blocking-two-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+child_sleep=""
+trap 'if [[ -n "\$child_sleep" ]]; then kill "\$child_sleep" 2>/dev/null || true; wait "\$child_sleep" 2>/dev/null || true; fi; exit 143' TERM
+sleep 30 &
+child_sleep=\$!
+printf '%s\n' "\$\$" > "${cancel_pid_file_2}"
+printf 'ready\n' > "${cancel_ready_fifo_2}"
 wait "\$child_sleep"
 SCRIPT
 cat > "$cancel_manifest" <<'MANIFEST'
-1 blocking-test.sh
+1 blocking-one-test.sh
+1 blocking-two-test.sh
 MANIFEST
 
+cancel_started=$SECONDS
 WORKFLOW_SCRIPT_TESTS_DIR="$cancel_dir" \
   WORKFLOW_SCRIPT_TEST_MANIFEST="$cancel_manifest" \
   WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
   WORKFLOW_SCRIPT_TEST_JOBS=2 \
   "$RUNNER" 1 >/dev/null 2>&1 &
 cancel_runner_pid=$!
-IFS= read -r ready_line < "$cancel_ready_fifo"
-[[ "$ready_line" == "ready" ]] || fail "blocking worker did not signal readiness"
-blocking_child_pid="$(<"$cancel_pid_file")"
+IFS= read -r ready_line_1 < "$cancel_ready_fifo_1"
+IFS= read -r ready_line_2 < "$cancel_ready_fifo_2"
+[[ "$ready_line_1" == "ready" && "$ready_line_2" == "ready" ]] || fail "blocking workers did not signal readiness"
+blocking_child_pid_1="$(<"$cancel_pid_file_1")"
+blocking_child_pid_2="$(<"$cancel_pid_file_2")"
 kill -TERM "$cancel_runner_pid"
 cancel_status=0
 wait "$cancel_runner_pid" || cancel_status=$?
+cancel_elapsed=$((SECONDS - cancel_started))
 if [[ "$cancel_status" -ne 143 ]]; then
   fail "SIGTERM on parallel shard runner must exit 143, got ${cancel_status}"
 fi
-if kill -0 "$blocking_child_pid" 2>/dev/null; then
-  kill -KILL "$blocking_child_pid" 2>/dev/null || true
-  fail "SIGTERM on parallel shard runner left child test process ${blocking_child_pid} orphaned"
+if ((cancel_elapsed >= 10)); then
+  fail "SIGTERM on parallel shard runner blocked for ${cancel_elapsed}s"
+fi
+for blocking_pid in "$blocking_child_pid_1" "$blocking_child_pid_2"; do
+  if kill -0 "$blocking_pid" 2>/dev/null; then
+    kill -KILL "$blocking_pid" 2>/dev/null || true
+    fail "SIGTERM on parallel shard runner left child test process ${blocking_pid} orphaned"
+  fi
+done
+
+cancel_seq_dir="${TEST_ROOT}/cancel-seq-tests"
+cancel_seq_manifest="${TEST_ROOT}/cancel-seq-manifest"
+cancel_seq_fifo="${TEST_ROOT}/cancel-seq-ready.fifo"
+cancel_seq_pid_file="${TEST_ROOT}/cancel-seq-child.pid"
+mkdir -p "$cancel_seq_dir"
+mkfifo "$cancel_seq_fifo"
+cat > "${cancel_seq_dir}/blocking-seq-test.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+child_sleep=""
+trap 'if [[ -n "\$child_sleep" ]]; then kill "\$child_sleep" 2>/dev/null || true; wait "\$child_sleep" 2>/dev/null || true; fi; exit 143' TERM
+sleep 30 &
+child_sleep=\$!
+printf '%s\n' "\$\$" > "${cancel_seq_pid_file}"
+printf 'ready\n' > "${cancel_seq_fifo}"
+wait "\$child_sleep"
+SCRIPT
+cat > "$cancel_seq_manifest" <<'MANIFEST'
+1 blocking-seq-test.sh
+MANIFEST
+
+cancel_seq_started=$SECONDS
+WORKFLOW_SCRIPT_TESTS_DIR="$cancel_seq_dir" \
+  WORKFLOW_SCRIPT_TEST_MANIFEST="$cancel_seq_manifest" \
+  WORKFLOW_SCRIPT_TEST_SHARD_COUNT=1 \
+  WORKFLOW_SCRIPT_TEST_JOBS=1 \
+  "$RUNNER" 1 >/dev/null 2>&1 &
+cancel_seq_runner_pid=$!
+IFS= read -r ready_seq_line < "$cancel_seq_fifo"
+[[ "$ready_seq_line" == "ready" ]] || fail "sequential blocking worker did not signal readiness"
+blocking_seq_pid="$(<"$cancel_seq_pid_file")"
+kill -TERM "$cancel_seq_runner_pid"
+cancel_seq_status=0
+wait "$cancel_seq_runner_pid" || cancel_seq_status=$?
+cancel_seq_elapsed=$((SECONDS - cancel_seq_started))
+if [[ "$cancel_seq_status" -ne 143 ]]; then
+  fail "SIGTERM on sequential shard runner must exit 143, got ${cancel_seq_status}"
+fi
+if ((cancel_seq_elapsed >= 10)); then
+  fail "SIGTERM on sequential shard runner blocked for ${cancel_seq_elapsed}s"
+fi
+if kill -0 "$blocking_seq_pid" 2>/dev/null; then
+  kill -KILL "$blocking_seq_pid" 2>/dev/null || true
+  fail "SIGTERM on sequential shard runner left child test process ${blocking_seq_pid} orphaned"
 fi
 
 echo "workflow-script-test-shards-test: ok"

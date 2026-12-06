@@ -1854,8 +1854,13 @@ class CleanupTests(unittest.TestCase):
 
 
 SLOW_TESTS_FIRST = (
-    "test_stripe_recovers_original_listener_after_both_reply_losses",
     "test_lock_readiness_recovers_after_lost_reply_and_slow_diagnostics",
+    "test_partial_release_reply_obeys_deadline_and_preserves_resource_receipt",
+    "test_reacquires_locks_when_old_release_receipt_is_lost",
+    "test_pre_dispatch_command_failure_keeps_all_host_resources",
+    "test_pre_dispatch_restart_does_not_retry_a_second_disconnect",
+    "test_rechecks_github_authority_after_pre_dispatch_restart",
+    "test_stripe_recovers_original_listener_after_both_reply_losses",
     "test_stripe_startup_and_cleanup_share_the_reload",
     "test_stripe_queued_worker_checks_closure_and_cleanup_retires_receipt",
     "test_stripe_stop_failure_preserves_the_original_listener_files",
@@ -1866,7 +1871,10 @@ SLOW_TESTS_FIRST = (
 def _resolve_internal_jobs() -> int:
     raw = os.environ.get("WORKFLOW_SCRIPT_TEST_INTERNAL_JOBS", "").strip()
     if raw.isdigit() and int(raw) > 0:
-        return int(raw)
+        requested = int(raw)
+        # Two cases block on 5-6s waits at 0% CPU; 3 workers overlap those waits
+        # with active cases without oversubscribing sibling shard tests.
+        return 1 if requested == 1 else max(3, requested)
     return max(1, min(4, os.cpu_count() or 1))
 
 

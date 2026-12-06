@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TESTS_DIR="${WORKFLOW_SCRIPT_TESTS_DIR:-${SCRIPT_DIR}/tests}"
 MANIFEST="${WORKFLOW_SCRIPT_TEST_MANIFEST:-${SCRIPT_DIR}/workflow-script-test-shards.txt}"
-SHARD_COUNT="${WORKFLOW_SCRIPT_TEST_SHARD_COUNT:-4}"
+SHARD_COUNT="${WORKFLOW_SCRIPT_TEST_SHARD_COUNT:-6}"
 JOBS="${WORKFLOW_SCRIPT_TEST_JOBS:-}"
 
 fail() {
@@ -187,14 +187,23 @@ if ((JOBS == 1 || total_tests <= 1)); then
   for test_script in "${shard_tests[@]}"; do
     echo "::group::${test_script}"
     test_started_ns="$(date +%s%N)"
-    set +e
     if [[ "$test_script" == crates/* ]]; then
-      bash "${REPO_ROOT}/${test_script}"
+      seq_path="${REPO_ROOT}/${test_script}"
     else
-      bash "${TESTS_DIR}/${test_script}"
+      seq_path="${TESTS_DIR}/${test_script}"
     fi
+    # Restore SIGINT/SIGQUIT to SIG_DFL before exec so sequential background
+    # execution behaves identically to foreground execution while allowing
+    # immediate SIGTERM interruption of wait.
+    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+      bash "$seq_path" &
+    seq_pid=$!
+    worker_pids=("$seq_pid")
+    set +e
+    wait "$seq_pid"
     test_status=$?
     set -e
+    worker_pids=()
     test_elapsed_ms=$((( $(date +%s%N) - test_started_ns ) / 1000000))
     echo "::notice title=Workflow script timing::${test_script}: ${test_elapsed_ms} ms"
     echo "::endgroup::"
