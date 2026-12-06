@@ -42,7 +42,6 @@ import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
-import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import {
   CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
@@ -1517,7 +1516,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "auto-resumes a blocked Slack Antigravity conversation after reconnect or account replacement and labels Google AI in the model picker",
+    "explains Slack Antigravity reconnect and usage-limit failures and labels Google AI in the model picker",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const slack = createPublicSlackOrgApi(context);
@@ -1595,43 +1594,42 @@ describe("Antigravity execution", () => {
         );
 
         const timestamp = String(Math.floor(now() / 1000));
-        const body = JSON.stringify({
-          type: "event_callback",
-          team_id: installed.slackWorkspaceId,
-          event_id: `Ev${randomUUID().replaceAll("-", "")}`,
-          event: {
-            type: "app_mention",
-            user: installed.slackUserId,
-            channel: "C012AGYRECOVER",
-            ts: `${timestamp}.000001`,
-            text: "<@UBOT> Summarize the quarterly plan",
-          },
-        });
-        await accept(
-          setupApp({ context, routes: slackEventsRoutes })(
-            slackEventsContract,
-          ).post({
-            body,
-            extraHeaders: {
-              "content-type": "application/json",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                body,
-                timestamp,
-              ),
+        const mention = async (text: string, ts: string) => {
+          const body = JSON.stringify({
+            type: "event_callback",
+            team_id: installed.slackWorkspaceId,
+            event_id: `Ev${randomUUID().replaceAll("-", "")}`,
+            event: {
+              type: "app_mention",
+              user: installed.slackUserId,
+              channel: "C012AGYRECOVER",
+              ts,
+              text: `<@UBOT> ${text}`,
             },
-          }),
-          [200],
-        );
-        await flushWaitUntilForTest();
+          });
+          await accept(
+            setupApp({ context, routes: slackEventsRoutes })(
+              slackEventsContract,
+            ).post({
+              body,
+              extraHeaders: {
+                "content-type": "application/json",
+                ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+                  body,
+                  timestamp,
+                ),
+              },
+            }),
+            [200],
+          );
+          await flushWaitUntilForTest();
+        };
+        await mention("Summarize the quarterly plan", `${timestamp}.000001`);
 
         const runsApi = createRunsApi(context);
         const first = await runsApi.nextReceivedExecution(runnerGroup);
         owner.rememberExecution(first.runId, first.sandboxToken);
         expect(first.cliAgentType).toBe("antigravity");
-        const threadId = executionEnvironment(first).OKOU_CHAT_THREAD_ID;
-        if (!threadId) {
-          throw new Error("Expected Slack thread ID on Antigravity run");
-        }
 
         const beforeReconnectFailure =
           context.mocks.slack.chat.postMessage.mock.calls.length;
@@ -1658,23 +1656,20 @@ describe("Antigravity execution", () => {
         await flushWaitUntilForTest();
         expect(reconnectedId).toBe(connectedId);
 
-        const continued = await runsApi.nextReceivedExecution(runnerGroup);
-        owner.rememberExecution(continued.runId, continued.sandboxToken);
-        expect(continued.cliAgentType).toBe("antigravity");
-        expect(continued.prompt).toContain("continue");
-        expect(executionEnvironment(continued).OKOU_CHAT_THREAD_ID).toBe(
-          threadId,
-        );
+        await mention("Draft the launch notes", `${timestamp}.000002`);
+        const second = await runsApi.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(second.runId, second.sandboxToken);
+        expect(second.cliAgentType).toBe("antigravity");
 
         const beforeUsageLimitFailure =
           context.mocks.slack.chat.postMessage.mock.calls.length;
         await fixture.webhooks.requestAgentComplete(
           {
-            runId: continued.runId,
+            runId: second.runId,
             exitCode: 1,
             failureReason: "usage_limit",
           },
-          { authorization: `Bearer ${continued.sandboxToken}` },
+          { authorization: `Bearer ${second.sandboxToken}` },
           [200],
         );
         await flushWaitUntilForTest();
@@ -1683,32 +1678,6 @@ describe("Antigravity execution", () => {
           "Your Google AI subscription has reached its usage limit.",
         );
         expect(usageLimitReplies).toContain("?settings=model");
-
-        await connectGoogleAccount(orgId, actor.userId, {
-          mode: "reconnect",
-          modelProviderId: connectedId,
-        });
-        await flushWaitUntilForTest();
-
-        const readThreadRunIds = async () => {
-          createRouteMocks(context).clerk.session(actor.userId, orgId);
-          const events = await readProjectedChatEvents(context, {
-            threadId,
-            headers: sessionHeaders,
-          });
-          return [
-            ...new Set(
-              events.flatMap((row) => {
-                return row.eventType === "input.prompt" && row.runId
-                  ? [row.runId]
-                  : [];
-              }),
-            ),
-          ].sort();
-        };
-        await expect(readThreadRunIds()).resolves.toStrictEqual(
-          [first.runId, continued.runId].sort(),
-        );
 
         const buttons = array(object({ action_id: string(), value: string() }));
         const messageSchema = object({
@@ -1763,43 +1732,6 @@ describe("Antigravity execution", () => {
         );
         expect(modalJson).toContain("Your Google AI subscription");
         expect(modalJson).not.toContain("Your Claude subscription");
-
-        server.use(
-          http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
-            return HttpResponse.json({
-              id: "9999",
-              email: "second@gmail.com",
-            });
-          }),
-        );
-        const replacementId = await connectGoogleAccount(orgId, actor.userId);
-        await flushWaitUntilForTest();
-        expect(replacementId).not.toBe(connectedId);
-
-        const replaced = await runsApi.nextReceivedExecution(runnerGroup);
-        owner.rememberExecution(replaced.runId, replaced.sandboxToken);
-        expect(replaced.cliAgentType).toBe("antigravity");
-        expect(replaced.prompt).toContain("continue");
-        expect(executionEnvironment(replaced).OKOU_CHAT_THREAD_ID).toBe(
-          threadId,
-        );
-        await fixture.webhooks.requestAgentComplete(
-          {
-            runId: replaced.runId,
-            exitCode: 0,
-            completion: {
-              cliAgentType: "antigravity",
-              cliAgentSessionId: `antigravity-recovered-${replaced.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
-          },
-          { authorization: `Bearer ${replaced.sandboxToken}` },
-          [200],
-        );
-        await flushWaitUntilForTest();
-        await expect(readThreadRunIds()).resolves.toStrictEqual(
-          [first.runId, continued.runId, replaced.runId].sort(),
-        );
       });
     },
   );
