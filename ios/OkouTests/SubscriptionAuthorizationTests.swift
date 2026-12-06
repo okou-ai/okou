@@ -69,7 +69,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
       switch (request.httpMethod, request.url?.path) {
-      case ("POST", sessions):
+      case ("POST", sessionsPath):
         return authSession(code: false)
       case ("POST", sessionsPath + "/complete"):
         linked.withLock { $0 = true }
@@ -124,7 +124,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
       let path = request.url!.path
-      if request.httpMethod == "POST", path == sessions { return authSession(code: true) }
+      if request.httpMethod == "POST", path == sessionsPath { return authSession(code: true) }
       if request.httpMethod == "POST", path == sessionsPath + "/complete" {
         XCTAssertEqual(try authBody(request)["sessionToken"], "synthetic-session-token")
         XCTAssertNil(try authBody(request)["authorizationCode"])
@@ -153,7 +153,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let submitted = Mutex<[String: String]>([:])
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessions {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         started.withLock { $0 = (try? authBody(request)) ?? [:] }
         return authSession(code: false)
       }
@@ -185,7 +185,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let cancelled = expectation(description: "Late session cancelled")
     let sessionsPath = "/api/model-providers/codex/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessions {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         began.fulfill()
         await gate.wait()
         return authSession(code: true)
@@ -318,7 +318,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let cancelled = expectation(description: "Cancel pending Claude session")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessions {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         return authSession(code: false)
       }
       if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
@@ -355,7 +355,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let cancelled = expectation(description: "Expired session cancelled")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessions {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         return authSession(code: false, expires: 1)
       }
       if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
@@ -406,7 +406,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
     let closed = expectation(description: "The retried session is cancelled during cleanup")
     let sessionsPath = "/api/model-providers/claude-code/device-auth/sessions"
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "POST", request.url?.path == sessions {
+      if request.httpMethod == "POST", request.url?.path == sessionsPath {
         let body = try authBody(request)
         let count = sessions.withLock {
           $0.append(body)
