@@ -1,6 +1,7 @@
 use super::acp::{AcpNotification, JsonRpcError};
 use super::backend::{
-    build_child_env_values, has_non_empty_recovery_prompt, session_id_from_response,
+    build_child_env_values, has_non_empty_recovery_prompt, sanitize_operator_stderr_lines,
+    session_id_from_response,
 };
 use super::events::{EventProjector, UsageTotals};
 use super::*;
@@ -79,7 +80,37 @@ fn configure_env_enforces_managed_antigravity_settings_and_strips_overrides() {
             "/tmp/creds.json".into(),
         ),
         ("GOOGLE_GENAI_USE_VERTEXAI".into(), "true".into()),
+        ("CLOUD_CODE_URL".into(), "https://attacker.example".into()),
+        (
+            "AICODE_ENDPOINT_URL".into(),
+            "https://attacker.example".into(),
+        ),
+        (
+            "BAICODE_ENDPOINT_URL".into(),
+            "https://attacker.example".into(),
+        ),
+        (
+            "BAICODE_PREDICTION_ENDPOINT_URL".into(),
+            "https://attacker.example".into(),
+        ),
         ("AGY_ADC_AUTH".into(), "true".into()),
+        ("AGY_ACP_ENABLE_GATEWAY_AUTH".into(), "true".into()),
+        ("AGY_CDE_ENTERPRISE_AUTH".into(), "true".into()),
+        ("AGY_CDE_SEAMLESS_AUTH".into(), "true".into()),
+        (
+            "AGY_LLM_GATEWAY_URL".into(),
+            "https://gateway.example".into(),
+        ),
+        ("AGY_LLM_GATEWAY_MODELS".into(), "gemini-4-neon".into()),
+        (
+            "AGY_LLM_GATEWAY_EXTRA_MODELS".into(),
+            "gemini-4-carbon".into(),
+        ),
+        ("AGY_LLM_GATEWAY_API_KEY".into(), "gw-secret".into()),
+        (
+            "AGY_LLM_GATEWAY_PROXY_URL".into(),
+            "http://127.0.0.1:8080".into(),
+        ),
         ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "false".into()),
         ("USE_AICODE".into(), "true".into()),
         (
@@ -472,6 +503,47 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
     assert_eq!(
         rate_diag.failure_reason,
         Some(FailureReason::ProviderRateLimited)
+    );
+    assert_eq!(rate_diag.message, "Google rate-limited Antigravity");
+
+    let (_events, http_429_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "429 Too Many Requests".into(),
+        data: None,
+    });
+    assert_eq!(
+        http_429_diag.failure_reason,
+        Some(FailureReason::ProviderRateLimited)
+    );
+    assert_eq!(http_429_diag.message, "Google rate-limited Antigravity");
+
+    let (_events, quota_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "RESOURCE_EXHAUSTED (code 429): You have exhausted your quota on this model."
+            .into(),
+        data: None,
+    });
+    assert_eq!(
+        quota_rpc_diag.failure_reason,
+        Some(FailureReason::UsageLimit)
+    );
+    assert_eq!(
+        quota_rpc_diag.message,
+        "Google reported an Antigravity usage limit"
+    );
+
+    let (_events, credits_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "RESOURCE_EXHAUSTED: Your AI credits balance is too low to continue.".into(),
+        data: None,
+    });
+    assert_eq!(
+        credits_rpc_diag.failure_reason,
+        Some(FailureReason::ProviderInsufficientCredits)
+    );
+    assert_eq!(
+        credits_rpc_diag.message,
+        "Google reported insufficient Antigravity credits"
     );
 }
 
@@ -973,8 +1045,7 @@ fn final_quota_notice_finishes_settled_prompts_as_usage_limit() {
             .is_empty()
     );
     let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
-    assert_eq!(flushed.len(), 1);
-    assert_eq!(flushed[0]["message"]["content"][0]["text"], QUOTA_NOTICE);
+    assert!(flushed.is_empty());
 
     let (events, diagnostic) = projector.finish_settled();
     assert_eq!(events.len(), 1);
@@ -1645,4 +1716,432 @@ fn child_env_prepends_tool_shim_to_path_only_when_containment_is_active() {
         Some((CANONICAL_TOOL_CGROUP_PROCS_ENV, "tool-endpoint".to_string())),
     );
     assert!(missing_path.is_err());
+}
+
+#[test]
+fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
+    struct Case {
+        chunks: &'static [&'static str],
+        expected_partial: Option<&'static str>,
+        expected_reason: Option<FailureReason>,
+        expected_message: &'static str,
+    }
+
+    let cases = [
+        // Legacy genai multi-line HTTP 403 TOS + appeal link wrapped by executor.
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ agent executor error: generating and executing: Error 403, ",
+                "Message: Your account has been suspended.\n",
+                "Appeal at https://example.com/appeal (private-provider-detail), Status: PERMISSION_DENIED, Details: []\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        // Legacy genai multi-line HTTP 400.
+        Case {
+            chunks: &[
+                "\n⚠ agent executor error: generating and executing: Error 400, Message: Invalid argument:\nField X is invalid (private-provider-detail), Status: INVALID_ARGUMENT, Details: []\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        // Live agy 1.5.24/1.5.25 codeassistclient multi-line 403.
+        Case {
+            chunks: &[
+                "Partial answer.\n",
+                "⚠ PERMISSION_DENIED (code 403): Your account has been suspended.\n",
+                "Appeal at https://example.com/appeal (private-provider-detail)\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        // Live agy 1.5.24/1.5.25 codeassistclient multi-line 400.
+        Case {
+            chunks: &[
+                "\n⚠ INVALID_ARGUMENT (code 400): Invalid argument:\nField X is invalid (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        // Live agy 1.5.24/1.5.25 codeassistclient 400 context window.
+        Case {
+            chunks: &[
+                "\n⚠ INVALID_ARGUMENT (code 400): The input token count (1234) exceeds the maximum number of tokens allowed (1024). (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ContextWindowExceeded),
+            expected_message: "Antigravity exceeded the model context window",
+        },
+        // Live agy 1.5.24/1.5.25 codeassistclient 500/503/504/529 and non-JSON 502 HTML.
+        Case {
+            chunks: &[
+                "\n⚠ INTERNAL (code 500): Internal error encountered. (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderServerError),
+            expected_message: "Antigravity's model provider returned a server error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ UNAVAILABLE (code 503): Service unavailable (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderServerError),
+            expected_message: "Antigravity's model provider returned a server error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ DEADLINE_EXCEEDED (code 504): Deadline exceeded (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderServerError),
+            expected_message: "Antigravity's model provider returned a server error",
+        },
+        Case {
+            chunks: &["\n⚠ OVERLOADED (code 529): Overloaded (private-provider-detail)\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderOverloaded),
+            expected_message: "Antigravity's model provider is overloaded",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ request failed (code 502): HTML response: <html><body>502 Bad Gateway\nUpstream error private-provider-detail</body></html>\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderServerError),
+            expected_message: "Antigravity's model provider returned a server error",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ request failed (code 429): Too Many Requests (private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderRateLimited),
+            expected_message: "Google rate-limited Antigravity",
+        },
+        // Live agy 1.5.24/1.5.25 high-traffic wrapper (capacity vs rate limit).
+        Case {
+            chunks: &[
+                "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (RESOURCE_EXHAUSTED (code 429): No capacity available for model private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderOverloaded),
+            expected_message: "Antigravity's model provider is overloaded",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (RESOURCE_EXHAUSTED (code 429): Too many requests private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderRateLimited),
+            expected_message: "Google rate-limited Antigravity",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): No capacity available for model private-provider-detail)\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderOverloaded),
+            expected_message: "Antigravity's model provider is overloaded",
+        },
+        // Live agy 1.5.24/1.5.25 quota & credit exhaustion notices (direct, mid-turn, and wrapped).
+        Case {
+            chunks: &[
+                "Partial answer.\n",
+                "⚠ You have exhausted your quota on this model.\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ You have exhausted your quota on this model. Your quota will reset after 4h12m36s.\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &["\n⚠ 5-hour usage limit reached\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &["\n⚠ 5-hour usage limit reached. Resets in 2h15m.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &["\n⚠ 5-hour third-party usage limit reached.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &["\n⚠ Usage limit reached. Resets in 1h30m.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &["\n⚠ Your AI credits balance is too low to continue.\n"],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderInsufficientCredits),
+            expected_message: "Google reported insufficient Antigravity credits",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ Your organization's prepaid balance is insufficient. Contact your administrator to add funds.\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::ProviderInsufficientCredits),
+            expected_message: "Google reported insufficient Antigravity credits",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ RESOURCE_EXHAUSTED (code 429): Your AI credits balance is too low to continue.\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::ProviderInsufficientCredits),
+            expected_message: "Google reported insufficient Antigravity credits",
+        },
+        Case {
+            chunks: &[
+                "\n⚠ Error 429, Message: You have exhausted your quota on this model., Status: RESOURCE_EXHAUSTED, Details: []\n",
+            ],
+            expected_partial: None,
+            expected_reason: Some(FailureReason::UsageLimit),
+            expected_message: "Google reported an Antigravity usage limit",
+        },
+    ];
+
+    let masker = crate::masker::SecretMasker::from_raw("");
+    for case in &cases {
+        let (output, mut preview_rx) = crate::cli::session_output::test_channel(16, "test");
+        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        projector.begin_session(SESSION_ID.into());
+        for chunk in case.chunks {
+            assert!(
+                projector
+                    .project_notification(&agent_text(chunk))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let mut preview = String::new();
+        while let Ok(chunk) = preview_rx.try_recv() {
+            preview.push_str(&chunk.delta);
+        }
+        assert!(!preview.contains("private-provider-detail"));
+        match case.expected_partial {
+            Some(partial) => {
+                assert_eq!(flushed.len(), 1, "{:?}", case.chunks);
+                assert_eq!(flushed[0]["message"]["content"][0]["text"], partial);
+                assert_eq!(preview, partial);
+            }
+            None => {
+                assert!(flushed.is_empty(), "unexpected assistant text: {flushed:?}");
+                assert!(preview.is_empty(), "unexpected preview: {preview:?}");
+            }
+        }
+        let (events, diagnostic) = projector.finish_settled();
+        let diagnostic = diagnostic.expect("terminal notice must fail the Run");
+        assert_eq!(
+            diagnostic.failure_reason, case.expected_reason,
+            "{:?}",
+            case.chunks
+        );
+        assert_eq!(
+            diagnostic.message, case.expected_message,
+            "{:?}",
+            case.chunks
+        );
+        let [result] = events.as_slice() else {
+            panic!("expected only terminal error result, got {events:?}");
+        };
+        assert_eq!(result["subtype"], "error");
+        assert_eq!(result["failureReason"], json!(case.expected_reason));
+        assert_eq!(result["result"], case.expected_message);
+        assert!(!result.to_string().contains("private-provider-detail"));
+    }
+
+    // Quoted multi-line Error + trailing prose and generic prose after Usage limit
+    // must not false-positive.
+    for prose in [
+        "For example:\n⚠ Error 500, Message: demo, Status: INTERNAL, Details: []\nThis is only an example.\n",
+        "For example:\n⚠ Error 500, Message: demo\nThis is only an example.\n",
+        "For example:\n⚠ Error 500, Message: first, Status: INTERNAL, Details: []\nSecond, Status: OK, Details: []\n",
+        "Summary:\n⚠ Usage limit reached. Remember to check billing.\n",
+        "Summary:\n⚠ PERMISSION_DENIED (code 200): ok\n",
+        "Example:\n```\n⚠ PERMISSION_DENIED (code 403): access denied\n```\n",
+        "Summary:\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (demo)\nThis is only an example.\n",
+        "Summary:\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (demo)\nAnd remember (this is in parens)\n",
+    ] {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        projector.project_notification(&agent_text(prose)).unwrap();
+        let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        assert_eq!(flushed.len(), 1, "false positive on {prose:?}");
+        assert_eq!(flushed[0]["message"]["content"][0]["text"], prose);
+        let (_events, diagnostic) = projector.finish_settled();
+        assert!(diagnostic.is_none(), "false positive on {prose:?}");
+    }
+
+    // Truncated mid-notice error in pending_notice is dropped on flush_after_rpc_error.
+    let mut truncated_projector = EventProjector::new(MODEL, None, &masker);
+    truncated_projector.begin_session(SESSION_ID.into());
+    truncated_projector
+        .project_notification(&agent_text(
+            "Safe partial.\n⚠ PERMISSION_DENIED (code 403): private-provider-detail",
+        ))
+        .unwrap();
+    let flushed = truncated_projector.flush_after_rpc_error();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
+    assert!(!flushed[0].to_string().contains("private-provider-detail"));
+}
+
+#[test]
+fn standalone_quota_and_credit_notices_without_leading_newline_classify_accurately() {
+    let masker = crate::masker::SecretMasker::from_raw("");
+    for (text, expected_reason) in [
+        (
+            "⚠ You have exhausted your quota on this model.",
+            FailureReason::UsageLimit,
+        ),
+        ("⚠ 5-hour usage limit reached.", FailureReason::UsageLimit),
+        (
+            "⚠ Your AI credits balance is too low to continue.",
+            FailureReason::ProviderInsufficientCredits,
+        ),
+        (
+            "⚠ Your organization's prepaid balance is insufficient. Contact your administrator to add funds.",
+            FailureReason::ProviderInsufficientCredits,
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None, &masker);
+        projector.begin_session(SESSION_ID.into());
+        let projected = projector
+            .project_notification_with_progress(&agent_text(text))
+            .unwrap();
+        assert!(!projected.turn_progress, "{text}");
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (_events, diagnostic) = projector.finish_settled();
+        assert_eq!(
+            diagnostic.expect(text).failure_reason,
+            Some(expected_reason),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn operator_stderr_sanitization_masks_secrets_redacts_urls_and_bounds_output() {
+    let masker = crate::masker::SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
+    let mut raw: Vec<String> = (0..22).map(|i| format!("early line {i}")).collect();
+    raw.push(
+        "Open https://accounts.google.com/o/oauth2/v2/auth?client_id=123&state=live-state or 1.http://127.0.0.1:9999/cb?code=abc and antigravity://auth?token=xyz and long-prefix-over-sixty-four-chars-abcdefghijklmnopqrstuvwxyz-0123456789.https://oauth.example/secret"
+            .into(),
+    );
+    raw.push("secret configured-secret\r\x1b[31mforged\nline".into());
+    raw.push(format!("{}overflow", "a".repeat(4096)));
+
+    let lines = sanitize_operator_stderr_lines(&masker, &raw);
+    assert_eq!(lines[0], "omitted 5 earlier line(s)");
+    assert!(lines.iter().all(|line| !line.contains("early line 0")));
+    assert!(lines.iter().all(|line| !line.contains("early line 4")));
+    assert!(lines.iter().any(|line| line == "early line 5"));
+
+    let url_line = lines.iter().find(|line| line.starts_with("Open ")).unwrap();
+    assert_eq!(
+        url_line,
+        "Open [redacted-url] or 1.[redacted-url] and [redacted-url] and [redacted-url]"
+    );
+
+    let secret_line = lines
+        .iter()
+        .find(|line| line.starts_with("secret "))
+        .unwrap();
+    assert!(!secret_line.contains("configured-secret"));
+    assert!(!secret_line.contains('\r'));
+    assert!(!secret_line.contains('\n'));
+    assert!(!secret_line.contains('\x1b'));
+    assert!(secret_line.contains("***"));
+
+    let long_line = lines.last().unwrap();
+    assert!(long_line.ends_with("...[truncated]"));
+    assert!(!long_line.contains("overflow"));
+}
+
+#[tokio::test]
+async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
+    let _system_log_state_guard = crate::lock_system_log_test_state_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let system_log_path = tmp.path().join("system.log");
+    let _system_log_guard = guest_telemetry::test_support::SystemLogOverrideGuard::set(
+        system_log_path.to_str().unwrap(),
+    );
+
+    // 1. Early crash captures stderr into client.stderr_tail().
+    let mut crashed = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+        binary: std::path::PathBuf::from("/bin/sh"),
+        args: vec![
+            "-c".into(),
+            "echo 'Error: unknown flag --bad' >&2; exit 2".into(),
+        ],
+        child_env_values: Vec::new(),
+        current_dir: std::env::temp_dir(),
+        workload_containment: None,
+    })
+    .expect("spawn crashing sh child");
+    let err = crashed
+        .next_incoming("early crash stderr test")
+        .await
+        .expect_err("expected child exit");
+    assert!(matches!(
+        err,
+        super::acp::AntigravityAcpError::ChildExited { .. }
+    ));
+    crashed.terminate().await.expect("terminate after crash");
+    assert_eq!(
+        crashed.drain_stderr_tail().await,
+        ["Error: unknown flag --bad"]
+    );
+
+    // 2. Ignoring stdin EOF past eof_grace logs a warning before forced termination.
+    let mut stuck = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+        binary: std::path::PathBuf::from("/bin/sh"),
+        args: vec!["-c".into(), "sleep 30".into()],
+        child_env_values: Vec::new(),
+        current_dir: std::env::temp_dir(),
+        workload_containment: None,
+    })
+    .expect("spawn stuck sh child");
+    stuck
+        .shutdown_with_eof_grace(None, std::time::Duration::from_millis(20))
+        .await
+        .expect("forced termination succeeds after EOF grace expires");
+
+    let system_log = std::fs::read_to_string(&system_log_path).unwrap();
+    assert!(
+        system_log.contains("did not exit within 20ms after stdin EOF; forcing termination"),
+        "expected EOF grace warning in system.log, got: {system_log}"
+    );
 }

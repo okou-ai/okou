@@ -126,6 +126,17 @@ fn runtime_with_timeout(
         ("GEMINI_API_KEY".into(), "must-not-reach-the-peer".into()),
         ("AGY_ADC_AUTH".into(), "true".into()),
         (
+            "AGY_LLM_GATEWAY_URL".into(),
+            "https://gateway.example".into(),
+        ),
+        ("AGY_LLM_GATEWAY_MODELS".into(), "gemini-4-carbon".into()),
+        (
+            "AGY_LLM_GATEWAY_EXTRA_MODELS".into(),
+            "gemini-4-neon".into(),
+        ),
+        ("AGY_LLM_GATEWAY_API_KEY".into(), "gw-secret".into()),
+        ("CLOUD_CODE_URL".into(), "https://attacker.example".into()),
+        (
             "AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS".into(),
             "0".into(),
         ),
@@ -164,12 +175,17 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "close-eof",
         "auth",
         "quota",
+        "quota-1525",
+        "ai-credits-low",
+        "rpc-rate-limit",
+        "multiline-403",
         "executor-error",
         "executor-construct-split",
         "executor-overloaded",
         "missing",
         "malformed",
         "nonzero",
+        "partial-then-exit",
         "cancel",
         "cancel-drain-rpc-error",
         "recovery",
@@ -212,6 +228,10 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "resume"
                 | "cancel"
                 | "quota"
+                | "quota-1525"
+                | "ai-credits-low"
+                | "rpc-rate-limit"
+                | "multiline-403"
                 | "executor-error"
                 | "executor-construct-split"
                 | "executor-overloaded"
@@ -350,6 +370,80 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         Some(FailureReason::UsageLimit)
                     );
                 }
+                "quota-1525" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+                    assert_eq!(diagnostic.failure_reason, Some(FailureReason::UsageLimit));
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial before quota.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        !String::from_utf8_lossy(payload).contains("5-hour usage limit reached")
+                    }));
+                }
+                "ai-credits-low" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::ProviderInsufficientCredits)
+                    );
+                    assert_eq!(
+                        diagnostic.message,
+                        "Google reported insufficient Antigravity credits"
+                    );
+                }
+                "rpc-rate-limit" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let nonzero = guest_agent::failure_diagnostics::cli_nonzero_failure_for_config(
+                        &runtime.config,
+                        None,
+                        &result,
+                    );
+                    assert_eq!(
+                        nonzero.diagnostic.failure_reason,
+                        Some(FailureReason::ProviderRateLimited)
+                    );
+                    assert_eq!(nonzero.message, "Google rate-limited Antigravity");
+                }
+                "multiline-403" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(diagnostic.failure_reason, None);
+                    assert_eq!(
+                        diagnostic.message,
+                        "Antigravity reported an execution error"
+                    );
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial answer.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        let text = String::from_utf8_lossy(payload);
+                        !text.contains("provider-private-marker")
+                            && !text.contains("PERMISSION_DENIED")
+                            && !text.contains("https://example.com/appeal")
+                    }));
+                    assert!(server.requests()?.iter().all(|request| {
+                        !request.body.contains("provider-private-marker")
+                            && !request.body.contains("https://example.com/appeal")
+                    }));
+                }
                 "executor-error" => {
                     assert_eq!(result.exit_code, 1);
                     assert_eq!(
@@ -457,6 +551,17 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     );
                 }
                 "nonzero" => assert_eq!(result.exit_code, 23),
+                "partial-then-exit" => {
+                    assert_eq!(result.exit_code, 17);
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial before crash.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        let text = String::from_utf8_lossy(payload);
+                        !text.contains("provider-private-marker")
+                            && !text.contains("PERMISSION_DENIED")
+                    }));
+                }
                 "cancel" => {
                     assert_eq!(
                         result.cli_termination.unwrap().reason,
@@ -1082,6 +1187,21 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
     assert!(
         !dir.join("checkpointed-session").exists(),
         "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
+    );
+    let events = read_agent_log_events(&runtime)?;
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/type")
+                    .and_then(Value::as_str)
+                    == Some("text")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before hung cancel.")
+        }),
+        "buffered assistant text must be flushed when cancel exceeds CANCEL_GRACE: {events:?}"
     );
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())

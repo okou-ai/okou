@@ -168,11 +168,20 @@ assert settings["enableTerminalSandbox"] is False
 assert settings["toolPermission"] == "always-proceed"
 assert "GEMINI_API_KEY" not in os.environ
 assert "AGY_ADC_AUTH" not in os.environ
+assert "AGY_LLM_GATEWAY_URL" not in os.environ
+assert "AGY_LLM_GATEWAY_MODELS" not in os.environ
+assert "AGY_LLM_GATEWAY_EXTRA_MODELS" not in os.environ
+assert "AGY_LLM_GATEWAY_API_KEY" not in os.environ
+assert "CLOUD_CODE_URL" not in os.environ
 assert os.environ["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true"
 assert os.environ["AGY_CLI_BACKGROUND_TASK_IDLE_NUDGE_SECONDS"] == "180"
 assert os.environ["USE_AICODE"] == "false"
 
-print("OAuth challenge provider-private-marker", file=sys.stderr, flush=True)
+print(
+    "OAuth challenge https://accounts.google.com/o/oauth2/v2/auth?state=provider-private-marker",
+    file=sys.stderr,
+    flush=True,
+)
 
 # 1. initialize
 init_req = read_msg()
@@ -272,6 +281,71 @@ if mode == "malformed":
     sys.exit(0)
 if mode == "nonzero":
     sys.exit(23)
+if mode == "partial-then-exit":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial before crash.\n"
+                    "⚠ PERMISSION_DENIED (code 403): provider-private-marker"
+                ),
+            },
+        },
+    )
+    sys.exit(17)
+if mode == "rpc-rate-limit":
+    send_error(prompt_req["id"], -32000, "RESOURCE_EXHAUSTED: too many requests")
+    finish(session)
+    sys.exit(0)
+if mode == "multiline-403":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial answer.\n"
+                    "⚠ PERMISSION_DENIED (code 403): Your account has been suspended.\n"
+                    "Appeal at https://example.com/appeal?token=provider-private-marker\n"
+                ),
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+if mode == "quota-1525":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "Partial before quota.\n⚠ 5-hour usage limit reached. Resets in 2h15m.\n",
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+if mode == "ai-credits-low":
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "\n⚠ Your AI credits balance is too low to continue.\n",
+            },
+        },
+    )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
 
 if mode == "cancel":
     (directory / "ready").write_text(str(os.getpid()))

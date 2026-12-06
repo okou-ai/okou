@@ -2754,3 +2754,52 @@ fn cli_failure_message_drops_a_long_diagnostic_envelope_before_display_truncatio
     assert_eq!(msg.source, FailureDetailSource::Stderr);
     assert_eq!(msg.message, "Killed");
 }
+
+#[test]
+fn antigravity_result_preserves_event_owned_failure_reason_over_text_classification() {
+    let base = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+
+    // Even when display prose contains `"usage limit"`, an AntigravityResult
+    // event-owned `ProviderRateLimited` must not be clobbered into `UsageLimit`.
+    let rate_limited = with_cli_failure_reason(
+        base.clone(),
+        &selected_failure_message(
+            "Google reported an Antigravity usage limit",
+            FailureDetailSource::AntigravityResult,
+            Some(FailureReason::ProviderRateLimited),
+        ),
+    );
+    assert_eq!(
+        rate_limited.failure_reason,
+        Some(FailureReason::ProviderRateLimited)
+    );
+
+    let insufficient_credits = with_cli_failure_reason(
+        base.clone(),
+        &selected_failure_message(
+            "Google reported insufficient Antigravity credits",
+            FailureDetailSource::AntigravityResult,
+            Some(FailureReason::ProviderInsufficientCredits),
+        ),
+    );
+    assert_eq!(
+        insufficient_credits.failure_reason,
+        Some(FailureReason::ProviderInsufficientCredits)
+    );
+
+    let generic_error = with_cli_failure_reason(
+        base,
+        &selected_failure_message(
+            "Antigravity reported an execution error",
+            FailureDetailSource::AntigravityResult,
+            None,
+        ),
+    );
+    assert_eq!(generic_error.failure_reason, None);
+}
