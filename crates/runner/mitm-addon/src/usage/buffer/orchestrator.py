@@ -303,7 +303,7 @@ class UsageEventBuffer:
                     retain_result = self._state.complete_admission(
                         pending_flush, exc.admitted_batch_count
                     )
-                    timer_to_start = self._prepare_failed_flush_retention_locked(
+                    timer_to_start = self._prepare_admission_retry_locked(
                         trigger,
                         schedule_retry=bool(retain_result.retained_batches),
                     )
@@ -320,7 +320,7 @@ class UsageEventBuffer:
                 duration_ms = _elapsed_ms(started_at)
                 with self._lock:
                     retain_result = self._state.fail_enqueue(pending_flush, flush_generation)
-                    timer_to_start = self._prepare_failed_flush_retention_locked(
+                    timer_to_start = self._prepare_admission_retry_locked(
                         trigger,
                         schedule_retry=True,
                     )
@@ -335,12 +335,12 @@ class UsageEventBuffer:
                 raise
 
             flushed_batch_count += admitted_batch_count
-            timer_to_start = None
             with self._lock:
                 retain_result = self._state.complete_admission(pending_flush, admitted_batch_count)
-                if retain_result.retained_batches and trigger != "shutdown":
-                    timer_to_start = self._schedule_timer_if_buffered_locked()
-                self._sync_buffered_counter_locked()
+                timer_to_start = self._prepare_admission_retry_locked(
+                    trigger,
+                    schedule_retry=bool(retain_result.retained_batches),
+                )
             if retain_result.dropped_batches:
                 _log_dropped_batches(
                     trigger,
@@ -352,7 +352,7 @@ class UsageEventBuffer:
             if admitted_batch_count < len(pending_flush.batches):
                 return flushed_batch_count
 
-    def _prepare_failed_flush_retention_locked(
+    def _prepare_admission_retry_locked(
         self,
         trigger: UsageFlushTrigger,
         *,
