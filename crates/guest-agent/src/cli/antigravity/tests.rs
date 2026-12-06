@@ -559,6 +559,20 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         overloaded_rpc_diag.message,
         "Antigravity's model provider is overloaded"
     );
+
+    let (_events, bare_quota_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
+        code: -32000,
+        message: "You have exhausted your quota on this model.".into(),
+        data: None,
+    });
+    assert_eq!(
+        bare_quota_rpc_diag.failure_reason,
+        Some(FailureReason::UsageLimit)
+    );
+    assert_eq!(
+        bare_quota_rpc_diag.message,
+        "Google reported an Antigravity usage limit"
+    );
 }
 
 const QUOTA_NOTICE: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n";
@@ -1639,6 +1653,45 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["type"], "assistant");
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe line.\n");
+
+    let mut dangling_projector = EventProjector::new(MODEL, None, &masker);
+    dangling_projector.begin_session(SESSION_ID.into());
+    dangling_projector
+        .project_notification(&agent_text("Safe partial.\n⚠ "))
+        .unwrap();
+    let flushed = dangling_projector.flush_after_rpc_error();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
+
+    // A prompt response with `stopReason == "cancelled"` must also drop complete or
+    // truncated `\n⚠ ...` notices rather than flushing them as assistant prose,
+    // while keeping ordinary trailing `\n` prose intact.
+    let mut cancelled_notice = EventProjector::new(MODEL, None, &masker);
+    cancelled_notice.begin_session(SESSION_ID.into());
+    cancelled_notice
+        .project_notification(&agent_text(
+            "Safe before cancel.\n⚠ PERMISSION_DENIED (code 403): private-provider-detail\n",
+        ))
+        .unwrap();
+    let flushed = cancelled_notice.record_prompt_response(&json!({"stopReason": "cancelled"}));
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(
+        flushed[0]["message"]["content"][0]["text"],
+        "Safe before cancel."
+    );
+    assert!(!flushed[0].to_string().contains("private-provider-detail"));
+
+    let mut cancelled_prose = EventProjector::new(MODEL, None, &masker);
+    cancelled_prose.begin_session(SESSION_ID.into());
+    cancelled_prose
+        .project_notification(&agent_text("Safe cancelled line.\n"))
+        .unwrap();
+    let flushed = cancelled_prose.record_prompt_response(&json!({"stopReason": "cancelled"}));
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(
+        flushed[0]["message"]["content"][0]["text"],
+        "Safe cancelled line.\n"
+    );
 }
 
 #[test]
@@ -2079,7 +2132,7 @@ fn operator_stderr_sanitization_masks_secrets_redacts_urls_and_bounds_output() {
     let masker = crate::masker::SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     let mut raw: Vec<String> = (0..22).map(|i| format!("early line {i}")).collect();
     raw.push(
-        "Open https://accounts.google.com/o/oauth2/v2/auth?client_id=123&state=live-state or 1.http://127.0.0.1:9999/cb?code=abc and antigravity://auth?token=xyz and long-prefix-over-sixty-four-chars-abcdefghijklmnopqrstuvwxyz-0123456789.https://oauth.example/secret"
+        "Open https://accounts.google.com/o/oauth2/v2/auth?client_id=123&state=live-state or http://[::1]:43123/oauth2callback?code=secret or (https://oauth.example/cb?state=xyz) or 1.http://127.0.0.1:9999/cb?code=abc and antigravity://auth?token=xyz and long-prefix-over-sixty-four-chars-abcdefghijklmnopqrstuvwxyz-0123456789.https://oauth.example/secret"
             .into(),
     );
     raw.push("secret configured-secret\r\x1b[31mforged\nline".into());
@@ -2094,7 +2147,7 @@ fn operator_stderr_sanitization_masks_secrets_redacts_urls_and_bounds_output() {
     let url_line = lines.iter().find(|line| line.starts_with("Open ")).unwrap();
     assert_eq!(
         url_line,
-        "Open [redacted-url] or 1.[redacted-url] and [redacted-url] and [redacted-url]"
+        "Open [redacted-url] or [redacted-url] or ([redacted-url]) or 1.[redacted-url] and [redacted-url] and [redacted-url]"
     );
 
     let secret_line = lines

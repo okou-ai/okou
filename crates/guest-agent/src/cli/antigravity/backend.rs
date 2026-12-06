@@ -1018,6 +1018,7 @@ fn redact_urls(input: &str) -> String {
         {
             url_end += 1;
         }
+        let url_end = trim_unbalanced_url_closers(bytes, url_body_start, url_end);
         if valid_scheme && url_end > url_body_start {
             if let Some(prefix) = input.get(cursor..scheme_start) {
                 output.push_str(prefix);
@@ -1044,10 +1045,32 @@ fn is_uri_scheme_tail_byte(byte: u8) -> bool {
 fn is_url_terminator(byte: u8) -> bool {
     byte.is_ascii_whitespace()
         || byte.is_ascii_control()
-        || matches!(
-            byte,
-            b'"' | b'\'' | b'`' | b'<' | b'>' | b'(' | b')' | b'[' | b']' | b'{' | b'}'
-        )
+        || matches!(byte, b'"' | b'\'' | b'`' | b'<' | b'>')
+}
+
+fn trim_unbalanced_url_closers(bytes: &[u8], body_start: usize, mut url_end: usize) -> usize {
+    while url_end > body_start {
+        let Some(&last) = bytes.get(url_end - 1) else {
+            break;
+        };
+        let opener = match last {
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => break,
+        };
+        let Some(slice) = bytes.get(body_start..url_end) else {
+            break;
+        };
+        let opens = slice.iter().filter(|&&b| b == opener).count();
+        let closes = slice.iter().filter(|&&b| b == last).count();
+        if closes > opens {
+            url_end -= 1;
+        } else {
+            break;
+        }
+    }
+    url_end
 }
 
 fn acp_error(masker: &SecretMasker, error: AntigravityAcpError) -> AgentError {

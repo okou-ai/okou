@@ -278,11 +278,15 @@ impl<'a> EventProjector<'a> {
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
         let pending = std::mem::take(&mut self.pending_notice);
         if !pending.is_empty() {
-            if result.get("stopReason").and_then(Value::as_str) == Some("end_turn")
+            let stop_reason = result.get("stopReason").and_then(Value::as_str);
+            if stop_reason == Some("end_turn")
                 && let Some(detail) = terminal_notice_detail(&pending)
             {
                 self.settled_executor_failure
                     .get_or_insert_with(|| classify_executor_error(detail));
+            } else if stop_reason == Some("cancelled") && pending.starts_with("\n⚠") {
+                // Drop complete or truncated error notices racing with cancellation
+                // while preserving ordinary trailing `\n` prose.
             } else {
                 self.append_text_delta(&pending);
             }
@@ -337,12 +341,7 @@ impl<'a> EventProjector<'a> {
     /// timeout, or unexpected transport disconnect, dropping any complete or
     /// truncated `"\n⚠ ..."` terminal notice so raw provider details do not leak.
     pub(super) fn flush_after_rpc_error(&mut self) -> Vec<Value> {
-        if terminal_notice_detail(&self.pending_notice).is_some()
-            || self
-                .pending_notice
-                .strip_prefix(TERMINAL_NOTICE_START)
-                .is_some_and(|rest| !rest.is_empty())
-        {
+        if self.pending_notice.starts_with("\n⚠") {
             self.pending_notice.clear();
         } else {
             self.release_pending_notice();
@@ -1403,6 +1402,8 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
             .unwrap_or(rest)
             .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
         classify_http_error(429, tail)
+    } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
+        classified
     } else {
         (None, EXECUTION_ERROR_MESSAGE)
     }
