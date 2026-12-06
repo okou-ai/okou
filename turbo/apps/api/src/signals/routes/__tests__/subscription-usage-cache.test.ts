@@ -11,6 +11,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createDeferredPromise } from "../../utils";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -444,7 +445,7 @@ describe("DB-backed subscription usage cache", () => {
     });
   });
 
-  it("recovers from a 401 on a cached Codex access token with one forced refresh and surfaces terminal refresh rejection", async () => {
+  it("recovers from a 401 on a cached Codex access token with one forced refresh, reuses concurrently rotated tokens, and surfaces terminal refresh rejection", async () => {
     const start = Date.UTC(2030, 0, 3, 12, 0, 0);
     mockNow(start);
     const actor = createBddApi(context).user({
@@ -457,6 +458,16 @@ describe("DB-backed subscription usage cache", () => {
     let refreshCount = 0;
     let minAcceptedGeneration = 1;
     let rejectRefreshGrant = false;
+    let initialUsageCalls = 0;
+    const secondInitialUsageEntered = createDeferredPromise<void>(
+      context.signal,
+    );
+    const releaseFirstInitialUsage = createDeferredPromise<void>(
+      context.signal,
+    );
+    const releaseSecondInitialUsage = createDeferredPromise<void>(
+      context.signal,
+    );
     const creditExpiryIso = new Date(start + 120_000).toISOString();
 
     server.use(
@@ -479,27 +490,43 @@ describe("DB-backed subscription usage cache", () => {
           expires_in: 3600,
         });
       }),
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        const auth = request.headers.get("authorization") ?? "";
-        seenAuthHeaders.push(auth);
-        const match = /^Bearer refreshed-codex-usage-token-(\d+)$/.exec(auth);
-        const generation = match ? Number(match[1]) : 0;
-        if (generation < minAcceptedGeneration) {
-          return HttpResponse.json({ detail: "revoked" }, { status: 401 });
-        }
-        return HttpResponse.json({
-          plan_type: "pro",
-          credits: { has_credits: true, unlimited: false, balance: "250.0000" },
-          rate_limit_reset_credits: { available_count: 1 },
-          rate_limit: {
-            primary_window: {
-              used_percent: 35,
-              limit_window_seconds: 18_000,
-              reset_at: 1_900_000_000,
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const auth = request.headers.get("authorization") ?? "";
+          seenAuthHeaders.push(auth);
+          const match = /^Bearer refreshed-codex-usage-token-(\d+)$/.exec(auth);
+          const generation = match ? Number(match[1]) : 0;
+          if (generation === 0) {
+            initialUsageCalls += 1;
+            if (initialUsageCalls === 1) {
+              await releaseFirstInitialUsage.promise;
+            } else if (initialUsageCalls === 2) {
+              secondInitialUsageEntered.resolve();
+              await releaseSecondInitialUsage.promise;
+            }
+          }
+          if (generation < minAcceptedGeneration) {
+            return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+          }
+          return HttpResponse.json({
+            plan_type: "pro",
+            credits: {
+              has_credits: true,
+              unlimited: false,
+              balance: "250.0000",
             },
-          },
-        });
-      }),
+            rate_limit_reset_credits: { available_count: 1 },
+            rate_limit: {
+              primary_window: {
+                used_percent: 35,
+                limit_window_seconds: 18_000,
+                reset_at: 1_900_000_000,
+              },
+            },
+          });
+        },
+      ),
       http.get(
         "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
         () => {
@@ -510,24 +537,41 @@ describe("DB-backed subscription usage cache", () => {
       ),
     );
 
-    // 1. Cached unexpired initial token gets 401 -> forces 1 refresh -> retries usage and succeeds.
-    const recovered = await accept(
+    // 1. Two concurrent list() calls read the same cached initial token and get 401:
+    //    caller 1 forces 1 refresh; caller 2 adopts the rotated stored token via
+    //    rejectedAccessToken without calling OpenAI token refresh a second time.
+    const firstPending = accept(
       app()(thirdPartySubscriptionsMainContract).list({ headers }),
       [200],
     );
+    const secondPending = accept(
+      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+      [200],
+    );
+    await secondInitialUsageEntered.promise;
+    releaseFirstInitialUsage.resolve();
+    const recovered = await firstPending;
     expect(refreshCount).toBe(1);
-    expect(seenAuthHeaders).toHaveLength(2);
-    expect(seenAuthHeaders[1]).toBe("Bearer refreshed-codex-usage-token-1");
-    expect(recovered.body.subscriptions[0]).toMatchObject({
-      id: codexId,
-      needsReconnect: false,
-      subscriptionUsage: expect.objectContaining({
-        fiveHour: expect.objectContaining({ usedPercent: 35 }),
-      }),
-      subscriptionResetCredits: 1,
-      subscriptionResetCreditsNextExpiresAt: creditExpiryIso,
-      subscriptionUsageCachedAt: new Date(start).toISOString(),
-    });
+    releaseSecondInitialUsage.resolve();
+    const coalesced = await secondPending;
+    expect(refreshCount).toBe(1);
+    expect(seenAuthHeaders).toHaveLength(4);
+    expect(seenAuthHeaders.slice(2)).toStrictEqual([
+      "Bearer refreshed-codex-usage-token-1",
+      "Bearer refreshed-codex-usage-token-1",
+    ]);
+    for (const response of [recovered, coalesced]) {
+      expect(response.body.subscriptions[0]).toMatchObject({
+        id: codexId,
+        needsReconnect: false,
+        subscriptionUsage: expect.objectContaining({
+          fiveHour: expect.objectContaining({ usedPercent: 35 }),
+        }),
+        subscriptionResetCredits: 1,
+        subscriptionResetCreditsNextExpiresAt: creditExpiryIso,
+        subscriptionUsageCachedAt: new Date(start).toISOString(),
+      });
+    }
 
     // 2. If the freshly refreshed token also returns 401, do not loop a second refresh.
     mockNow(start + CACHE_TTL_MS);

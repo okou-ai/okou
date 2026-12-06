@@ -4,10 +4,20 @@ import {
   modelProviderAccountSecrets,
 } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, count, eq, gte, inArray, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gte,
+  inArray,
+  notExists,
+  sql,
+  type AnyColumn,
+} from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { nowDate } from "../../lib/time";
-import { writeDb$, type Db } from "../external/db";
+import { writeDb$ } from "../external/db";
 import { encryptStoredSecretValue } from "./crypto.utils";
 import {
   personalSubscriptionAccountAccessCondition,
@@ -70,82 +80,71 @@ async function encryptPersonalSubscriptionSecretWrites(
   return encryptedWrites;
 }
 
-function buildGrantMatchedAccountCtes(
-  db: Db,
+function grantAccountCondition(
   args: PersonalSubscriptionRefreshScope & {
-    readonly ctePrefix: string;
     readonly requireNotNeedsReconnect?: boolean;
-    readonly refreshSecretName: string;
-    readonly expectedRefreshSecretEncryptedValue: string | null;
   },
 ) {
-  const account = db.$with(`${args.ctePrefix}_grant_account`).as(
-    db
-      .select({ id: modelProviderAccounts.id })
-      .from(modelProviderAccounts)
+  return and(
+    eq(modelProviderAccounts.id, args.accountId),
+    eq(modelProviderAccounts.orgId, args.orgId),
+    eq(modelProviderAccounts.userId, args.userId),
+    eq(modelProviderAccounts.type, args.type),
+    ...(args.requireNotNeedsReconnect === true
+      ? [eq(modelProviderAccounts.needsReconnect, false)]
+      : []),
+    personalSubscriptionAccountAccessCondition(args.runId),
+  );
+}
+
+function matchingRefreshSecretCondition(expected: ExpectedRefreshSecret) {
+  return and(
+    eq(modelProviderAccountSecrets.name, expected.name),
+    eq(modelProviderAccountSecrets.encryptedValue, expected.encryptedValue),
+  );
+}
+
+function missingRefreshSecretCondition(
+  accountIdColumn: AnyColumn,
+  refreshSecretName: string,
+) {
+  return notExists(
+    new QueryBuilder()
+      .select({ id: modelProviderAccountSecrets.id })
+      .from(modelProviderAccountSecrets)
       .where(
         and(
-          eq(modelProviderAccounts.id, args.accountId),
-          eq(modelProviderAccounts.orgId, args.orgId),
-          eq(modelProviderAccounts.userId, args.userId),
-          eq(modelProviderAccounts.type, args.type),
-          ...(args.requireNotNeedsReconnect === true
-            ? [eq(modelProviderAccounts.needsReconnect, false)]
-            : []),
-          personalSubscriptionAccountAccessCondition(args.runId),
+          eq(
+            modelProviderAccountSecrets.modelProviderAccountId,
+            accountIdColumn,
+          ),
+          eq(modelProviderAccountSecrets.name, refreshSecretName),
         ),
-      )
-      .for("no key update"),
+      ),
   );
-  const matchingGrant =
-    args.expectedRefreshSecretEncryptedValue === null
-      ? db.$with(`${args.ctePrefix}_matching_grant`).as(
-          db
-            .select({ accountId: account.id })
-            .from(account)
-            .where(
-              notExists(
-                db
-                  .select({ id: modelProviderAccountSecrets.id })
-                  .from(modelProviderAccountSecrets)
-                  .where(
-                    and(
-                      eq(
-                        modelProviderAccountSecrets.modelProviderAccountId,
-                        account.id,
-                      ),
-                      eq(
-                        modelProviderAccountSecrets.name,
-                        args.refreshSecretName,
-                      ),
-                    ),
-                  ),
-              ),
-            ),
-        )
-      : db.$with(`${args.ctePrefix}_matching_grant`).as(
-          db
-            .select({ accountId: account.id })
-            .from(modelProviderAccountSecrets)
-            .innerJoin(
-              account,
-              eq(
-                modelProviderAccountSecrets.modelProviderAccountId,
-                account.id,
-              ),
-            )
-            .where(
-              and(
-                eq(modelProviderAccountSecrets.name, args.refreshSecretName),
-                eq(
-                  modelProviderAccountSecrets.encryptedValue,
-                  args.expectedRefreshSecretEncryptedValue,
-                ),
-              ),
-            )
-            .for("share", { of: modelProviderAccountSecrets }),
-        );
-  return { account, matchingGrant };
+}
+
+function encryptedRefreshSecretSelectSql(args: {
+  readonly updatedAccount: {
+    readonly id: AnyColumn;
+    readonly updatedAt: AnyColumn;
+  };
+  readonly updatedAccountTable: unknown;
+  readonly encryptedWrites: readonly EncryptedPersonalSubscriptionSecretWrite[];
+}) {
+  const valueRows = args.encryptedWrites.map((secret) => {
+    return sql`(${secret.name}, ${secret.encryptedValue}, ${secret.description})`;
+  });
+  return sql`SELECT
+    gen_random_uuid(),
+    ${args.updatedAccount.id},
+    published.name,
+    published.encrypted_value,
+    published.description,
+    ${args.updatedAccount.updatedAt},
+    ${args.updatedAccount.updatedAt}
+    FROM ${args.updatedAccountTable}
+    CROSS JOIN (VALUES ${sql.join(valueRows, sql`, `)}) AS published(name, encrypted_value, description)`;
 }
 
 /**
@@ -176,14 +175,28 @@ export const persistPersonalSubscriptionRefresh$ = command(
     signal.throwIfAborted();
 
     const db = set(writeDb$);
-    const updatedAt = nowDate();
-    const { account, matchingGrant } = buildGrantMatchedAccountCtes(db, {
-      ...args,
-      ctePrefix: "refreshed_subscription",
-      refreshSecretName: args.expectedRefreshSecret.name,
-      expectedRefreshSecretEncryptedValue:
-        args.expectedRefreshSecret.encryptedValue,
-    });
+    const account = db
+      .$with("refreshed_subscription_grant_account")
+      .as(
+        db
+          .select({ id: modelProviderAccounts.id })
+          .from(modelProviderAccounts)
+          .where(grantAccountCondition(args))
+          .for("no key update"),
+      );
+    const matchingGrant = db
+      .$with("refreshed_subscription_matching_grant")
+      .as(
+        db
+          .select({ accountId: account.id })
+          .from(modelProviderAccountSecrets)
+          .innerJoin(
+            account,
+            eq(modelProviderAccountSecrets.modelProviderAccountId, account.id),
+          )
+          .where(matchingRefreshSecretCondition(args.expectedRefreshSecret))
+          .for("share", { of: modelProviderAccountSecrets }),
+      );
     const updatedAccount = db.$with("refreshed_subscription_account").as(
       db
         .update(modelProviderAccounts)
@@ -192,7 +205,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
           ...(args.clearReconnectState === true
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
-          updatedAt,
+          updatedAt: nowDate(),
         })
         .where(
           inArray(
@@ -206,23 +219,15 @@ export const persistPersonalSubscriptionRefresh$ = command(
           updatedAt: modelProviderAccounts.updatedAt,
         }),
     );
-    const valueRows = encryptedWrites.map((secret) => {
-      return sql`(${secret.name}, ${secret.encryptedValue}, ${secret.description})`;
-    });
     const upsertedSecrets = db.$with("refreshed_subscription_secrets").as(
       db
         .insert(modelProviderAccountSecrets)
         .select(
-          sql`SELECT
-            gen_random_uuid(),
-            ${updatedAccount.id},
-            published.name,
-            published.encrypted_value,
-            published.description,
-            ${updatedAccount.updatedAt},
-            ${updatedAccount.updatedAt}
-            FROM ${updatedAccount}
-            CROSS JOIN (VALUES ${sql.join(valueRows, sql`, `)}) AS published(name, encrypted_value, description)`,
+          encryptedRefreshSecretSelectSql({
+            updatedAccount,
+            updatedAccountTable: updatedAccount,
+            encryptedWrites,
+          }),
         )
         .onConflictDoUpdate({
           target: [
@@ -268,10 +273,49 @@ export const markPersonalSubscriptionGrantRejected$ = command(
     signal: AbortSignal,
   ): Promise<PersonalSubscriptionMutationReceipt | null> => {
     const db = set(writeDb$);
-    const { account, matchingGrant } = buildGrantMatchedAccountCtes(db, {
-      ...args,
-      ctePrefix: "rejected_subscription",
-    });
+    const account = db
+      .$with("rejected_subscription_grant_account")
+      .as(
+        db
+          .select({ id: modelProviderAccounts.id })
+          .from(modelProviderAccounts)
+          .where(grantAccountCondition(args))
+          .for("no key update"),
+      );
+    const matchingGrant =
+      args.expectedRefreshSecretEncryptedValue === null
+        ? db
+            .$with("rejected_subscription_matching_grant")
+            .as(
+              db
+                .select({ accountId: account.id })
+                .from(account)
+                .where(
+                  missingRefreshSecretCondition(
+                    account.id,
+                    args.refreshSecretName,
+                  ),
+                ),
+            )
+        : db.$with("rejected_subscription_matching_grant").as(
+            db
+              .select({ accountId: account.id })
+              .from(modelProviderAccountSecrets)
+              .innerJoin(
+                account,
+                eq(
+                  modelProviderAccountSecrets.modelProviderAccountId,
+                  account.id,
+                ),
+              )
+              .where(
+                matchingRefreshSecretCondition({
+                  name: args.refreshSecretName,
+                  encryptedValue: args.expectedRefreshSecretEncryptedValue,
+                }),
+              )
+              .for("share", { of: modelProviderAccountSecrets }),
+          );
     const clearedAccessToken = db
       .$with("rejected_subscription_cleared_access_token")
       .as(
