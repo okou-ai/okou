@@ -75,41 +75,30 @@ fn append_exec_operation_captured_output(p: &mut Vec<u8>, output: ExecCapturedOu
 }
 
 fn validate_exec_result_payload(
-    termination: ExecTermination,
-    stdout: ExecCapturedOutput<'_>,
-    stderr: ExecCapturedOutput<'_>,
-    diagnostic: &str,
+    result: DecodedExecResult<'_>,
 ) -> Result<(u16, usize), ProtocolError> {
-    let diagnostic_len = ensure_u16_len("diagnostic", diagnostic.len())?;
-    let stdout_len = exec_operation_captured_output_encoded_len(stdout, "stdout")?;
-    let stderr_len = exec_operation_captured_output_encoded_len(stderr, "stderr")?;
+    let diagnostic_len = ensure_u16_len("diagnostic", result.diagnostic.len())?;
+    let stdout_len = exec_operation_captured_output_encoded_len(result.stdout, "stdout")?;
+    let stderr_len = exec_operation_captured_output_encoded_len(result.stderr, "stderr")?;
 
-    let mut payload_len = termination_encoded_len(termination);
+    let mut payload_len = termination_encoded_len(result.termination);
     payload_len = checked_payload_len_add(payload_len, 4)?;
     payload_len = checked_payload_len_add(payload_len, stdout_len)?;
     payload_len = checked_payload_len_add(payload_len, stderr_len)?;
     payload_len = checked_payload_len_add(payload_len, 2)?;
-    payload_len = checked_payload_len_add(payload_len, diagnostic.len())?;
+    payload_len = checked_payload_len_add(payload_len, result.diagnostic.len())?;
     ensure_payload_fits_message(payload_len)?;
 
     Ok((diagnostic_len, payload_len))
 }
 
-fn append_exec_result_payload(
-    p: &mut Vec<u8>,
-    termination: ExecTermination,
-    duration_ms: u32,
-    stdout: ExecCapturedOutput<'_>,
-    stderr: ExecCapturedOutput<'_>,
-    diagnostic: &str,
-    diagnostic_len: u16,
-) {
-    append_termination(p, termination);
-    p.extend_from_slice(&duration_ms.to_be_bytes());
-    append_exec_operation_captured_output(p, stdout);
-    append_exec_operation_captured_output(p, stderr);
+fn append_exec_result_payload(p: &mut Vec<u8>, result: DecodedExecResult<'_>, diagnostic_len: u16) {
+    append_termination(p, result.termination);
+    p.extend_from_slice(&result.duration_ms.to_be_bytes());
+    append_exec_operation_captured_output(p, result.stdout);
+    append_exec_operation_captured_output(p, result.stderr);
     p.extend_from_slice(&diagnostic_len.to_be_bytes());
-    p.extend_from_slice(diagnostic.as_bytes());
+    p.extend_from_slice(result.diagnostic.as_bytes());
 }
 
 /// Encode exec_result payload.
@@ -126,19 +115,21 @@ pub fn encode_exec_result(
     stderr: ExecCapturedOutput<'_>,
     diagnostic: &str,
 ) -> Result<Vec<u8>, ProtocolError> {
-    let (diagnostic_len, payload_len) =
-        validate_exec_result_payload(termination, stdout, stderr, diagnostic)?;
-
-    let mut p = Vec::with_capacity(payload_len);
-    append_exec_result_payload(
-        &mut p,
+    encode_exec_result_payload(DecodedExecResult {
         termination,
         duration_ms,
         stdout,
         stderr,
         diagnostic,
-        diagnostic_len,
-    );
+    })
+}
+
+pub(crate) fn encode_exec_result_payload(
+    result: DecodedExecResult<'_>,
+) -> Result<Vec<u8>, ProtocolError> {
+    let (diagnostic_len, payload_len) = validate_exec_result_payload(result)?;
+    let mut p = Vec::with_capacity(payload_len);
+    append_exec_result_payload(&mut p, result, diagnostic_len);
     debug_assert_eq!(p.len(), payload_len);
     Ok(p)
 }
@@ -169,27 +160,7 @@ pub fn encode_exec_result_frame_into(
     diagnostic: &str,
 ) -> Result<(), ProtocolError> {
     frame.clear();
-    encode_exec_result_frame_into_with_type::<MSG_EXEC_RESULT>(
-        frame,
-        seq,
-        termination,
-        duration_ms,
-        stdout,
-        stderr,
-        diagnostic,
-    )
-}
-
-pub(crate) fn encode_exec_result_frame_into_with_type<const MSG_TYPE: u8>(
-    frame: &mut Vec<u8>,
-    seq: u32,
-    termination: ExecTermination,
-    duration_ms: u32,
-    stdout: ExecCapturedOutput<'_>,
-    stderr: ExecCapturedOutput<'_>,
-    diagnostic: &str,
-) -> Result<(), ProtocolError> {
-    encode_exec_result_frame_into_with_prefix::<MSG_TYPE>(
+    encode_exec_result_frame_into_with_prefix::<MSG_EXEC_RESULT>(
         frame,
         seq,
         DecodedExecResult {
@@ -209,27 +180,11 @@ pub(crate) fn encode_exec_result_frame_into_with_prefix<const MSG_TYPE: u8>(
     result: DecodedExecResult<'_>,
     prefix: &[u8],
 ) -> Result<(), ProtocolError> {
-    let DecodedExecResult {
-        termination,
-        duration_ms,
-        stdout,
-        stderr,
-        diagnostic,
-    } = result;
-    let (diagnostic_len, payload_len) =
-        validate_exec_result_payload(termination, stdout, stderr, diagnostic)?;
+    let (diagnostic_len, payload_len) = validate_exec_result_payload(result)?;
     let payload_len = checked_payload_len_add(prefix.len(), payload_len)?;
     encode_into(frame, MSG_TYPE, seq, payload_len, |frame| {
         frame.extend_from_slice(prefix);
-        append_exec_result_payload(
-            frame,
-            termination,
-            duration_ms,
-            stdout,
-            stderr,
-            diagnostic,
-            diagnostic_len,
-        );
+        append_exec_result_payload(frame, result, diagnostic_len);
     })
 }
 
