@@ -1068,9 +1068,10 @@ describe("Independent finalizing resource dispatch", () => {
         }),
       ]);
 
+      const largePrompt = "Café review.".repeat(22_000);
       const next = await fixture.launchChatRun({
         threadId: fixture.predecessor.threadId,
-        prompt: "Continue after preferred Home drain-expiry busy retries",
+        prompt: largePrompt,
       });
       const [status, runner] = await Promise.all([
         fixture.readRunStatus(next.runId),
@@ -1090,6 +1091,11 @@ describe("Independent finalizing resource dispatch", () => {
       if (!firstPreferred || !secondPreferred) {
         throw new Error("Expected two preferred dispatches to replacement");
       }
+      expect(firstPreferred.encoding).toBe("gzip");
+      expect(secondPreferred.encoding).toBe("gzip");
+      expect(firstPreferred.envelope.executionContext.prompt).toContain(
+        largePrompt,
+      );
       expect(
         Buffer.compare(firstPreferred.rawBytes, secondPreferred.rawBytes),
       ).toBe(0);
@@ -1113,6 +1119,10 @@ describe("Independent finalizing resource dispatch", () => {
       if (!fallbackDispatch) {
         throw new Error("Expected one fallback dispatch to alternative");
       }
+      expect(fallbackDispatch.encoding).toBe("gzip");
+      expect(fallbackDispatch.envelope.executionContext.prompt).toContain(
+        largePrompt,
+      );
       expect(fallbackDispatch.envelope.preferredHomeCheckout).toBeUndefined();
       expect(fallbackDispatch.envelope.notAfter).toBe(
         firstPreferred.envelope.notAfter,

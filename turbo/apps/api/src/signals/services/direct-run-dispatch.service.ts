@@ -376,6 +376,22 @@ async function encodeDispatchOffer(
   };
 }
 
+function startFirstOfferEncoding(
+  body: SerializedDispatch,
+  preference: PlacementPreference | undefined,
+  window: DeliveryWindow,
+  firstOwner: boolean,
+): Promise<WireDispatchOffer> | undefined {
+  // Overlap ordinary first-owner gzip encoding with the DB write; start a timed Home wait after it.
+  if (!firstOwner || hasPreferredHomeWait(preference)) {
+    return undefined;
+  }
+  return encodeDispatchOffer(
+    createDispatchOffer(body, preference, window),
+    window,
+  );
+}
+
 function reserveFirstOffer(
   target: DirectRunTarget,
   runId: string,
@@ -566,37 +582,33 @@ export const dispatchPreparedRun$ = command(
           executionContext,
         };
         const body = serializeDispatch(envelope);
-        if (body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES) {
+        if (
+          body.bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES ||
+          remainingDelivery(window) <= 0
+        ) {
           break;
         }
         const firstOwner = owner === null;
         if (firstOwner) {
           reserveFirstOffer(target, input.run.id, body.bodyBytes, signal);
         }
-        // Start a timed Home wait after the owner write.
-        const preparedFirstOffer =
-          firstOwner && !hasPreferredHomeWait(target.preference)
-            ? await encodeDispatchOffer(
-                createDispatchOffer(body, target.preference, window),
-                window,
-              )
-            : undefined;
-        if (preparedFirstOffer && remainingDelivery(window) <= 0) {
-          break;
-        }
-        const ownerWriteStartedAt = monotonicNow();
-        const selected = await set(
-          selectDirectRunOwner$,
-          {
-            runId: input.run.id,
-            userId: input.run.userId,
-            orgId: input.run.orgId,
-            target,
-            previous: owner,
-          },
-          signal,
-        );
-        if (!selected) {
+        const [preparedFirstOffer, selected] = await joinAll([
+          startFirstOfferEncoding(body, target.preference, window, firstOwner),
+          timedPreparation(() => {
+            return set(
+              selectDirectRunOwner$,
+              {
+                runId: input.run.id,
+                userId: input.run.userId,
+                orgId: input.run.orgId,
+                target,
+                previous: owner,
+              },
+              signal,
+            );
+          }),
+        ]);
+        if (!selected.value) {
           break;
         }
         if (firstOwner) {
@@ -607,7 +619,7 @@ export const dispatchPreparedRun$ = command(
             threadId: input.run.chatThreadId,
           });
         }
-        const ownerWriteMs = monotonicNow() - ownerWriteStartedAt;
+        const ownerWriteMs = selected.readyAt - selected.startedAt;
         owner = target;
         const snapshot = firstOwner ? firstOwnerSnapshotScheduler(args) : null;
         // An exception after entering this command cannot prove non-acceptance.
