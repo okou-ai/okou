@@ -30,7 +30,8 @@ internal object FirebasePushConfigs {
     private const val GCM_SENDER_ID = "662642595011"
     private const val STORAGE_BUCKET = "vm0-ai-488909.firebasestorage.app"
     // Public Firebase Android client identifier for vm0-ai-488909 (non-secret client config).
-    private const val PUBLIC_API_KEY = "AIzaSyBFP2xDgQqdqmHSnbTfKlhKFOGI0LFaF5M" // gitleaks:allow
+    private const val PUBLIC_CLIENT_KEY =
+        "AIzaSyBFP2xDgQqdqmHSnbTfKlhKFOGI0LFaF5M" // gitleaks:allow
 
     fun forApplicationId(applicationId: String): FirebasePushConfig? =
         when (applicationId) {
@@ -39,7 +40,7 @@ internal object FirebasePushConfigs {
                     applicationId = applicationId,
                     apiApplicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
                     firebaseAppId = "1:662642595011:android:ebbda5d6953a70cad33e76",
-                    apiKey = PUBLIC_API_KEY,
+                    apiKey = PUBLIC_CLIENT_KEY,
                     projectId = PROJECT_ID,
                     gcmSenderId = GCM_SENDER_ID,
                     storageBucket = STORAGE_BUCKET,
@@ -50,7 +51,7 @@ internal object FirebasePushConfigs {
                     apiApplicationId =
                         RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
                     firebaseAppId = "1:662642595011:android:927751588203112cd33e76",
-                    apiKey = PUBLIC_API_KEY,
+                    apiKey = PUBLIC_CLIENT_KEY,
                     projectId = PROJECT_ID,
                     gcmSenderId = GCM_SENDER_ID,
                     storageBucket = STORAGE_BUCKET,

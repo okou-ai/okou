@@ -32,6 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -127,47 +129,53 @@ class AndroidPushRegistrarTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-registrar.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-1" }) { storeFile }
-        var channelCalls = 0
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
-                service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { true },
-                ensureChannel = { channelCalls++ },
-                scope = backgroundScope,
-            )
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = AndroidPushStore.create(ioScope, { "install-1" }) { storeFile }
+            var channelCalls = 0
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Available("token-1") },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    notificationsEnabled = { true },
+                    ensureChannel = { channelCalls++ },
+                    scope = backgroundScope,
+                )
 
-        registrar.syncNow()
-        assertEquals(1, service.registered.size)
-        assertEquals(1L, service.registered[0].second.revision)
-        assertEquals("token-1", service.registered[0].second.fcmToken)
-        assertEquals(PushRegistrationState.Registered("install-1", 1L), registrar.state.value)
-        assertEquals(1, channelCalls)
+            registrar.syncNow()
+            assertEquals(1, service.registered.size)
+            assertEquals(1L, service.registered[0].second.revision)
+            assertEquals("token-1", service.registered[0].second.fcmToken)
+            assertEquals(PushRegistrationState.Registered("install-1", 1L), registrar.state.value)
+            assertEquals(1, channelCalls)
 
-        // Same session + workspace switch + foreground should deduplicate without a second POST.
-        auth.state.value = testAuthenticationState("user-a", "sess-a", "org-b")
-        registrar.syncNow()
-        assertEquals(1, service.registered.size)
+            // Same session + workspace switch + foreground should deduplicate without a second
+            // POST.
+            auth.state.value = testAuthenticationState("user-a", "sess-a", "org-b")
+            registrar.syncNow()
+            assertEquals(1, service.registered.size)
 
-        // Rotated token triggers POST with strictly higher revision.
-        registrar.onNewToken("token-2")
-        assertEquals(2, service.registered.size)
-        assertEquals(2L, service.registered[1].second.revision)
-        assertEquals("token-2", service.registered[1].second.fcmToken)
-        assertEquals(PushRegistrationState.Registered("install-1", 2L), registrar.state.value)
+            // Rotated token triggers POST with strictly higher revision.
+            registrar.onNewToken("token-2")
+            assertEquals(2, service.registered.size)
+            assertEquals(2L, service.registered[1].second.revision)
+            assertEquals("token-2", service.registered[1].second.fcmToken)
+            assertEquals(PushRegistrationState.Registered("install-1", 2L), registrar.state.value)
 
-        // Account/session change rebinds installationId with incremented revision.
-        auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
-        registrar.syncNow()
-        assertEquals(3, service.registered.size)
-        assertEquals(3L, service.registered[2].second.revision)
-        assertEquals("user-b", service.registered[2].first.userId)
-        assertEquals("sess-b", service.registered[2].first.sessionId)
+            // Account/session change rebinds installationId with incremented revision.
+            auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
+            registrar.syncNow()
+            assertEquals(3, service.registered.size)
+            assertEquals(3L, service.registered[2].second.revision)
+            assertEquals("user-b", service.registered[2].first.userId)
+            assertEquals("sess-b", service.registered[2].first.sessionId)
+        } finally {
+            ioScope.cancel()
+        }
     }
 
     @Test
@@ -175,45 +183,50 @@ class AndroidPushRegistrarTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-disabled.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-2" }) { storeFile }
-        var enabled = false
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
-                service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
-                notificationsEnabled = { enabled },
-                ensureChannel = {},
-                scope = backgroundScope,
-            )
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = AndroidPushStore.create(ioScope, { "install-2" }) { storeFile }
+            var enabled = false
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Available("token-1") },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                    notificationsEnabled = { enabled },
+                    ensureChannel = {},
+                    scope = backgroundScope,
+                )
 
-        // Never registered -> no DELETE call.
-        registrar.syncNow()
-        assertTrue(service.registered.isEmpty())
-        assertTrue(service.unregistered.isEmpty())
-        assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+            // Never registered -> no DELETE call.
+            registrar.syncNow()
+            assertTrue(service.registered.isEmpty())
+            assertTrue(service.unregistered.isEmpty())
+            assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
 
-        // Enable notifications -> registers at revision 1.
-        enabled = true
-        registrar.syncNow()
-        assertEquals(1, service.registered.size)
-        assertEquals(1L, service.registered[0].second.revision)
+            // Enable notifications -> registers at revision 1.
+            enabled = true
+            registrar.syncNow()
+            assertEquals(1, service.registered.size)
+            assertEquals(1L, service.registered[0].second.revision)
 
-        // Revoke notifications at OS level -> sends DELETE at revision 2 and clears binding.
-        enabled = false
-        registrar.syncNow()
-        assertEquals(1, service.unregistered.size)
-        assertEquals("install-2", service.unregistered[0].second.installationId)
-        assertEquals(2L, service.unregistered[0].second.revision)
-        assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
-        assertNull(store.read().confirmed)
+            // Revoke notifications at OS level -> sends DELETE at revision 2 and clears binding.
+            enabled = false
+            registrar.syncNow()
+            assertEquals(1, service.unregistered.size)
+            assertEquals("install-2", service.unregistered[0].second.installationId)
+            assertEquals(2L, service.unregistered[0].second.revision)
+            assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+            assertNull(store.read().confirmed)
 
-        // Repeated sync while disabled does not send duplicate DELETEs.
-        registrar.syncNow()
-        assertEquals(1, service.unregistered.size)
+            // Repeated sync while disabled does not send duplicate DELETEs.
+            registrar.syncNow()
+            assertEquals(1, service.unregistered.size)
+        } finally {
+            ioScope.cancel()
+        }
     }
 
     @Test
@@ -221,24 +234,29 @@ class AndroidPushRegistrarTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-nongms.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-3" }) { storeFile }
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
-                service = service,
-                tokenProvider = { PushTokenResult.Unavailable },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = backgroundScope,
-            )
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = AndroidPushStore.create(ioScope, { "install-3" }) { storeFile }
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Unavailable },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                    notificationsEnabled = { true },
+                    ensureChannel = {},
+                    scope = backgroundScope,
+                )
 
-        registrar.syncNow()
-        assertEquals(PushRegistrationState.Unavailable, registrar.state.value)
-        assertTrue(service.registered.isEmpty())
-        assertTrue(service.unregistered.isEmpty())
+            registrar.syncNow()
+            assertEquals(PushRegistrationState.Unavailable, registrar.state.value)
+            assertTrue(service.registered.isEmpty())
+            assertTrue(service.unregistered.isEmpty())
+        } finally {
+            ioScope.cancel()
+        }
     }
 
     @Test
@@ -246,36 +264,43 @@ class AndroidPushRegistrarTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-409.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-4" }) { storeFile }
-        var enabled = true
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
-                service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { enabled },
-                ensureChannel = {},
-                scope = backgroundScope,
-            )
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val store = AndroidPushStore.create(ioScope, { "install-4" }) { storeFile }
+            var enabled = true
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Available("token-1") },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    notificationsEnabled = { enabled },
+                    ensureChannel = {},
+                    scope = backgroundScope,
+                )
 
-        service.registerAction = { _, _ -> throw ApiFailure.Http(409, "CONFLICT", null, null) }
-        registrar.syncNow()
-        assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
-        assertNull(store.read().confirmed)
-        assertNotNull(store.read().attempted)
+            service.registerAction = { _, _ -> throw ApiFailure.Http(409, "CONFLICT", null, null) }
+            registrar.syncNow()
+            assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
+            assertNull(store.read().confirmed)
+            assertNotNull(store.read().attempted)
 
-        // Disabling notifications sends DELETE (even after uncertain/conflicting POST), and 409
-        // clears local binding cleanly.
-        enabled = false
-        service.unregisterAction = { _, _ -> throw ApiFailure.Http(409, "CONFLICT", null, null) }
-        registrar.syncNow()
-        assertEquals(1, service.unregistered.size)
-        assertEquals(2L, service.unregistered[0].second.revision)
-        assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
-        assertNull(store.read().attempted)
+            // Disabling notifications sends DELETE (even after uncertain/conflicting POST), and 409
+            // clears local binding cleanly.
+            enabled = false
+            service.unregisterAction = { _, _ ->
+                throw ApiFailure.Http(409, "CONFLICT", null, null)
+            }
+            registrar.syncNow()
+            assertEquals(1, service.unregistered.size)
+            assertEquals(2L, service.unregistered[0].second.revision)
+            assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+            assertNull(store.read().attempted)
+        } finally {
+            ioScope.cancel()
+        }
     }
 
     @Test
@@ -345,11 +370,12 @@ class AndroidPushRegistrarTest {
     fun sessionModelSignOutFencesDeleteBeforeAuthSignOutAndDoesNotTrapOfflineUsers() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val events = mutableListOf<String>()
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-signout.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-signout" }) { storeFile }
+        val store = AndroidPushStore.create(ioScope, { "install-signout" }) { storeFile }
         val foreground = PushForegroundTracker()
         val registrar =
             AndroidPushRegistrar(
@@ -367,11 +393,7 @@ class AndroidPushRegistrarTest {
         registrar.syncNow()
         assertEquals(1, service.registered.size)
 
-        val deleteStarted = CompletableDeferred<Unit>()
-        service.unregisterAction = { _, req ->
-            events += "delete:${req.revision}"
-            deleteStarted.complete(Unit)
-        }
+        service.unregisterAction = { _, req -> events += "delete:${req.revision}" }
         auth.signOutAction = {
             events += "auth-signout"
             auth.state.value = AuthenticationState(initialized = true)
@@ -385,16 +407,16 @@ class AndroidPushRegistrarTest {
         val prefsCache = MemberPreferencesCache({ temporary.newFolder() }, dispatcher)
         val expansion =
             ProjectExpansionStore(
-                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                PreferenceDataStoreFactory.create(scope = ioScope) {
                     temporary.newFolder().resolve("expansion.preferences_pb")
                 },
             )
         val defaultModel =
             DefaultModelStore(
-                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                PreferenceDataStoreFactory.create(scope = ioScope) {
                     temporary.newFolder().resolve("default-model.preferences_pb")
                 },
-                backgroundScope,
+                ioScope,
             )
         try {
             val model =
@@ -424,36 +446,92 @@ class AndroidPushRegistrarTest {
                 )[SessionModel::class.java]
 
             model.foregroundChanged(true)
-            runCurrent()
+            model.uiState.first { it.stage == SessionStage.Ready }
             assertTrue(foreground.shouldSuppress("user-a", "org-a"))
 
             model.signOut(model.uiState.value.generation)
-            runCurrent()
+            model.uiState.first { it.stage == SessionStage.SignIn }
             assertEquals(listOf("delete:2", "auth-signout"), events)
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
             assertNull(store.read().confirmed)
 
-            // Re-sign in and test offline/hanging DELETE timeout: Sign Out must still complete.
+            // Re-sign in and test rejected Clerk sign-out: registration recovers when session stays
+            // active.
             auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
-            runCurrent()
+            model.uiState.first { it.ready?.identity?.userId == "user-b" }
             registrar.syncNow()
             assertEquals(3L, service.registered.last().second.revision)
+            service.registerAction = { _, _ -> }
+            service.unregisterAction = { _, _ -> }
+            auth.signOutAction = { throw IllegalStateException("clerk signout rejected") }
+            model.signOut(model.uiState.value.generation)
+            model.uiState.first { !it.signingOut && it.entryFailure != null }
+            registrar.state.first { it == PushRegistrationState.Registered("install-signout", 5L) }
+            assertEquals(5L, service.registered.last().second.revision)
+
+            // Offline/hanging DELETE times out cleanly without trapping Sign Out.
+            service.registerAction = { _, _ -> }
+            val hangingDelete = CompletableDeferred<Unit>()
             service.unregisterAction = { _, _ ->
+                hangingDelete.complete(Unit)
                 delay(10_000L)
                 throw ApiFailure.Network(IOException("offline"))
             }
+            auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
             model.signOut(model.uiState.value.generation)
-            runCurrent()
+            hangingDelete.await()
             advanceTimeBy(1_500L)
             runCurrent()
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            model.uiState.first { it.stage == SessionStage.SignIn }
         } finally {
             viewModelStore.clear()
             cache.close()
             drafts.close()
             journal.close()
+            ioScope.cancel()
             runCurrent()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = RecordingPushService()
+        val storeFile = temporary.newFolder().resolve("push-race.preferences_pb")
+        val store = AndroidPushStore.create(ioScope, { "install-race" }) { storeFile }
+        val registerStarted = CompletableDeferred<Unit>()
+        val releaseRegister = CompletableDeferred<Unit>()
+        service.registerAction = { _, _ ->
+            registerStarted.complete(Unit)
+            releaseRegister.await()
+        }
+        try {
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Available("tok-race") },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    notificationsEnabled = { true },
+                    ensureChannel = {},
+                    scope = backgroundScope,
+                )
+
+            val job = launch { registrar.syncNow() }
+            registerStarted.await()
+            // Session signs out while POST is in flight.
+            auth.state.value =
+                AuthenticationState(initialized = true, session = null, complete = false)
+            releaseRegister.complete(Unit)
+            job.join()
+
+            assertNull(store.read().confirmed)
+            assertEquals(PushRegistrationState.Idle, registrar.state.value)
+        } finally {
+            ioScope.cancel()
         }
     }
 }

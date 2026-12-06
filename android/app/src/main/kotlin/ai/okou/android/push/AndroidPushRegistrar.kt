@@ -85,25 +85,24 @@ internal constructor(
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
-                snapshot ->
-                scheduleSync(snapshot)
+                scheduleSync()
             }
         }
     }
 
     fun onForeground() {
-        scheduleSync(authentication.state.value)
+        scheduleSync()
     }
 
     suspend fun onNewToken(token: String) {
         if (token.isBlank()) return
         latestToken = token
+        cancelScheduledSync()
         authentication.initialize()
-        val snapshot =
-            withTimeoutOrNull(authWaitTimeoutMillis) {
-                authentication.state.first { it.initialized || it.failed }
-            } ?: authentication.state.value
-        syncNow(snapshot, tokenOverride = token)
+        withTimeoutOrNull(authWaitTimeoutMillis) {
+            authentication.state.first { it.initialized || it.failed }
+        }
+        syncNow(tokenOverride = token)
     }
 
     /**
@@ -158,10 +157,10 @@ internal constructor(
         }
     }
 
-    private fun scheduleSync(snapshot: AuthenticationState) {
+    private fun scheduleSync() {
         synchronized(jobLock) {
             syncJob?.cancel()
-            syncJob = scope.launch { syncNow(snapshot, tokenOverride = null) }
+            syncJob = scope.launch { syncNow(tokenOverride = null) }
         }
     }
 
@@ -172,11 +171,12 @@ internal constructor(
         }
     }
 
-    internal suspend fun syncNow(
-        snapshot: AuthenticationState = authentication.state.value,
-        tokenOverride: String? = null,
-    ) {
+    internal suspend fun syncNow(tokenOverride: String? = null) {
         operationMutex.withLock {
+            // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
+            // a session that already signed out or switched accounts.
+            val snapshot = authentication.state.value
+            val snapshotKey = snapshot.pushKey()
             if (!snapshot.initialized || snapshot.failed) return
             val session = snapshot.session
             if (session == null || !snapshot.complete || !session.active) {
@@ -238,6 +238,12 @@ internal constructor(
                         applicationId = targetApplicationId,
                     ),
                 )
+                if (authentication.state.value.pushKey() != snapshotKey) {
+                    if (authentication.state.value.session == null) {
+                        mutableState.value = PushRegistrationState.Idle
+                    }
+                    return
+                }
                 store.confirmRegistration(
                     ConfirmedPushBinding(
                         apiOrigin = apiOrigin,
@@ -255,6 +261,10 @@ internal constructor(
                 mutableState.value = PushRegistrationState.Idle
             } catch (error: ApiFailure.Http) {
                 when (error.status) {
+                    400 -> {
+                        latestToken = null
+                        mutableState.value = PushRegistrationState.TransientFailure
+                    }
                     401,
                     403 -> mutableState.value = PushRegistrationState.Idle
                     409 -> {
