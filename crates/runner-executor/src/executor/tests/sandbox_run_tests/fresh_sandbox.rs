@@ -855,6 +855,116 @@ async fn fresh_archive_planning_failure_records_apply_and_prepare_failures() {
 }
 
 #[tokio::test]
+async fn fresh_archive_planning_failure_emits_failed_storage_mounts_unless_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_ref = Arc::clone(&captured);
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/v1/datasets/vm0-run-context-test/ingest")
+                .header("authorization", "Bearer test-token");
+            then.respond_with(move |req: &httpmock::HttpMockRequest| {
+                let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                captured_ref.lock().unwrap().push(batch);
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ingested":1,"failed":0,"failures":[]}"#)
+                    .build()
+            });
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
+
+    let factory = MockSandboxFactory::new();
+    let mut ctx = minimal_context();
+    ctx.cli_agent_type = "antigravity".into();
+    let mut artifact = api_artifact(
+        "memory",
+        "/home/user/.gemini/memory",
+        "storage-id-1",
+        "version-2",
+        "https://storage.example/artifact.tar.gz",
+    );
+    artifact.archive_url = None;
+    let mut instruction = api_storage(
+        "instruction",
+        "/home/user/.vm0/agent-instructions/antigravity",
+        "instr-v1",
+        "https://storage.example/instruction.tar.gz",
+    );
+    instruction.name = "instructions".into();
+    ctx.storage_manifest = Some(StorageManifest {
+        storages: vec![instruction],
+        artifacts: vec![artifact],
+    });
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let mut cancelled_telemetry = test_telemetry(&config, &ctx);
+    let _ = crate::executor::sandbox_run::prepare_storage(
+        &ctx,
+        None,
+        &config,
+        &cancelled,
+        &mut cancelled_telemetry,
+    )
+    .await;
+
+    let mut telemetry = test_telemetry(&config, &ctx);
+    let result = execute_new_sandbox(
+        &factory,
+        &ctx,
+        NewSandboxDispatch {
+            id: SandboxId::new_v4(),
+            reuse_result: SandboxReuseResult::PoolMiss,
+        },
+        &config,
+        &default_params(),
+        &mut telemetry,
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(result.is_err());
+
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+    guard.shutdown().await;
+
+    ingest.assert_calls_async(1).await;
+    let batches = captured.lock().unwrap();
+    let batch = batches[0].as_array().unwrap();
+    assert_eq!(batch.len(), 1);
+    let record = &batch[0];
+    assert_eq!(record["runId"], ctx.run_id.to_string());
+    assert_eq!(
+        record["recordType"],
+        crate::run_context_mounts::RUNNER_STORAGE_MOUNTS_RECORD_TYPE
+    );
+    assert!(record.get("cleanupPaths").is_none());
+    let mounts = record["storageMounts"].as_array().unwrap();
+    assert_eq!(mounts.len(), 2);
+    assert_eq!(mounts[0]["kind"], "memory");
+    assert_eq!(mounts[0]["name"], "memory");
+    assert_eq!(mounts[0]["mountPath"], "/home/user/.gemini/memory");
+    assert_eq!(mounts[0]["outcome"], "failed");
+    assert_eq!(mounts[1]["kind"], "instructions");
+    assert_eq!(mounts[1]["mountPath"], "/home/user/.gemini/GEMINI.md");
+    assert_eq!(mounts[1]["outcome"], "failed");
+}
+
+#[tokio::test]
 async fn execute_new_sandbox_notifies_after_successful_prepare() {
     let dir = tempfile::tempdir().unwrap();
     let config = test_executor_config(dir.path()).await;

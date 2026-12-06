@@ -1713,6 +1713,7 @@ describe("chat-events-pi-lifecycle", () => {
         if (!recallMemory) {
           throw new Error("Expected selected Memory mount on recall Run");
         }
+        expect(recallMemory.versionId).toBe(publishedV1.versionId);
         const recallContext = await runsApi.requestRunContext(
           actor,
           recall.runId,
@@ -1720,13 +1721,7 @@ describe("chat-events-pi-lifecycle", () => {
         );
         expect(recallContext.status).toBe(200);
         if (recallContext.status === 200) {
-          expect(recallContext.body.storageMounts).toContainEqual(
-            expect.objectContaining({
-              name: "memory",
-              version: publishedV1.versionId,
-              mountPath: CANONICAL_PI_MEMORY_MOUNT_PATH,
-            }),
-          );
+          expect(recallContext.body.storageMounts).toStrictEqual([]);
         }
 
         let writer2RunId = "";

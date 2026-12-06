@@ -7,45 +7,72 @@ import {
 } from "../runs";
 import { runContextArchiveSchema } from "../run-context-archive";
 
-describe("Retained Run context Storage observations", () => {
-  const mount = {
-    name: "output",
+describe("Run context archive Storage observations", () => {
+  const memoryMount = {
+    kind: "memory" as const,
+    name: "memory",
     version: "version-1",
-    mountPath: "/output",
+    mountPath: "/home/user/.gemini/memory",
     writeback: true,
+    outcome: "applied" as const,
+    archiveBytes: 256,
   };
-  const legacy = {
-    volumes: [],
-    artifact: {
-      vasStorageName: mount.name,
-      vasVersionId: mount.version,
-      mountPath: mount.mountPath,
-    },
+  const skillMount = {
+    kind: "skill" as const,
+    name: "github",
+    version: "a".repeat(64),
+    mountPath: "/home/user/.gemini/skills/github",
+    writeback: false,
+    outcome: "reused" as const,
+  };
+  const baseContext = {
+    prompt: "Inspect the output",
+    appendSystemPrompt: null,
+    runId: "run-1",
+    sessionId: null,
+    secretNames: [],
+    vars: null,
+    environment: {},
+    firewalls: [],
+    networkPolicies: null,
+    featureFlags: null,
   };
 
-  it.each([
-    { storage: { storageMounts: [mount] }, expected: [mount] },
-    { storage: legacy, expected: [mount] },
-    { storage: { ...legacy, storageMounts: [] }, expected: [] },
-  ])(
-    "reads the supported context Storage representation: $storage",
-    ({ storage, expected }) => {
+  it("retains unified runner mounts and deduplicated cleanup paths", () => {
+    const context = runContextArchiveSchema.parse({
+      ...baseContext,
+      storageMounts: [
+        memoryMount,
+        { ...skillMount, archiveBytes: null },
+        { malformed: true },
+      ],
+      cleanupPaths: [
+        "",
+        "/home/user/.gemini/skills/removed",
+        "/home/user/.gemini/skills/removed",
+        42,
+      ],
+    });
+    expect(context.storageMounts).toStrictEqual([memoryMount, skillMount]);
+    expect(context.cleanupPaths).toStrictEqual([
+      "/home/user/.gemini/skills/removed",
+    ]);
+  });
+
+  it("degrades missing or invalid mount lists safely to an empty array", () => {
+    for (const storage of [
+      {},
+      { storageMounts: null, cleanupPaths: [] },
+      { storageMounts: "invalid", cleanupPaths: "invalid" },
+    ]) {
       const context = runContextArchiveSchema.parse({
-        prompt: "Inspect the output",
-        appendSystemPrompt: null,
-        runId: "run-1",
-        sessionId: null,
-        secretNames: [],
-        vars: null,
-        environment: {},
-        firewalls: [],
-        networkPolicies: null,
-        featureFlags: null,
+        ...baseContext,
         ...storage,
       });
-      expect(context.storageMounts).toStrictEqual(expected);
-    },
-  );
+      expect(context.storageMounts).toStrictEqual([]);
+      expect(context.cleanupPaths).toBeUndefined();
+    }
+  });
 });
 
 describe("Claude tool entry contract", () => {
@@ -166,8 +193,8 @@ describe("network log model catalog cache telemetry", () => {
 });
 
 describe("Run completion results", () => {
-  it("reads native identity and exact storage output versions", () => {
-    const result = {
+  it("reads native identity and storage output versions with or without mountPath", () => {
+    const withPath = {
       framework: "pi",
       frameworkSessionId: "native-session",
       storageOutputs: [
@@ -179,6 +206,18 @@ describe("Run completion results", () => {
         },
       ],
     };
-    expect(runResultSchema.parse(result)).toStrictEqual(result);
+    const withoutPath = {
+      framework: "antigravity",
+      frameworkSessionId: "native-session",
+      storageOutputs: [
+        {
+          name: "memory",
+          version: "version",
+          missingRootPolicy: "preserveParentVersion",
+        },
+      ],
+    };
+    expect(runResultSchema.parse(withPath)).toStrictEqual(withPath);
+    expect(runResultSchema.parse(withoutPath)).toStrictEqual(withoutPath);
   });
 });

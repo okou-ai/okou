@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "访问权限",
+      "cleanupPaths": "清理路径",
       "environmentMapping": "环境映射",
       "featureFlags": "功能开关",
+      "filterSkills": "按名称或路径筛选技能",
       "firewalls": "防火墙",
       "modelProvider": "模型提供方",
       "modelRoute": "模型路由",
+      "mountKind": {
+        "instructions": "指令",
+        "memory": "记忆",
+        "skill": "技能",
+        "template": "模板"
+      },
+      "mountOutcome": {
+        "applied": "已应用",
+        "empty": "空",
+        "failed": "失败",
+        "reused": "已复用",
+        "skipped": "已跳过"
+      },
       "mountPath": "挂载路径",
       "name": "名称",
       "networkPolicies": "网络策略",
+      "noMatchingSkills": "没有匹配的技能",
       "none": "无",
       "prompt": "提示词",
       "readOnly": "只读",
@@ -62,9 +78,12 @@
       "secrets": "密钥",
       "selectedModel": "所选模型",
       "session": "会话",
+      "skillsCount": "技能（{{total}}）",
+      "status": "状态",
       "storageMounts": "存储挂载",
       "storageName": "存储名称",
       "systemPrompt": "系统提示词",
+      "type": "类型",
       "value": "值",
       "variables": "变量",
       "version": "版本"

@@ -1,14 +1,12 @@
 import type { PreparedExecutionContext } from "@okouai/api-contracts/contracts/runners";
 import {
-  runContextResponseSchema,
-  runContextStorageMountSchema,
-  type RunContextResponse,
-  type RunContextStorageMount,
-} from "@okouai/api-contracts/contracts/run-routes";
-import {
-  runContextStorageMounts,
-  type RetainedRunContextStorage,
+  normalizeRunContextCleanupPaths,
+  normalizeRunContextStorageMounts,
 } from "@okouai/api-contracts/contracts/run-context-archive";
+import type {
+  RunContextResponse,
+  RunContextStorageMount,
+} from "@okouai/api-contracts/contracts/run-routes";
 import {
   executionFirewallBuiltinEntrySchema,
   executionFirewallInlineEntrySchema,
@@ -57,9 +55,8 @@ type RunContextFirewallApi = RunContextSanitizedFirewall["apis"][number];
 type RunContextFirewallPermission = NonNullable<
   RunContextFirewallApi["permissions"]
 >[number];
-type RunContextVolume = NonNullable<
-  RetainedRunContextStorage["volumes"]
->[number];
+
+const RUNNER_STORAGE_MOUNTS_RECORD_TYPE = "runner-storage-mounts";
 
 export interface RunContextValueEntry {
   readonly name: string;
@@ -112,15 +109,22 @@ type RunContextAxiomFirewall =
 
 // Historical snapshots may carry retired field classifications; those and
 // Pi generation observations do not enter RunContextResponse.
+// Actual storageMounts and cleanupPaths are emitted by the Runner directly
+// as separate `recordType: "runner-storage-mounts"` records in the same dataset.
 export type RunContextAxiomSnapshot = Omit<
   RunContextResponse,
-  "vars" | "environment" | "firewalls" | "networkPolicies" | "featureFlags"
+  | "vars"
+  | "environment"
+  | "firewalls"
+  | "networkPolicies"
+  | "featureFlags"
+  | "storageMounts"
+  | "cleanupPaths"
 > &
   Partial<PiModelConfigObservation> & {
     readonly _time: string;
     readonly userId: string;
     readonly cliAgentType?: string;
-    readonly storageMounts: RunContextStorageMount[];
     readonly environmentEntries: readonly RunContextValueEntry[];
     readonly varEntries: readonly RunContextValueEntry[];
     readonly firewalls: readonly RunContextAxiomFirewall[];
@@ -179,25 +183,9 @@ export function recordRunContextSnapshot(args: {
       networkPolicyEntries: networkPoliciesRecordToEntries(
         context.networkPolicies,
       ),
-      storageMounts: context.storageMounts.map((mount) => {
-        return {
-          name: mount.name,
-          version: mount.versionId,
-          mountPath: mount.mountPath,
-          writeback: mount.writeback === true,
-        };
-      }),
       featureFlagEntries: featureFlagsRecordToEntries(context.featureFlags),
-      ...(context.templateGuidanceBundles.length
-        ? { templateGuidanceBundles: context.templateGuidanceBundles }
-        : {}),
     };
-    return ingestToAxiom(getDatasetName("run-context"), [
-      {
-        ...snapshot,
-        seedSkillBundles: context.seedSkillBundles,
-      },
-    ]);
+    return ingestToAxiom(getDatasetName("run-context"), [snapshot]);
   });
 }
 
@@ -214,7 +202,7 @@ export interface NormalizedRunContextSnapshot {
   readonly firewalls: RunContextResponse["firewalls"];
   readonly networkPolicies: RunContextResponse["networkPolicies"];
   readonly storageMounts: RunContextStorageMount[];
-  readonly templateGuidanceBundles?: RunContextResponse["templateGuidanceBundles"];
+  readonly cleanupPaths?: readonly string[];
   readonly featureFlags: Record<string, boolean> | null;
 }
 
@@ -491,45 +479,6 @@ function firewallsFromUnknown(value: unknown): RunContextResponse["firewalls"] {
   return firewalls;
 }
 
-function volumeFromUnknown(value: unknown): RunContextVolume | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const name = stringValue(value.name);
-  const mountPath = stringValue(value.mountPath);
-  const vasStorageName = stringValue(value.vasStorageName);
-  const vasVersionId = stringValue(value.vasVersionId);
-  return name && mountPath && vasStorageName && vasVersionId
-    ? { name, mountPath, vasStorageName, vasVersionId }
-    : undefined;
-}
-
-function volumesFromUnknown(
-  value: unknown,
-): NonNullable<RetainedRunContextStorage["volumes"]> {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.flatMap((item) => {
-    const normalized = volumeFromUnknown(item);
-    return normalized ? [normalized] : [];
-  });
-}
-
-function artifactFromUnknown(
-  value: unknown,
-): Exclude<RetainedRunContextStorage["artifact"], undefined> {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const mountPath = stringValue(value.mountPath);
-  const vasStorageName = stringValue(value.vasStorageName);
-  const vasVersionId = stringValue(value.vasVersionId);
-  return mountPath && vasStorageName && vasVersionId
-    ? { mountPath, vasStorageName, vasVersionId }
-    : null;
-}
-
 function featureFlagsFromEntries(
   value: unknown,
 ): Record<string, boolean> | null {
@@ -645,44 +594,50 @@ function executionFirewallsToAxiomEntries(
   });
 }
 
-export function normalizeRunContextSnapshot(
-  snapshot: Record<string, unknown>,
-): NormalizedRunContextSnapshot {
+/**
+ * Merge descending `_time`-ordered `run-context` Axiom rows for one Run.
+ *
+ * API writes the Run execution context row (`prompt`, `environment`,
+ * `firewalls`, etc.); Runner writes actual resolved guest mounts in a separate
+ * `recordType: "runner-storage-mounts"` row. When no `runner-storage-mounts`
+ * row has been ingested yet, `storageMounts` defaults to `[]`.
+ */
+export function normalizeRunContextSnapshots(
+  rows: readonly Record<string, unknown>[],
+): NormalizedRunContextSnapshot | null {
+  const apiRow = rows.find((row) => {
+    return typeof row.prompt === "string";
+  });
+  if (!apiRow) {
+    return null;
+  }
+  const mountsRow = rows.find((row) => {
+    return row.recordType === RUNNER_STORAGE_MOUNTS_RECORD_TYPE;
+  });
+  const storageMounts = mountsRow
+    ? normalizeRunContextStorageMounts(mountsRow.storageMounts)
+    : [];
+  const cleanupPaths = mountsRow
+    ? normalizeRunContextCleanupPaths(mountsRow.cleanupPaths)
+    : undefined;
   return {
-    runId: stringValue(snapshot.runId),
-    userId: stringValue(snapshot.userId),
-    prompt: stringValue(snapshot.prompt),
+    runId: stringValue(apiRow.runId),
+    userId: stringValue(apiRow.userId),
+    prompt: stringValue(apiRow.prompt),
     appendSystemPrompt:
-      typeof snapshot.appendSystemPrompt === "string" ||
-      snapshot.appendSystemPrompt === null
-        ? snapshot.appendSystemPrompt
+      typeof apiRow.appendSystemPrompt === "string" ||
+      apiRow.appendSystemPrompt === null
+        ? apiRow.appendSystemPrompt
         : undefined,
-    sessionId: stringValue(snapshot.sessionId) ?? null,
-    cliAgentType: stringValue(snapshot.cliAgentType) ?? null,
-    secretNames: stringArrayFromUnknown(snapshot.secretNames),
-    vars: variablesFromEntries(snapshot.varEntries),
-    environment: environmentFromEntries(snapshot.environmentEntries),
-    firewalls: firewallsFromUnknown(snapshot.firewalls),
-    networkPolicies: networkPoliciesFromEntries(snapshot.networkPolicyEntries),
-    // Old Axiom snapshots omit storageMounts or return it as null. Preserve
-    // captured observations without rewriting historical telemetry (#41332).
-    storageMounts:
-      snapshot.storageMounts === undefined || snapshot.storageMounts === null
-        ? runContextStorageMounts({
-            volumes: volumesFromUnknown(snapshot.volumes),
-            artifact: artifactFromUnknown(snapshot.artifact),
-          })
-        : array(runContextStorageMountSchema).parse(snapshot.storageMounts),
-    // Axiom represents omitted writer fields as null in older/non-template rows.
-    ...(snapshot.templateGuidanceBundles === undefined ||
-    snapshot.templateGuidanceBundles === null
-      ? {}
-      : {
-          templateGuidanceBundles:
-            runContextResponseSchema.shape.templateGuidanceBundles
-              .unwrap()
-              .parse(snapshot.templateGuidanceBundles),
-        }),
-    featureFlags: featureFlagsFromEntries(snapshot.featureFlagEntries),
+    sessionId: stringValue(apiRow.sessionId) ?? null,
+    cliAgentType: stringValue(apiRow.cliAgentType) ?? null,
+    secretNames: stringArrayFromUnknown(apiRow.secretNames),
+    vars: variablesFromEntries(apiRow.varEntries),
+    environment: environmentFromEntries(apiRow.environmentEntries),
+    firewalls: firewallsFromUnknown(apiRow.firewalls),
+    networkPolicies: networkPoliciesFromEntries(apiRow.networkPolicyEntries),
+    storageMounts,
+    ...(cleanupPaths === undefined ? {} : { cleanupPaths }),
+    featureFlags: featureFlagsFromEntries(apiRow.featureFlagEntries),
   };
 }

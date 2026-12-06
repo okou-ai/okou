@@ -17,7 +17,6 @@ import {
   prepareExecutionRuntimeContext$,
   type ExecutionRuntimeResources,
 } from "./execution-runtime-context";
-import type { ExecutionPackageMounts } from "./execution-workflow-selection";
 import {
   cachedContentBundleUrlSchema,
   contentBundleUrlCacheContext$,
@@ -39,7 +38,6 @@ import {
 export interface DirectRunInput {
   readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
   readonly facts: AdmittedExecutionFacts;
-  readonly packageMounts: ExecutionPackageMounts;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -182,13 +180,7 @@ export const prepareDirectRunContext$ = command(
   ): Promise<PreparedDirectRunContext> => {
     signal.throwIfAborted();
     const [prepared, publication] = await joinAll([
-      set(
-        prepareExecutionRuntimeContext$,
-        input,
-        input.packageMounts,
-        resources,
-        signal,
-      ),
+      set(prepareExecutionRuntimeContext$, input, resources, signal),
       bundleUrls,
     ]);
     signal.throwIfAborted();

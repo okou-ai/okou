@@ -70,8 +70,6 @@ export function buildExecutionContext(args: {
     ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
     : [];
   const {
-    seedSkillBundles: _seedSkillBundles,
-    templateGuidanceBundles: _templateGuidanceBundles,
     storageMounts: _storageMounts,
     featureFlags: _featureFlags,
     ...runnerContext

@@ -23,6 +23,8 @@ export {
   runContextResponseSchema,
   runContextStorageMountSchema,
   type RunContextStorageMount,
+  type RunContextStorageMountKind,
+  type RunContextStorageMountOutcome,
 } from "../validators/run-routes";
 
 const c = initContract();

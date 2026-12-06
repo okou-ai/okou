@@ -29,12 +29,7 @@ export function selectExecutionContentBundles(
   const preparedSkills = context.seedSkillBundles.filter(({ name }) => {
     return !workflowNames.has(name);
   });
-  const skills = [
-    ...packages.workflows,
-    ...preparedSkills.map(({ name, mount: { sha256, archiveBytes } }) => {
-      return { name, contentBundle: { sha256, archiveBytes } };
-    }),
-  ];
+  const skills = [...packages.workflows, ...preparedSkills];
   const templates = context.templateGuidanceBundles;
   const hashes = [
     ...new Set([

@@ -337,6 +337,56 @@ test(
         { name: "badFlag", enabled: "yes" },
       ],
     };
+    const runnerStorageMountsRow = {
+      _time: "2029-12-31T10:59:05.000Z",
+      runId: launched.runId,
+      recordType: "runner-storage-mounts",
+      storageMounts: [
+        {
+          kind: "memory",
+          name: "memory",
+          mountPath: "/home/user/.gemini/memory",
+          version: "mem-v2",
+          writeback: true,
+          outcome: "applied",
+          archiveBytes: 2048,
+        },
+        {
+          kind: "instructions",
+          name: "instructions",
+          mountPath: "/home/user/.gemini/GEMINI.md",
+          version: "a".repeat(64),
+          writeback: false,
+          outcome: "applied",
+          archiveBytes: null,
+        },
+        {
+          kind: "skill",
+          name: "github",
+          mountPath: "/home/user/.gemini/skills/github",
+          version: "b".repeat(64),
+          writeback: false,
+          outcome: "reused",
+        },
+        {
+          kind: "template",
+          name: "presentation-template/tpl-1",
+          mountPath:
+            "/home/user/workspace/generated/presentation-template/tpl-1",
+          version: "c".repeat(64),
+          writeback: false,
+          outcome: "applied",
+          archiveBytes: 4096,
+        },
+        {
+          name: "malformed-entry-dropped",
+          mountPath: "/bad",
+          version: "v0",
+          writeback: false,
+        },
+      ],
+      cleanupPaths: ["/home/user/.gemini/skills/old-skill"],
+    };
 
     const networkRows = [
       {
@@ -378,6 +428,10 @@ test(
     ];
 
     let capturedSinceQuery = false;
+    let runContextRows: Record<string, unknown>[] = [
+      runnerStorageMountsRow,
+      contextSnapshot,
+    ];
     context.mocks.axiom.query.mockImplementation((apl: unknown) => {
       if (typeof apl !== "string") {
         return Promise.resolve([]);
@@ -386,7 +440,7 @@ test(
         apl.includes("run-context") &&
         apl.includes(launched.runId.toLowerCase())
       ) {
-        return Promise.resolve([contextSnapshot]);
+        return Promise.resolve(runContextRows);
       }
       if (
         apl.includes("sandbox-telemetry-network") &&
@@ -420,7 +474,79 @@ test(
       },
       featureFlags: { manualMorningBrief: true },
     });
-    expect(ctx.body.storageMounts).toHaveLength(2);
+    expect(ctx.body.storageMounts).toStrictEqual([
+      {
+        kind: "memory",
+        name: "memory",
+        mountPath: "/home/user/.gemini/memory",
+        version: "mem-v2",
+        writeback: true,
+        outcome: "applied",
+        archiveBytes: 2048,
+      },
+      {
+        kind: "instructions",
+        name: "instructions",
+        mountPath: "/home/user/.gemini/GEMINI.md",
+        version: "a".repeat(64),
+        writeback: false,
+        outcome: "applied",
+      },
+      {
+        kind: "skill",
+        name: "github",
+        mountPath: "/home/user/.gemini/skills/github",
+        version: "b".repeat(64),
+        writeback: false,
+        outcome: "reused",
+      },
+      {
+        kind: "template",
+        name: "presentation-template/tpl-1",
+        mountPath: "/home/user/workspace/generated/presentation-template/tpl-1",
+        version: "c".repeat(64),
+        writeback: false,
+        outcome: "applied",
+        archiveBytes: 4096,
+      },
+    ]);
+    expect(ctx.body.cleanupPaths).toStrictEqual([
+      "/home/user/.gemini/skills/old-skill",
+    ]);
+
+    // Before Runner storage preparation settles, only the API row exists and
+    // storageMounts defaults to an empty list.
+    runContextRows = [contextSnapshot];
+    const pendingMountsCtx = await readContext(
+      owner.actor,
+      launched.runId,
+      [200],
+    );
+    expect(pendingMountsCtx.body.storageMounts).toStrictEqual([]);
+    expect(pendingMountsCtx.body.cleanupPaths).toBeUndefined();
+
+    // Across retries, descending `_time` order selects the latest Runner mounts row.
+    runContextRows = [
+      runnerStorageMountsRow,
+      {
+        _time: "2029-12-31T10:59:02.000Z",
+        runId: launched.runId,
+        recordType: "runner-storage-mounts",
+        storageMounts: [
+          {
+            kind: "memory",
+            name: "memory",
+            mountPath: "/home/user/.gemini/memory",
+            version: "mem-v2",
+            writeback: true,
+            outcome: "failed",
+          },
+        ],
+      },
+      contextSnapshot,
+    ];
+    const retriedCtx = await readContext(owner.actor, launched.runId, [200]);
+    expect(retriedCtx.body.storageMounts[0]?.outcome).toBe("applied");
     expect(ctx.body.firewalls).toStrictEqual([
       { kind: "builtin", name: "github" },
       {

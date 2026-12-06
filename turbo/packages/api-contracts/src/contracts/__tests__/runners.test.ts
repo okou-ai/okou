@@ -153,8 +153,6 @@ function preparedExecutionContextFixture() {
   return {
     cliAgentType: "claude-code",
     debugRun: false,
-    seedSkillBundles: [],
-    templateGuidanceBundles: [],
     storageMounts: [],
     connectorRuntimeTargets: [],
     environment: null,
@@ -316,55 +314,6 @@ describe("runner execution context contract", () => {
       expect(emptyTrustedContext.platformEnvironment).toStrictEqual({});
     },
   );
-});
-
-describe("prepared Seed Skill bundle contract", () => {
-  const context = {
-    ...preparedExecutionContextFixture(),
-    platformEnvironment: {
-      OKOU_TOKEN: "captured-run-token",
-      CUSTOM_PLATFORM_VALUE: "explicit",
-    },
-    userTimezone: "Asia/Shanghai",
-  };
-
-  it.each(["x", "workflow-setup", "x".repeat(64)])(
-    "preserves captured Skill %s for all supported roots",
-    (skillName) => {
-      for (const root of [".claude", ".codex", ".pi/agent", ".gemini"]) {
-        const bundle = {
-          sha256: "a".repeat(64),
-          archiveBytes: 200,
-          mountPath: `/home/user/${root}/skills/${skillName}`,
-        };
-        const captured = { ...context, seedSkillBundles: [bundle] };
-        expect(
-          preparedExecutionContextSchema.parse(captured).seedSkillBundles,
-        ).toStrictEqual([bundle]);
-      }
-    },
-  );
-
-  it("requires immutable references within a supported skill directory", () => {
-    for (const mountPath of [
-      "/etc/workflow-setup",
-      "/home/user/.codex/skills/../workflow-setup",
-      "/home/user/.codex/skills/",
-      "/home/user/.codex/skills/-x",
-      "/home/user/.codex/skills/x-",
-      "/home/user/.codex/skills/x_y",
-      `/home/user/.codex/skills/${"x".repeat(65)}`,
-    ]) {
-      expect(
-        preparedExecutionContextSchema.safeParse({
-          ...context,
-          seedSkillBundles: [
-            { sha256: "a".repeat(64), archiveBytes: 200, mountPath },
-          ],
-        }).success,
-      ).toBe(false);
-    }
-  });
 });
 
 describe("Pi sandbox execution contract", () => {

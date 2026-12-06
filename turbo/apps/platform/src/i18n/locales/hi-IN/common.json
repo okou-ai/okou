@@ -44,14 +44,30 @@
     },
     "context": {
       "access": "ऐक्सेस",
+      "cleanupPaths": "क्लीनअप पथ",
       "environmentMapping": "पर्यावरण मानचित्रण",
       "featureFlags": "फ़ीचर झंडे",
+      "filterSkills": "नाम या पथ से स्किल्स फ़िल्टर करें",
       "firewalls": "फ़ायरवाल",
       "modelProvider": "मॉडल प्रदाता",
       "modelRoute": "मॉडल रूट",
+      "mountKind": {
+        "instructions": "निर्देश",
+        "memory": "मेमोरी",
+        "skill": "स्किल",
+        "template": "टेम्पलेट"
+      },
+      "mountOutcome": {
+        "applied": "लागू किया गया",
+        "empty": "खाली",
+        "failed": "विफल",
+        "reused": "पुनः उपयोग किया गया",
+        "skipped": "छोड़ा गया"
+      },
       "mountPath": "पर्वत पथ",
       "name": "नाम",
       "networkPolicies": "नेटवर्क नीतियाँ",
+      "noMatchingSkills": "कोई मिलान स्किल नहीं",
       "none": "कोई नहीं",
       "prompt": "प्रॉम्प्ट",
       "readOnly": "केवल पढ़ने के लिए",
@@ -62,9 +78,12 @@
       "secrets": "रहस्य",
       "selectedModel": "चयनित मॉडल",
       "session": "सत्र",
+      "skillsCount": "स्किल्स ({{total}})",
+      "status": "स्थिति",
       "storageMounts": "स्टोरेज माउंट",
       "storageName": "भंडारण का नाम",
       "systemPrompt": "सिस्टम प्रॉम्प्ट",
+      "type": "प्रकार",
       "value": "मान",
       "variables": "चर",
       "version": "संस्करण"

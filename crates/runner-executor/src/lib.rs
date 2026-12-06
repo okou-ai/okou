@@ -3,6 +3,7 @@
 pub mod executor;
 mod network_provider_adapter;
 pub mod pre_spawn_admission;
+pub mod run_context_mounts;
 pub mod telemetry;
 
 mod error;

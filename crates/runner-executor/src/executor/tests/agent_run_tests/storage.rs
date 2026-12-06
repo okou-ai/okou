@@ -1085,3 +1085,238 @@ async fn run_in_sandbox_rejects_non_empty_artifact_without_archive_url() {
     assert_no_action(&ops, "runner_storage_manifest_has_work");
     assert_no_action(&ops, "runner_storage_manifest_guest_storage_apply");
 }
+
+#[tokio::test]
+async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_ref = Arc::clone(&captured);
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/v1/datasets/vm0-run-context-test/ingest")
+                .header("authorization", "Bearer test-token");
+            then.respond_with(move |req: &httpmock::HttpMockRequest| {
+                let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                captured_ref.lock().unwrap().push(batch);
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ingested":1,"failed":0,"failures":[]}"#)
+                    .build()
+            });
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
+
+    let (mut slack_entry, _slack_server) =
+        storage_archive_fixture("workflow", "/home/user/.gemini/skills/slack").await;
+    slack_entry.name = "slack".into();
+    let (mut instruction_entry, _instruction_server) = storage_archive_fixture(
+        "instruction",
+        "/home/user/.vm0/agent-instructions/antigravity",
+    )
+    .await;
+    instruction_entry.name = "instructions".into();
+    let (mut template_entry, _template_server) = storage_archive_fixture(
+        "template-guidance",
+        "/home/user/workspace/generated/presentation-template/tpl-1",
+    )
+    .await;
+    template_entry.name = "presentation-template/tpl-1".into();
+    let mut reused_skill = api_storage(
+        "workflow",
+        "/home/user/.gemini/skills/github",
+        "skill-v1",
+        "https://storage.example/github.tar.gz",
+    );
+    reused_skill.name = "github".into();
+    let mut memory = api_artifact(
+        "memory",
+        "/home/user/.gemini/memory",
+        "member-memory",
+        "mem-v1",
+        "https://storage.example/unused.tar.gz",
+    );
+    memory.archive_url = None;
+    memory.empty = Some(true);
+
+    let mut stale_skill = api_storage(
+        "workflow",
+        "/home/user/.gemini/skills/old-skill",
+        "old-v0",
+        "https://storage.example/old-skill.tar.gz",
+    );
+    stale_skill.name = "old-skill".into();
+    let prev = StorageFingerprints::from_manifest(&StorageManifest {
+        storages: vec![reused_skill.clone(), stale_skill],
+        artifacts: vec![],
+    });
+
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+    let mut ctx = minimal_context();
+    ctx.cli_agent_type = "antigravity".into();
+    ctx.instruction_file = Some(runner_types::storage_manifest::InstructionFile {
+        storage_mount: "/home/user/.vm0/agent-instructions/antigravity".into(),
+    });
+    ctx.storage_manifest = Some(StorageManifest {
+        storages: vec![reused_skill, slack_entry, instruction_entry, template_entry],
+        artifacts: vec![memory],
+    });
+    let mut telemetry = test_telemetry(&config, &ctx);
+
+    run_in_sandbox(
+        sandbox.as_ref(),
+        &ctx,
+        &config,
+        RunStart {
+            sandbox_startup_path: SandboxStartupPath::Home,
+            restore_guest_state: false,
+            reuse_result: SandboxReuseResult::PoolMiss,
+            home_reuse_result: HomeReuseResult::Reused,
+            prev_storage: Some(&prev),
+        },
+        &mut telemetry,
+        RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+    )
+    .await
+    .unwrap();
+
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
+    guard.shutdown().await;
+
+    ingest.assert_calls_async(1).await;
+    let batches = captured.lock().unwrap();
+    let record = &batches[0].as_array().unwrap()[0];
+    assert_eq!(record["runId"], ctx.run_id.to_string());
+    assert_eq!(
+        record["recordType"],
+        crate::run_context_mounts::RUNNER_STORAGE_MOUNTS_RECORD_TYPE
+    );
+    assert_eq!(
+        record["cleanupPaths"],
+        serde_json::json!(["/home/user/.gemini/skills/old-skill"])
+    );
+    let mounts = record["storageMounts"].as_array().unwrap();
+    assert_eq!(mounts.len(), 5);
+    let find = |kind: &str, name: &str| {
+        mounts
+            .iter()
+            .find(|entry| entry["kind"] == kind && entry["name"] == name)
+            .unwrap_or_else(|| panic!("missing mount kind={kind} name={name} in {mounts:?}"))
+    };
+    let mem = find("memory", "memory");
+    assert_eq!(mem["mountPath"], "/home/user/.gemini/memory");
+    assert_eq!(mem["writeback"], true);
+    assert_eq!(mem["outcome"], "empty");
+
+    let instr = find("instructions", "instructions");
+    assert_eq!(instr["mountPath"], "/home/user/.gemini/GEMINI.md");
+    assert_eq!(instr["writeback"], false);
+    assert_eq!(instr["outcome"], "applied");
+
+    let github = find("skill", "github");
+    assert_eq!(github["mountPath"], "/home/user/.gemini/skills/github");
+    assert_eq!(github["outcome"], "reused");
+
+    let slack = find("skill", "slack");
+    assert_eq!(slack["mountPath"], "/home/user/.gemini/skills/slack");
+    assert_eq!(slack["outcome"], "applied");
+
+    let template = find("template", "presentation-template/tpl-1");
+    assert_eq!(
+        template["mountPath"],
+        "/home/user/workspace/generated/presentation-template/tpl-1"
+    );
+    assert_eq!(template["outcome"], "applied");
+}
+
+#[tokio::test]
+async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = test_executor_config(dir.path()).await;
+    let axiom = httpmock::MockServer::start_async().await;
+    let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_ref = Arc::clone(&captured);
+    let ingest = axiom
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/v1/datasets/vm0-run-context-test/ingest");
+            then.respond_with(move |req: &httpmock::HttpMockRequest| {
+                let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                captured_ref.lock().unwrap().push(batch);
+                httpmock::HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"ingested":1,"failed":0,"failures":[]}"#)
+                    .build()
+            });
+        })
+        .await;
+    let (sink, guard) = crate::run_context_mounts::Sink::start(
+        format!(
+            "{}/v1/datasets/vm0-run-context-test/ingest",
+            axiom.base_url()
+        ),
+        "test-token".into(),
+    )
+    .unwrap();
+    config.run_context_mounts = Some(sink);
+
+    let sandbox = sandbox_mock::MockSandbox::new("test");
+    let mut ctx = minimal_context();
+    ctx.cli_agent_type = "antigravity".into();
+    let mut artifact = api_artifact(
+        "memory",
+        "/home/user/.gemini/memory",
+        "storage-id-1",
+        "version-2",
+        "https://storage.example/artifact.tar.gz",
+    );
+    artifact.archive_url = None;
+    ctx.storage_manifest = Some(StorageManifest {
+        storages: vec![],
+        artifacts: vec![artifact],
+    });
+    let mut telemetry = test_telemetry(&config, &ctx);
+
+    let result = run_in_sandbox(
+        &sandbox,
+        &ctx,
+        &config,
+        RunStart {
+            sandbox_startup_path: SandboxStartupPath::Cold,
+            restore_guest_state: false,
+            reuse_result: SandboxReuseResult::PoolMiss,
+            home_reuse_result: HomeReuseResult::NotConfigured,
+            prev_storage: None,
+        },
+        &mut telemetry,
+        RunControls::new(tokio_util::sync::CancellationToken::new(), None),
+    )
+    .await;
+    assert!(result.is_err());
+
+    guard.shutdown().await;
+    ingest.assert_calls_async(1).await;
+    let batches = captured.lock().unwrap();
+    let record = &batches[0].as_array().unwrap()[0];
+    assert_eq!(record["runId"], ctx.run_id.to_string());
+    let mounts = record["storageMounts"].as_array().unwrap();
+    assert_eq!(mounts.len(), 1);
+    assert_eq!(mounts[0]["kind"], "memory");
+    assert_eq!(mounts[0]["mountPath"], "/home/user/.gemini/memory");
+    assert_eq!(mounts[0]["outcome"], "failed");
+}

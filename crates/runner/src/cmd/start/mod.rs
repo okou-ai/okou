@@ -707,6 +707,11 @@ async fn run_start_observed(
     } else {
         None
     };
+    let run_context_mounts = if local_group_dir.is_none() {
+        runner_executor::run_context_mounts::Sink::from_env()
+    } else {
+        None
+    };
     let guest_rpc = local_group_dir.is_none().then(|| {
         let mut runtime = crate::guest_rpc::Runtime::new(ssh, vnc, usage);
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
@@ -779,6 +784,7 @@ async fn run_start_observed(
         mitm_jsonl_flush: Some(mitm.jsonl_flush_handle()),
         connector_runtime_sync,
         guest_rpc,
+        run_context_mounts: run_context_mounts.as_ref().map(|(sink, _)| sink.clone()),
         active_runs: Some(active_runs.clone()),
         fresh_archive_delivery: crate::storage_cache::FreshArchiveDeliveryAdmission::new(),
         decoded_cache: crate::storage_cache::decoded::DecodedCache::new(home.clone()),
@@ -881,9 +887,18 @@ async fn run_start_observed(
     if let Some(telemetry) = host_telemetry {
         telemetry.flush().await;
     }
-    if let Some((_, guard)) = debug_events {
-        guard.shutdown().await;
-    }
+    tokio::join!(
+        async {
+            if let Some((_, guard)) = debug_events {
+                guard.shutdown().await;
+            }
+        },
+        async {
+            if let Some((_, guard)) = run_context_mounts {
+                guard.shutdown().await;
+            }
+        },
+    );
     run_result
 }
 

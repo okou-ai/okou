@@ -3,7 +3,7 @@ import { computed, type Computed } from "ccstate";
 import { escapeAplString } from "../../lib/axiom-apl";
 import { getDatasetName, queryAxiom } from "../external/axiom";
 import {
-  normalizeRunContextSnapshot,
+  normalizeRunContextSnapshots,
   type NormalizedRunContextSnapshot,
 } from "./run-context-snapshot.service";
 
@@ -26,10 +26,12 @@ export function runContextObservation(args: {
     }
     const dataset = getDatasetName("run-context");
     // SQL UUID identity ignores case; captured Run IDs use lowercase strings.
+    // Query enough recent rows to merge the API context row and the Runner's
+    // separate `runner-storage-mounts` row even across retries.
     const apl = `['${dataset}']
 | where runId == "${escapeAplString(args.runId.toLowerCase())}"
 | sort by _time desc
-| limit 1`;
+| limit 10`;
     const createdAtMs = run.createdAt.getTime();
     const results = await get(
       queryAxiom(apl, {
@@ -45,7 +47,6 @@ export function runContextObservation(args: {
         ).toISOString(),
       }),
     );
-    const snapshot = results[0];
-    return snapshot ? normalizeRunContextSnapshot(snapshot) : null;
+    return normalizeRunContextSnapshots(results);
   });
 }

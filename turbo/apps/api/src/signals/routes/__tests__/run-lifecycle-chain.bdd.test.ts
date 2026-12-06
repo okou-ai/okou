@@ -1178,12 +1178,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(
         diagnostics.capturedByRunId.has(first.runId.toLowerCase()),
       ).toBeTruthy();
-      expect(firstContext.body.storageMounts).toContainEqual({
-        mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-        name: "memory",
-        version: firstMemory.versionId,
-        writeback: true,
-      });
+      expect(firstContext.body.storageMounts).toStrictEqual([]);
 
       await setup.cancelAndFinishRun(first, newMember);
 
@@ -1342,12 +1337,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      expect(contextResponse.body.storageMounts).toContainEqual({
-        mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-        name: "memory",
-        version: memory.versionId,
-        writeback: true,
-      });
+      expect(contextResponse.body.storageMounts).toStrictEqual([]);
     },
   );
 
@@ -1493,12 +1483,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      expect(continuedContext.body.storageMounts).toContainEqual({
-        mountPath: CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-        name: "memory",
-        version: prepared.body.versionId,
-        writeback: true,
-      });
+      expect(continuedContext.body.storageMounts).toStrictEqual([]);
     },
   );
 

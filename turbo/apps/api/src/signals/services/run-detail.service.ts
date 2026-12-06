@@ -105,11 +105,9 @@ export function runContext(
         firewalls: snapshot.firewalls,
         networkPolicies: snapshot.networkPolicies,
         storageMounts: snapshot.storageMounts,
-        ...(snapshot.templateGuidanceBundles === undefined
+        ...(snapshot.cleanupPaths === undefined
           ? {}
-          : {
-              templateGuidanceBundles: snapshot.templateGuidanceBundles,
-            }),
+          : { cleanupPaths: [...snapshot.cleanupPaths] }),
         featureFlags: snapshot.featureFlags,
       },
     };

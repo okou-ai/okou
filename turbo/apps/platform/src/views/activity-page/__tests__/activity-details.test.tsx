@@ -12,6 +12,7 @@ import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -83,10 +84,12 @@ test("A user can download all retained diagnostics for an older activity", async
     networkPolicies: null,
     storageMounts: [
       {
-        name: "invoice-archive",
+        kind: "memory" as const,
+        name: "memory",
         version: "v12",
-        mountPath: "/workspace/archive",
+        mountPath: "/home/user/.gemini/memory",
         writeback: true,
+        outcome: "applied" as const,
       },
     ],
     featureFlags: null,
@@ -400,18 +403,47 @@ function runContext() {
     networkPolicies: null,
     storageMounts: [
       {
-        name: "release-notes",
-        version: "v3",
-        mountPath: "/workspace/notes",
-        writeback: false,
+        kind: "memory" as const,
+        name: "memory",
+        version: "mem-v7",
+        mountPath: "/home/user/.gemini/memory",
+        writeback: true,
+        outcome: "applied" as const,
       },
       {
-        name: "release-artifacts",
-        version: "v7",
-        mountPath: "/workspace/artifacts",
-        writeback: true,
+        kind: "instructions" as const,
+        name: "instructions",
+        version: "instr-v1",
+        mountPath: "/home/user/.gemini/GEMINI.md",
+        writeback: false,
+        outcome: "applied" as const,
+      },
+      {
+        kind: "template" as const,
+        name: "presentation-template/tpl-1",
+        version: "tpl-v3",
+        mountPath: "/home/user/workspace/generated/presentation-template/tpl-1",
+        writeback: false,
+        outcome: "applied" as const,
+      },
+      {
+        kind: "skill" as const,
+        name: "github",
+        version: "skill-v1",
+        mountPath: "/home/user/.gemini/skills/github",
+        writeback: false,
+        outcome: "reused" as const,
+      },
+      {
+        kind: "skill" as const,
+        name: "slack",
+        version: "skill-v2",
+        mountPath: "/home/user/.gemini/skills/slack",
+        writeback: false,
+        outcome: "applied" as const,
       },
     ],
+    cleanupPaths: ["/home/user/.gemini/skills/old-skill"],
     featureFlags: null,
   };
 }
@@ -572,10 +604,64 @@ test("A user can inspect steps, context, and network details from an exported lo
   });
   expect(root).toHaveTextContent("REGIONeu-west-1");
   expect(root).toHaveTextContent("NODE_ENVproduction");
-  expect(root).toHaveTextContent("release-notes/workspace/notesv3Read only");
   expect(root).toHaveTextContent(
-    "release-artifacts/workspace/artifactsv7Read/write",
+    "Memorymemory/home/user/.gemini/memorymem-v7Read/writeApplied",
   );
+  expect(root).toHaveTextContent(
+    "Instructionsinstructions/home/user/.gemini/GEMINI.mdinstr-v1Read onlyApplied",
+  );
+  expect(root).toHaveTextContent(
+    "Templatepresentation-template/tpl-1/home/user/workspace/generated/presentation-template/tpl-1tpl-v3Read onlyApplied",
+  );
+  expect(root).toHaveTextContent("/home/user/.gemini/skills/old-skill");
+
+  // Skills stay collapsed until opened and can be filtered by name or path.
+  const skillsToggle = queryAllByRoleFast("button").find((button) => {
+    return button.textContent?.includes("Skills (2)");
+  });
+  expect(skillsToggle).toBeDefined();
+  if (!skillsToggle) {
+    throw new Error("Expected the Skills (2) disclosure button");
+  }
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
+  expect(skillsToggle).toHaveTextContent("Applied: 1");
+  expect(skillsToggle).toHaveTextContent("Reused: 1");
+  expect(
+    screen.queryByText("/home/user/.gemini/skills/github"),
+  ).not.toBeInTheDocument();
+
+  await user.click(skillsToggle);
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "true");
+  expect(skillsToggle).toHaveAttribute(
+    "aria-controls",
+    "storage-skills-panel-d0000000-0000-4000-a000-000000000f51",
+  );
+  expect(
+    screen.getByText("/home/user/.gemini/skills/github"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("/home/user/.gemini/skills/slack"),
+  ).toBeInTheDocument();
+
+  const skillFilter = screen.getByPlaceholderText(
+    "Filter skills by name or path",
+  );
+  await user.type(skillFilter, "github");
+  expect(
+    screen.getByText("/home/user/.gemini/skills/github"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("/home/user/.gemini/skills/slack"),
+  ).not.toBeInTheDocument();
+
+  await fill(skillFilter, "does-not-exist");
+  expect(screen.getByText("No matching skills")).toBeInTheDocument();
+
+  skillsToggle.focus();
+  await user.keyboard("{Enter}");
+  expect(skillsToggle).toHaveAttribute("aria-expanded", "false");
+  expect(skillsToggle).not.toHaveAttribute("aria-controls");
 
   await openNetworkTab();
   const tokenRow = requestRow(TOKEN_URL);
@@ -657,6 +743,37 @@ test("Selecting and copying a network URL preserves its request details", async 
   await waitFor(() => {
     expect(disclosure(TOKEN_URL)).toHaveAttribute("aria-expanded", "false");
   });
+});
+
+test("An imported log without storageMounts renders the empty state", async () => {
+  await uploadLog(
+    exportedLog({
+      context: {
+        ...runContext(),
+        storageMounts: [{ malformed: true }],
+        cleanupPaths: undefined,
+      },
+    }),
+    true,
+  );
+  await screen.findByText("Checked the release checklist.");
+  const user = userEvent.setup({ delay: null });
+  await user.click(tab("Context"));
+  await waitFor(() => {
+    expect(document.body).toHaveTextContent(SECRET_NAME);
+  });
+  const storageHeading = screen.getByRole("heading", {
+    name: "Storage Mounts",
+  });
+  const storageSection = storageHeading.closest("section");
+  expect(storageSection).not.toBeNull();
+  if (!storageSection) {
+    throw new Error("Expected Storage Mounts section");
+  }
+  expect(within(storageSection).getByText("None")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Cleanup Paths" }),
+  ).not.toBeInTheDocument();
 });
 
 test("An imported log does not expose debug diagnostics when debug access is disabled", async () => {
