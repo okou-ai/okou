@@ -625,7 +625,9 @@ internal data class ConversationLinkReturn(
 )
 
 @Composable
-internal fun rememberWorkspaceNavigation(): MutableState<WorkspaceNavigation> =
+internal fun rememberWorkspaceNavigation(
+    initialTarget: WorkspaceTarget = WorkspaceTarget.List,
+): MutableState<WorkspaceNavigation> =
     rememberSaveable(
         stateSaver =
             listSaver<WorkspaceNavigation, Any>(
@@ -633,7 +635,7 @@ internal fun rememberWorkspaceNavigation(): MutableState<WorkspaceNavigation> =
                 restore = ::restoreWorkspaceNavigation,
             ),
     ) {
-        mutableStateOf(WorkspaceNavigation())
+        mutableStateOf(WorkspaceNavigation(target = initialTarget))
     }
 
 private fun WorkspaceNavigation.savedFields(): List<Any> {
@@ -1486,12 +1488,18 @@ internal fun rememberJournalEditor(
             stateSaver =
                 listSaver<TextFieldValue, Int>(
                     save = {
-                        val selection = if (it.text == text) it.selection else TextRange.Zero
+                        val selection = if (it.text == text) it.selection else replacementSelection
                         listOf(selection.start, selection.end)
                     },
                     restore = {
                         openingInput.takeIf { input -> input.text == text && text.isNotEmpty() }
-                            ?: TextFieldValue(text, TextRange(it[0], it[1]))
+                            ?: TextFieldValue(
+                                text,
+                                TextRange(
+                                    it[0].coerceIn(0, text.length),
+                                    it[1].coerceIn(0, text.length),
+                                ),
+                            )
                     },
                 ),
         ) {
@@ -1501,6 +1509,9 @@ internal fun rememberJournalEditor(
             )
         }
     val presented = if (native.text == text) native else TextFieldValue(text, replacementSelection)
+    SideEffect {
+        if (native.text != text) native = presented
+    }
     return JournalEditor(presented) { native = it }
 }
 

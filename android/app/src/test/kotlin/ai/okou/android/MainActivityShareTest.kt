@@ -18,6 +18,7 @@ import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SavedStatePolicy
 import android.net.Uri
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -145,6 +147,8 @@ class MainActivityShareTest {
         val scenario =
             ActivityScenario.launch<MainActivity>(buildMainShareForwardIntent(app, share))
         try {
+            compose.onNode(hasSetTextAction()).assertIsDisplayed()
+            compose.onNodeWithText("Workflows").assertDoesNotExist()
             waitUntilIdle {
                 compose
                     .onAllNodes(hasSetTextAction() and hasText("Explain this screenshot"))
@@ -418,6 +422,13 @@ class MainActivityShareTest {
                 }
                 restoredText == largeText
             }
+            assertEquals(
+                TextRange(largeText.length),
+                compose
+                    .onNode(hasSetTextAction())
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.TextSelectionRange],
+            )
         } finally {
             scenario.close()
         }
@@ -486,6 +497,13 @@ class MainActivityShareTest {
                     .isNotEmpty()
             }
             compose.onNodeWithText("Switch workspace").assertDoesNotExist()
+            assertEquals(
+                TextRange("First\n\nSecond wide share".length),
+                compose
+                    .onNode(hasSetTextAction())
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.TextSelectionRange],
+            )
             scenario.onActivity { activity ->
                 val composer =
                     checkNotNull(

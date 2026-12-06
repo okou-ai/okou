@@ -402,6 +402,8 @@ internal fun ChatComposerField(
             restoreKeyboard = false
             restoreSendFocus = false
             attachmentConfirmation = null
+            val current = latestInput.value
+            latestInput.edit(current.copy(selection = TextRange(current.text.length)))
         }
     }
     val sendEnabled = sendAvailable && state.canSend(target)

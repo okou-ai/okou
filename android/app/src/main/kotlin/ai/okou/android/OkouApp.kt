@@ -260,7 +260,11 @@ internal fun OkouApp(
                 remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
             )
     val list by rememberWorkspaceChatNavigation(listState)
-    var navigation by rememberWorkspaceNavigation()
+    var navigation by
+        rememberWorkspaceNavigation(
+            initialTarget =
+                if (incomingShare != null) WorkspaceTarget.NewChat(null) else WorkspaceTarget.List,
+        )
     val forYouState = forYou?.state?.collectAsStateWithLifecycle()
     val selectedForYouCard by
         remember(forYouState) {
