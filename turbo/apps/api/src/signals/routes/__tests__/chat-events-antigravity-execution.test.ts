@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE } from "@okouai/api-contracts/contracts/errors";
 import {
+  DISABLED_PAID_TOOLS_ENV_VAR,
+  ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
+  ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
+} from "@okouai/api-contracts/contracts/paid-tools";
+import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -53,6 +58,7 @@ import {
   deleteFeatureSwitchesForUser,
   updateFeatureSwitchesForUser,
 } from "./helpers/feature-switches";
+import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -1800,6 +1806,216 @@ describe("Antigravity execution", () => {
         await expect(readThreadRunIds()).resolves.toStrictEqual(
           [first.runId, continued.runId, replaced.runId].sort(),
         );
+      });
+    },
+  );
+
+  it(
+    "sets OKOU_ENABLE_FRAMEWORK_WEB_SEARCH on Antigravity runs only while paid web-search is disabled",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, owner, provision } = prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        await Promise.all([
+          setPaidToolDisabled(context, actor, "web-search", true),
+          setPaidToolDisabled(context, actor, "image-generation", true),
+        ]);
+
+        const firstRun = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Run Antigravity with paid web-search disabled",
+        });
+        const { execution: firstExec, sandboxHeaders: firstSandboxHeaders } =
+          await fixture.runExecution(firstRun.runId);
+        owner.rememberExecution(firstRun.runId, firstExec.sandboxToken);
+
+        expect(firstExec.cliAgentType).toBe("antigravity");
+        expect(firstExec.appendSystemPrompt ?? "").not.toContain(
+          "okou data tools --family web-search",
+        );
+        expect(
+          JSON.parse(
+            firstExec.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR] ?? "[]",
+          ),
+        ).toStrictEqual(["image-generation", "web-search"]);
+        expect(
+          firstExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+        ).toBe("true");
+        expect(
+          firstExec.platformEnvironment[
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
+          ],
+        ).toBeUndefined();
+        expect(firstExec.environment ?? {}).not.toHaveProperty(
+          ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
+        );
+        expect(firstExec.environment ?? {}).not.toHaveProperty(
+          ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR,
+        );
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: firstRun.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-web-search-${firstRun.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          firstSandboxHeaders,
+          [200],
+        );
+        await flushWaitUntilForTest();
+
+        await setPaidToolDisabled(context, actor, "web-search", false);
+        const secondRun = await fixture.sendChatRun(actor, {
+          threadId: firstRun.threadId,
+          prompt: "Run Antigravity after re-enabling paid web-search",
+        });
+        const { execution: secondExec, sandboxHeaders: secondSandboxHeaders } =
+          await fixture.runExecution(secondRun.runId);
+        owner.rememberExecution(secondRun.runId, secondExec.sandboxToken);
+
+        expect(secondExec.cliAgentType).toBe("antigravity");
+        expect(secondExec.appendSystemPrompt ?? "").toContain(
+          "okou data tools --family web-search",
+        );
+        expect(
+          secondExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+        ).toBeUndefined();
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: secondRun.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-web-search-reenabled-${secondRun.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          secondSandboxHeaders,
+          [200],
+        );
+        await flushWaitUntilForTest();
+      });
+    },
+  );
+
+  it(
+    "preserves the pinned Antigravity model and rejects with conflict reconnect after Google AI is disconnected",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, orgId, owner, provision, accountId } =
+        prepareAntigravityMember();
+      await owner.run(async () => {
+        await provision();
+        const initial = await fixture.sendChatRun(actor, {
+          model: "gemini-4-neon",
+          prompt: "Occupy Antigravity thread before disconnect",
+        });
+        const { execution, sandboxHeaders } = await fixture.runExecution(
+          initial.runId,
+        );
+        owner.rememberExecution(initial.runId, execution.sandboxToken);
+
+        const queuedEventId = randomUUID();
+        const queuedSend = await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: initial.threadId,
+            prompt: "Queued Antigravity follow-up before disconnect",
+            clientEventId: queuedEventId,
+          },
+          [201],
+        );
+        expect(queuedSend.status).toBe(201);
+        await flushWaitUntilForTest();
+
+        createRouteMocks(context).clerk.session(actor.userId, orgId);
+        await accept(
+          setupApp({ context, routes: meModelProviderAccountRoutes })(
+            personalModelProviderAccountsByIdContract,
+          ).delete({
+            params: { id: accountId() },
+            headers: { authorization: "Bearer clerk-session" },
+          }),
+          [204],
+        );
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: initial.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType: "antigravity",
+              cliAgentSessionId: `antigravity-disconnect-${initial.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+          sandboxHeaders,
+          [200],
+        );
+        await flushWaitUntilForTest();
+
+        const [metadataAfterQueued, historyAfterQueued] = await Promise.all([
+          fixture.chat.readThreadMetadata(actor, initial.threadId),
+          fixture.chat.listThreadEvents(actor, initial.threadId),
+        ]);
+        expect(metadataAfterQueued.selectedModel).toBe("gemini-4-neon");
+        expect(historyAfterQueued.events).toContainEqual(
+          expect.objectContaining({
+            eventType: "input.rejected",
+            revokesEventId: queuedEventId,
+            error: "conflict",
+          }),
+        );
+        expect(historyAfterQueued.events).toContainEqual(
+          expect.objectContaining({
+            eventType: "output.error",
+            error: "conflict",
+            content:
+              "The selected subscription account is unavailable. Reconnect it before starting another run.",
+          }),
+        );
+
+        const afterDisconnectEventId = randomUUID();
+        const afterDisconnectSend = await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: initial.threadId,
+            prompt: "Direct follow-up after Google AI disconnect",
+            clientEventId: afterDisconnectEventId,
+          },
+          [201],
+        );
+        expect(afterDisconnectSend.status).toBe(201);
+        await flushWaitUntilForTest();
+
+        const [metadataAfterDirect, historyAfterDirect] = await Promise.all([
+          fixture.chat.readThreadMetadata(actor, initial.threadId),
+          fixture.chat.listThreadEvents(actor, initial.threadId),
+        ]);
+        expect(metadataAfterDirect.selectedModel).toBe("gemini-4-neon");
+        expect(historyAfterDirect.events).toContainEqual(
+          expect.objectContaining({
+            eventType: "input.rejected",
+            revokesEventId: afterDisconnectEventId,
+            error: "conflict",
+          }),
+        );
+        expect(
+          historyAfterDirect.events.filter((event) => {
+            return (
+              event.eventType === "output.error" &&
+              event.error === "conflict" &&
+              event.content ===
+                "The selected subscription account is unavailable. Reconnect it before starting another run."
+            );
+          }),
+        ).toHaveLength(2);
       });
     },
   );

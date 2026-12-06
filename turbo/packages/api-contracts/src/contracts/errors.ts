@@ -631,16 +631,24 @@ function isClaudeCodeTermsAcceptanceRequiredError(
 }
 
 const REPLACEMENT_SEPARATOR = " was replaced by ";
+const REPLACEMENT_SUBSCRIPTION_LABELS = [
+  "Codex",
+  "Claude",
+  "Google AI",
+] as const;
+
+type ReplacementSubscriptionLabel =
+  (typeof REPLACEMENT_SUBSCRIPTION_LABELS)[number];
 
 function replacementSubscriptionSuffix(
-  subscriptionLabel: "Codex" | "Claude",
+  subscriptionLabel: ReplacementSubscriptionLabel,
 ): string {
   return `, which requires a ${subscriptionLabel} subscription. Select Auto or connect your ${subscriptionLabel} subscription.`;
 }
 
 /** Linear-time match for formatReplacementSubscriptionRequiredMessage output. */
 function isReplacementSubscriptionRequiredMessage(message: string): boolean {
-  for (const subscriptionLabel of ["Codex", "Claude"] as const) {
+  for (const subscriptionLabel of REPLACEMENT_SUBSCRIPTION_LABELS) {
     const suffix = replacementSubscriptionSuffix(subscriptionLabel);
     if (!message.endsWith(suffix)) {
       continue;
@@ -662,7 +670,7 @@ function isReplacementSubscriptionRequiredMessage(message: string): boolean {
 export function formatReplacementSubscriptionRequiredMessage(args: {
   readonly replacedModelLabel: string;
   readonly successorLabel: string;
-  readonly subscriptionLabel: "Codex" | "Claude";
+  readonly subscriptionLabel: ReplacementSubscriptionLabel;
 }): string {
   return `${args.replacedModelLabel}${REPLACEMENT_SEPARATOR}${args.successorLabel}${replacementSubscriptionSuffix(args.subscriptionLabel)}`;
 }
