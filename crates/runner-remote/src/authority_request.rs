@@ -1,12 +1,15 @@
 //! Authenticated HTTP exchange shared by the SSH and VNC authorities.
 
+use std::time::Duration;
+
 use api_contracts::ResolvedRoute;
 use runner_provider::HttpClient;
 use serde::{Serialize, de::DeserializeOwned};
 
 const DEVICE_POLICY: &str = "x-okou-remote-device-policy";
+const OBSERVATION_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(super) async fn send(
+async fn send(
     http: &HttpClient,
     transport: &reqwest::Client,
     token: &str,
@@ -20,6 +23,21 @@ pub(super) async fn send(
         reqwest::header::HeaderValue::from_static("1"),
     );
     transport.execute(request).await.map_err(|_| ())
+}
+
+/// Send a connection observation and check for a successful HTTP status.
+pub(super) async fn report_observation(
+    http: &HttpClient,
+    transport: &reqwest::Client,
+    token: &str,
+    route: ResolvedRoute,
+    body: &impl Serialize,
+) -> bool {
+    let request = send(http, transport, token, route, body);
+    match tokio::time::timeout(OBSERVATION_TIMEOUT, request).await {
+        Ok(Ok(response)) => response.status().is_success(),
+        _ => false,
+    }
 }
 
 /// The response flag distinguishes device policy from legacy Run authority.

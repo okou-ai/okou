@@ -516,24 +516,17 @@ impl Authority {
                 .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
             failure_reason: observation.failure,
         };
-        let report = async {
-            let response = crate::authority_request::send(
-                &self.http,
-                &self.transport,
-                &self.token,
-                routes::observations::route(routes::observations::Params {
-                    run_id: &run.to_string(),
-                }),
-                &request,
-            )
-            .await
-            .ok()?;
-            response.status().is_success().then_some(())
-        };
         // Reporting outages never change connection results.
-        if !tokio::time::timeout(std::time::Duration::from_secs(1), report)
-            .await
-            .is_ok_and(|result| result.is_some())
+        if !crate::authority_request::report_observation(
+            &self.http,
+            &self.transport,
+            &self.token,
+            routes::observations::route(routes::observations::Params {
+                run_id: &run.to_string(),
+            }),
+            &request,
+        )
+        .await
         {
             // No raw response/error, credentials, session or output at this boundary.
             tracing::info!(run_id = %run, connection_id = %connection, "VNC observation report not confirmed");
