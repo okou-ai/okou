@@ -38,7 +38,7 @@ final class MessageTableBodyTests: XCTestCase {
     XCTAssertTrue(html.contains("href=\"\(link)\""), html)
   }
 
-  func testNestedTableRequestsItsImageAndCopiesTheCaptionWithListContext() async throws {
+  func testNestedTableRequestsItsImageAndCopiesOnlyTheCaption() async throws {
     let image = "chart00001.png"
     let fixture = ConversationHistoryFixture(
       rows: [],
@@ -86,8 +86,8 @@ final class MessageTableBodyTests: XCTestCase {
     let (input, range) = selection
     XCTAssertEqual(input.text(in: range), "Read chart notes")
     copy(selection)
-    let copied = try clipboardText(.plainText)
-    XCTAssertEqual(copied.trimmingCharacters(in: .whitespaces), "• Read chart notes")
+    // A selection inside one cell is copied without the list item around the table.
+    XCTAssertEqual(try clipboardText(.plainText), "Read chart notes")
   }
 
   private func passage(in window: UIWindow, from first: String, through last: String)
