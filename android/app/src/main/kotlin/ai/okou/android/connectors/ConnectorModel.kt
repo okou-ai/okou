@@ -1,9 +1,13 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
+import ai.okou.android.freshestMemorySnapshotMark
+import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
 import androidx.compose.runtime.getValue
@@ -180,13 +184,12 @@ class ConnectorModel(
             onError = ::reportSessionFailure,
         )
     private val recentMatches =
-        LinkedHashMap<ConnectorBrowseFilter, ConnectorRead<ConnectorBrowse>>(
+        TimedLruSnapshots<ConnectorBrowseFilter, ConnectorRead<ConnectorBrowse>>(
             RECENT_READ_LIMIT,
-            0.75f,
-            true,
+            snapshotClock,
         )
     private val recentServices =
-        LinkedHashMap<String, ServiceReadSnapshot>(RECENT_READ_LIMIT, 0.75f, true)
+        TimedLruSnapshots<String, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var browseJob: Job? = null
     private var connectedJob: Job? = null
     private var inspectionJob: Job? = null
@@ -281,7 +284,7 @@ class ConnectorModel(
         if (browse && browseJob?.isActive != true) {
             browseJob = viewModelScope.launch {
                 if (!canLoad()) return@launch
-                val startedAt = snapshotClock.markNow()
+                val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { it.copy(browse = it.browse.starting(startedAt)) }
                 load({ service.discover(null, null) }) { read ->
                     val unavailable = read.failure == ConnectorReadFailure.Unavailable
@@ -304,7 +307,7 @@ class ConnectorModel(
         if (accounts && pendingAuthorizationTarget() == null && connectedJob?.isActive != true) {
             connectedJob = viewModelScope.launch {
                 if (!canLoad()) return@launch
-                val startedAt = snapshotClock.markNow()
+                val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { it.copy(connected = it.connected.starting(startedAt)) }
                 load(service::connected) { read ->
                     val value = read.data
@@ -350,7 +353,7 @@ class ConnectorModel(
         matchesJob?.cancel()
         matchesJob = null
         val matches = next?.let {
-            ConnectorMatches(it, recentMatches[it]?.forEntry() ?: ConnectorRead())
+            ConnectorMatches(it, recentMatches.getFresh(it)?.forEntry() ?: ConnectorRead())
         }
         mutableState.update { it.copy(matches = matches) }
         if (open && foreground) refreshMatches()
@@ -362,14 +365,18 @@ class ConnectorModel(
         matchesJob = viewModelScope.launch {
             if (selected.keyword != null) delay(250)
             if (!canLoad()) return@launch
-            val startedAt = snapshotClock.markNow()
+            val startedAt = markContentReadStart(snapshotClock)
             mutableState.update { state ->
                 val matches = state.matches?.takeIf { it.filter == selected } ?: return@update state
                 state.copy(matches = matches.copy(entries = matches.entries.starting(startedAt)))
             }
             load({ service.discover(selected.keyword, selected.category) }) { read ->
                 if (filter != selected) return@load
-                if (read.isConfirmed) recentMatches.rememberRead(selected, read)
+                if (read.isConfirmed) {
+                    read.confirmedAt?.let { confirmedAt ->
+                        recentMatches.putSnapshot(selected, TimedMemorySnapshot(read, confirmedAt))
+                    }
+                }
                 mutableState.update { state ->
                     val previous = state.matches?.takeIf { it.filter == selected }
                     state.copy(
@@ -411,14 +418,14 @@ class ConnectorModel(
                     snapshot.accounts.isConfirmed ||
                     snapshot.permissions.isConfirmed
             ) {
-                recentServices.rememberRead(previousSlug, snapshot)
+                putRecentService(previousSlug, snapshot)
             } else recentServices.remove(previousSlug)
         }
         cancelDetailReads()
         hidePermissions()
         impactJob?.cancel()
         impactJob = null
-        val cached = slug?.let(recentServices::get)
+        val cached = slug?.let(recentServices::getFresh)
         val accounts = cached?.accounts?.forEntry()
         val detail = cached?.detail?.forEntry() ?: ConnectorRead()
         mutableState.update {
@@ -1085,11 +1092,13 @@ class ConnectorModel(
         }
 
         invalidateConnectionReads()
-        recentServices[slug]?.let { cached ->
-            recentServices[slug] =
+        recentServices.getFresh(slug)?.let { cached ->
+            putRecentService(
+                slug,
                 cached.copy(
                     accounts = cached.accounts.copy(data = cached.accounts.data?.let(::update)),
-                )
+                ),
+            )
         }
         mutableState.update { state ->
             val overview = state.connected.data
@@ -1125,8 +1134,8 @@ class ConnectorModel(
             closeRename(editor)
         }
         val confirmed = ConnectorRead(accounts, confirmedAt = snapshotClock.markNow())
-        val cached = recentServices[slug]
-        if (cached != null) recentServices[slug] = cached.copy(accounts = confirmed)
+        val cached = recentServices.getFresh(slug)
+        if (cached != null) putRecentService(slug, cached.copy(accounts = confirmed))
         mutableState.update { state ->
             val knownServices = state.connected.data
             // The account read has no catalog data. Keep the overview's current entry.
@@ -1313,6 +1322,20 @@ class ConnectorModel(
         }
     }
 
+    private fun putRecentService(slug: String, snapshot: ServiceReadSnapshot) {
+        val freshest =
+            freshestMemorySnapshotMark(
+                snapshot.detail.confirmedAt,
+                snapshot.accounts.confirmedAt,
+                snapshot.permissions.confirmedAt,
+            )
+        if (freshest != null) {
+            recentServices.putSnapshot(slug, TimedMemorySnapshot(snapshot, freshest))
+        } else {
+            recentServices.remove(slug)
+        }
+    }
+
     private suspend fun <T : Any> load(read: suspend () -> T, publish: (ConnectorRead<T>) -> Unit) =
         retryConnectorRead(
             read,
@@ -1329,11 +1352,6 @@ class ConnectorModel(
 
 private fun <T> ConnectorRead<T>.starting(startedAt: TimeMark): ConnectorRead<T> =
     (if (data == null) confirmed() else this).copy(startedAt = startedAt)
-
-private fun <K, V> LinkedHashMap<K, V>.rememberRead(key: K, value: V) {
-    this[key] = value
-    if (size > RECENT_READ_LIMIT) remove(keys.first())
-}
 
 private fun ConnectorDeviceResult.Terminal.problem() =
     when (this) {

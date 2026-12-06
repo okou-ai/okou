@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.AttachmentSkip
 import ai.okou.android.chat.ChatComposerModel
@@ -158,7 +159,10 @@ internal constructor(
                 summaryDirty = false
                 try {
                     composerReady.await()
-                    val unread = service.unreadCount()
+                    val unread =
+                        readWithBoundedRetry({ foreground && authorized() }) {
+                            service.unreadCount()
+                        }
                     requireCurrent()
                     mutable.update { it.copy(unreadCount = unread) }
                 } catch (cancelled: CancellationException) {
@@ -301,7 +305,7 @@ internal constructor(
         viewModelScope.launch {
             if (id in checkedSources || id in sourceReads) return@launch
             try {
-                source(id)
+                source(id, ::canReadDeck)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -570,12 +574,15 @@ internal constructor(
         }
     }
 
-    private suspend fun source(id: String): ChatThreadMetadata? {
+    private suspend fun source(
+        id: String,
+        canRead: () -> Boolean = authorized,
+    ): ChatThreadMetadata? {
         val job = currentCoroutineContext().job
         // An action replaces the background lookup before publishing fresh metadata.
         sourceReads.put(id, job)?.cancel()
         try {
-            val result = service.source(id)
+            val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
             checkedSources += id
             mutable.update {

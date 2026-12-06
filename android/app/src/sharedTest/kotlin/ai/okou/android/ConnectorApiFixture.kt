@@ -380,6 +380,15 @@ internal class ConnectorApiFixture(
         }
     }
 
+    fun addAccount(
+        slug: String,
+        id: String,
+        name: String = slug,
+        email: String = "$slug@example.com",
+    ) {
+        synchronized(accounts) { accounts[id] = FixtureAccount(slug, name, email, enabled = true) }
+    }
+
     fun removeAccount(id: String) {
         synchronized(accounts) { accounts.remove(id) }
     }

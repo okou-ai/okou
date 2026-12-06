@@ -6,6 +6,9 @@ import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import java.net.UnknownHostException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -25,12 +28,12 @@ class BuiltInToolsSettingsTest {
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() = runTest {
         val fixture = ToolFixture()
         var catalog = CompletableDeferred<List<DataToolFamily>>()
-        var now = 0L
+        val clock = TestTimeSource()
         val service =
             object : BuiltInToolsService by fixture {
                 override suspend fun catalog() = catalog.await()
             }
-        val settings = model(service) { now }
+        val settings = model(service, catalogClock = clock)
         settings.show()
         runCurrent()
         assertFalse(settings.state.value.catalog.refreshing)
@@ -54,17 +57,24 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         assertEquals(fixture.families, settings.state.value.catalog.value)
 
-        now += 600_001L
+        // Fresh re-entry revalidates silently while keeping confirmed rows visible.
+        catalog = CompletableDeferred()
+        settings.hidePage()
+        settings.show()
+        runCurrent()
+        assertEquals(fixture.families, settings.state.value.catalog.value)
+        assertFalse(settings.state.value.catalog.refreshing)
+        assertNull(settings.state.value.catalog.initialReadStartedAt)
+        catalog.complete(fixture.families)
+        runCurrent()
+
+        // Expiring while open keeps rows visible and shows refresh progress/failure.
+        clock += 600_001.milliseconds
         catalog = CompletableDeferred()
         settings.refresh()
         runCurrent()
         assertTrue(settings.state.value.catalog.refreshing)
         assertEquals(fixture.families, settings.state.value.catalog.value)
-        settings.hidePage()
-        assertFalse(settings.state.value.catalog.refreshing)
-
-        settings.show()
-        runCurrent()
         catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
         runCurrent()
         assertEquals(fixture.families, settings.state.value.catalog.value)
@@ -74,7 +84,21 @@ class BuiltInToolsSettingsTest {
         settings.hidePage()
         assertNull(settings.state.value.catalog.refreshFailure)
 
+        // Re-entering after expiry discards the expired snapshot for cold first-read feedback.
+        catalog = CompletableDeferred()
+        settings.show()
+        runCurrent()
+        assertNull(settings.state.value.catalog.value)
+        assertFalse(settings.state.value.catalog.refreshing)
+        assertNotNull(settings.state.value.catalog.initialReadStartedAt)
+        catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
+        runCurrent()
+        assertNull(settings.state.value.catalog.value)
+        assertTrue(settings.state.value.catalog.initialFailure)
+        assertNull(settings.state.value.catalog.refreshFailure)
+
         catalog = CompletableDeferred(fixture.families.reversed())
+        settings.hidePage()
         settings.show()
         runCurrent()
         assertEquals(fixture.families.reversed(), settings.state.value.catalog.value)
@@ -135,6 +159,7 @@ class BuiltInToolsSettingsTest {
                 cache = null,
                 authorized = { true },
                 onSessionFailure = { sessionFailures += it },
+                catalogClock = TimeSource.Monotonic,
                 notice = {},
             )
         settings.show()
@@ -177,6 +202,7 @@ class BuiltInToolsSettingsTest {
                 cache = null,
                 authorized = { true },
                 onSessionFailure = { sessionFailures += it },
+                catalogClock = TimeSource.Monotonic,
                 notice = {},
             )
         attempts.clear()
@@ -676,6 +702,7 @@ class BuiltInToolsSettingsTest {
         service: BuiltInToolsService,
         notice: (SettingsNotice) -> Unit = {},
         nowMillis: () -> Long = System::currentTimeMillis,
+        catalogClock: TimeSource = TimeSource.Monotonic,
     ) =
         BuiltInToolsSettings(
             backgroundScope,
@@ -685,6 +712,7 @@ class BuiltInToolsSettingsTest {
             authorized = { true },
             onSessionFailure = {},
             nowMillis = nowMillis,
+            catalogClock = catalogClock,
             notice = notice,
         )
 

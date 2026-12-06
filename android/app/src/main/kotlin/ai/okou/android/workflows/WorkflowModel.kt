@@ -1,6 +1,8 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
@@ -11,13 +13,12 @@ import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.retryUnexecutedWrite
-import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.markContentReadStart
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.WorkflowTab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlin.time.AbstractLongTimeSource
-import kotlin.time.DurationUnit
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -111,10 +112,7 @@ internal constructor(
     private val mutable = MutableStateFlow(WorkflowState())
     internal val state = mutable.asStateFlow()
     private val scopeUpdates = MutableStateFlow(0L)
-    private val readClock =
-        object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
-            override fun read() = monotonicMillis()
-        }
+    private val readClock = monotonicTimeSource(monotonicMillis)
     private var visible = false
     private var searchingCatalog = false
     private var foreground = false
@@ -125,7 +123,7 @@ internal constructor(
     private val rulesRead = WorkflowRangeRead()
     private val connectionsRead = WorkflowRangeRead()
     private val details =
-        LinkedHashMap<String, CachedWorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, 0.75f, true)
+        TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private var detailLoad: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
@@ -143,7 +141,7 @@ internal constructor(
         if (searchingCatalog == open) return
         searchingCatalog = open
         if (open) {
-            if (!visible && !catalogRead.readAt.isFreshMemorySnapshot(monotonicMillis())) {
+            if (!visible && !catalogRead.isFresh) {
                 mutable.value = mutable.value.copy(catalog = null, catalogFailure = null)
             }
             refresh(catalogScope)
@@ -187,7 +185,7 @@ internal constructor(
     }
 
     private fun invalidateCachedDetail(id: String) {
-        details[id]?.let { details[id] = it.copy(readAt = null) }
+        details.remove(id)
     }
 
     internal fun select(id: String?, tab: WorkflowTab = WorkflowTab.Instructions) {
@@ -206,15 +204,10 @@ internal constructor(
         this.tab = tab
         scopeUpdates.value++
         if (newSelection) cancelDetailRead()
-        val now = monotonicMillis()
-        val cached = id?.let(details::get)
         val current = mutable.value
         mutable.value =
             current.copy(
-                detail =
-                    if (newSelection)
-                        cached?.takeIf { it.readAt.isFreshMemorySnapshot(now) }?.detail
-                    else current.detail,
+                detail = if (newSelection) id?.let(details::getFresh) else current.detail,
                 detailFailure = current.detailFailure.takeUnless { newSelection },
                 toggles = if (newSelection) emptyMap() else current.toggles,
                 issue = current.issue.takeUnless { newSelection },
@@ -240,17 +233,10 @@ internal constructor(
 
     private fun presentCachedRanges() {
         val current = mutable.value
-        val now = monotonicMillis()
-        val catalog =
-            current.catalog.takeIf {
-                searchingCatalog || catalogRead.readAt.isFreshMemorySnapshot(now)
-            }
-        val rules = current.rules.takeIf { rulesRead.readAt.isFreshMemorySnapshot(now) }
-        val connections =
-            current.connections.takeIf { connectionsRead.readAt.isFreshMemorySnapshot(now) }
-        val detail = selected?.let {
-            details[it]?.takeIf { entry -> entry.readAt.isFreshMemorySnapshot(now) }?.detail
-        }
+        val catalog = current.catalog.takeIf { searchingCatalog || catalogRead.isFresh }
+        val rules = current.rules.takeIf { rulesRead.isFresh }
+        val connections = current.connections.takeIf { connectionsRead.isFresh }
+        val detail = selected?.let(details::getFresh)
         mutable.value =
             current.copy(
                 catalog = catalog,
@@ -288,7 +274,7 @@ internal constructor(
                 val current = mutable.value
                 mutable.value =
                     current.copy(
-                        catalogStartedAt = readClock.markNow(),
+                        catalogStartedAt = markContentReadStart(readClock),
                         catalogFailure =
                             current.catalogFailure.whileReading(current.catalog != null),
                     )
@@ -366,7 +352,7 @@ internal constructor(
                     }
                     error != null -> error
                     else -> {
-                        range.receipt = WorkflowReadReceipt(attempt.sequence, monotonicMillis())
+                        range.receipt = TimedMemorySnapshot(attempt.sequence, readClock.markNow())
                         receive(result.getOrThrow(), attempt.updates)
                         null
                     }
@@ -395,14 +381,19 @@ internal constructor(
             details.remove(id)
             rulesRead.pending?.updates?.set(id, null)
         }
-        details.replaceAll { id, cached ->
+        details.updateValues { id, cached ->
             val summary = summaries[id]
-            if (summary == null) cached
-            else cached.copy(detail = cached.detail.withSummary(summary))
+            if (summary == null) cached else cached.withSummary(summary)
         }
         val lostSelected = selected?.let(removed::contains) == true
         if (lostSelected) cancelDetailRead()
-        val detail = current.detail?.let { details[it.id]?.detail }
+        val detail =
+            current.detail
+                ?.takeUnless { it.id in removed }
+                ?.let { open ->
+                    val summary = summaries[open.id]
+                    if (summary == null) open else open.withSummary(summary)
+                }
         mutable.value =
             current.copy(
                 catalog = rows,
@@ -426,12 +417,9 @@ internal constructor(
     ) {
         val confirmed = directory.withDirectoryUpdates(updates)
         // The detail and directory endpoints include the same caller-owned rules.
-        details.replaceAll { id, cached ->
-            val detail = cached.detail.withRules(confirmed[id].orEmpty())
-            if (cached.detail === detail) cached else cached.copy(detail = detail)
-        }
+        details.updateValues { id, cached -> cached.withRules(confirmed[id].orEmpty()) }
         val current = mutable.value
-        val detail = current.detail?.let { details[it.id]?.detail }
+        val detail = current.detail?.let { it.withRules(confirmed[it.id].orEmpty()) }
         mutable.value =
             current.copy(
                 rules = confirmed,
@@ -486,7 +474,9 @@ internal constructor(
         }
         detailLoad = viewModelScope.launch {
             mutable.value =
-                mutable.value.copy(detailReadStart = WorkflowReadStart(id, readClock.markNow()))
+                mutable.value.copy(
+                    detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
+                )
             retryReads(::publishDetailFailure) {
                 val sequence = ++readSequence
                 val response = read {
@@ -818,9 +808,8 @@ internal constructor(
                     }
                     .toMap()
             } else current.toggles
-        val readAt = monotonicMillis().takeUnless { toggles.any { it.value.phase.needsReadback } }
-        details[id] = CachedWorkflowDetail(detail, readAt)
-        if (details.size > WORKFLOW_DETAIL_CACHE_CAPACITY) details.remove(details.keys.first())
+        if (toggles.any { it.value.phase.needsReadback }) details.remove(id)
+        else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
@@ -885,8 +874,6 @@ internal constructor(
     }
 }
 
-private data class CachedWorkflowDetail(val detail: WorkflowDetail, val readAt: Long?)
-
 private enum class WorkflowReadScope {
     Detail,
     Catalog,
@@ -900,14 +887,14 @@ private val catalogScope = setOf(WorkflowReadScope.Catalog)
 private val allReadScopes = WorkflowReadScope.entries.toSet()
 
 private class WorkflowRangeRead {
-    var receipt: WorkflowReadReceipt? = null
-    val readAt: Long?
-        get() = receipt?.completedAt
+    var receipt: TimedMemorySnapshot<Long>? = null
+    val isFresh: Boolean
+        get() = receipt?.isFresh() == true
 
     var job: Job? = null
     var pending: WorkflowRangeAttempt? = null
 
-    fun isNewerThan(sequence: Long): Boolean = (receipt?.sequence ?: 0L) > sequence
+    fun isNewerThan(sequence: Long): Boolean = (receipt?.value ?: 0L) > sequence
 
     fun cancel() {
         job?.cancel()
@@ -920,8 +907,6 @@ private class WorkflowRangeRead {
         receipt = null
     }
 }
-
-private data class WorkflowReadReceipt(val sequence: Long, val completedAt: Long)
 
 private class WorkflowRangeAttempt(val sequence: Long) {
     val updates = mutableMapOf<String, WorkflowDirectoryUpdate?>()

@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -51,7 +52,7 @@ internal inline fun <T> withConnectorReadClock(
     read: () -> Unit,
 ) {
     // Two consecutive reads can start at the same clock tick.
-    val mark = object : TimeMark by clock.markNow() {}
+    val mark = markContentReadStart(clock)
     update { it.copy(startedAt = mark) }
     try {
         read()

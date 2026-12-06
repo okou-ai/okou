@@ -333,7 +333,7 @@ class AssistantRecoveryModelTest {
             f.api.commandResponse = { request ->
                 if (
                     request.requestUrl?.encodedPath == "/api/v2/models" &&
-                        reads.incrementAndGet() == 2
+                        reads.incrementAndGet() >= 2
                 ) {
                     jsonResponse(
                             """{"error":{"code":"UNAVAILABLE","message":"Final preflight failed"}}""",

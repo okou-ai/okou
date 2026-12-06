@@ -4,10 +4,11 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.finiteReadRetryDelays
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import android.graphics.Bitmap
 import android.util.Log
@@ -772,7 +773,7 @@ internal constructor(
                     checking = true,
                     syncingStale =
                         confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
-                    readStart = MemorySnapshotClock.markNow(),
+                    readStart = markContentReadStart(MemorySnapshotClock),
                     refreshFailure = previous.refreshFailure,
                 )
             mutable.update { it.copy(relatedChats = state) }
@@ -883,7 +884,7 @@ internal constructor(
                 checking = true,
                 syncingStale =
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
-                readStart = MemorySnapshotClock.markNow(),
+                readStart = markContentReadStart(MemorySnapshotClock),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
                 refreshFailure = previous.refreshFailure,
             )
@@ -949,7 +950,8 @@ internal constructor(
         catalogJob?.cancel()
         val startedAt = wallMillis()
         val initialReadRound =
-            if (current.catalog == null) ArtifactCatalogReadRound(MemorySnapshotClock.markNow())
+            if (current.catalog == null)
+                ArtifactCatalogReadRound(markContentReadStart(MemorySnapshotClock))
             else null
         mutable.update {
             it.copy(
@@ -1276,7 +1278,7 @@ internal constructor(
         previewJobs.remove(id)?.cancel()
         val startedAt =
             before.readStartedAt.takeIf { !refresh && preparedImage != null }
-                ?: MemorySnapshotClock.markNow()
+                ?: markContentReadStart(MemorySnapshotClock)
         previewJobs[id] = viewModelScope.launch {
             // External image metadata describes the URL. Only reading it establishes access.
             val externalImage = id.startsWith(ExternalImagePreviewPrefix)
@@ -1648,24 +1650,31 @@ internal suspend fun <T> retryArtifactOperation(
     canRetry: () -> Boolean = { true },
     operation: suspend (remainingRetries: Int) -> T,
 ): T {
-    var retries = 0
-    while (true) {
-        try {
-            return operation(finiteReadRetryDelays.size - retries)
-        } catch (error: Exception) {
-            if (
-                error is CancellationException ||
-                    artifactProblem(error) != ArtifactProblem.Temporary
-            )
-                throw error
-            val wait = boundedRetryDelayMillis(retries, error) ?: throw error
-            if (!canRetry()) throw error
-            delay(wait)
-            currentCoroutineContext().ensureActive()
-            if (!canRetry()) throw error
-            retries++
+    var completed: Result<T>? = null
+    var lastError: Exception? = null
+    var attempted = false
+    val failure =
+        retryBoundedReadWithRemaining(
+            canRead = { !attempted || canRetry() },
+            retryDelay = { error, retries ->
+                if (artifactProblem(error) == ArtifactProblem.Temporary) {
+                    boundedRetryDelayMillis(retries, error)
+                } else null
+            },
+        ) { remainingRetries ->
+            attempted = true
+            try {
+                completed = Result.success(operation(remainingRetries))
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                lastError = error
+                error
+            }
         }
-    }
+    if (failure != null) throw failure
+    return (completed ?: throw checkNotNull(lastError)).getOrThrow()
 }
 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =

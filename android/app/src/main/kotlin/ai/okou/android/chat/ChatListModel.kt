@@ -14,6 +14,7 @@ import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
@@ -2270,7 +2271,8 @@ class ChatListModel(
         draftIndexRead = read
         viewModelScope.launch {
             try {
-                val ids = service.draftThreadIds().toMutableSet()
+                val ids =
+                    readWithBoundedRetry(::current) { service.draftThreadIds() }.toMutableSet()
                 requireCurrent()
                 for ((id, present) in read.presenceOverrides) {
                     if (present) ids.add(id) else ids.remove(id)

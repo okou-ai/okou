@@ -6,8 +6,8 @@ import ai.okou.android.api.continuousRetryDelayMillis
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.isTransientApiFailure
-import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
+import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatCacheStore
@@ -64,7 +64,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 enum class SessionStage {
     Restoring,
@@ -1024,37 +1023,27 @@ class SessionModel(
         ticket: Long,
         snapshot: AuthenticationState,
         read: suspend () -> T,
-    ): T? {
-        var backoff = 5_000L
-        while (true) {
-            requireCurrent(ticket, snapshot)
-            try {
-                return read()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error))
-                    return null
-                val retryable = error.isTransientApiFailure()
-                mutable.value =
-                    mutable.value.copy(
-                        stage = SessionStage.Unavailable,
-                        working = retryable,
-                    )
-                if (!retryable) return null
-                val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())
-                val interrupted =
-                    if (retryAfter != null) {
-                        delay(retryAfter)
-                        false
-                    } else {
-                        withTimeoutOrNull(backoff) { foreground.first { !it } } != null
-                    }
-                foreground.first { it }
-                backoff = if (interrupted) 5_000L else (backoff * 2).coerceAtMost(60_000L)
-            }
-        }
-    }
+    ): T? =
+        retryContinuousForegroundRead(
+            canRead = { current(ticket, snapshot) },
+            foreground = foreground,
+            onFailure = { error, retryable ->
+                if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error)) {
+                    false
+                } else {
+                    mutable.value =
+                        mutable.value.copy(
+                            stage = SessionStage.Unavailable,
+                            working = retryable,
+                        )
+                    retryable
+                }
+            },
+            read = {
+                requireCurrent(ticket, snapshot)
+                read()
+            },
+        )
 
     private fun current(ticket: Long, snapshot: AuthenticationState): Boolean {
         return ticket == generation &&

@@ -151,18 +151,24 @@ class AssistantRecoveryModel(
     internal suspend fun validate(
         selected: RecoverySelection,
         generation: Long = revision,
-    ): FailureRecoveryData {
-        requireCurrent(selected, generation)
-        val checkpoint = sync.synchronize(selected.threadId, history.checkpoint(selected.threadId))
-        requireCurrent(selected, generation)
-        val failure = withContext(dispatcher) { latestAssistantFailure(checkpoint) }
-        if (failure?.id != selected.failureId) throw RecoveryUnavailable()
-        val detail = history.service.threadDetail(selected.threadId)
-        requireCurrent(selected, generation)
-        if (detail.cancellationRecoveryPending) throw RecoveryUnavailable()
-        requireWritable(selected, generation)
-        return resources(selected, checkpoint).also { requireWritable(selected, generation) }
-    }
+    ): FailureRecoveryData =
+        ChatDependencyRetry().read(
+            isCurrent = {
+                !closed && authorized() && selection() == selected && revision == generation
+            },
+        ) {
+            requireCurrent(selected, generation)
+            val checkpoint =
+                sync.synchronize(selected.threadId, history.checkpoint(selected.threadId))
+            requireCurrent(selected, generation)
+            val failure = withContext(dispatcher) { latestAssistantFailure(checkpoint) }
+            if (failure?.id != selected.failureId) throw RecoveryUnavailable()
+            val detail = history.service.threadDetail(selected.threadId)
+            requireCurrent(selected, generation)
+            if (detail.cancellationRecoveryPending) throw RecoveryUnavailable()
+            requireWritable(selected, generation)
+            resources(selected, checkpoint).also { requireWritable(selected, generation) }
+        }
 
     private suspend fun resources(
         selected: RecoverySelection,
