@@ -6,26 +6,13 @@ import {
 import { getSecretNameForType } from "../../lib/model-provider-config";
 import { getModelProviderPiEndpoint } from "../../lib/model-provider-firewalls";
 import {
-  piThinkingLevelForEffort,
-  type ReasoningEffort,
-} from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import {
   PI_MODEL_CONFIG_CHAT_COMPLETIONS_GENERATION,
-  PI_MODEL_CONFIG_CURRENT_GENERATION,
-  PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,
   type PiModelConfig,
 } from "@okouai/api-contracts/contracts/runners";
 import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
   isPiExecutionRoute,
   isPresetUpstreamModel,
-  piCatalogModel,
   type PiCatalogModel,
-  type PiRouteClass,
 } from "@okouai/core/pi-execution";
 import { isPiAgentModelSupported } from "@okouai/pi-agent-runtime";
 
@@ -36,7 +23,6 @@ import {
 } from "@okouai/core/auto-run-model";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
 import type { BuiltInModelRuntimeRoute } from "./built-in-model-runtime-route.service";
-import type { ModelCatalog } from "./model-catalog.service";
 
 /**
  * Resolve non-secret model metadata for the sandbox Pi runtime. Credentials
@@ -58,7 +44,6 @@ function piProvider(concreteType: ModelProviderType): "openrouter" | null {
  */
 export function shouldUsePiExecution(args: {
   readonly chatThreadId: string | undefined;
-  readonly featureSwitchContext: FeatureSwitchContext;
   readonly modelProviderType: string | null | undefined;
   /** The selected model's catalog projection (`piCatalogModel`). */
   readonly catalogModel: PiCatalogModel | null;
@@ -73,10 +58,6 @@ export function shouldUsePiExecution(args: {
       runtimeProviderType:
         args.builtInModelRuntimeRoute?.providerType ?? args.modelProviderType,
       codexServiceTier: args.codexServiceTier,
-      codexExecution: isFeatureEnabled(
-        FeatureSwitchKey.CodexExecution,
-        args.featureSwitchContext,
-      ),
     })
   );
 }
@@ -89,95 +70,12 @@ interface PiModelProviderConfigInput {
   readonly selectedModel: string | null;
 }
 
-function resolveCodexSubscriptionPiModelConfig(
-  provider: PiModelProviderConfigInput,
-  routeClass: PiRouteClass | null,
-  codexServiceTier: "fast" | "ultrafast" | undefined,
-): PiModelConfig | null {
-  if (
-    provider.type !== "codex-oauth-token" ||
-    routeClass !== "gpt-codex" ||
-    (provider.concreteType !== undefined &&
-      provider.concreteType !== "codex-oauth-token") ||
-    provider.environment.OPENAI_MODEL !== provider.selectedModel ||
-    !provider.environment.CHATGPT_ACCESS_TOKEN?.trim() ||
-    !provider.environment.CHATGPT_ACCOUNT_ID?.trim()
-  ) {
-    return null;
-  }
-  const endpoint = getModelProviderPiEndpoint(
-    "codex-oauth-token",
-    "openai-codex-responses",
-  );
-  if (!endpoint) {
-    return null;
-  }
-  const configuredBaseUrl = provider.environment.OPENAI_BASE_URL;
-  if (
-    configuredBaseUrl &&
-    normalizedBaseUrl(configuredBaseUrl) !== normalizedBaseUrl(endpoint.baseUrl)
-  ) {
-    return null;
-  }
-  const config = {
-    ...(codexServiceTier !== undefined
-      ? {
-          schemaVersion: PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,
-          serviceTier: codexServiceTier,
-        }
-      : { schemaVersion: PI_MODEL_CONFIG_CURRENT_GENERATION }),
-    dialect: "openai-codex-responses",
-    transport: "sse",
-    provider: "openai-codex",
-    baseUrl: endpoint.baseUrl,
-    model: provider.selectedModel,
-    thinkingLevel: "max",
-    credentialBindings: [
-      {
-        kind: "access-token",
-        environment: "CHATGPT_ACCESS_TOKEN",
-        secretName: "CHATGPT_ACCESS_TOKEN",
-      },
-      {
-        kind: "account-id",
-        environment: "CHATGPT_ACCOUNT_ID",
-        secretName: "CHATGPT_ACCOUNT_ID",
-      },
-    ],
-  } satisfies PiModelConfig;
-  return isPiAgentModelSupported({
-    provider: config.provider,
-    baseUrl: config.baseUrl,
-    model: config.model,
-    apiKey: "sandbox-access-token-placeholder",
-    accountId: "sandbox-account-id-placeholder",
-    dialect: config.dialect,
-    transport: config.transport,
-    thinkingLevel: config.thinkingLevel,
-    serviceTier: codexServiceTier,
-  })
-    ? config
-    : null;
-}
-
+/** Only Auto runs on Pi, through its managed OpenRouter preset. */
 function resolvePiRouteModelConfig(
-  provider: PiModelProviderConfigInput | null,
-  catalogModel: PiCatalogModel | null,
-  codexServiceTier: "fast" | "ultrafast" | undefined,
+  provider: PiModelProviderConfigInput,
 ): PiModelConfig | null {
-  if (!provider || !provider.selectedModel) {
-    return null;
-  }
-  if (provider.type === "codex-oauth-token") {
-    return resolveCodexSubscriptionPiModelConfig(
-      provider,
-      catalogModel?.model === provider.selectedModel
-        ? catalogModel.piRouteClass
-        : null,
-      codexServiceTier,
-    );
-  }
   if (
+    !provider.selectedModel ||
     !isBuiltInModelProviderType(provider.type) ||
     !isAutoSelectedModel(provider.selectedModel) ||
     provider.concreteType !== AUTO_RUN_PROVIDER ||
@@ -265,54 +163,14 @@ function resolveOpenRouterPiModelConfig(
     : null;
 }
 
-/** Apply the run's effective effort to every Pi dialect before capturing its launch context. */
-function resolvePiSandboxModelConfig(
-  provider: PiModelProviderConfigInput | null,
-  catalogModel: PiCatalogModel | null,
-  codexServiceTier: "fast" | "ultrafast" | undefined = undefined,
-  reasoningEffort: ReasoningEffort | null | undefined = undefined,
-): PiModelConfig | null {
-  const config = resolvePiRouteModelConfig(
-    provider,
-    catalogModel,
-    codexServiceTier,
-  );
-  if (
-    !config ||
-    isPresetUpstreamModel(provider?.upstreamModel) ||
-    reasoningEffort === null ||
-    reasoningEffort === undefined
-  ) {
-    return config;
-  }
-  return {
-    ...config,
-    thinkingLevel: piThinkingLevelForEffort(reasoningEffort),
-  };
-}
-
-/** The plain run facts Pi model preparation reads. */
-interface PiModelPreparationInput {
-  readonly catalog: ModelCatalog;
-  readonly piExecution: boolean;
-  readonly codexServiceTier?: "fast" | "ultrafast";
-  readonly reasoningEffort?: ReasoningEffort | null;
-}
-
 export function materializePreparedPiProvider(
-  input: PiModelPreparationInput,
+  piExecution: boolean,
   provider: ResolvedModelProviderEnvironment,
 ): ResolvedModelProviderEnvironment {
-  if (!input.piExecution) {
+  if (!piExecution) {
     return provider;
   }
-  const catalogModel = piCatalogModel(input.catalog, provider.selectedModel);
-  const config = resolvePiSandboxModelConfig(
-    provider,
-    catalogModel,
-    input.codexServiceTier,
-    input.reasoningEffort,
-  );
+  const config = resolvePiRouteModelConfig(provider);
   if (!config) {
     throw new Error(
       "Selected Pi execution requires a supported model provider configuration",

@@ -1,5 +1,4 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -119,7 +118,18 @@ test("chat-composer-model-selection-007 switching models restores each model's o
 });
 test("chat-composer-model-selection-010 opening the Max fallback leaves the native Ultra preference intact", async () => {
   const updated = context.mocks.deferred<unknown>();
-  accountModels(context, [sol], null);
+  const { rows } = accountModels(context, [sol], null);
+  context.mocks.data.availableRunModels(
+    rows.map((row) => {
+      return {
+        ...row,
+        subscriptionOptions: {
+          ...row.subscriptionOptions!,
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+      };
+    }),
+  );
   mockChatLifecycle(context, {
     threadId: RUN_THREAD_ID,
     selectedModel: sol,
@@ -139,11 +149,7 @@ test("chat-composer-model-selection-010 opening the Max fallback leaves the nati
       updatedAt: null,
     });
   });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.CodexExecution]: false },
-  });
+  await setupPage({ context, path: RUN_PATH });
   const panel = await openModelPanel("GPT 5.6 Sol, Max");
   expect(within(panel).getByRole("slider")).toHaveAttribute(
     "aria-valuetext",
@@ -154,7 +160,7 @@ test("chat-composer-model-selection-010 opening the Max fallback leaves the nati
 });
 test.each([
   ["001", sonnet, "Claude Sonnet 5", "High", "high"],
-  ["011", sol, "GPT 5.6 Sol", "Max", "ultra"],
+  ["011", sol, "GPT 5.6 Sol", "Ultra", "ultra"],
 ])(
   "chat-composer-model-selection-%s making the temporary model the default saves its native effort",
   async (_id, model, label, shown, native) => {

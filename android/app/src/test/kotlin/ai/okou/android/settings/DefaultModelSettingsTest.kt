@@ -777,7 +777,7 @@ class DefaultModelSettingsTest {
     @Test
     fun restoredEffortTracksTheMemberExecutionRouteWithoutOverwritingTheSavedChoice() = runTest {
         ChatListApiFixture().use { api ->
-            val fixture = DefaultModelApiFixture(api, piUltra = true)
+            val fixture = DefaultModelApiFixture(api)
             fixture.preference =
                 JsonObject(
                     fixture.preference +
@@ -790,17 +790,17 @@ class DefaultModelSettingsTest {
                             )),
                 )
             val model = model(api)
-            val pi = model.openAfterSync()
-            assertEquals(ModelEffort.MEDIUM, pi.effort)
-            assertFalse(ModelEffort.ULTRA in checkNotNull(pi.selected).efforts)
+            val limited = model.openAfterSync()
+            assertEquals(ModelEffort.MEDIUM, limited.effort)
+            assertFalse(ModelEffort.ULTRA in checkNotNull(limited.selected).efforts)
             model.effort(ModelEffort.ULTRA)
             assertNull(model.state.value.pending)
 
             model.showSettings(SettingsDestination.ModelAccounts)
-            fixture.codexExecution = true
+            fixture.gptUltraAvailable = true
             model.showSettings(SettingsDestination.Overview)
-            val codex = model.state.first { it.effort == ModelEffort.ULTRA }
-            assertTrue(ModelEffort.ULTRA in checkNotNull(codex.selected).efforts)
+            val expanded = model.state.first { it.effort == ModelEffort.ULTRA }
+            assertTrue(ModelEffort.ULTRA in checkNotNull(expanded.selected).efforts)
             assertTrue(fixture.writes.isEmpty())
         }
     }

@@ -186,7 +186,7 @@ describe("pinned Pi runtime capability", () => {
             runtimeProviderType: modelProviderType,
             codexServiceTier: undefined,
           }),
-        ).toBe(modelProviderType === "codex-oauth-token");
+        ).toBe(false);
       }
     },
   );

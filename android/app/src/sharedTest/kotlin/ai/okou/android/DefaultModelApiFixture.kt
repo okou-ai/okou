@@ -10,12 +10,11 @@ import kotlinx.serialization.json.jsonObject
 
 internal class DefaultModelApiFixture(
     api: ChatListApiFixture,
-    private val piUltra: Boolean = false,
     private val gptModel: String = "gpt-test",
     private val gptLabel: String = "GPT 5.6 Sol",
 ) {
     val writes = CopyOnWriteArrayList<JsonObject>()
-    @Volatile var codexExecution = false
+    @Volatile var gptUltraAvailable = false
     @Volatile var gptSortOrder = 1
     @Volatile var gptFastAvailable = true
     @Volatile var gptUltrafastAvailable = false
@@ -39,11 +38,7 @@ internal class DefaultModelApiFixture(
                     beforeCatalogReturn?.invoke()
                     jsonResponse(v2Models)
                 }
-                "/api/feature-switches/enabled" ->
-                    jsonResponse(
-                        if (codexExecution) """{"enabled":["_codexExecution"]}"""
-                        else """{"enabled":[]}""",
-                    )
+                "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
                 "/api/user-model-preference" -> {
                     if (request.method == "PUT") {
                         val update =
@@ -105,7 +100,7 @@ internal class DefaultModelApiFixture(
                     else -> ""
                 }
             val gptEfforts =
-                if (piUltra && codexExecution) """["medium","high","ultra"]"""
+                if (gptUltraAvailable) """["medium","high","ultra"]"""
                 else """["medium","high"]"""
             val tiers = buildList {
                 if (gptFastAvailable) add(JsonPrimitive("priority"))

@@ -45,7 +45,6 @@ export enum FeatureSwitchKey {
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   WhatsappIntegration = "whatsappIntegration",
-  CodexExecution = "_codexExecution",
   GeminiAntigravity = "_geminiAntigravity",
   CodexSubscriptionUltrafast = "codexSubscriptionUltrafast",
   GoogleDrivePicker = "googleDrivePicker",

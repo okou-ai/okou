@@ -820,7 +820,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     async () => {
       const setup = await setupNativeRunMember({
         includeCodex: true,
-        featureSwitches: { [FeatureSwitchKey.CodexExecution]: true },
         selectedModel: CODEX_MODEL,
       });
 

@@ -17,10 +17,8 @@ import {
   AUTO_SELECTED_MODEL,
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isPiExecutionRoute, piCatalogModel } from "@okouai/core/pi-execution";
 import { mockApi } from "../msw-contract.ts";
-import { getCurrentMockFeatureSwitches } from "./api-feature-switches.ts";
 import { getMockModelCatalog } from "./api-model-catalog.ts";
 import { getMockAvailableRunModelsResponse } from "./api-run-models.ts";
 import { getMockUserModelPreference } from "./api-user-model-preference.ts";
@@ -32,13 +30,11 @@ function resolveMockEfforts(params: {
   readonly providerType:
     "claude-code-oauth-token" | "codex-oauth-token" | "antigravity";
   readonly route: ModelCatalogResponse["routes"][number] | undefined;
-  readonly codexExecution: boolean;
 }): {
   readonly efforts: readonly ReasoningEffort[];
   readonly defaultEffort: ReasoningEffort | undefined;
 } {
-  const { catalog, runModel, modelId, providerType, route, codexExecution } =
-    params;
+  const { catalog, runModel, modelId, providerType, route } = params;
   const rawEfforts =
     route?.efforts ?? runModel.subscriptionOptions?.efforts ?? [];
   const routeEfforts = rawEfforts.flatMap((effort) => {
@@ -50,7 +46,6 @@ function resolveMockEfforts(params: {
     modelProviderType: providerType,
     runtimeProviderType: runModel.memberEffective.runtimeProviderType,
     codexServiceTier: undefined,
-    codexExecution,
   });
   const narrowed = narrowRouteReasoningEfforts({
     model: modelId,
@@ -88,7 +83,6 @@ function resolveMockTiers(runModel: AvailableRunModel): V2ModelTier[] {
 function projectMockRunModel(
   runModel: AvailableRunModel,
   catalog: ModelCatalogResponse,
-  codexExecution: boolean,
 ): V2ModelItem | null {
   if (runModel.model === null || isAutoSelectedModel(runModel.model)) {
     return {
@@ -124,7 +118,6 @@ function projectMockRunModel(
     modelId: runModel.model,
     providerType,
     route,
-    codexExecution,
   });
   const tiers = resolveMockTiers(runModel);
   const fastMultiplier = tiers.includes("priority")
@@ -151,8 +144,6 @@ export function buildMockV2ModelsResponse(): V2ModelsResponse {
   const catalog = getMockModelCatalog();
   const available = getMockAvailableRunModelsResponse();
   const preference = getMockUserModelPreference();
-  const switches = getCurrentMockFeatureSwitches();
-  const codexExecution = switches[FeatureSwitchKey.CodexExecution] === true;
 
   const catalogModelOrder = new Map(
     catalog.models.map((entry) => {
@@ -170,7 +161,7 @@ export function buildMockV2ModelsResponse(): V2ModelsResponse {
   });
 
   const models = sortedAvailable.flatMap((runModel) => {
-    const projected = projectMockRunModel(runModel, catalog, codexExecution);
+    const projected = projectMockRunModel(runModel, catalog);
     return projected ? [projected] : [];
   });
 
