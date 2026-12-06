@@ -58,10 +58,10 @@ internal data class ConversationModelEdit(
     val isModelSwitch: Boolean
         get() = expectedModel == null
 
-    val isEffortEdit: Boolean
+    private val isEffortEdit: Boolean
         get() = expectedModel != null && request.reasoningEffort != null
 
-    val isTierEdit: Boolean
+    private val isTierEdit: Boolean
         get() =
             expectedModel != null &&
                 request.reasoningEffort == null &&

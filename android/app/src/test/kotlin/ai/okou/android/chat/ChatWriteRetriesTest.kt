@@ -17,6 +17,7 @@ import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -78,23 +79,29 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
         assertTrue(serverError.exceptionOrNull() is ApiFailure.Http)
         assertEquals(1, serverErrorAttempts)
 
-        var active = true
+        val active = MutableStateFlow(true)
         var scopeAttempts = 0
+        val startedAt = testScheduler.currentTime
         val deferred = async {
             runCatching {
-                retryUnexecutedWrite(canWrite = { active }) {
+                retryUnexecutedWrite(
+                    canWrite = { active.value },
+                    awaitRetired = { active.first { !it } },
+                ) {
                     scopeAttempts++
-                    throw ApiFailure.Http(429, null, null, 4L)
+                    throw ApiFailure.Http(429, null, null, 40L)
                 }
             }
         }
         runCurrent()
         assertEquals(1, scopeAttempts)
-        active = false
-        advanceTimeBy(4_000)
+        active.value = false
+        runCurrent()
+        assertEquals(0L, testScheduler.currentTime - startedAt)
+        assertTrue(deferred.await().exceptionOrNull() is CancellationException)
+        advanceTimeBy(40_000)
         runCurrent()
         assertEquals(1, scopeAttempts)
-        assertTrue(deferred.await().exceptionOrNull() is CancellationException)
     }
 
     @Test

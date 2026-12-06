@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
@@ -38,6 +37,13 @@ internal data class ProactiveSettingState(
         get() = confirmed != null
 }
 
+private val ProactiveSetting.failureNotice: SettingsNotice
+    get() =
+        when (this) {
+            ProactiveSetting.MorningBrief -> SettingsNotice.MorningBriefSaveFailed
+            ProactiveSetting.Suggestions -> SettingsNotice.SuggestionsSaveFailed
+        }
+
 /** Two independently readable settings, owned by the authorized workspace. */
 internal class ProactiveSettingsModel(
     scope: CoroutineScope,
@@ -46,11 +52,8 @@ internal class ProactiveSettingsModel(
     cache: WorkspaceSettingsCache?,
     authorized: () -> Boolean,
     onSessionFailure: (Exception) -> Unit,
+    notice: (SettingsNotice) -> Unit,
 ) {
-    private val mutableSaveFailures =
-        MutableStateFlow<List<FeedbackReceipt<ProactiveSetting>>>(emptyList())
-    val saveFailures = mutableSaveFailures.asStateFlow()
-
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
@@ -62,7 +65,7 @@ internal class ProactiveSettingsModel(
                 authorized,
                 onSessionFailure,
             ) {
-                mutableSaveFailures.value += FeedbackReceipt(setting)
+                notice(setting.failureNotice)
             }
         }
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
@@ -78,15 +81,6 @@ internal class ProactiveSettingsModel(
 
     fun leaveSettings() {
         settings.values.forEach { it.leaveSettings() }
-        mutableSaveFailures.value = emptyList()
-    }
-
-    fun visible(visible: Boolean) {
-        if (visible) show() else leaveSettings()
-    }
-
-    fun dismissSaveFailure(receipt: FeedbackReceipt<ProactiveSetting>) {
-        mutableSaveFailures.value -= receipt
     }
 
     fun refresh() = settings.values.forEach { it.refresh() }
@@ -113,14 +107,12 @@ internal class ProactiveSettingOwner(
     val state = mutable.asStateFlow()
     private var visit = 0L
     private var visible = false
-    private var inSettings = false
     private var restored = false
     private var readRequested = false
     private var reading: Job? = null
     private var writing: Job? = null
 
     fun show() {
-        inSettings = true
         if (visible) return
         visible = true
         refresh()
@@ -135,14 +127,7 @@ internal class ProactiveSettingOwner(
 
     fun leaveSettings() {
         hidePage()
-        if (inSettings) {
-            inSettings = false
-            visit++
-        }
-    }
-
-    fun visible(value: Boolean) {
-        if (value) show() else leaveSettings()
+        visit++
     }
 
     fun refresh() {
@@ -339,7 +324,6 @@ internal class ProactiveSettingOwner(
         if (
             remaining == null &&
                 (rejected || current && value?.matches(sent.enabled) != true) &&
-                inSettings &&
                 sent.visit == visit
         ) {
             reportSaveFailure()

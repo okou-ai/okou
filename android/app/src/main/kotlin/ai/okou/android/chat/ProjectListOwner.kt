@@ -542,7 +542,12 @@ internal class ProjectListOwner(
                 ) {
                     failure = error
                     retries++
-                    withTimeoutOrNull(wait) { stateUpdates.first { isConfirmedByFeed() } }
+                    val confirmed =
+                        withTimeoutOrNull(wait) { stateUpdates.first { isConfirmedByFeed() } }
+                    if (confirmed != null) {
+                        requireCurrent()
+                        return null
+                    }
                     continue
                 }
                 return error

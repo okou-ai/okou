@@ -122,7 +122,6 @@ internal fun WorkspaceSettingsFeedback(
     val state by model.uiState.collectAsStateWithLifecycle()
     val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()
     val tools = model.builtInTools
-    val proactive = model.proactive
     val refreshError =
         when (destination) {
             SettingsDestination.ModelAccounts ->
@@ -158,8 +157,6 @@ internal fun WorkspaceSettingsFeedback(
                 }
             else -> null
         }
-    val proactiveFailure =
-        proactive?.saveFailures?.collectAsStateWithLifecycle()?.value?.firstOrNull()
     PaneFeedback(
         errors =
             listOf(
@@ -186,17 +183,6 @@ internal fun WorkspaceSettingsFeedback(
                         }
                     }
                 },
-                proactiveFailure?.let { receipt ->
-                    PaneFeedbackError(receipt.order) {
-                        PaneFeedbackFailure(
-                            snackbar,
-                            receipt,
-                            stringResource(receipt.value.message),
-                        ) {
-                            proactive.dismissSaveFailure(receipt)
-                        }
-                    }
-                },
                 preferences?.let { memberPreferenceSaveError(it, snackbar) },
             ),
     )
@@ -210,13 +196,8 @@ private val SettingsNotice.message: Int
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
-        }
-
-private val ProactiveSetting.message: Int
-    get() =
-        when (this) {
-            ProactiveSetting.MorningBrief -> R.string.settings_morning_brief_save_failed
-            ProactiveSetting.Suggestions -> R.string.settings_suggestions_save_failed
+            SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
+            SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
         }
 
 internal fun settingsRefreshError(

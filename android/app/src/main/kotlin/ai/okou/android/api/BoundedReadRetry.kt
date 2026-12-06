@@ -133,10 +133,16 @@ internal class UnexecutedWriteRetryBudget {
                 currentCoroutineContext().ensureActive()
                 if (!canWrite()) throw CancellationException("Write owner retired")
                 val wait = error.boundedUnexecutedWriteRetryDelayMillis(retries++) ?: throw error
-                if (awaitRetired == null) delay(wait)
-                else withTimeoutOrNull(wait) { awaitRetired() }
+                val retired =
+                    if (awaitRetired == null) {
+                        delay(wait)
+                        null
+                    } else {
+                        withTimeoutOrNull(wait) { awaitRetired() }
+                    }
                 currentCoroutineContext().ensureActive()
-                if (!canWrite()) throw CancellationException("Write owner retired")
+                if (retired != null || !canWrite())
+                    throw CancellationException("Write owner retired")
                 retrying = true
             }
         }

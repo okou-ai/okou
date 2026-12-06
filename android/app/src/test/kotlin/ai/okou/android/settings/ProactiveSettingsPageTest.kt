@@ -454,17 +454,10 @@ class ProactiveSettingsPageTest {
     fun returningToSettingsOverviewDisplaysInFlightToggleFailureSnackbar() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val previous = app.transport.commandResponse
         app.proactive.morningWriteStatus = 400
-        app.transport.commandResponse = { request ->
-            if (
-                request.method == "PUT" &&
-                    request.requestUrl?.encodedPath == "/api/preferences/morning-brief"
-            ) {
-                started.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-            }
-            previous(request)
+        app.proactive.beforeMorningWrite = {
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
         }
         try {
             openOverview()
