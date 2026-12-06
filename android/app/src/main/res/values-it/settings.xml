@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Ricollegamento necessario</string>
     <string name="settings_account_switching">Cambio in corso…</string>
     <string name="settings_account_switch_failed">Impossibile cambiare account del modello.</string>
+    <string name="settings_account_reset_title">Reimpostare l’utilizzo?</string>
+    <string name="settings_account_reset_action">Reimposta l’utilizzo</string>
+    <string name="settings_account_resetting">Reimpostazione…</string>
+    <string name="settings_account_reset_available">Reimpostazioni disponibili · %1$s</string>
+    <string name="settings_account_reset_expires_today">Scade oggi alle %1$s</string>
+    <string name="settings_account_reset_expires">Scade il %1$s alle %2$s</string>
+    <string name="settings_account_reset_confirm">Usa 1 credito di reimpostazione per azzerare le finestre di utilizzo attuali di %1$s (%2$s rimanenti). Questa azione non può essere annullata.</string>
+    <string name="settings_account_reset_nothing">L’utilizzo non richiede una reimpostazione al momento.</string>
+    <string name="settings_account_reset_no_credit">Nessun credito di reimpostazione disponibile.</string>
+    <string name="settings_account_reset_failed">Impossibile reimpostare l’utilizzo.</string>
     <string name="settings_quota">Quota</string>
     <string name="settings_hour_quota">Quota di %1$d ore</string>
     <string name="settings_minute_quota">Quota di %1$d min</string>

@@ -49,6 +49,16 @@
     <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_account_switching">Switching…</string>
     <string name="settings_account_switch_failed">Couldn’t switch model accounts.</string>
+    <string name="settings_account_reset_title">Reset usage?</string>
+    <string name="settings_account_reset_action">Reset usage</string>
+    <string name="settings_account_resetting">Resetting…</string>
+    <string name="settings_account_reset_available">Resets available · %1$s</string>
+    <string name="settings_account_reset_expires_today">Expires today at %1$s</string>
+    <string name="settings_account_reset_expires">Expires %1$s at %2$s</string>
+    <string name="settings_account_reset_confirm">Use 1 reset credit to reset current usage windows for %1$s (%2$s remaining). This cannot be undone.</string>
+    <string name="settings_account_reset_nothing">Usage doesn’t need resetting right now.</string>
+    <string name="settings_account_reset_no_credit">No reset credits available.</string>
+    <string name="settings_account_reset_failed">Couldn’t reset usage.</string>
     <string name="settings_quota">Quota</string>
     <string name="settings_hour_quota">%1$d-hour quota</string>
     <string name="settings_minute_quota">%1$d-minute quota</string>

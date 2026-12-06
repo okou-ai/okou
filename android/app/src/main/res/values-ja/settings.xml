@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">再接続が必要</string>
     <string name="settings_account_switching">切り替え中…</string>
     <string name="settings_account_switch_failed">モデルアカウントを切り替えられませんでした。</string>
+    <string name="settings_account_reset_title">使用量をリセットしますか？</string>
+    <string name="settings_account_reset_action">使用量をリセット</string>
+    <string name="settings_account_resetting">リセット中…</string>
+    <string name="settings_account_reset_available">リセット可能回数 · %1$s</string>
+    <string name="settings_account_reset_expires_today">本日 %1$s に期限切れ</string>
+    <string name="settings_account_reset_expires">%1$s %2$s に期限切れ</string>
+    <string name="settings_account_reset_confirm">%1$s の現在の使用量ウィンドウをリセットするためにリセットクレジットを 1 回分使用します（残り %2$s 回）。この操作は取り消せません。</string>
+    <string name="settings_account_reset_nothing">現在、使用量をリセットする必要はありません。</string>
+    <string name="settings_account_reset_no_credit">利用可能なリセットクレジットがありません。</string>
+    <string name="settings_account_reset_failed">使用量をリセットできませんでした。</string>
     <string name="settings_quota">使用枠</string>
     <string name="settings_hour_quota">%1$d時間の使用枠</string>
     <string name="settings_minute_quota">%1$d分間の使用枠</string>

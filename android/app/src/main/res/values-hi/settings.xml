@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">दोबारा कनेक्ट करना होगा</string>
     <string name="settings_account_switching">बदला जा रहा है…</string>
     <string name="settings_account_switch_failed">मॉडल खाता बदला नहीं जा सका।</string>
+    <string name="settings_account_reset_title">उपयोग रीसेट करें?</string>
+    <string name="settings_account_reset_action">उपयोग रीसेट करें</string>
+    <string name="settings_account_resetting">रीसेट हो रहा है…</string>
+    <string name="settings_account_reset_available">उपलब्ध रीसेट · %1$s</string>
+    <string name="settings_account_reset_expires_today">आज %1$s बजे समाप्त होगा</string>
+    <string name="settings_account_reset_expires">%1$s को %2$s बजे समाप्त होगा</string>
+    <string name="settings_account_reset_confirm">%1$s की वर्तमान उपयोग सीमाओं को रीसेट करने के लिए 1 रीसेट क्रेडिट का उपयोग होगा (%2$s शेष)। इसे पूर्ववत नहीं किया जा सकता।</string>
+    <string name="settings_account_reset_nothing">इस समय उपयोग रीसेट करने की आवश्यकता नहीं है।</string>
+    <string name="settings_account_reset_no_credit">कोई रीसेट क्रेडिट उपलब्ध नहीं है।</string>
+    <string name="settings_account_reset_failed">उपयोग रीसेट नहीं किया जा सका।</string>
     <string name="settings_quota">कोटा</string>
     <string name="settings_hour_quota">%1$d घंटे का कोटा</string>
     <string name="settings_minute_quota">%1$d मिनट का कोटा</string>

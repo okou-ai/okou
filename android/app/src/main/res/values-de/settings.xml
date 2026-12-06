@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Erneute Verbindung erforderlich</string>
     <string name="settings_account_switching">Wird gewechselt…</string>
     <string name="settings_account_switch_failed">Das Modellkonto konnte nicht gewechselt werden.</string>
+    <string name="settings_account_reset_title">Nutzung zurücksetzen?</string>
+    <string name="settings_account_reset_action">Nutzung zurücksetzen</string>
+    <string name="settings_account_resetting">Wird zurückgesetzt…</string>
+    <string name="settings_account_reset_available">Verfügbare Zurücksetzungen · %1$s</string>
+    <string name="settings_account_reset_expires_today">Läuft heute um %1$s ab</string>
+    <string name="settings_account_reset_expires">Läuft am %1$s um %2$s ab</string>
+    <string name="settings_account_reset_confirm">Verwendet 1 Zurücksetzungsguthaben, um die aktuellen Nutzungsfenster für %1$s zurückzusetzen (%2$s verbleibend). Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="settings_account_reset_nothing">Die Nutzung muss derzeit nicht zurückgesetzt werden.</string>
+    <string name="settings_account_reset_no_credit">Kein Zurücksetzungsguthaben verfügbar.</string>
+    <string name="settings_account_reset_failed">Die Nutzung konnte nicht zurückgesetzt werden.</string>
     <string name="settings_quota">Kontingent</string>
     <string name="settings_hour_quota">%1$d-Stunden-Kontingent</string>
     <string name="settings_minute_quota">%1$d-Minuten-Kontingent</string>

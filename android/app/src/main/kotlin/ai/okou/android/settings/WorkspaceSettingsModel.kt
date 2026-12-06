@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
@@ -16,6 +17,7 @@ import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.UUID
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,6 +87,9 @@ internal data class WorkspaceCreditSummary(
 
 internal enum class SettingsNotice {
     ModelAccountSwitchFailed,
+    ModelAccountResetFailed,
+    ModelAccountResetNothingToReset,
+    ModelAccountResetNoCredit,
     EmailSubscriptionFailed,
     ImageModelSaveFailed,
     ToolSaveFailed,
@@ -100,6 +105,7 @@ internal data class WorkspaceSettingsState(
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
+    val resetting: Set<String> = emptySet(),
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
 )
 
@@ -169,7 +175,11 @@ internal constructor(
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
     private var creditFailureReported = false
+
+    private data class PendingResetKey(val key: String, val baselineCredits: Long)
+
     private val refreshTokens = mutableMapOf<WorkspaceSettingsResource, Any>()
+    private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
 
     internal fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
@@ -318,7 +328,7 @@ internal constructor(
 
     private fun refreshAccounts() {
         if (visible != SettingsDestination.ModelAccounts) return
-        if (mutable.value.switching.isNotEmpty()) {
+        if (mutable.value.switching.isNotEmpty() || mutable.value.resetting.isNotEmpty()) {
             accountsRefreshRequested = true
             return
         }
@@ -342,6 +352,7 @@ internal constructor(
                         }
                 },
                 { mutable.value.accounts },
+                onConfirmed = ::reconcilePendingResetKeys,
             ) { data ->
                 mutable.update { it.copy(accounts = data) }
             }
@@ -396,17 +407,7 @@ internal constructor(
                         switching = latest.switching - provider,
                     )
                 }
-                val accounts = mutable.value.accounts
-                val values = accounts.value
-                val readAt = accounts.readAt
-                if (values != null && readAt != null) {
-                    cache?.save(
-                        identity,
-                        WorkspaceSettingsResource.Accounts.cacheKey,
-                        accountsSerializer,
-                        ConfirmedSetting(values, readAt),
-                    )
-                }
+                saveCachedAccounts()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -420,12 +421,137 @@ internal constructor(
                     currentCoroutineContext().isActive &&
                         authorized() &&
                         accountsRefreshRequested &&
-                        mutable.value.switching.isEmpty()
+                        mutable.value.switching.isEmpty() &&
+                        mutable.value.resetting.isEmpty()
                 ) {
                     accountsRefreshRequested = false
                     refreshAccounts()
                 }
             }
+        }
+    }
+
+    internal fun reset(accountId: String) {
+        val state = mutable.value
+        val account = state.accounts.value?.find { it.id == accountId } ?: return
+        val provider = account.provider ?: return
+        val baselineCredits = account.availableResetCredits() ?: return
+        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
+            return
+
+        val refresh = accountsRead
+        if (refresh?.isActive == true) {
+            accountsRefreshRequested = true
+            refresh.cancel()
+        }
+        val pending =
+            pendingResetKeys.getOrPut(accountId) {
+                PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
+            }
+        mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
+        viewModelScope.launch {
+            var shouldRefresh = false
+            try {
+                val result =
+                    retryUnexecutedWrite(canWrite = authorized) {
+                        service.resetSubscription(accountId, pending.key)
+                    }
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) return@launch
+                pendingResetKeys.remove(accountId)
+                shouldRefresh = true
+                when (result.outcome) {
+                    ResetSubscriptionResultOutcome.RESET,
+                    ResetSubscriptionResultOutcome.ALREADYREDEEMED -> {
+                        updateAccountResetCredits(accountId) { current ->
+                            val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
+                            if (current != null) minOf(current, decremented) else decremented
+                        }
+                        saveCachedAccounts()
+                    }
+                    ResetSubscriptionResultOutcome.NOTHINGTORESET -> {
+                        reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
+                    }
+                    ResetSubscriptionResultOutcome.NOCREDIT -> {
+                        updateAccountResetCredits(accountId) { 0L }
+                        saveCachedAccounts()
+                        reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                reportSessionFailure(error)
+                if (!authorized()) return@launch
+                if (error is ApiFailure.Http && error.status == 404) {
+                    pendingResetKeys.remove(accountId)
+                    shouldRefresh = true
+                }
+                reportActionFailure(SettingsNotice.ModelAccountResetFailed)
+            } finally {
+                mutable.update { it.copy(resetting = it.resetting - accountId) }
+                if (shouldRefresh) accountsRefreshRequested = true
+                if (
+                    currentCoroutineContext().isActive &&
+                        authorized() &&
+                        accountsRefreshRequested &&
+                        mutable.value.switching.isEmpty() &&
+                        mutable.value.resetting.isEmpty()
+                ) {
+                    accountsRefreshRequested = false
+                    refreshAccounts()
+                }
+            }
+        }
+    }
+
+    private fun updateAccountResetCredits(accountId: String, next: (Long?) -> Long) {
+        mutable.update { latest ->
+            latest.copy(
+                accounts =
+                    latest.accounts.copy(
+                        value =
+                            latest.accounts.value?.map {
+                                if (it.id == accountId) {
+                                    val credits = next(it.subscriptionResetCredits)
+                                    it.copy(
+                                        subscriptionResetCredits = credits,
+                                        subscriptionResetCreditsNextExpiresAt =
+                                            if (credits == 0L) null
+                                            else it.subscriptionResetCreditsNextExpiresAt,
+                                    )
+                                } else it
+                            },
+                    ),
+            )
+        }
+    }
+
+    private fun reconcilePendingResetKeys(
+        accounts: List<RecoverySubscriptionsSubscriptionsItem>,
+    ) {
+        if (pendingResetKeys.isEmpty()) return
+        val byId = accounts.associateBy { it.id }
+        val inFlight = mutable.value.resetting
+        pendingResetKeys.entries.removeAll { (id, pending) ->
+            if (id in inFlight) return@removeAll false
+            val freshCredits = byId[id]?.availableResetCredits()
+            freshCredits == null || freshCredits < pending.baselineCredits
+        }
+    }
+
+    private fun saveCachedAccounts() {
+        val accounts = mutable.value.accounts
+        val values = accounts.value
+        val readAt = accounts.readAt
+        if (values != null && readAt != null) {
+            cache?.save(
+                identity,
+                WorkspaceSettingsResource.Accounts.cacheKey,
+                accountsSerializer,
+                ConfirmedSetting(values, readAt),
+            )
         }
     }
 
@@ -436,6 +562,7 @@ internal constructor(
         state: () -> SettingsRead<T>,
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
+        onConfirmed: (T) -> Unit = {},
         publish: (SettingsRead<T>) -> Unit,
     ) {
         val token = Any()
@@ -461,6 +588,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (authorized()) {
                     val readAt = nowMillis()
+                    onConfirmed(data)
                     publish(SettingsRead(data, readAt = readAt))
                     cache?.save(
                         identity,

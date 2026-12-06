@@ -5,12 +5,14 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -24,6 +26,7 @@ import ai.okou.android.updates.updateFocusOutline
 import android.icu.util.Calendar
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,13 +50,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
@@ -192,6 +201,10 @@ private val SettingsNotice.message: Int
     get() =
         when (this) {
             SettingsNotice.ModelAccountSwitchFailed -> R.string.settings_account_switch_failed
+            SettingsNotice.ModelAccountResetFailed -> R.string.settings_account_reset_failed
+            SettingsNotice.ModelAccountResetNothingToReset ->
+                R.string.settings_account_reset_nothing
+            SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
@@ -239,6 +252,7 @@ internal fun WorkspaceSettingsDataPage(
                 { model?.activate(it) },
                 actionsEnabled,
                 waitingForWorkspace = model == null,
+                resetAccount = { model?.reset(it) },
             )
         SettingsDestination.CreditBalance ->
             CreditBalance(workspace, state, waitingForWorkspace = model == null)
@@ -247,8 +261,12 @@ internal fun WorkspaceSettingsDataPage(
 }
 
 @Composable
-internal fun SettingsWebAction(label: String, section: String) {
-    TextButton(onClick = settingsWebClick(section)) {
+internal fun SettingsWebAction(
+    label: String,
+    section: String,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(onClick = settingsWebClick(section), modifier = modifier) {
         Text(label)
     }
 }
@@ -351,8 +369,47 @@ internal fun ModelAccounts(
     activateAccount: (String) -> Unit,
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
+    resetAccount: (String) -> Unit = {},
+    nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
+    var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
+    var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
+    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
+        if (confirmResetAccountId != null && confirmResetCredits == null) {
+            confirmResetAccountId = null
+        }
+    }
+    if (confirmResetAccount != null && confirmResetCredits != null) {
+        val provider = confirmResetAccount.provider
+        val accountIndex =
+            accounts
+                .filter { it.provider == provider }
+                .indexOfFirst { it.id == confirmResetAccount.id } + 1
+        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
+        val remaining =
+            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
+                .format(confirmResetCredits)
+        val resetBusy =
+            !actionsEnabled ||
+                confirmResetAccount.id in state.resetting ||
+                (provider != null && state.switching[provider] == confirmResetAccount.id)
+        OkouConfirmationDialog(
+            title = stringResource(R.string.settings_account_reset_title),
+            confirm = stringResource(R.string.settings_account_reset_action),
+            onDismiss = { confirmResetAccountId = null },
+            onConfirm = {
+                val id = confirmResetAccount.id
+                confirmResetAccountId = null
+                resetAccount(id)
+            },
+            confirmEnabled = !resetBusy,
+        ) {
+            Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
+        }
+    }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
             R.string.settings_accounts_empty,
@@ -412,8 +469,23 @@ internal fun ModelAccounts(
                                             index + 1,
                                             switch == account.id,
                                             switch != null,
+                                            account.id in state.resetting,
+                                            confirmResetAccountId == account.id &&
+                                                confirmResetCredits != null,
+                                            pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
+                                            { restoreFocus ->
+                                                confirmResetAccountId = account.id
+                                                pendingResetFocusAccountId =
+                                                    account.id.takeIf { restoreFocus }
+                                            },
+                                            {
+                                                if (pendingResetFocusAccountId == account.id) {
+                                                    pendingResetFocusAccountId = null
+                                                }
+                                            },
+                                            nowMillis,
                                         )
                                     }
                                 }
@@ -428,19 +500,31 @@ internal fun ModelAccounts(
 }
 
 @Composable
+private fun accountDisplayName(
+    account: RecoverySubscriptionsSubscriptionsItem,
+    index: Int,
+): String =
+    account.accountEmail?.takeIf(String::isNotBlank)
+        ?: account.workspaceName?.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.settings_model_account_fallback, index)
+
+@Composable
 private fun ModelAccountRow(
     account: RecoverySubscriptionsSubscriptionsItem,
     providerName: String,
     index: Int,
     switching: Boolean,
     groupSwitching: Boolean,
+    resetting: Boolean,
+    resetDialogOpen: Boolean,
+    restoreFocusAfterReset: Boolean,
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
+    requestReset: (restoreFocus: Boolean) -> Unit,
+    onResetFocusRestored: () -> Unit,
+    nowMillis: () -> Long,
 ) {
-    val name =
-        account.accountEmail?.takeIf(String::isNotBlank)
-            ?: account.workspaceName?.takeIf(String::isNotBlank)
-            ?: stringResource(R.string.settings_model_account_fallback, index)
+    val name = accountDisplayName(account, index)
     val selection =
         when {
             account.isActive == true -> stringResource(R.string.settings_account_current)
@@ -455,9 +539,41 @@ private fun ModelAccountRow(
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
     val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
+    val resetCredits = account.availableResetCredits()
+    val showReset = resetCredits != null
+    val rowFocus = remember { FocusRequester() }
+    val reconnectFocus = remember { FocusRequester() }
+    val resetButtonFocus = remember { FocusRequester() }
+    var resetFocused by remember { mutableStateOf(false) }
+    // Capture focus before Compose detaches a hidden reset button.
+    val restoreHiddenResetFocus = !showReset && resetFocused
+    LaunchedEffect(
+        resetDialogOpen,
+        resetting,
+        showReset,
+        account.needsReconnect,
+        restoreFocusAfterReset,
+        restoreHiddenResetFocus,
+    ) {
+        if (restoreFocusAfterReset) {
+            if (resetDialogOpen || resetting) return@LaunchedEffect
+            onResetFocusRestored()
+            if (!showReset || !resetButtonFocus.requestFocus()) {
+                if (!rowFocus.requestFocus() && account.needsReconnect) {
+                    reconnectFocus.requestFocus()
+                }
+            }
+        } else if (restoreHiddenResetFocus) {
+            resetFocused = false
+            if (!rowFocus.requestFocus() && account.needsReconnect) {
+                reconnectFocus.requestFocus()
+            }
+        }
+    }
     CompositionLocalProvider(LocalContentColor provides foreground) {
         Row(
             Modifier.fillMaxWidth()
+                .focusRequester(rowFocus)
                 .semantics { if (groupSwitching) disabled() }
                 .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
                 .then(if (isActive) Modifier.background(colors.secondaryContainer) else Modifier)
@@ -504,23 +620,30 @@ private fun ModelAccountRow(
     }
 
     Column(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+            .animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (account.needsReconnect) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_reconnect), "model")
+            SettingsWebAction(
+                stringResource(R.string.settings_accounts_web_reconnect),
+                "model",
+                Modifier.focusRequester(reconnectFocus),
+            )
         } else {
             val quotas = account.quotas()
+            val currentTime = nowMillis()
             when {
                 quotas.isEmpty() ->
                     SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
-                showStacked -> quotas.forEach { QuotaView(it, Modifier.fillMaxWidth()) }
+                showStacked ->
+                    quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
                 else ->
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f))
+                        for (quota in quotas) QuotaView(quota, Modifier.weight(1f), currentTime)
                     }
             }
             val providerCredits = account.subscriptionCredits
@@ -540,12 +663,100 @@ private fun ModelAccountRow(
                     stringResource(R.string.settings_provider_credit_balance, providerName, value),
                 )
             }
+            if (resetCredits != null) {
+                ModelAccountResetSection(
+                    credits = resetCredits,
+                    expiresAt = account.resetCreditExpiresAt(currentTime),
+                    nowMillis = currentTime,
+                    resetting = resetting,
+                    enabled = actionsEnabled && !resetting && !switching,
+                    stacked = showStacked,
+                    resetButtonFocus = resetButtonFocus,
+                    onResetFocusChanged = { resetFocused = it },
+                    onRequestReset = { requestReset(resetFocused) },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
+private fun ModelAccountResetSection(
+    credits: Long,
+    expiresAt: Instant?,
+    nowMillis: Long,
+    resetting: Boolean,
+    enabled: Boolean,
+    stacked: Boolean,
+    resetButtonFocus: FocusRequester,
+    onResetFocusChanged: (Boolean) -> Unit,
+    onRequestReset: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val locale = LocalLocale.current.platformLocale
+    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val metadata: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(R.string.settings_account_reset_available, countText),
+                color = colors.onSurfaceVariant,
+                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            )
+            if (expiresAt != null) {
+                Text(
+                    expiryLabel(expiresAt, locale, nowMillis),
+                    color = colors.onSurfaceVariant,
+                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+    val action: @Composable () -> Unit = {
+        val resetLabelText = stringResource(R.string.settings_account_reset_action)
+        val resettingLabelText = stringResource(R.string.settings_account_resetting)
+        WithButtonFocusOutline(colors.onSurface) {
+            TextButton(
+                onClick = onRequestReset,
+                enabled = enabled,
+                modifier =
+                    Modifier.focusRequester(resetButtonFocus)
+                        .onFocusChanged { onResetFocusChanged(it.isFocused) }
+                        .heightIn(min = 48.dp)
+                        .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val hidden = Modifier.clearAndSetSemantics {}.alpha(0f)
+                    if (resetting) {
+                        Text(resetLabelText, hidden)
+                        Text(resettingLabelText)
+                    } else {
+                        Text(resettingLabelText, hidden)
+                        Text(resetLabelText)
+                    }
+                }
+            }
+        }
+    }
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            metadata(Modifier.fillMaxWidth())
+            action()
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            metadata(Modifier.weight(1f))
+            action()
+        }
+    }
+}
+
+@Composable
+private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
@@ -593,7 +804,7 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
         }
         if (quota.resetAt != null) {
             Text(
-                resetLabel(quota.resetAt, locale),
+                resetLabel(quota.resetAt, locale, nowMillis),
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = colors.onSurfaceVariant,
             )
@@ -604,25 +815,52 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier) {
 }
 
 @Composable
-private fun resetLabel(value: Instant, locale: Locale): String {
-    val resetAt = Date(value.toEpochMilliseconds())
+private fun resetLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_quota_resets_today,
+        otherRes = R.string.settings_quota_resets,
+    )
+
+@Composable
+private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_account_reset_expires_today,
+        otherRes = R.string.settings_account_reset_expires,
+    )
+
+@Composable
+private fun formatRelativeDateTime(
+    value: Instant,
+    locale: Locale,
+    nowMillis: Long,
+    @StringRes todayRes: Int,
+    @StringRes otherRes: Int,
+): String {
+    val target = Date(value.toEpochMilliseconds())
     val calendar = Calendar.getInstance(locale)
+    calendar.timeInMillis = nowMillis
     val today = calendar.get(Calendar.JULIAN_DAY)
-    calendar.time = resetAt
+    calendar.time = target
     val days = calendar.get(Calendar.JULIAN_DAY) - today
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(resetAt)
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(target)
     return when {
-        days == 0 -> stringResource(R.string.settings_quota_resets_today, time)
+        days == 0 -> stringResource(todayRes, time)
         days in 1..6 ->
             stringResource(
-                R.string.settings_quota_resets,
-                SimpleDateFormat("EEE", locale).format(resetAt),
+                otherRes,
+                SimpleDateFormat("EEE", locale).format(target),
                 time,
             )
         else ->
             stringResource(
-                R.string.settings_quota_resets,
-                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(resetAt),
+                otherRes,
+                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(target),
                 time,
             )
     }

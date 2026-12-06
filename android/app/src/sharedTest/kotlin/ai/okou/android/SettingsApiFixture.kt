@@ -21,6 +21,15 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var onlyGoogleAi = false
     @Volatile var activationStatus = 200
     @Volatile var activateBeforeError = false
+    @Volatile var resetStatus = 200
+    @Volatile var resetOutcome = "reset"
+    @Volatile var resetBeforeError = false
+    val resetCreditsByAccount = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    val resetExpiryByAccount = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val resetRemainingShortByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val resetRemainingWeekByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
+    private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
     @Volatile var usagePackStatus = 200
     @Volatile var emailSubscribed = false
@@ -91,6 +100,37 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     if (activationStatus == 200) jsonResponse(account(id).toString())
                     else failed(activationStatus)
                 }
+                path.endsWith("/subscription-reset") && request.method == "POST" -> {
+                    val id = request.requestUrl!!.pathSegments[3]
+                    val key =
+                        Json.parseToJsonElement(request.body.readUtf8())
+                            .jsonObject
+                            .getValue("idempotencyKey")
+                            .jsonPrimitive
+                            .content
+                    resetRequests += id to key
+                    val redeemKey = "$id:$key"
+                    val alreadyRedeemed = redeemKey in redeemedResetKeys
+                    val outcome =
+                        when {
+                            alreadyRedeemed -> "alreadyRedeemed"
+                            resetOutcome == "reset" -> {
+                                val current = resetCreditsByAccount[id] ?: 0L
+                                if (current <= 0L) "noCredit" else "reset"
+                            }
+                            else -> resetOutcome
+                        }
+                    if (outcome == "reset" && (resetStatus == 200 || resetBeforeError)) {
+                        redeemedResetKeys += redeemKey
+                        val remaining = ((resetCreditsByAccount[id] ?: 1L) - 1L).coerceAtLeast(0L)
+                        resetCreditsByAccount[id] = remaining
+                        if (remaining == 0L) resetExpiryByAccount.remove(id)
+                        resetRemainingShortByAccount[id] = 100
+                        resetRemainingWeekByAccount[id] = 100
+                    }
+                    if (resetStatus == 200) jsonResponse("""{"outcome":"$outcome"}""")
+                    else failed(resetStatus)
+                }
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
                     if (usagePackStatus != 200) failed(usagePackStatus)
@@ -154,17 +194,29 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 alternateGoogleAiAccount -> "google-work@example.com"
                 else -> "claude@example.com"
             }
-        val shortWindow = if (id == alternateAccount) "null" else window(72, 18_000, now + 3.hours)
-        val week =
-            window(if (claude) 0 else if (id == primaryAccount) 42 else 84, 604_800, now + 3.days)
+        val shortRemaining = resetRemainingShortByAccount[id] ?: 72
+        val weekRemaining =
+            resetRemainingWeekByAccount[id]
+                ?: if (claude) 0 else if (id == primaryAccount) 42 else 84
+        val shortWindow =
+            if (id == alternateAccount && !resetRemainingShortByAccount.containsKey(id)) "null"
+            else window(shortRemaining, 18_000, now + 3.hours)
+        val week = window(weekRemaining, 604_800, now + 3.days)
         val credits =
             when (id) {
                 alternateAccount -> ""","subscriptionCredits":{"balance":120,"unlimited":false}"""
                 primaryAccount -> ""","subscriptionCredits":null"""
                 else -> ""
             }
+        val resetSupport = if (provider == "codex-oauth-token") "true" else "false"
+        val resetCreditsField =
+            resetCreditsByAccount[id]?.let { ""","subscriptionResetCredits":$it""" }.orEmpty()
+        val resetExpiryField =
+            resetExpiryByAccount[id]
+                ?.let { ""","subscriptionResetCreditsNextExpiresAt":"$it"""" }
+                .orEmpty()
         return Json.parseToJsonElement(
-                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week}$credits}""",
+                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week}$credits}""",
             )
             .jsonObject
     }

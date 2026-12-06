@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">需要重新連接</string>
     <string name="settings_account_switching">正在切換…</string>
     <string name="settings_account_switch_failed">未能切換模型帳號</string>
+    <string name="settings_account_reset_title">重設用量？</string>
+    <string name="settings_account_reset_action">重設用量</string>
+    <string name="settings_account_resetting">正在重設…</string>
+    <string name="settings_account_reset_available">可用重設次數 · %1$s</string>
+    <string name="settings_account_reset_expires_today">今天 %1$s 到期</string>
+    <string name="settings_account_reset_expires">%1$s %2$s 到期</string>
+    <string name="settings_account_reset_confirm">將使用 1 次重設資格重設 %1$s 的目前用量視窗（剩餘 %2$s 次），此操作無法復原。</string>
+    <string name="settings_account_reset_nothing">目前無需重設用量。</string>
+    <string name="settings_account_reset_no_credit">沒有可用的重設次數。</string>
+    <string name="settings_account_reset_failed">未能重設用量。</string>
     <string name="settings_quota">配額</string>
     <string name="settings_hour_quota">%1$d 小時額度</string>
     <string name="settings_minute_quota">%1$d 分鐘額度</string>

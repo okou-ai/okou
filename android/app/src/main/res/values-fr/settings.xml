@@ -46,6 +46,16 @@
     <string name="settings_account_reconnect">Reconnexion nécessaire</string>
     <string name="settings_account_switching">Changement en cours…</string>
     <string name="settings_account_switch_failed">Impossible de changer de compte de modèle.</string>
+    <string name="settings_account_reset_title">Réinitialiser l’utilisation ?</string>
+    <string name="settings_account_reset_action">Réinitialiser l’utilisation</string>
+    <string name="settings_account_resetting">Réinitialisation…</string>
+    <string name="settings_account_reset_available">Réinitialisations disponibles · %1$s</string>
+    <string name="settings_account_reset_expires_today">Expire aujourd’hui à %1$s</string>
+    <string name="settings_account_reset_expires">Expire le %1$s à %2$s</string>
+    <string name="settings_account_reset_confirm">Utilise 1 crédit de réinitialisation pour réinitialiser les fenêtres d’utilisation actuelles de %1$s (%2$s restant(s)). Cette action est irréversible.</string>
+    <string name="settings_account_reset_nothing">L’utilisation n’a pas besoin d’être réinitialisée pour le moment.</string>
+    <string name="settings_account_reset_no_credit">Aucun crédit de réinitialisation disponible.</string>
+    <string name="settings_account_reset_failed">Impossible de réinitialiser l’utilisation.</string>
     <string name="settings_quota">Quota</string>
     <string name="settings_hour_quota">Quota de %1$d h</string>
     <string name="settings_minute_quota">Quota de %1$d min</string>
