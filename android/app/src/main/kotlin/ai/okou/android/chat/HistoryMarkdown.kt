@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.artifactHttpsUrl
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.label
+import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.workspaceSearchFocusOutline
@@ -80,6 +81,7 @@ import okhttp3.HttpUrl
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.internal.util.Escaping
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
@@ -1261,7 +1263,7 @@ private fun Node.markdownImages(): Sequence<Image> =
     if (this is Image) sequenceOf(this) else children().flatMap { it.markdownImages() }
 
 private fun Node.inlineImageArtifacts(): Sequence<String> =
-    markdownImages().mapNotNull { image -> messageArtifactLink(image.destination) }
+    markdownImages().mapNotNull { image -> messageArtifactIdentity(image.destination) }
 
 internal data class ReplyArtifact(val link: String, val title: String)
 
@@ -1277,28 +1279,34 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
         .flatMap { it.blocks }
         .flatMap { it.artifactMarkdownBlocks() }
         .flatMap { it.artifacts() }
-        .distinctBy { it.link }
+        .distinctBy { messageArtifactIdentity(it.link) ?: it.link }
         .toList()
 
 internal fun List<ReplyArtifact>.afterLatestReply(
     blocks: List<HistoryBlock>,
     interactiveLinks: Boolean,
 ): ReplyArtifactGroup {
-    val latestLinks = mutableSetOf<String>()
+    val latestIdentities = mutableSetOf<String>()
     var endsWithCard = false
     for (block in blocks) {
         val markdown = block.artifactMarkdownBlocks(interactiveLinks)
-        markdown.asSequence().flatMap { it.artifacts() }.mapTo(latestLinks) { it.link }
+        markdown
+            .asSequence()
+            .flatMap { it.artifacts() }
+            .mapTo(latestIdentities) { messageArtifactIdentity(it.link) ?: it.link }
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
-                latestLinks.add(source)
-                messageArtifactLink(source.removePrefix(ExternalImagePreviewPrefix))
-                    ?.let(latestLinks::add)
+                latestIdentities.add(source)
+                messageArtifactIdentity(source.removePrefix(ExternalImagePreviewPrefix))
+                    ?.let(latestIdentities::add)
             }
         }
         endsWithCard = markdown.lastOrNull()?.endsWithCard == true
     }
-    return ReplyArtifactGroup(filterNot { it.link in latestLinks }, endsWithCard)
+    return ReplyArtifactGroup(
+        filterNot { (messageArtifactIdentity(it.link) ?: it.link) in latestIdentities },
+        endsWithCard,
+    )
 }
 
 private fun HistoryBlock.artifactMarkdownBlocks(
@@ -1491,7 +1499,8 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
                 null -> null
             }
         }
-        if (!source.startsWith(ExternalImagePreviewPrefix)) return webLink(source)
+        if (source.startsWith("/artifacts/")) return webLink(source)
+        if (!source.startsWith(ExternalImagePreviewPrefix)) return null
         return artifactHttpsUrl(source.removePrefix(ExternalImagePreviewPrefix))?.stableTarget()
     }
 
@@ -1593,12 +1602,16 @@ private fun renderHistoryMarkdownNode(
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
             private var linkDepth = 0
+            private var activeCellEscapes: List<Int> = emptyList()
 
             private fun Node.spanRange(): IntRange? {
                 val spans = sourceSpans
                 if (spans.isEmpty()) return null
-                val first = spans.first().inputIndex
-                val last = spans.last().let { it.inputIndex + it.length }
+                val first = activeCellEscapes.originalMarkdownIndex(spans.first().inputIndex)
+                val last =
+                    activeCellEscapes.originalMarkdownIndex(
+                        spans.last().let { it.inputIndex + it.length },
+                    )
                 if (first < 0 || last < first || source == null || last > source.length) return null
                 return first until last
             }
@@ -1712,7 +1725,7 @@ private fun renderHistoryMarkdownNode(
                                 actions!!.add(MarkdownAction(start, builder.length, action))
                             }
                             artifact != null -> {
-                                if (seenArtifacts!!.add(artifact.canonicalLink)) {
+                                if (seenArtifacts!!.add(artifact.identityKey)) {
                                     builder.append(artifact.defaultTitle)
                                     builder.addStringAnnotation(
                                         "artifact",
@@ -1789,8 +1802,17 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: org.commonmark.node.CustomNode) {
-                if (node is TableCell) visitInlineContainer(node, closedEmphasis = false)
-                else visitChildren(node)
+                if (node is TableCell) {
+                    val previousEscapes = activeCellEscapes
+                    activeCellEscapes =
+                        if (source != null && bareUrlsEnabled) node.tablePipeEscapes(source)
+                        else emptyList()
+                    try {
+                        visitInlineContainer(node, closedEmphasis = false)
+                    } finally {
+                        activeCellEscapes = previousEscapes
+                    }
+                } else visitChildren(node)
             }
 
             override fun visit(node: MarkdownText) {
@@ -1881,7 +1903,7 @@ private fun renderHistoryMarkdownNode(
                             !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
                         }
                     if (artifact != null) {
-                        if (seenArtifacts.add(artifact.canonicalLink)) {
+                        if (seenArtifacts.add(artifact.identityKey)) {
                             append(artifact.defaultTitle)
                             addStringAnnotation(
                                 "artifact",
@@ -1939,7 +1961,7 @@ private fun renderHistoryMarkdownNode(
                     else null
                 if (artifact != null) {
                     if (length == start) append(artifact.defaultTitle)
-                    if (seenArtifacts?.add(artifact.canonicalLink) == true)
+                    if (seenArtifacts?.add(artifact.identityKey) == true)
                         addStringAnnotation("artifact", artifact.canonicalLink, start, length)
                     return
                 }
@@ -2019,30 +2041,9 @@ private fun renderHistoryMarkdownNode(
     )
 }
 
-private fun decodeMarkdownProseSlice(raw: String): String {
-    if ('\\' !in raw && '&' !in raw) return raw
-    val document = historyMarkdownParser.parse("x${raw}x")
-    val decoded = buildString {
-        document.accept(
-            object : AbstractVisitor() {
-                override fun visit(node: MarkdownText) {
-                    append(node.literal)
-                }
-
-                override fun visit(node: Code) {
-                    append('`')
-                    append(node.literal)
-                    append('`')
-                }
-
-                override fun visit(node: HtmlInline) {
-                    append(node.literal)
-                }
-            },
-        )
-    }
-    return decoded.removePrefix("x").removeSuffix("x")
-}
+private fun decodeMarkdownProseSlice(raw: String): String =
+    if ('\\' !in raw && '&' !in raw) raw
+    else Escaping.unescapeString(raw).replace('\u0000', '\uFFFD')
 
 private fun Node.imageDescription(): String =
     when (this) {

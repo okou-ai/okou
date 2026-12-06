@@ -1,19 +1,29 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class MessageArtifactResolutionTest {
@@ -114,6 +124,36 @@ class MessageArtifactResolutionTest {
                 info.resource,
             )
             assertNotNull(info.linkSource)
+        }
+    }
+
+    @Test
+    fun missingPublishedFilePreviewClearsUnverifiedMetadataAndRevokesInlineImage() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+                val missingUrl = api.server.url("/artifacts/j0cekeay38.v1.md").toString()
+                model.select(missingUrl)
+                val failed =
+                    model.state.first {
+                        it.preview?.id == missingUrl &&
+                            it.preview.problem == ArtifactProblem.Missing
+                    }
+                assertNull(failed.preview?.item)
+                assertNull(failed.preview?.info)
+                assertNull(failed.preview?.access)
+                assertEquals(
+                    setOf("$ExternalImagePreviewPrefix$missingUrl"),
+                    model.inlineImages.unavailableSources(CHAT_PERSONAL),
+                )
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
         }
     }
 }

@@ -1235,12 +1235,7 @@ internal constructor(
                         }
                         else -> {
                             if (isFullScreenMedia) forgetImage(this) else previews.remove(id)
-                            when (val artifact = parseMessageArtifact(id)) {
-                                is MessageArtifact.Reference,
-                                is MessageArtifact.AuthenticatedFile ->
-                                    inlineImages.revoke(artifact.canonicalLink)
-                                else -> Unit
-                            }
+                            inlineImageRevokeSource(id)?.let(inlineImages::revoke)
                         }
                     }
                     copy(content = null, access = null, problem = errorType)
@@ -1283,8 +1278,10 @@ internal constructor(
             before.readStartedAt.takeIf { !refresh && preparedImage != null }
                 ?: markContentReadStart(MemorySnapshotClock)
         previewJobs[id] = viewModelScope.launch {
-            // External image metadata describes the URL. Only reading it establishes access.
-            val externalImage = id.startsWith(ExternalImagePreviewPrefix)
+            // Unverified URL metadata describes the URL. Only reading it establishes access.
+            val unverifiedFileUrl =
+                id.startsWith(ExternalImagePreviewPrefix) ||
+                    service.parseArtifact(id) is MessageArtifact.PublishedFile
             var detailAuthorized = false
             var fileAccessAuthorized = false
             try {
@@ -1307,7 +1304,7 @@ internal constructor(
                                 browserUrl = site.url,
                             )
                         } else details
-                    detailAuthorized = !externalImage
+                    detailAuthorized = !unverifiedFileUrl
                     updatePreview(id) {
                         val previousFile = this.info?.imageFileId
                         val file = info.imageFileId
@@ -1331,7 +1328,7 @@ internal constructor(
                             is ArtifactResource.File -> {
                                 val access =
                                     info.resolvedAccess ?: service.fileAccess(resource, info.item)
-                                fileAccessAuthorized = !externalImage
+                                fileAccessAuthorized = !unverifiedFileUrl
                                 val image = info.item.kind == ArtifactKind.Image
                                 val fullScreenMedia = image || info.item.kind == ArtifactKind.Video
                                 val prepareImage = image && mutable.value.preview?.id != id
@@ -1481,22 +1478,11 @@ internal constructor(
                     } else {
                         if (discardContent) previews.remove(id)
                         if (revoked && !detailAuthorized) {
-                            val source =
-                                when {
-                                    externalImage || chatAttachment(id) != null -> id
-                                    else ->
-                                        when (val artifact = parseMessageArtifact(id)) {
-                                            is MessageArtifact.Reference,
-                                            is MessageArtifact.AuthenticatedFile ->
-                                                artifact.canonicalLink
-                                            else -> null
-                                        }
-                                }
-                            source?.let(inlineImages::revoke)
+                            inlineImageRevokeSource(id)?.let(inlineImages::revoke)
                         }
                     }
                     copy(
-                        item = item.takeUnless { revoked && externalImage },
+                        item = item.takeUnless { revoked && unverifiedFileUrl },
                         info = info.takeUnless { revoked && !detailAuthorized },
                         content =
                             content.takeIf {
@@ -1519,6 +1505,18 @@ internal constructor(
             }
         }
     }
+
+    private fun inlineImageRevokeSource(id: String): String? =
+        when {
+            id.startsWith(ExternalImagePreviewPrefix) || chatAttachment(id) != null -> id
+            else ->
+                when (val artifact = service.parseArtifact(id)) {
+                    is MessageArtifact.Reference,
+                    is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
+                    is MessageArtifact.PublishedFile -> "$ExternalImagePreviewPrefix${artifact.url}"
+                    else -> null
+                }
+        }
 
     private suspend fun websiteCover(
         info: ArtifactInfo,

@@ -10,12 +10,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal sealed interface MessageArtifact {
     val canonicalLink: String
+    val identityKey: String
     val kind: ArtifactKind
     val defaultTitle: String
 
     data class Reference(
         val reference: String,
         override val canonicalLink: String,
+        override val identityKey: String,
         override val kind: ArtifactKind,
         override val defaultTitle: String,
     ) : MessageArtifact
@@ -24,6 +26,7 @@ internal sealed interface MessageArtifact {
         val fileId: String,
         val filename: String?,
         override val canonicalLink: String,
+        override val identityKey: String,
         override val kind: ArtifactKind,
         override val defaultTitle: String,
     ) : MessageArtifact
@@ -33,6 +36,7 @@ internal sealed interface MessageArtifact {
         val filename: String,
         val contentType: String?,
         override val canonicalLink: String,
+        override val identityKey: String,
         override val kind: ArtifactKind,
         override val defaultTitle: String,
     ) : MessageArtifact
@@ -41,6 +45,7 @@ internal sealed interface MessageArtifact {
         val url: HttpUrl,
         val coverUrl: String?,
         override val canonicalLink: String,
+        override val identityKey: String,
         override val defaultTitle: String,
     ) : MessageArtifact {
         override val kind: ArtifactKind = ArtifactKind.Website
@@ -51,6 +56,9 @@ internal sealed interface MessageArtifact {
         override val canonicalLink: String,
         override val defaultTitle: String,
     ) : MessageArtifact {
+        override val identityKey: String
+            get() = canonicalLink
+
         override val kind: ArtifactKind = ArtifactKind.Website
     }
 }
@@ -71,6 +79,9 @@ private val allFHash = "f".repeat(32)
 
 internal fun messageArtifactLink(value: String): String? =
     parseMessageArtifact(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)?.canonicalLink
+
+internal fun messageArtifactIdentity(value: String): String? =
+    parseMessageArtifact(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)?.identityKey
 
 internal fun messageArtifactLink(
     value: String,
@@ -126,6 +137,7 @@ internal fun parseMessageArtifact(
                 return MessageArtifact.Reference(
                     reference = reference,
                     canonicalLink = "/artifacts/$reference",
+                    identityKey = "/artifacts/$hash",
                     kind = fileArtifactKind("", reference),
                     defaultTitle = reference,
                 )
@@ -144,19 +156,14 @@ internal fun parseMessageArtifact(
         val fileId = url.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
         val filename = url.queryParameter("filename")?.takeIf { it.isNotBlank() }
         val displayName = filename ?: "File"
-        val canonical = buildString {
-            append(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
-            append("?file_id=")
-            append(urlEncode(fileId))
-            if (filename != null) {
-                append("&filename=")
-                append(urlEncode(filename))
-            }
-        }
+        val identity = "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?file_id=${urlEncode(fileId)}"
+        val canonical =
+            if (filename != null) "$identity&filename=${urlEncode(filename)}" else identity
         return MessageArtifact.AuthenticatedFile(
             fileId = fileId,
             filename = filename,
             canonicalLink = canonical,
+            identityKey = identity,
             kind = fileArtifactKind("application/octet-stream", displayName),
             defaultTitle = displayName,
         )
@@ -191,6 +198,7 @@ internal fun parseMessageArtifact(
             filename = filename,
             contentType = contentType,
             canonicalLink = publishedUrl.toString(),
+            identityKey = publishedUrl.withoutFragmentString(),
             kind = fileArtifactKind(contentType.orEmpty(), filename),
             defaultTitle = filename,
         )
@@ -212,6 +220,7 @@ internal fun parseMessageArtifact(
                 url = url,
                 coverUrl = coverUrl,
                 canonicalLink = exact,
+                identityKey = url.withoutFragmentString(),
                 defaultTitle = title,
             )
         }
@@ -228,6 +237,7 @@ internal fun parseMessageArtifact(
                 filename = filename,
                 contentType = contentType,
                 canonicalLink = exact,
+                identityKey = url.withoutFragmentString(),
                 kind = fileArtifactKind(contentType.orEmpty(), filename),
                 defaultTitle = filename,
             )
@@ -257,6 +267,7 @@ internal fun parseMessageArtifact(
                 url = siteUrl,
                 coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[siteUrl.toString()],
                 canonicalLink = siteUrl.toString(),
+                identityKey = siteUrl.withoutFragmentString(),
                 defaultTitle = url.host,
             )
         }
@@ -306,5 +317,8 @@ internal fun String.isInMemoryOnlyArtifactLink(): Boolean {
     val host = toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false
     return publishedSiteSlugPrefixes.any { prefix -> host.startsWith(prefix) }
 }
+
+private fun HttpUrl.withoutFragmentString(): String =
+    if (fragment == null) toString() else newBuilder().fragment(null).build().toString()
 
 private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

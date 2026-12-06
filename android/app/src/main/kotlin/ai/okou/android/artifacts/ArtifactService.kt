@@ -301,6 +301,9 @@ internal constructor(
         }
     }
 
+    internal fun parseArtifact(id: String): MessageArtifact? =
+        parseMessageArtifact(id, BuildConfig.WEB_ORIGIN, apiOrigin)
+
     internal suspend fun info(id: String): ArtifactInfo {
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
         chatAttachment(id)?.let { file ->
@@ -321,7 +324,7 @@ internal constructor(
                 resolvedAccess = access,
             )
         }
-        parseMessageArtifact(id, BuildConfig.WEB_ORIGIN, apiOrigin)?.let { artifact ->
+        parseArtifact(id)?.let { artifact ->
             return when (artifact) {
                 is MessageArtifact.Reference -> {
                     val resolved = api.resolveArtifactReference(artifact.reference)
@@ -654,9 +657,7 @@ internal constructor(
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
         val attachment = chatAttachment(source)
         val authenticatedFile =
-            if (attachment == null)
-                parseMessageArtifact(source, BuildConfig.WEB_ORIGIN, apiOrigin)
-                    as? MessageArtifact.AuthenticatedFile
+            if (attachment == null) parseArtifact(source) as? MessageArtifact.AuthenticatedFile
             else null
         val id =
             when {
@@ -783,10 +784,7 @@ internal constructor(
         val reference =
             if (attachment != null) resolveChatUpload(attachment).downloadUrl
             else {
-                when (
-                    val artifact =
-                        parseMessageArtifact(file.reference, BuildConfig.WEB_ORIGIN, apiOrigin)
-                ) {
+                when (val artifact = parseArtifact(file.reference)) {
                     is MessageArtifact.AuthenticatedFile ->
                         resolveChatUpload(
                                 ChatAttachmentReference(
