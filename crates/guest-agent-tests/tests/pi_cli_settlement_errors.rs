@@ -859,9 +859,9 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         &original_directory,
     )
     .await?;
-    // Without a structured reason, only the recorded status classifies the
-    // failure: the status-like prefix of the error text is never read as one,
-    // and quota wording still outranks the status.
+    // Without a structured reason this text never classifies itself (its
+    // leading 429 is not read as a status), so the recorded status decides;
+    // recognized wording such as quota text still outranks the status.
     let mut status_only = rate_limit.clone();
     status_only
         .pointer_mut("/diagnostics/0/details")
