@@ -248,6 +248,71 @@ test.each([
   },
 );
 test.each([
+  [
+    "Nano Banana 2",
+    "fal-ai/nano-banana-2",
+    "Nano Banana 2.1",
+    "google/gemini-nano-banana-2.1",
+  ],
+  [
+    "FLUX.2 Pro",
+    "fal-ai/flux-2-pro",
+    "FLUX 3.1 Image",
+    "black-forest-labs/flux-3-1-image",
+  ],
+  [
+    "Seedream 4",
+    "fal-ai/bytedance/seedream/v4/text-to-image",
+    "Seedream 5.5",
+    "bytedance-seed/seedream-5-5",
+  ],
+] as const)(
+  "Tools shows the saved %s label and saves the replacement only on selection",
+  async (legacyLabel, legacyModel, replacementLabel, replacementModel) => {
+    storedModel(legacyModel);
+    setBilling(context, () => {
+      return billing("pro", { planKey: "pro" });
+    });
+    const writes: (string | null)[] = [];
+    context.mocks.api(
+      userModelPreferenceContract.updateImageModel,
+      ({ body, respond }) => {
+        writes.push(body.selectedImageModel);
+        const preference = {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          ...imageModelPreferenceFieldsFor(body.selectedImageModel),
+          updatedAt: "2026-12-04T07:00:00.000Z",
+        };
+        context.mocks.data.userModelPreference(preference);
+        return respond(200, preference);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/?settings=tools",
+      featureSwitches: { [FeatureSwitchKey.ExpandedImageModels]: true },
+    });
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+      expect(picker.textContent).toBe(legacyLabel);
+    });
+    click(picker);
+    const options = within(await screen.findByRole("listbox"));
+    const replacement = await options.findByText(replacementLabel);
+    expect(options.queryByText(legacyLabel)).not.toBeInTheDocument();
+    expect(writes).toStrictEqual([]);
+    click(replacement);
+    await waitFor(() => {
+      expect(writes).toStrictEqual([replacementModel]);
+      expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent(replacementLabel);
+    });
+  },
+);
+test.each([
   {
     role: "admin",
     dialogName: "Choose a plan",

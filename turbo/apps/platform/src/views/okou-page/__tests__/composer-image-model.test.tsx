@@ -92,10 +92,11 @@ test("The composer retains its chat model label in Image mode when the switch is
 });
 
 test.each([
-  { enabled: false, selectedLabel: "GPT Image 2", labels: [] },
+  { enabled: false, selectedLabel: "GPT Image 2", optionCount: 8, labels: [] },
   {
     enabled: true,
     selectedLabel: "Seedream 5.5",
+    optionCount: 12,
     labels: [
       /^Recraft V4\.1 Vector.*\$\$\$/u,
       /^Seedream 5\.5.*\$\$/u,
@@ -107,7 +108,7 @@ test.each([
   },
 ])(
   "The expanded image model switch controls catalog visibility ($enabled)",
-  async ({ enabled, selectedLabel, labels }) => {
+  async ({ enabled, selectedLabel, optionCount, labels }) => {
     configureChatModel();
     context.mocks.data.userModelPreference({
       selectedModel: "gpt-5.6-sol",
@@ -126,6 +127,12 @@ test.each([
     });
     click(picker);
     await screen.findByRole("option", { name: /^Ideogram 4/u });
+    expect(screen.getAllByRole("option")).toHaveLength(optionCount);
+    expect(
+      screen.queryAllByRole("option", {
+        name: /^(?:Nano Banana 2|FLUX\.2 Pro) \$/u,
+      }),
+    ).toHaveLength(enabled ? 0 : 2);
     const options = screen.queryAllByRole("option", {
       name: /^(?:Recraft V4\.1 Vector|Seedream 5\.5|Krea 2 Large|Nano Banana 2\.1|FLUX 3\.1 Image|GPT Image 2\.6 Sunburst)/u,
     });
