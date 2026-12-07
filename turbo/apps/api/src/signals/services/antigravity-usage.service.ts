@@ -1,4 +1,4 @@
-import { accept } from "@okouai/connectors/accept";
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   array,
   boolean,
@@ -10,6 +10,7 @@ import {
 } from "zod";
 
 import { logger } from "../../lib/log";
+import { onRejection, startUntrackedBestEffortCleanup } from "../utils";
 import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
@@ -96,7 +97,7 @@ async function postCloudCode(
   },
   signal: AbortSignal,
 ): Promise<unknown> {
-  const response = await accept(
+  const request = accept(
     fetch(`${ANTIGRAVITY_API_BASE_URL}/v1internal:${args.method}`, {
       method: "POST",
       headers: {
@@ -109,6 +110,11 @@ async function postCloudCode(
     }),
     [200],
   );
+  const response = await onRejection(request, (error) => {
+    if (error instanceof HttpStatusError && error.response.body) {
+      startUntrackedBestEffortCleanup(error.response.body.cancel());
+    }
+  });
   return await response.json();
 }
 

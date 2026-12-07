@@ -35,7 +35,7 @@ Notes:
   - Workflow names resolve in the current workspace
   - SKILL.md is synthesized from (name, description, instruction); do not include it
   - --dir uploads supplementary files only; any SKILL.md is rejected
-  - This command persists the workflow through the API. Local /home/user/.codex/skills or /home/user/.claude/skills folders are runtime-only and will not sync back
+  - This command persists the workflow through the API. Local /home/user/.codex/skills, /home/user/.claude/skills, or /home/user/.gemini/skills folders are runtime-only and will not sync back
   - New workflows are private by default
   - Make a private copy: okou workflow copy <workflow-id>`,
   )

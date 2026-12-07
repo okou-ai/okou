@@ -14,6 +14,23 @@ mod disk_failure;
 static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
+fn dns_prewarm_target_maps_each_framework() {
+    assert_eq!(
+        dns_prewarm_target(env::Framework::ClaudeCode),
+        Some("api.anthropic.com:443")
+    );
+    assert_eq!(
+        dns_prewarm_target(env::Framework::Codex),
+        Some("api.openai.com:443")
+    );
+    assert_eq!(
+        dns_prewarm_target(env::Framework::Antigravity),
+        Some("daily-cloudcode-pa.googleapis.com:443")
+    );
+    assert_eq!(dns_prewarm_target(env::Framework::Pi), None);
+}
+
+#[test]
 fn finalization_history_limit_errors_have_a_stable_failure_reason() {
     assert_eq!(
         finalization_failure_reason(&AgentError::SessionHistoryTooLarge { max_bytes: 1 }),

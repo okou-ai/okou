@@ -305,6 +305,15 @@ struct ExecutionControls {
     cli_cancellation: CancellationToken,
 }
 
+fn dns_prewarm_target(framework: env::Framework) -> Option<&'static str> {
+    match framework {
+        env::Framework::ClaudeCode => Some("api.anthropic.com:443"),
+        env::Framework::Codex => Some("api.openai.com:443"),
+        env::Framework::Antigravity => Some("daily-cloudcode-pa.googleapis.com:443"),
+        env::Framework::Pi => None,
+    }
+}
+
 /// Main execution logic: working dir, CLI, finalization/recovery, and `/complete`.
 /// The success path overlaps the pre-finalization telemetry flush with
 /// output finalization. Final telemetry is owned by [`run`] after producer
@@ -326,12 +335,7 @@ async fn execute(
     // Pre-warm kernel DNS cache for the CLI's API endpoint.
     // Fire-and-forget: runs in background so the cache is populated by the
     // time the CLI spawns and makes its first HTTPS request.
-    let dns_target = match config.framework {
-        env::Framework::ClaudeCode => Some("api.anthropic.com:443"),
-        env::Framework::Codex => Some("api.openai.com:443"),
-        env::Framework::Pi | env::Framework::Antigravity => None,
-    };
-    if let Some(dns_target) = dns_target {
+    if let Some(dns_target) = dns_prewarm_target(config.framework) {
         tokio::spawn(async move {
             let _ = tokio::net::lookup_host(dns_target).await;
         });

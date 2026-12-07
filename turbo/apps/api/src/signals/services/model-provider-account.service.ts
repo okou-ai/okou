@@ -135,7 +135,7 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-function accountResponse(args: {
+export function accountResponse(args: {
   readonly account: AccountRow;
   readonly provider: ProviderRow;
 }): ModelProviderResponse {
@@ -262,6 +262,24 @@ export function personalModelProviderAccounts(
   });
 }
 
+function subscriptionMetadataValues(
+  type: PersonalSubscriptionProviderType,
+  metadata: PersonalProviderAccountMetadata | undefined,
+) {
+  // Unread Google metadata must survive a same-identity update. On insert,
+  // omitting these nullable columns starts the new identity without a plan.
+  const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
+  const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
+  return {
+    planType: normalizedText(metadata?.planType) ?? missing,
+    subscriptionResetPeriod:
+      normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
+    subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
+    subscriptionUsageCache,
+    subscriptionUsageCachedAt: subscriptionUsageCache ? nowDate() : null,
+  };
+}
+
 function accountMetadataValues(args: {
   readonly type: PersonalSubscriptionProviderType;
   readonly metadata: PersonalProviderAccountMetadata | undefined;
@@ -278,16 +296,10 @@ function accountMetadataValues(args: {
     externalAccountId,
     accountEmail: normalizedEmail(args.metadata?.accountEmail),
     workspaceName: normalizedText(args.metadata?.workspaceName),
-    planType: normalizedText(args.metadata?.planType),
     tokenExpiresAt: args.metadata?.tokenExpiresAt ?? null,
     needsReconnect: false,
     lastRefreshErrorCode: null,
-    subscriptionResetPeriod: normalizedText(
-      args.metadata?.subscriptionResetPeriod,
-    ),
-    subscriptionNextResetAt: args.metadata?.subscriptionNextResetAt ?? null,
-    subscriptionUsageCache: null,
-    subscriptionUsageCachedAt: null,
+    ...subscriptionMetadataValues(args.type, args.metadata),
     updatedAt: nowDate(),
   };
 }

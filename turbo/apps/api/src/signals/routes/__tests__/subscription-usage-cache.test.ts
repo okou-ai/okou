@@ -299,6 +299,8 @@ describe("DB-backed subscription usage cache", () => {
     let codexUsageCalls = 0;
     let codexAvailable = false;
     let codexUsedPercent = 50;
+    const weeklyResetSeconds = 1_900_000_000;
+    const weeklyResetIso = new Date(weeklyResetSeconds * 1000).toISOString();
 
     server.use(
       http.get("https://chatgpt.com/backend-api/wham/usage", () => {
@@ -316,8 +318,17 @@ describe("DB-backed subscription usage cache", () => {
             primary_window: {
               used_percent: codexUsedPercent,
               limit_window_seconds: 18_000,
-              reset_at: 1_900_000_000,
+              reset_at: codexUsedPercent === 0 ? null : weeklyResetSeconds,
             },
+            ...(codexUsedPercent === 0
+              ? {}
+              : {
+                  secondary_window: {
+                    used_percent: codexUsedPercent,
+                    limit_window_seconds: 604_800,
+                    reset_at: weeklyResetSeconds,
+                  },
+                }),
           },
         });
       }),
@@ -376,6 +387,8 @@ describe("DB-backed subscription usage cache", () => {
     expect(codexUsageCalls).toBe(callsAfterConnect + 3);
     expect(afterReset.body.subscriptions[0]).toMatchObject({
       id: codexId,
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: weeklyResetIso,
       subscriptionUsage: expect.objectContaining({
         fiveHour: expect.objectContaining({ usedPercent: 0 }),
       }),
@@ -442,6 +455,23 @@ describe("DB-backed subscription usage cache", () => {
         fiveHour: expect.objectContaining({ usedPercent: 5 }),
       }),
       subscriptionUsageCachedAt: new Date(start + 2000).toISOString(),
+    });
+
+    // 5. After TTL expiry and a 503 outage, the stored Codex reset pair remains untorn.
+    codexAvailable = false;
+    mockNow(start + 2000 + CACHE_TTL_MS);
+    const codexOutageAfterReset = await accept(
+      app()(thirdPartySubscriptionsMainContract).list({ headers }),
+      [200],
+    );
+    expect(
+      codexOutageAfterReset.body.subscriptions.find((s) => {
+        return s.id === codexId;
+      }),
+    ).toMatchObject({
+      subscriptionResetPeriod: "weekly",
+      subscriptionNextResetAt: weeklyResetIso,
+      subscriptionUsageCachedAt: null,
     });
   });
 
