@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { delay } from "signal-timers";
 import type { HomeReuseResult } from "@okouai/api-contracts/contracts/runner-primitives";
 import {
   runWebhookContract,
@@ -39,7 +40,7 @@ import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { settle, tapError } from "../utils";
+import { isAbortError, onRejection, settle, tapError } from "../utils";
 import {
   recordRunnerUsageBatch$,
   RunnerUsageRunMissingError,
@@ -58,6 +59,9 @@ import { XResourceUsageError } from "../services/x-resource-usage-values";
 const SANDBOX_TELEMETRY_SYSTEM_DATASET = "sandbox-telemetry-system";
 const SANDBOX_TELEMETRY_METRICS_DATASET = "sandbox-telemetry-metrics";
 const SANDBOX_TELEMETRY_NETWORK_DATASET = "sandbox-telemetry-network";
+const TELEMETRY_AXIOM_MAX_ATTEMPTS = 3;
+const TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS = 250;
+const TELEMETRY_AXIOM_RETRY_WAIT_BUDGET_MS = 1000;
 
 const L = logger("webhooks:agent");
 
@@ -650,18 +654,40 @@ interface TelemetryBatch {
   readonly includesOomEvidence?: boolean;
 }
 
+interface TelemetryBatchResult {
+  readonly retryableFailure: boolean;
+  readonly oomEvidenceIngested: boolean;
+}
+
+function isRetryableAxiomHttpStatus(
+  error: unknown,
+): error is DirectAxiomIngestError {
+  return (
+    error instanceof DirectAxiomIngestError &&
+    error.reason === "http_status" &&
+    (error.status === 502 || error.status === 503 || error.status === 504)
+  );
+}
+
 async function ingestTelemetryBatch(
   batch: TelemetryBatch,
   signal: AbortSignal,
-): Promise<{
-  readonly retryableFailure: boolean;
-  readonly oomEvidenceIngested: boolean;
-}> {
-  const result = await settle(
-    ingestAxiomDirect(batch.dataset, batch.events, signal),
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
+): Promise<TelemetryBatchResult> {
+  let attempt = 1;
+  let remainingRetryWaitMs = TELEMETRY_AXIOM_RETRY_WAIT_BUDGET_MS;
+  while (true) {
+    signal.throwIfAborted();
+    const result = await settle(
+      ingestAxiomDirect(batch.dataset, batch.events, signal),
+      signal,
+    );
+    if (result.ok) {
+      return {
+        retryableFailure: false,
+        oomEvidenceIngested:
+          batch.includesOomEvidence === true && result.value.configured,
+      };
+    }
     const { error } = result;
     if (
       error instanceof DirectAxiomIngestError &&
@@ -669,13 +695,62 @@ async function ingestTelemetryBatch(
     ) {
       return { retryableFailure: true, oomEvidenceIngested: false };
     }
-    throw error;
+    if (
+      attempt >= TELEMETRY_AXIOM_MAX_ATTEMPTS ||
+      !isRetryableAxiomHttpStatus(error)
+    ) {
+      throw error;
+    }
+    const waitMs =
+      error.retryAfterMs ?? TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS * attempt;
+    if (waitMs > remainingRetryWaitMs) {
+      throw error;
+    }
+    remainingRetryWaitMs -= waitMs;
+    await delay(waitMs, { signal });
+    signal.throwIfAborted();
+    attempt += 1;
   }
-  return {
-    retryableFailure: false,
-    oomEvidenceIngested:
-      batch.includesOomEvidence === true && result.value.configured,
-  };
+}
+
+async function ingestTelemetryBatches(
+  batches: readonly TelemetryBatch[],
+  signal: AbortSignal,
+): Promise<readonly TelemetryBatchResult[]> {
+  const [singleBatch] = batches;
+  if (batches.length === 1 && singleBatch) {
+    return [await ingestTelemetryBatch(singleBatch, signal)];
+  }
+  const siblingAbort = new AbortController();
+  const batchSignal = AbortSignal.any([signal, siblingAbort.signal]);
+  let firstFailure: { readonly error: unknown } | undefined;
+  const results = await Promise.allSettled(
+    batches.map((batch) => {
+      return onRejection(ingestTelemetryBatch(batch, batchSignal), (error) => {
+        const isSiblingCancellation =
+          siblingAbort.signal.aborted &&
+          (error === siblingAbort.signal.reason || isAbortError(error));
+        if (!firstFailure && !isSiblingCancellation) {
+          firstFailure = { error };
+        }
+        if (!siblingAbort.signal.aborted) {
+          siblingAbort.abort();
+        }
+      });
+    }),
+  );
+  signal.throwIfAborted();
+  if (firstFailure) {
+    throw firstFailure.error;
+  }
+  const settled: TelemetryBatchResult[] = [];
+  for (const result of results) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    settled.push(result.value);
+  }
+  return settled;
 }
 
 function telemetryMetricEvent(
@@ -953,10 +1028,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   let oomEvidenceIngested = false;
   if (telemetryBatches.length > 0) {
-    const ingestionResults = await Promise.all(
-      telemetryBatches.map((batch) => {
-        return ingestTelemetryBatch(batch, signal);
-      }),
+    const ingestionResults = await ingestTelemetryBatches(
+      telemetryBatches,
+      signal,
     );
     signal.throwIfAborted();
     if (
