@@ -343,22 +343,15 @@ describe("Desktop Shell command pipeline", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const sessionId = randomUUID();
 
-      const [, host] = await Promise.all([
-        fixture.run(() => {
-          return updateFeatureSwitchesForUser(context, memberIdentity, {
-            [FeatureSwitchKey.DesktopShell]: true,
-          });
-        }),
-        fixture.computerUse.startComputerUseHost(
-          member,
-          shellHostOptions(permissionId, { hostName: "Renew Test Desktop" }),
-        ),
-      ]);
+      const host = await fixture.computerUse.startComputerUseHost(
+        member,
+        shellHostOptions(permissionId, { hostName: "Renew Test Desktop" }),
+      );
       const run1 = await fixture.launchRun(host.hostId);
       const auth1 = await fixture.computerUse.requestDesktopShellAccess(
         { bearer: run1.token },
@@ -432,20 +425,9 @@ describe("Desktop Shell command pipeline", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const otherMember = fixture.bdd.user({ orgId: member.orgId });
       const permissionId = randomUUID();
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, orgActor(otherMember), {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
 
       const host = await fixture.computerUse.startComputerUseHost(
         member,
@@ -528,22 +510,15 @@ describe("Desktop Shell command pipeline", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const sessionId = randomUUID();
 
-      const [, host] = await Promise.all([
-        fixture.run(() => {
-          return updateFeatureSwitchesForUser(context, memberIdentity, {
-            [FeatureSwitchKey.DesktopShell]: true,
-          });
-        }),
-        fixture.computerUse.startComputerUseHost(
-          member,
-          shellHostOptions(permissionId, { hostName: "Revoke Test Desktop" }),
-        ),
-      ]);
+      const host = await fixture.computerUse.startComputerUseHost(
+        member,
+        shellHostOptions(permissionId, { hostName: "Revoke Test Desktop" }),
+      );
       const run1 = await fixture.launchRun(host.hostId);
       const auth1 = await fixture.computerUse.requestDesktopShellAccess(
         { bearer: run1.token },
@@ -660,15 +635,9 @@ describe("Desktop Shell command pipeline", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const permissionId1 = randomUUID();
       const permissionId2 = randomUUID();
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
 
       const host1 = await fixture.computerUse.startComputerUseHost(
         member,
@@ -750,15 +719,9 @@ describe("Desktop Shell command pipeline", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const permissionId1 = randomUUID();
       const permissionId2 = randomUUID();
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
 
       const host1 = await fixture.computerUse.startComputerUseHost(
         member,
@@ -854,18 +817,12 @@ describe("Desktop Shell command pipeline", () => {
       mockNow(baseTime);
 
       const fixture = createDesktopShellFixture(context, suiteApis);
-      const { member, memberIdentity } = fixture;
+      const { member } = fixture;
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const hostOptions = shellHostOptions(permissionId, {
         hostName: "Expiry Desktop",
         installationId: randomUUID(),
-      });
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
       });
 
       const host = await fixture.computerUse.startComputerUseHost(
@@ -981,25 +938,7 @@ describe("Desktop Shell command pipeline", () => {
         }),
       );
 
-      // With Desktop Shell switch off, member command gets 403 and host stays idle.
-      await fixture.computerUse.requestCreateDesktopShellCommand(
-        member,
-        { kind: "shell.list", waitMs: 10_000 },
-        [403],
-      );
-      await expect(
-        fixture.computerUse.claimNextComputerUseCommand(
-          host.connection,
-          capabilities,
-        ),
-      ).resolves.toStrictEqual({ status: "idle" });
-
-      // Turn switch on; unauthorized Run gets 403 SHELL_AUTHORIZATION_REQUIRED.
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
+      // An unauthorized Run gets 403 SHELL_AUTHORIZATION_REQUIRED.
       const run1 = await fixture.launchRun(host.hostId);
       const unauthorized =
         await fixture.computerUse.requestCreateDesktopShellCommand(
@@ -1134,52 +1073,6 @@ describe("Desktop Shell command pipeline", () => {
           computerUseCommandResultChangedEvent,
         ),
       ).toContain(expectedResultChannel);
-
-      // Queue shell.list, then toggle the switch off, on, and off.
-      const queuedList =
-        await fixture.computerUse.requestCreateDesktopShellCommand(
-          { bearer: run2.token },
-          { kind: "shell.list", waitMs: 10_000 },
-          [200],
-        );
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: false,
-        });
-      });
-      const failedAfterSwitchOff =
-        await fixture.computerUse.readComputerUseCommand(
-          { bearer: run2.token },
-          expectShellQueued(queuedList).commandId,
-        );
-      expect(failedAfterSwitchOff).toMatchObject({
-        status: "failed",
-        error: { code: "permission_denied" },
-      });
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
-        });
-      });
-      await expect(
-        fixture.computerUse.claimNextComputerUseCommand(
-          host.connection,
-          capabilities,
-        ),
-      ).resolves.toStrictEqual({ status: "idle" });
-
-      await fixture.run(() => {
-        return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: false,
-        });
-      });
-      await fixture.computerUse.requestCreateDesktopShellCommand(
-        { bearer: run2.token },
-        { kind: "shell.list", waitMs: 10_000 },
-        [403],
-      );
     },
   );
 
@@ -1220,7 +1113,6 @@ describe("Desktop Shell command pipeline", () => {
 
       await fixture.run(() => {
         return updateFeatureSwitchesForUser(context, memberIdentity, {
-          [FeatureSwitchKey.DesktopShell]: true,
           [FeatureSwitchKey.RemoteDevices]: true,
         });
       });

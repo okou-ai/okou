@@ -24,6 +24,10 @@ import {
   loadUserFeatureSwitchContext$,
 } from "../services/feature-switches.service";
 
+// Installed Desktop builds offer Shell only while they read this key as enabled.
+// Remove once the Desktop floor excludes builds that still read it.
+const DESKTOP_SHELL_COMPAT_KEY = "desktopShell";
+
 const featureSwitchesAuthOptions = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
@@ -74,6 +78,8 @@ function featureSwitchResponseBody(params: {
       // Older web apps read this to show the Email card and resume signed links.
       // Remove once the App floor and rollback builds exclude those readers (#54161).
       emailIntegration: true,
+      // Desktop builds before the enabled endpoint (#54220) read Shell here.
+      [DESKTOP_SHELL_COMPAT_KEY]: true,
     },
   };
 }
@@ -110,7 +116,7 @@ const enabledFeatureSwitchesResponse$ = command(
     });
     return {
       status: 200 as const,
-      body: { enabled },
+      body: { enabled: [...enabled, DESKTOP_SHELL_COMPAT_KEY] },
     };
   },
 );

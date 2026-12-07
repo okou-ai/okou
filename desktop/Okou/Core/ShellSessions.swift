@@ -104,7 +104,7 @@ public actor ShellSessions {
     do {
       guard enabled, let permissionId, payload.shellPermissionId == permissionId else {
         throw DesktopFailure(
-          "permission_denied", "Shell Access is disabled or its permission changed")
+          "permission_denied", "Shell is unavailable or its permission changed")
       }
       reap()
       switch kind {

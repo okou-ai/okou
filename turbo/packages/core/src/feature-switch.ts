@@ -182,13 +182,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     staffOptInOnly: true,
   },
-  [FeatureSwitchKey.DesktopShell]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Use interactive shells on an authorized computer with local opt-in.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",
     description:
