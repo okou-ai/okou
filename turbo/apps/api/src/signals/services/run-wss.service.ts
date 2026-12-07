@@ -2,12 +2,14 @@ import { command } from "ccstate";
 import { and, eq, like } from "drizzle-orm";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
-import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import { runWssTicketSchema } from "@okouai/api-contracts/contracts/run-wss";
 import { env } from "../../lib/env";
 import { notFound, providerUnavailable } from "../../lib/error";
 import { db$ } from "../external/db";
+import {
+  fetchRunnerControl,
+  resolveRunnerControlTarget,
+} from "../external/runner-control";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
 const unavailable = notFound("Run WebSocket unavailable");
@@ -23,7 +25,7 @@ export const bootstrapRunWss$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const [target] = await get(db$)
+    const [assignment] = await get(db$)
       .select({
         runnerId: agentRuns.runnerId,
         hostname: agentRuns.runnerHostname,
@@ -43,31 +45,23 @@ export const bootstrapRunWss$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (
-      !target?.runnerId ||
-      !target.hostname ||
-      !isCanonicalRunnerHostname(target.hostname) ||
-      !target.heartbeatGeneration
-    ) {
+    const target = assignment?.heartbeatGeneration
+      ? resolveRunnerControlTarget(assignment)
+      : null;
+    if (!target) {
       return unavailable;
     }
 
-    const runnerPath = `/runners/${target.runnerId}`;
     const issued = await settleIncludingAbort(async () => {
-      const response = await fetch(
-        `https://${target.hostname}${runnerPath}/control/runs/${input.runId}/wss-ticket`,
+      const response = await fetchRunnerControl(
+        target,
         {
+          path: `runs/${input.runId}/wss-ticket`,
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`,
-            "X-Okou-Runner-Heartbeat-Generation": String(
-              target.heartbeatGeneration,
-            ),
-          },
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          secret: env("OFFICIAL_RUNNER_SECRET"),
+          timeoutMs: 5000,
         },
+        signal,
       );
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -83,7 +77,7 @@ export const bootstrapRunWss$ = command(
         status: 200 as const,
         body: {
           ...ticket.data,
-          wssUrl: `wss://${target.hostname}${runnerPath}/sandbox/runs/${input.runId}`,
+          wssUrl: `wss://${target.hostname}${target.runnerPath}/sandbox/runs/${input.runId}`,
         },
       };
     });

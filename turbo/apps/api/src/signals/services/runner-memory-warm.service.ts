@@ -1,5 +1,3 @@
-import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
-import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import type { CommittedMemoryArchive } from "@okouai/api-contracts/contracts/webhooks";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { command } from "ccstate";
@@ -8,6 +6,10 @@ import { env } from "../../lib/env";
 import { singleton } from "../../lib/singleton";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
+import {
+  fetchRunnerControl,
+  resolveRunnerControlTarget,
+} from "../external/runner-control";
 import {
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
@@ -46,7 +48,7 @@ const warmCommittedMemoryPeersInner$ = command(
       .selectDistinctOn([runnerState.runnerHostname], {
         hostname: runnerState.runnerHostname,
         runnerId: runnerState.runnerId,
-        generation: runnerState.heartbeatGeneration,
+        heartbeatGeneration: runnerState.heartbeatGeneration,
       })
       .from(runnerState)
       .where(
@@ -68,39 +70,30 @@ const warmCommittedMemoryPeersInner$ = command(
     signal.throwIfAborted();
 
     const peers = selectPeers(
-      rows.flatMap(({ hostname, runnerId, generation }) => {
-        return hostname && isCanonicalRunnerHostname(hostname)
-          ? [{ hostname, runnerId, generation }]
-          : [];
+      rows.flatMap((row) => {
+        const target = resolveRunnerControlTarget(row);
+        return target ? [target] : [];
       }),
       archive.versionId,
     );
     if (peers.length === 0) {
       return;
     }
-    const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
+    const secret = env("OFFICIAL_RUNNER_SECRET");
     const body = JSON.stringify(archive);
     await Promise.all(
-      peers.map(async ({ hostname, runnerId, generation }) => {
-        const deadline = AbortSignal.any([
-          signal,
-          AbortSignal.timeout(WARM_TIMEOUT_MS),
-        ]);
-        const delivered = await settleIncludingAbort(async () => {
-          return await fetch(
-            `https://${hostname}/runners/${runnerId}/control/memory-warm`,
+      peers.map(async (target) => {
+        const delivered = await settleIncludingAbort(() => {
+          return fetchRunnerControl(
+            target,
             {
+              path: "memory-warm",
               method: "POST",
-              redirect: "error",
-              cache: "no-store",
-              headers: {
-                authorization: `Bearer ${token}`,
-                "content-type": "application/json",
-                "x-okou-runner-heartbeat-generation": String(generation),
-              },
+              secret,
+              timeoutMs: WARM_TIMEOUT_MS,
               body,
-              signal: deadline,
             },
+            signal,
           );
         });
         if (delivered.ok && delivered.value.body) {

@@ -9,7 +9,6 @@ use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::UPGRADE;
 use hyper::upgrade::OnUpgrade;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -25,7 +24,8 @@ use tokio_tungstenite::tungstenite::handshake::server::create_response;
 use tokio_tungstenite::tungstenite::{Message, protocol::Role, protocol::WebSocketConfig};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use super::{IngressHandler, has_empty_body, response, uncached_json_response};
+use super::framing::{has_empty_body, validate_empty_control_request};
+use super::{IngressHandler, response, uncached_json_response};
 
 const TICKET_LIFETIME: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -282,44 +282,33 @@ impl RunWebSocket {
 }
 
 impl IngressHandler {
-    pub(super) async fn handle_run_wss(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
+    pub(super) fn handle_run_wss(
+        &self,
+        request: Request<Incoming>,
+        run_id: RunId,
+    ) -> Response<Full<Bytes>> {
         let Some(run_wss) = self.run_wss.get() else {
             return response(StatusCode::NOT_FOUND, "");
         };
-        let runner_path = format!("/runners/{}/", self.identity.runner_id());
-        let Some(path) = request.uri().path().strip_prefix(&runner_path) else {
-            return response(StatusCode::NOT_FOUND, "");
-        };
-        if !self.matches_host(&request) {
-            return response(StatusCode::NOT_FOUND, "");
-        }
-        if let Some(run_id) = path
-            .strip_prefix("sandbox/runs/")
-            .and_then(canonical_run_id)
-        {
-            if request.method() != Method::GET {
-                return response(StatusCode::METHOD_NOT_ALLOWED, "");
-            }
-            if !has_empty_body(&request) {
-                return response(StatusCode::BAD_REQUEST, "");
-            }
-            return run_wss.upgrade(request, run_id);
-        }
-        let Some(run_id) = path
-            .strip_prefix("control/runs/")
-            .and_then(|run| run.strip_suffix("/wss-ticket"))
-            .and_then(canonical_run_id)
-        else {
-            return response(StatusCode::NOT_FOUND, "");
-        };
-        if !self.has_service_auth(&request) {
-            return response(StatusCode::UNAUTHORIZED, "");
-        }
-        if request.method() != Method::POST {
+        if request.method() != Method::GET {
             return response(StatusCode::METHOD_NOT_ALLOWED, "");
         }
-        if request.headers().contains_key(UPGRADE) || !has_empty_body(&request) {
+        if !has_empty_body(&request) {
             return response(StatusCode::BAD_REQUEST, "");
+        }
+        run_wss.upgrade(request, run_id)
+    }
+
+    pub(super) async fn handle_run_wss_ticket(
+        &self,
+        request: Request<Incoming>,
+        run_id: RunId,
+    ) -> Response<Full<Bytes>> {
+        let Some(run_wss) = self.run_wss.get() else {
+            return response(StatusCode::NOT_FOUND, "");
+        };
+        if let Err(status) = validate_empty_control_request(&request, Method::POST) {
+            return response(status, "");
         }
         if !self.has_current_heartbeat_generation(&request) {
             return response(StatusCode::NOT_FOUND, "");
@@ -333,13 +322,6 @@ impl IngressHandler {
         };
         uncached_json_response(StatusCode::OK, &body)
     }
-}
-
-fn canonical_run_id(segment: &str) -> Option<RunId> {
-    segment
-        .parse::<RunId>()
-        .ok()
-        .filter(|id| id.to_string() == segment)
 }
 
 #[cfg(test)]

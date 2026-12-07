@@ -7,6 +7,8 @@ import { number, string, enum as zEnum, type infer as zInfer } from "zod";
 export const CANONICAL_GUEST_HOME_DIR = "/home/user";
 /** Token kind only; possession of this prefix is never authentication. */
 export const OFFICIAL_RUNNER_TOKEN_PREFIX = "vm0_official_";
+export const RUNNER_HEARTBEAT_GENERATION_HEADER =
+  "x-okou-runner-heartbeat-generation";
 export const CANONICAL_WORKING_DIR = `${CANONICAL_GUEST_HOME_DIR}/workspace`;
 
 /**
