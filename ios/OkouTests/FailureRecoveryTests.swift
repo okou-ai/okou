@@ -116,7 +116,7 @@ final class FailureRecoveryTests: XCTestCase {
     for model in ["claude-model", "codex-model"] {
       let fixture = FailureRecoveryFixture()
       let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-      defer { workspace.close() }
+      defer { await workspace.close().value }
       await workspace.modelStore.refresh()
       await workspace.refresh([.threadList])
       workspace.selectedThreadID = ModelHTTPFixtures.threadID
@@ -131,7 +131,7 @@ final class FailureRecoveryTests: XCTestCase {
         $0.metadataRequested = { started.fulfill() }
       }
       let backgroundRead = Task { await conversation.modelSelection?.refresh() }
-      addTeardownBlock {
+      defer {
         backgroundRead.cancel()
         gate.open()
         await backgroundRead.value
@@ -394,7 +394,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
   func testModelSaveAndUncertainWriteBlockRecoveryUntilReadbackConfirmsTheChoice() async throws {
     let fixture = FailureRecoveryFixture()
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.modelStore.refresh()
     await workspace.refresh([.threadList])
     workspace.selectedThreadID = ModelHTTPFixtures.threadID

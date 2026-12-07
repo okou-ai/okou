@@ -15,7 +15,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
       ChatHTTPResponse(body: workflowResponse)
     })
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let host = UIHostingController(rootView: WorkflowNewChatHost(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
@@ -286,7 +286,7 @@ final class ComposerWorkflowResourceTests: XCTestCase {
         )
     })
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     let source = workspace.composerWorkflows
     let old = Task { try await source.load() }
@@ -304,8 +304,9 @@ final class ComposerWorkflowResourceTests: XCTestCase {
     }
     let current = try await source.load()
     XCTAssertEqual(current.map(\.name), ["fresh"])
-    workspace.close()
+    let closing = workspace.close()
     gate.open()
+    defer { await closing.value }
     do {
       _ = try await old.value
       XCTFail("A closed workspace must not accept a late Workflow response")

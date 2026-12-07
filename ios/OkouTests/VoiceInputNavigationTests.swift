@@ -16,7 +16,7 @@ final class VoiceInputNavigationTests: XCTestCase {
     addTeardownBlock { try fixture.removeFiles() }
     let capture = VoiceCaptureFixture()
     let workspace = fixture.workspace(capture: capture)
-    addTeardownBlock { @MainActor in workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let requests = NewChatRequests.shared
     defer {
       if let id = requests.pendingID { requests.consume(id) }
@@ -78,9 +78,9 @@ final class VoiceInputNavigationTests: XCTestCase {
     XCTAssertEqual(conversation.draft, "Keep the conversation draft")
     XCTAssertEqual(fixture.state.created.withLock { $0 }, 0)
     XCTAssertTrue(fixture.flow.state.value.withLock { $0.messages.isEmpty })
-    workspace.close()
+    await workspace.close().value
     let reopened = fixture.workspace(capture: VoiceCaptureFixture())
-    defer { reopened.close() }
+    defer { await reopened.close().value }
     await reopened.prepareWorkspaceComposer()
     XCTAssertEqual(reopened.newChatDraft, "Existing notes: spoken words")
   }
@@ -177,7 +177,7 @@ final class VoiceInputNavigationTests: XCTestCase {
     defer { gate.release() }
     capture.startFailure = NativeVoiceAudioCapture.CaptureError.permissionDenied
     let workspace = fixture.workspace(capture: capture)
-    addTeardownBlock { @MainActor in workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     workspace.setPhase(.active)
     workspace.newChatDraft = "Keep these notes"
@@ -224,7 +224,7 @@ final class VoiceInputNavigationTests: XCTestCase {
     opened.expectedFulfillmentCount = 2
     capture.startGate = gate
     let workspace = fixture.workspace(capture: capture)
-    addTeardownBlock { @MainActor in workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     workspace.setPhase(.active)
     workspace.newChatDraft = "Retain this draft"
@@ -261,7 +261,7 @@ final class VoiceInputNavigationTests: XCTestCase {
     let fixture = VoiceEntryFixture()
     addTeardownBlock { try fixture.removeFiles() }
     let workspace = fixture.workspace(capture: VoiceCaptureFixture())
-    addTeardownBlock { @MainActor in workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()
     XCTAssertNil(workspace.list.error)

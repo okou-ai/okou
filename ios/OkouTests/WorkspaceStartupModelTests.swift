@@ -23,13 +23,14 @@ final class WorkspaceStartupModelTests: XCTestCase {
       await workspace.start(userID: "startup-user", workspaceID: "startup-workspace")
     }
     addTeardownBlock { @MainActor in
-      workspace.close()
+      let closing = workspace.close()
       deadline.open()
       indicatorsDeadline.open()
       models.cancel()
       startup.cancel()
       await models.value
       await startup.value
+      await closing.value
     }
     await startup.value
     await models.value
@@ -61,7 +62,6 @@ final class WorkspaceStartupModelTests: XCTestCase {
       await release.wait()
     })
     let workspace = fixture.workspace()
-    defer { workspace.close() }
     await workspace.newModelSelection.open()
     let startup = Task {
       await workspace.start(userID: "startup-user", workspaceID: "startup-workspace")
@@ -69,8 +69,9 @@ final class WorkspaceStartupModelTests: XCTestCase {
     addTeardownBlock { @MainActor in
       release.open()
       startup.cancel()
-      workspace.close()
+      let closing = workspace.close()
       await startup.value
+      await closing.value
     }
     await fulfillment(of: [indicatorsPending], timeout: 3)
     fixture.setRemoteModel("claude-model")
@@ -109,10 +110,11 @@ final class WorkspaceStartupModelTests: XCTestCase {
     addTeardownBlock { @MainActor in
       release.open()
       startup.cancel()
-      workspace.close()
+      let closing = workspace.close()
       models.cancel()
       await startup.value
       await models.value
+      await closing.value
     }
     await fulfillment(of: [began], timeout: 3)
     try await waitForBusinessResult(
@@ -130,7 +132,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
   func testSubscriptionCatchUpStillReadsAChangeMissedDuringStartup() async throws {
     let fixture = WorkspaceStartupFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.newModelSelection.open()
     await workspace.start(userID: "startup-user", workspaceID: "startup-workspace")
     fixture.setRemoteModel("claude-model")
@@ -144,7 +146,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
   func testRestartRevalidatesAnExistingWorkspaceConfiguration() async throws {
     let fixture = WorkspaceStartupFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.newModelSelection.open()
     await workspace.start(userID: "startup-user", workspaceID: "startup-workspace")
     fixture.setRemoteModel("claude-model")

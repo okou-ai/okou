@@ -234,7 +234,7 @@ final class ChatComposerPasteTests: XCTestCase {
   func testPendingMixedTextPasteStaysWithItsDraftWhenOpeningAnExistingChat() async throws {
     let fixture = AttachmentFlowFixture()
     let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     let created = await workspace.createChat()
     let thread = try XCTUnwrap(created)

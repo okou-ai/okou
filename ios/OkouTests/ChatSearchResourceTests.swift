@@ -452,7 +452,7 @@ final class ChatSearchResourceTests: XCTestCase {
       return ChatHTTPResponse(status: 426, body: #"{"error":{"message":"Update required"}}"#)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     workspace.search.present()
     workspace.search.updateQuery("brand")
     let pending = try workspace.search.stateStore.get(workspace.search.artifactsValue)

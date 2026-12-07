@@ -11,7 +11,7 @@ final class ChatSidebarStoreTests: XCTestCase {
   func testFiltersKeepProjectsUnknownNamesAndNativeStatusMeaning() async throws {
     let fixture = SidebarProjectionFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()
     await workspace.projects.activate()
@@ -86,7 +86,7 @@ final class ChatSidebarStoreTests: XCTestCase {
   func testConfirmedUpdatesRefreshTheProjectionWithoutHidingTheOriginalReadError() async throws {
     let fixture = SidebarProjectionFixture()
     let workspace = fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.list.refresh()
     await workspace.projects.activate()

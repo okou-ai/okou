@@ -257,7 +257,7 @@ final class ConversationActivitySummaryTests: XCTestCase {
   func testUpgradeFailureRetiresTheWorkspaceWithoutChangingTranscript() async throws {
     let scenario = ActivityScenario()
     let workspace = scenario.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.refresh()
     workspace.setPhase(.active)
@@ -346,7 +346,7 @@ final class ConversationActivitySummaryTests: XCTestCase {
   func testWorkspaceSelectionForegroundAndCloseOwnTheDemand() async throws {
     let scenario = ActivityScenario()
     let workspace = scenario.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.refresh()
     XCTAssertEqual(scenario.state.requests.withLock { $0 }, 0)
@@ -368,8 +368,9 @@ final class ConversationActivitySummaryTests: XCTestCase {
     workspace.selectedThreadID = ActivityScenario.thread
     let reselected = try await read(conversation)
     XCTAssertNotNil(conversation.activitySummary.text(in: reselected))
-    workspace.close()
+    let closing = workspace.close()
     assertHidden(conversation, batch: reselected)
+    await closing.value
   }
 
 }

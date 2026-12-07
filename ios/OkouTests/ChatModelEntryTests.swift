@@ -21,7 +21,7 @@ final class ChatModelEntryTests: XCTestCase {
       return result
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    addTeardownBlock { @MainActor in await workspace.close().value }
     let host = UIHostingController(
       rootView: ModelEntryComposer(workspace: workspace, didLoadModels: { loaded.fulfill() }))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
