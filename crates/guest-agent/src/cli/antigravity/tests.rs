@@ -2581,3 +2581,310 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
         "expected EOF grace warning in system.log, got: {system_log}"
     );
 }
+
+#[test]
+fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classification() {
+    // 1. Incomplete prefix stays unarmed; complete notice arms, ignores async metadata
+    //    and inherited tool updates, and resets only on appended notice text.
+    let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
+    let mut projector = EventProjector::new(MODEL, Some(output));
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification_with_progress(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        })))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+
+    let ordinary_newline = projector
+        .project_notification_with_progress(&agent_text("Safe "))
+        .unwrap();
+    assert!(ordinary_newline.turn_progress);
+    assert!(!projector.has_pending_notice_candidate());
+    let trailing_nl = projector
+        .project_notification_with_progress(&agent_text("line.\n"))
+        .unwrap();
+    assert!(trailing_nl.turn_progress);
+    assert!(
+        !projector.has_pending_notice_candidate(),
+        "ordinary trailing newline must not block steer confirmation"
+    );
+
+    let partial = projector
+        .project_notification_with_progress(&agent_text(
+            "More safe.\n⚠ agent executor error: generating and executing: ",
+        ))
+        .unwrap();
+    assert!(partial.turn_progress);
+    assert!(!partial.notice_text_appended);
+    assert!(
+        projector.has_pending_notice_candidate(),
+        "buffered \\n⚠ prefix must hold steer confirmation until notice resolves"
+    );
+    assert_eq!(projector.pending_terminal_notice_failure(), None);
+    assert!(projector.latch_orphaned_terminal_notice().is_none());
+
+    let completed_notice = projector
+        .project_notification_with_progress(&agent_text(
+            "Error 401, Message: private-provider-detail, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    assert!(!completed_notice.turn_progress);
+    assert!(completed_notice.notice_text_appended);
+    assert_eq!(
+        projector.pending_terminal_notice_failure(),
+        Some((
+            Some(FailureReason::InvalidCredentials),
+            "Antigravity requires a signed-in Google account",
+        ))
+    );
+
+    // Async metadata, empty text chunks, and inherited tool updates keep the
+    // pending notice armed without reporting newly appended notice text.
+    for non_resetting in [
+        session_update(json!({"sessionUpdate": "session_info_update", "title": "Title"})),
+        session_update(json!({"sessionUpdate": "usage_update", "used": 16, "size": 1048576})),
+        agent_text(""),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "status": "in_progress",
+        })),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "pre-steer-done", "exit_code": 0},
+        })),
+    ] {
+        let projected = projector
+            .project_notification_with_progress(&non_resetting)
+            .unwrap();
+        assert!(!projected.turn_progress, "{non_resetting:?}");
+        assert!(!projected.notice_text_appended, "{non_resetting:?}");
+        assert!(
+            projector.pending_terminal_notice_failure().is_some(),
+            "{non_resetting:?}"
+        );
+    }
+
+    let latched = projector
+        .latch_orphaned_terminal_notice()
+        .expect("complete notice must latch");
+    assert_eq!(latched.reason, Some(FailureReason::InvalidCredentials));
+    assert_eq!(
+        latched.message,
+        "Antigravity requires a signed-in Google account"
+    );
+    assert_eq!(latched.events.len(), 1);
+    assert_eq!(
+        latched.events[0]["message"]["content"][0]["text"],
+        "Safe line.\nMore safe."
+    );
+    assert!(
+        !latched.events[0]
+            .to_string()
+            .contains("private-provider-detail")
+    );
+    assert!(!projector.has_pending_notice_candidate());
+    assert_eq!(projector.pending_terminal_notice_failure(), None);
+
+    let mut preview = String::new();
+    while let Ok(chunk) = preview_rx.try_recv() {
+        preview.push_str(&chunk.delta);
+    }
+    assert_eq!(preview, "Safe line.\nMore safe.");
+
+    // Simulated cancel response accumulates usage and drops any trailing raw notice;
+    // finish_failure emits the classified AntigravityResult error with that usage.
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: late-private-detail\n",
+        ))
+        .unwrap();
+    let cancel_flushed = projector.record_prompt_response(&json!({
+        "stopReason": "cancelled",
+        "usage": {"inputTokens": 20, "outputTokens": 5, "totalTokens": 25},
+    }));
+    assert!(cancel_flushed.is_empty());
+
+    let (terminal, diagnostic) = projector.finish_failure(latched.reason, latched.message);
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    let [result] = terminal.as_slice() else {
+        panic!("expected only terminal error result, got {terminal:?}");
+    };
+    assert_eq!(result["subtype"], "error");
+    assert_eq!(
+        result["failureReason"],
+        json!(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(result["usage"]["total_tokens"], 25);
+    assert!(!result.to_string().contains("private-provider-detail"));
+    assert!(!result.to_string().contains("late-private-detail"));
+
+    // 2. Follow-up prose, thought chunks, and fresh tool updates/calls disarm
+    //    both `\n⚠ ...` and standalone `⚠ ...` pending notices.
+    for notice in [
+        "\n⚠ agent executor error: demo\n",
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
+    ] {
+        for disarmer in [
+            agent_text("This is only an example."),
+            agent_thought("Continuing reasoning"),
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-fresh-disarm",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "true"},
+                "status": "in_progress",
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-fresh-update-disarm",
+                "name": "run_command",
+                "status": "in_progress",
+            })),
+        ] {
+            let mut p = EventProjector::new(MODEL, None);
+            p.begin_session(SESSION_ID.into());
+            let armed = p
+                .project_notification_with_progress(&agent_text(notice))
+                .unwrap();
+            assert!(armed.notice_text_appended, "{notice:?}");
+            assert!(p.pending_terminal_notice_failure().is_some(), "{notice:?}");
+
+            let cleared = p.project_notification_with_progress(&disarmer).unwrap();
+            assert!(cleared.turn_progress, "{notice:?} -> {disarmer:?}");
+            assert!(!cleared.notice_text_appended, "{notice:?} -> {disarmer:?}");
+            assert!(
+                !p.has_pending_notice_candidate(),
+                "{notice:?} -> {disarmer:?}"
+            );
+            assert_eq!(
+                p.pending_terminal_notice_failure(),
+                None,
+                "{notice:?} -> {disarmer:?}"
+            );
+            p.record_prompt_response(&json!({"stopReason": "end_turn"}));
+            assert!(
+                !p.has_terminal_prompt_failure(),
+                "disarmed notice must not latch failure on end_turn: {notice:?} -> {disarmer:?}"
+            );
+        }
+    }
+
+    // 3. Standalone quota notices (with or without a trailing newline) stay armed
+    //    across inherited/duplicate tool updates and latch as UsageLimit.
+    for text in [
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
+    ] {
+        let mut standalone = EventProjector::new(MODEL, None);
+        standalone.begin_session(SESSION_ID.into());
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "sleep 1"},
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone.record_prompt_response(&json!({"stopReason": "end_turn"}));
+
+        let projected = standalone
+            .project_notification_with_progress(&agent_text(text))
+            .unwrap();
+        assert!(!projected.turn_progress, "{text:?}");
+        assert!(projected.notice_text_appended, "{text:?}");
+
+        for inherited_event in [
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "echo late"},
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+        ] {
+            let step = standalone
+                .project_notification_with_progress(&inherited_event)
+                .unwrap();
+            assert!(!step.turn_progress, "{text:?} -> {inherited_event:?}");
+            assert!(
+                !step.notice_text_appended,
+                "{text:?} -> {inherited_event:?}"
+            );
+            assert_eq!(
+                standalone.pending_terminal_notice_failure(),
+                Some((
+                    Some(FailureReason::UsageLimit),
+                    "Google reported an Antigravity usage limit",
+                )),
+                "{text:?} -> {inherited_event:?}",
+            );
+        }
+
+        let latched = standalone
+            .latch_orphaned_terminal_notice()
+            .expect("standalone quota notice must latch");
+        assert_eq!(latched.events.len(), 1, "{text:?}");
+        assert_eq!(
+            latched.events[0]["message"]["content"][0]["text"], text,
+            "{text:?}"
+        );
+        assert_eq!(latched.reason, Some(FailureReason::UsageLimit), "{text:?}");
+        assert_eq!(
+            latched.message, "Google reported an Antigravity usage limit",
+            "{text:?}"
+        );
+    }
+
+    // 4. Latching an orphaned notice after an earlier unrecovered prompt failure
+    //    preserves the earlier failure reason.
+    let mut chained = EventProjector::new(MODEL, None);
+    chained.begin_session(SESSION_ID.into());
+    chained
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: first, Status: INTERNAL, Details: []\n",
+        ))
+        .unwrap();
+    chained.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    chained
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 401, Message: second, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    let latched = chained
+        .latch_orphaned_terminal_notice()
+        .expect("second notice latches while preserving first failure");
+    assert_eq!(latched.reason, Some(FailureReason::ProviderServerError));
+}
