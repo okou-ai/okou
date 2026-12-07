@@ -635,7 +635,7 @@ internal fun ChatConnectorOptionsButton(
                         modifier =
                             Modifier.focusRequester(modelFocus).testTag("chat-options-model"),
                         enabled = modelEnabled,
-                        icon = R.drawable.ic_settings,
+                        icon = R.drawable.ic_memory,
                         supportingText = value,
                     )
                 }

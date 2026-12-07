@@ -650,7 +650,7 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
+internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun catalogReturnsFocusToTheNearestVisibleResultWhenTheOpenedImageIsRemoved() =
         verifyReturnAfterImageRemoval()
@@ -658,6 +658,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCatalogRestoresFocusWithoutReplacingTheVisibleList() = verifyReturnAfterImageRemoval()
+
+    @Test
+    fun artifactsCategoryReceivesFocusWhenThePreviewWasTheLastResult() =
+        verifyReturnAfterImageRemoval(removeAll = true)
 
     @Test
     fun recreatedCatalogReturnsToTheNearestResultWhenTheOpenedImageIsRemoved() =
@@ -772,7 +776,10 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun verifyReturnAfterImageRemoval(recreateActivity: Boolean = false) {
+    private fun verifyReturnAfterImageRemoval(
+        recreateActivity: Boolean = false,
+        removeAll: Boolean = false,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
@@ -796,7 +803,8 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             opened.assertIsFocused()
             openImage()
 
-            fixture.removedCatalogIds = setOf(fixture.image.id)
+            fixture.removedCatalogIds =
+                if (removeAll) fixture.allItems.map { it.id }.toSet() else setOf(fixture.image.id)
             if (recreateActivity) {
                 compose.activityRule.scenario.recreate()
                 compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 10_000)
@@ -806,16 +814,26 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
 
-            val nearest = hasText(fixture.slides.title) and isFocused()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_row") and isFocused(), 10_000)
-            compose.onNode(nearest).assertIsDisplayed().assertHeightIsAtLeast(72.dp)
             query.assertTextContains("launch").assertIsNotFocused()
             opened.assertDoesNotExist()
+            if (removeAll) {
+                val category = hasTestTag("search_type_Artifacts") and isFocused()
+                compose.waitUntilExactlyOneExists(category, 10_000)
+                compose.onNode(category).assertIsDisplayed()
+            } else {
+                val nearest = hasText(fixture.slides.title) and isFocused()
+                compose.waitUntilExactlyOneExists(nearest, 10_000)
+                compose.onNode(nearest).assertIsDisplayed().assertHeightIsAtLeast(72.dp)
+            }
         } finally {
             instrumentation.resetInTouchMode()
         }
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun refreshedCatalogReplacesTheThumbnailWithoutMovingTheRow() {

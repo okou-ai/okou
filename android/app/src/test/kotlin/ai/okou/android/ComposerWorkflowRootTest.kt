@@ -265,6 +265,34 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun slashOpensTheFullScreenPickerWhenInlineRowsCannotFit() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        val input = readyInput()
+        input.performClick().performTextInput("Run /rel")
+        val searchTag = hasTestTag("composer-workflow-search")
+        val inlineTag = hasTestTag("composer-workflow-popup")
+        compose.waitUntilExactlyOneExists(searchTag or inlineTag, 8_000)
+        compose.onNode(inlineTag).assertDoesNotExist()
+        compose.onNode(searchTag).assertIsDisplayed().assertTextContains("rel")
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(searchTag).assertDoesNotExist()
+        input.assertIsFocused().assertTextContains("Run /rel")
+
+        input.performTextReplacement("Run /dai")
+        compose.waitUntilExactlyOneExists(
+            hasText("/daily-digest") and hasAnyAncestor(isDialog()),
+            8_000,
+        )
+        compose.onNode(hasText("/daily-digest") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(searchTag).assertDoesNotExist()
+        input.assertTextContains("Run /daily-digest ")
+    }
+
+    @Test
     fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
         val app = compose.activity.application as ComposerRootApplication
         ComposerWorkflowApiFixture(app.fixture)

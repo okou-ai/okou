@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import kotlin.math.abs
 
+internal fun InputMode.isKeyboardFocus(focused: Boolean): Boolean =
+    this == InputMode.Keyboard && focused
+
 /** Owns one transient row return for the current directory visit. */
 internal class DirectoryReturnFocus {
     data class RowPosition(val key: String, val index: Int)

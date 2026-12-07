@@ -8,9 +8,6 @@ import ai.okou.android.chat.label
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
 import ai.okou.android.updates.updateFocusOutline
-import android.os.Build
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -46,7 +43,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +50,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -77,7 +72,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -569,10 +563,9 @@ internal fun WorkspaceMenu(
         }
     Popup(
         popupPositionProvider = position,
-        onDismissRequest = close,
-        properties = PopupProperties(focusable = true, dismissOnBackPress = false),
+        onDismissRequest = back,
+        properties = PopupProperties(focusable = true),
     ) {
-        WorkspacePopupBackHandler(back)
         Surface(
             modifier =
                 Modifier.width((window.width - 24).coerceIn(1, 244).dp)
@@ -657,7 +650,6 @@ private fun WorkspaceMenuItems(
     Column(
         Modifier.onPreviewKeyEvent { event ->
                 when (event.key) {
-                    Key.Back,
                     Key.Escape -> {
                         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled)
                             back()
@@ -726,24 +718,6 @@ private fun WorkspaceMenuItems(
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
                 key(itemKeys[index]) { row(index) }
             }
-        }
-    }
-}
-
-@Composable
-private fun WorkspacePopupBackHandler(back: () -> Unit) {
-    if (Build.VERSION.SDK_INT >= 33) {
-        val view = LocalView.current
-        val onBack by rememberUpdatedState(back)
-        // Popup's default callback merges outside taps and system Back into one dismissal.
-        DisposableEffect(view) {
-            val dispatcher = view.findOnBackInvokedDispatcher()
-            val callback = OnBackInvokedCallback { onBack() }
-            dispatcher?.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                callback,
-            )
-            onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
         }
     }
 }

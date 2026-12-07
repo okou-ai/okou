@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -204,7 +203,6 @@ private fun ConversationQueue(
                 requesters[id] = focus
                 onDispose { requesters.remove(id, focus) }
             }
-            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             QueueRow(
                 entry,
                 controls,

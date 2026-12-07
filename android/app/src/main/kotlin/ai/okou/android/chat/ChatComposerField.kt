@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
@@ -105,6 +106,12 @@ import kotlinx.coroutines.withContext
 
 private fun TextFieldValue.sameDraftPosition(other: TextFieldValue?): Boolean =
     other != null && text == other.text && selection == other.selection
+
+private data class CompactWorkflowVisit(
+    val token: WorkflowToken,
+    val draft: TextFieldValue,
+    val keyboardVisible: Boolean,
+)
 
 // Keep original line breaks in the journal and preserve native selection offsets.
 private val CompactDraftDisplay = VisualTransformation { text ->
@@ -336,11 +343,38 @@ internal fun ChatComposerField(
             appBarHeight,
             workflowCandidates.recent.isNotEmpty(),
         )
-    val workflowOpen =
+    var compactWorkflow by
+        remember(model, target.key) { mutableStateOf<CompactWorkflowVisit?>(null) }
+    var restoreWorkflowKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
+    val workflowSuggestionsAvailable =
         workflowToken != null &&
             !input.value.sameDraftPosition(dismissedWorkflowInput) &&
-            workflowHeight != null &&
             conversationSnackbar?.currentSnackbarData == null
+    val workflowOpen =
+        workflowSuggestionsAvailable && workflowHeight != null && compactWorkflow == null
+    val compactToken = workflowToken.takeIf {
+        workflowSuggestionsAvailable &&
+            workflowHeight == null &&
+            workflowAnchor.width > 0 &&
+            input.value.composition == null
+    }
+    LaunchedEffect(compactToken, compactWorkflow) {
+        if (compactToken != null && compactWorkflow == null) {
+            val current = latestInput.value
+            if (
+                current.composition == null &&
+                    current.activeWorkflowToken() == compactToken &&
+                    !current.sameDraftPosition(dismissedWorkflowInput)
+            ) {
+                compactWorkflow = CompactWorkflowVisit(compactToken, current, imeVisible)
+            }
+        }
+    }
+    LaunchedEffect(restoreWorkflowKeyboard) {
+        val wasVisible = restoreWorkflowKeyboard ?: return@LaunchedEffect
+        if (editingEnabled && editorFocus.requestFocus() && wasVisible) keyboard?.show()
+        restoreWorkflowKeyboard = null
+    }
     var popupHeight by remember(workflowOpen) { mutableStateOf(0) }
     val popupGap = with(LocalDensity.current) { 8.dp.toPx() }
     LaunchedEffect(workflowOpen, composerBounds, popupHeight, popupGap, stopPlacement) {
@@ -407,6 +441,8 @@ internal fun ChatComposerField(
             restoreKeyboard = false
             restoreSendFocus = false
             attachmentConfirmation = null
+            compactWorkflow = null
+            restoreWorkflowKeyboard = null
             val current = latestInput.value
             latestInput.edit(current.copy(selection = TextRange(current.text.length)))
         }
@@ -672,7 +708,12 @@ internal fun ChatComposerField(
                                     )
                                     .focusRequester(editorFocus)
                                     .onFocusChanged {
-                                        if (inputFocused && !it.isFocused)
+                                        if (
+                                            inputFocused &&
+                                                !it.isFocused &&
+                                                compactWorkflow == null &&
+                                                restoreWorkflowKeyboard == null
+                                        )
                                             dismissedWorkflowInput = null
                                         inputFocused = it.isFocused
                                     }
@@ -809,6 +850,33 @@ internal fun ChatComposerField(
                         chooseWorkflow(it, workflowToken)
                     }
                 }
+            }
+        }
+    }
+    compactWorkflow?.let { visit ->
+        fun closePicker() {
+            dismissWorkflow()
+            compactWorkflow = null
+            restoreWorkflowKeyboard = visit.keyboardVisible
+        }
+        SettingsSheet(
+            title = stringResource(R.string.composer_workflow_title),
+            onDismiss = ::closePicker,
+            modifier =
+                Modifier.onPreviewKeyEvent {
+                    if (it.key != Key.Escape) return@onPreviewKeyEvent false
+                    if (it.type == KeyEventType.KeyUp && !it.nativeKeyEvent.isCanceled)
+                        closePicker()
+                    true
+                },
+            alwaysFullScreen = true,
+        ) {
+            val picker = rememberComposerWorkflowPickerState(visit.token.query)
+            ComposerWorkflowPickerContent(checkNotNull(workflowCatalog), picker) {
+                if (latestInput.value.sameDraftPosition(visit.draft)) {
+                    chooseWorkflow(it, visit.token)
+                }
+                closePicker()
             }
         }
     }
