@@ -1,9 +1,6 @@
 import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
 import type { ReactNode, Ref, UIEventHandler } from "react";
-import {
-  SCROLL_FADE_Y_START_PERSISTENT,
-  SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
-} from "../okou-page/scroll-fade.ts";
+import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "../okou-page/scroll-fade.ts";
 
 /**
  * The scroll region of a workspace page whose header stays in place.
@@ -66,9 +63,7 @@ export function PageScrollArea({
         aria-busy={busy}
         className={cn(
           "absolute inset-0",
-          resolvedTabIndex >= 0
-            ? SCROLL_FADE_Y_START_WHEN_OVERFLOWING
-            : SCROLL_FADE_Y_START_PERSISTENT,
+          SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
           className,
         )}
       >

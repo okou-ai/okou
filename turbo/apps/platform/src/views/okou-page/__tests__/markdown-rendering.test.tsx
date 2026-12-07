@@ -208,3 +208,21 @@ test("markdown-interactions-003 run completion preserves one copy of each rich m
   });
   checkDigest();
 });
+
+test("clicking a Markdown table does not focus its scroll viewport", async () => {
+  await read(
+    "| Option | Experience | Limit |\n|---|---|---|\n| A | Drill down in the popover | Needs folder listing |",
+  );
+  const cell = await screen.findByText("Drill down in the popover", {
+    selector: "td",
+  });
+  const viewport = cell.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  expect(viewport).not.toBeNull();
+  expect(viewport).not.toHaveAttribute("tabindex");
+  expect(viewport).toHaveAttribute("data-focus-ring", "");
+
+  click(cell);
+  expect(document.activeElement).not.toBe(viewport);
+});

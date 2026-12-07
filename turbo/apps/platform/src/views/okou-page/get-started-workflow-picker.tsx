@@ -139,6 +139,7 @@ export function QuestWorkflowPicker({
     <div className="-mx-6" data-testid="quest-workflow-picker">
       <ScrollArea.Root className="relative" data-testid="quest-workflow-list">
         <ScrollArea.Viewport
+          focusable={false}
           className={cn("px-6 pb-2", SCROLL_FADE_Y_START_WHEN_OVERFLOWING)}
           style={{ maxHeight: LIST_MAX_H }}
         >

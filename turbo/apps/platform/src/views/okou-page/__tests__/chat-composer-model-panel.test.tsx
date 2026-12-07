@@ -28,6 +28,8 @@ test("chat-composer-model-panel-005 the scrolling model list leaves the effort a
   }
   const viewport = list.closest('[data-slot="scroll-area-viewport"]');
   expect(viewport).toContainElement(list);
+  expect(viewport).not.toHaveAttribute("tabindex");
+  expect(viewport).not.toHaveAttribute("data-focus-ring");
   expect(viewport).not.toContainElement(
     within(panel).getByRole("slider", { name: "Effort" }),
   );
