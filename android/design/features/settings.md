@@ -34,10 +34,9 @@ Use 20dp Material Symbols Outlined. Use `memory` for default and image
 models, `account_circle` for model accounts, `verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
 for Morning Brief, `lightbulb` for suggestions, `notifications` for device
-notifications, and `code` for Developer options and Build commit (with trailing
-`open_in_new` on Build commit). Title conveys each
-setting. Palette panel has 24dp
-swatches and 8dp option gaps, becoming one column when constrained.
+notifications, and `code` for Developer options and Build commit. Build commit
+also has a trailing `open_in_new` icon. The title identifies each setting.
+Palette swatches are 24dp with 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
 
