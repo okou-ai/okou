@@ -548,6 +548,11 @@ class ChatListModel(
         val done: CompletableDeferred<Boolean>,
     )
 
+    private class IndicatorWriteRead(
+        val verifyPendingRead: ((String) -> Boolean)?,
+        val done: CompletableDeferred<Unit>,
+    )
+
     private class ReadConfirmation(
         val intent: ChatReadIntent,
         val receiptCoversIntent: Boolean,
@@ -595,6 +600,8 @@ class ChatListModel(
     private var readyListRebase: PreparedListRebase? = null
     private val listReadRequests = Channel<Unit>(Channel.CONFLATED)
     private val indicatorInvalidations = Channel<Unit>(Channel.CONFLATED)
+    private val indicatorWriteReads = Channel<Unit>(Channel.CONFLATED)
+    private val pendingIndicatorWriteReads = mutableListOf<IndicatorWriteRead>()
     private val unreadCacheWrites = Channel<CachedUnread>(Channel.CONFLATED)
     private val chatConfirmationWrites = Channel<CachedChats>(Channel.CONFLATED)
     private var indicatorsInvalidated = false
@@ -671,6 +678,23 @@ class ChatListModel(
 
     init {
         viewModelScope.launch { for (ignored in listReadRequests) readPendingListBatch() }
+        viewModelScope.launch {
+            try {
+                for (ignored in indicatorWriteReads) {
+                    pendingIndicatorWriteReads.removeAll { !it.done.isActive }
+                    if (pendingIndicatorWriteReads.isEmpty()) continue
+                    awaitIndicatorRead(beforeWriteReadback = true)
+                    pendingIndicatorWriteReads.removeAll { !it.done.isActive }
+                    if (pendingIndicatorWriteReads.isEmpty()) continue
+                    requireCurrent()
+                    readIndicators(afterWrite = true)
+                    indicatorsJob?.join()
+                }
+            } finally {
+                pendingIndicatorWriteReads.forEach { it.done.cancel() }
+                pendingIndicatorWriteReads.clear()
+            }
+        }
         viewModelScope.launch {
             for (saved in chatConfirmationWrites) cache.renewChatConfirmation(saved)
         }
@@ -2349,11 +2373,11 @@ class ChatListModel(
     }
 
     private suspend fun readIndicatorsAfterWrite(verifyPendingRead: ((String) -> Boolean)? = null) {
-        // A read already in flight may have started before the write.
-        awaitIndicatorRead(beforeWriteReadback = true)
         requireCurrent()
-        readIndicators(verifyPendingRead, afterWrite = true)
-        indicatorsJob?.join()
+        val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+        pendingIndicatorWriteReads.add(IndicatorWriteRead(verifyPendingRead, completion))
+        indicatorWriteReads.trySend(Unit)
+        completion.await()
     }
 
     fun refreshIndicators() {
@@ -2442,8 +2466,19 @@ class ChatListModel(
             )
         indicatorsJob = viewModelScope.launch {
             var verifyInvalidatedCursors = false
+            var writeReads = emptyList<IndicatorWriteRead>()
+            var verifyRead = verifyPendingRead
             try {
                 suspend fun fetch(): Pair<Map<String, ReadConfirmation>, Indicators> {
+                    if (afterWrite) {
+                        // Freeze at transport start so writes queued behind an older read share
+                        // this request. Writes finishing during it belong to the next request.
+                        writeReads = pendingIndicatorWriteReads.filter { it.done.isActive }
+                        pendingIndicatorWriteReads.clear()
+                        verifyRead = { id ->
+                            writeReads.any { it.verifyPendingRead?.invoke(id) == true }
+                        }
+                    }
                     if (!afterWrite) {
                         // A retry also covers invalidations received before this request.
                         indicatorRetryAt = null
@@ -2475,12 +2510,11 @@ class ChatListModel(
                     ) ?: fetch()
                 requireCurrent()
                 var checkedCursors: MutableMap<String, ThreadDetail>? = null
-                if (verifyInvalidatedCursors || verifyPendingRead != null) {
+                if (verifyInvalidatedCursors || verifyRead != null) {
                     for ((id, confirmation) in eligible) {
                         if (
                             confirmation.receiptCoversIntent ||
-                                (!verifyInvalidatedCursors &&
-                                    verifyPendingRead?.invoke(id) != true) ||
+                                (!verifyInvalidatedCursors && verifyRead?.invoke(id) != true) ||
                                 readConfirmations[id] !== confirmation
                         )
                             continue
@@ -2570,6 +2604,7 @@ class ChatListModel(
                     requestIndicators(immediate = true, verifyReadCursors = true)
                 throw superseded
             } catch (cancelled: CancellationException) {
+                writeReads.forEach { it.done.cancel(cancelled) }
                 throw cancelled
             } catch (error: Exception) {
                 val retryDelay = dependencyRetryDelayMillis(error, indicatorFailures)
@@ -2605,6 +2640,7 @@ class ChatListModel(
             } finally {
                 indicatorsRetry = null
                 indicatorReadReceipts.clear()
+                writeReads.forEach { it.done.complete(Unit) }
             }
         }
     }
@@ -2626,6 +2662,9 @@ class ChatListModel(
         readyListRebase = null
         projectOwner.close()
         indicatorInvalidations.close()
+        indicatorWriteReads.close()
+        pendingIndicatorWriteReads.forEach { it.done.cancel() }
+        pendingIndicatorWriteReads.clear()
         unreadCacheWrites.close()
         chatConfirmationWrites.close()
         history.close()

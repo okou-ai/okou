@@ -6094,6 +6094,234 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() {
+    private val thirdChat = "88888888-8888-4888-8888-888888888888"
+    private val threadIds = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thirdChat)
+    private val unread = Indicators(emptyMap(), threadIds.associateWith { CHAT_DATE })
+    private val read = Indicators(emptyMap(), emptyMap())
+
+    private inner class HeldIndicatorsService : Service() {
+        val reads = mutableListOf<CompletableDeferred<Indicators>>()
+        val writes = mutableListOf<String>()
+        val cursorReads = mutableListOf<String>()
+        var loseWriteResponses = false
+        var indicatorRequests = 0
+        var finishedIndicatorRequests = 0
+
+        init {
+            listRead = {
+                page(
+                    threadIds.mapIndexed { index, threadId ->
+                        chatEventWire(
+                            id = "${index + 1}0000000-0000-4000-8000-000000000000",
+                            seq = 17L + index,
+                            thread = threadId,
+                        )
+                    },
+                )
+            }
+        }
+
+        override suspend fun indicators(): Indicators {
+            indicatorRequests++
+            if (indicatorRequests == 1) return unread
+            val response = CompletableDeferred<Indicators>()
+            reads.add(response)
+            return try {
+                response.await()
+            } finally {
+                finishedIndicatorRequests++
+            }
+        }
+
+        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
+            writes.add(threadId)
+            if (loseWriteResponses) throw ApiFailure.Network(IOException("Write response lost"))
+            return ReadState(CHAT_DATE)
+        }
+
+        override suspend fun threadDetail(threadId: String): ThreadDetail {
+            cursorReads.add(threadId)
+            return ThreadDetail(CHAT_DATE)
+        }
+    }
+
+    @Test
+    fun writesWaitingBehindAnOlderIndicatorReadShareOneVerification() = runTest {
+        val service = HeldIndicatorsService()
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            runCurrent()
+            model.refreshIndicators()
+            runCurrent()
+            assertEquals(1, service.reads.size)
+
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            assertEquals(setOf(CHAT_PERSONAL, CHAT_IN_PROJECT), service.writes.toSet())
+            assertEquals(1, service.reads.size)
+            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+
+            service.reads[0].complete(unread)
+            runCurrent()
+            assertEquals(2, service.reads.size)
+            service.reads[1].complete(read)
+            runCurrent()
+
+            assertEquals(3, service.indicatorRequests)
+            assertTrue(model.uiState.value.readIntents.isEmpty())
+            assertEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
+            assertNull(model.uiState.value.failedRowAction)
+        }
+    }
+
+    @Test
+    fun aWriteFinishedDuringVerificationRequiresTheNextRequest() = runTest {
+        val service = HeldIndicatorsService().apply { loseWriteResponses = true }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            runCurrent()
+            model.refreshIndicators()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            service.reads[0].complete(unread)
+            runCurrent()
+            assertEquals(2, service.reads.size)
+
+            assertTrue(model.performRowAction(thirdChat, ChatRowAction.MarkRead))
+            runCurrent()
+            assertEquals(threadIds.toSet(), service.writes.toSet())
+            service.reads[1].complete(unread)
+            runCurrent()
+
+            assertEquals(3, service.reads.size)
+            assertEquals(setOf(CHAT_PERSONAL, CHAT_IN_PROJECT), service.cursorReads.toSet())
+            assertEquals(setOf(thirdChat), model.uiState.value.readIntents.keys)
+            assertFalse(model.uiState.value.isUnread(thirdChat))
+
+            service.reads[2].complete(Indicators(emptyMap(), mapOf(thirdChat to CHAT_DATE)))
+            runCurrent()
+            assertEquals(4, service.indicatorRequests)
+            assertEquals(threadIds.toSet(), service.cursorReads.toSet())
+            assertTrue(model.uiState.value.readIntents.isEmpty())
+            assertFalse(model.uiState.value.isUnread(thirdChat))
+            assertNull(model.uiState.value.failedRowAction)
+        }
+    }
+
+    @Test
+    fun sharedVerificationChecksEveryUncertainWritesReadCursor() = runTest {
+        val service = HeldIndicatorsService().apply { loseWriteResponses = true }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            runCurrent()
+            model.refreshIndicators()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            service.reads[0].complete(unread)
+            runCurrent()
+            assertEquals(2, service.reads.size)
+            service.reads[1].complete(unread)
+            runCurrent()
+
+            assertEquals(3, service.indicatorRequests)
+            assertEquals(setOf(CHAT_PERSONAL, CHAT_IN_PROJECT), service.cursorReads.toSet())
+            assertEquals(2, service.cursorReads.size)
+            val state = model.uiState.value
+            assertTrue(state.readIntents.isEmpty())
+            assertFalse(state.isUnread(CHAT_PERSONAL))
+            assertFalse(state.isUnread(CHAT_IN_PROJECT))
+            assertTrue(state.isUnread(thirdChat))
+            assertNull(state.failedRowAction)
+        }
+    }
+
+    @Test
+    fun sharedFailureEndsWriteConfirmationWhileBackgroundRecoveryContinues() = runTest {
+        val service = HeldIndicatorsService().apply { loseWriteResponses = true }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            runCurrent()
+            model.refreshIndicators()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            service.reads[0].complete(unread)
+            runCurrent()
+            assertEquals(2, service.reads.size)
+            service.reads[1].completeExceptionally(ApiFailure.Http(503, null, null, null))
+            runCurrent()
+
+            val failed = model.uiState.value
+            assertTrue(failed.readIntents.isEmpty())
+            assertTrue(failed.isUnread(CHAT_PERSONAL))
+            assertTrue(failed.isUnread(CHAT_IN_PROJECT))
+            assertEquals(ChatRowAction.MarkRead, failed.failedRowAction?.action)
+            assertEquals(3, service.indicatorRequests)
+
+            advanceTimeBy(3_000)
+            runCurrent()
+            assertEquals(3, service.reads.size)
+            service.reads[2].complete(read)
+            runCurrent()
+            assertEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
+            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+            assertEquals(4, service.indicatorRequests)
+        }
+    }
+
+    @Test
+    fun retiringTheOwnerCancelsActiveAndQueuedWriteVerification() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val store = ViewModelStore()
+        val service = HeldIndicatorsService()
+        try {
+            val model =
+                unreadModel(store, cache(temporary.newFolder(), dispatcher), service, dispatcher) {
+                    1_000L
+                }
+            model.refresh()
+            runCurrent()
+            model.refreshIndicators()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkRead))
+            runCurrent()
+            service.reads[0].complete(unread)
+            runCurrent()
+            assertEquals(2, service.reads.size)
+            assertTrue(model.performRowAction(thirdChat, ChatRowAction.MarkRead))
+            runCurrent()
+            assertEquals(threadIds.toSet(), service.writes.toSet())
+
+            store.clear()
+            runCurrent()
+            val retired = model.uiState.value
+            assertEquals(2, service.finishedIndicatorRequests)
+            service.reads[1].complete(read)
+            runCurrent()
+            assertEquals(3, service.indicatorRequests)
+            assertEquals(retired, model.uiState.value)
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     @Test
     fun savedLocalDraftsFillTheListUntilTheIndexBecomesAuthoritative() {
