@@ -17,15 +17,18 @@ import {
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import {
-  applySandboxOperationAttribution,
-  runSandboxOperationAttribution,
+  sandboxOperationSourceDimensions,
   type SandboxOperationAttribution,
 } from "../../lib/sandbox-operation-attribution";
 import { nowDate } from "../../lib/time";
@@ -417,9 +420,10 @@ function homeObservationDimensions(
 function sandboxOperationDimensions(
   op: SandboxOperationDimensionInput,
   runner: SandboxRunnerDimensionInput,
+  sourceDimensions: Readonly<Record<string, string>>,
 ): Record<string, string | number | boolean> {
   return {
-    source: "sandbox",
+    ...sourceDimensions,
     ...(runner.runnerHostname
       ? { runner_hostname: runner.runnerHostname }
       : {}),
@@ -863,22 +867,16 @@ function recordTelemetrySandboxOperations(
   body: TelemetryBody,
   attribution: SandboxOperationAttribution,
 ): void {
+  const sourceDimensions = sandboxOperationSourceDimensions(attribution);
   for (const op of body.sandboxOperations ?? []) {
-    const dimensions = applySandboxOperationAttribution(
-      sandboxOperationDimensions(op, {
-        runnerHostname: body.runnerHostname,
-        runnerVersion: body.runnerVersion,
-      }),
-      attribution,
-    );
     recordSandboxOperation({
       actionType: op.action_type,
       sandboxType: "runner",
       durationMs: op.duration_ms,
       success: op.success,
-      runId: attribution.runId ?? op.run_id,
+      runId: body.runId ?? op.run_id,
       timestamp: op.ts,
-      dimensions,
+      dimensions: sandboxOperationDimensions(op, body, sourceDimensions),
     });
   }
 }
@@ -932,6 +930,14 @@ const runnerTelemetry$ = command(
 );
 
 const telemetryBody$ = bodyResultOf(webhookTelemetryContract.send);
+const runOperationAttributionColumns = Object.freeze({
+  framework: agentRuns.framework,
+  launchFramework: sql`${agentRuns.launchSnapshot}->>'framework'`.mapWith(
+    nullableDriverValueDecoder(pgTextDecoder),
+  ),
+  modelProvider: agentRuns.modelProvider,
+});
+
 const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const bodyResult = await get(telemetryBody$);
   signal.throwIfAborted();
@@ -964,9 +970,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [run] = await db
     .select({
       id: agentRuns.id,
-      framework: agentRuns.framework,
-      launchSnapshot: agentRuns.launchSnapshot,
-      modelProvider: agentRuns.modelProvider,
+      ...(body.sandboxOperations?.length
+        ? { attribution: runOperationAttributionColumns }
+        : {}),
     })
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, auth.userId)))
@@ -1051,10 +1057,9 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
     });
   }
 
-  recordTelemetrySandboxOperations(
-    body,
-    runSandboxOperationAttribution(runId, run),
-  );
+  if (run.attribution) {
+    recordTelemetrySandboxOperations(body, run.attribution);
+  }
 
   return {
     status: 200 as const,

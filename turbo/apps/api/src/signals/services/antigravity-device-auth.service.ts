@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AntigravityDeviceAuthMode } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
@@ -20,7 +21,13 @@ import { logger } from "../../lib/log";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, safeSync, settle, tapError } from "../utils";
+import {
+  safeJsonParse,
+  safeSync,
+  settle,
+  settleIncludingAbort,
+  tapError,
+} from "../utils";
 import {
   decryptPersistentSecretValue,
   decryptSecretValue,
@@ -31,6 +38,7 @@ import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
+import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import {
@@ -38,10 +46,7 @@ import {
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
 } from "./model-provider-account.service";
-import {
-  buildUsageCacheSnapshot,
-  readAntigravitySubscriptionMetadata,
-} from "./model-provider-subscription-usage.service";
+import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
 
 const L = logger("antigravity-device-auth.service");
 
@@ -64,6 +69,7 @@ const SCOPES = [
   AICODE_SCOPE,
 ].join(" ");
 const SESSION_TTL_SECONDS = 15 * 60;
+const INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS = 2000;
 const CONNECTOR_TYPE = "antigravity";
 const SOURCE = "antigravity-device-auth";
 const ACTIVE_STATUSES = [
@@ -434,13 +440,25 @@ async function readInitialSubscriptionMetadata(
   args: Owner & { readonly accessToken: string },
   signal: AbortSignal,
 ): Promise<PersonalProviderAccountMetadata> {
-  const result = await readAntigravitySubscriptionMetadata(
-    args.accessToken,
+  // The one-time Google code has already been exchanged. Both optional Cloud
+  // Code reads share a deadline so a stalled response cannot hold the grant.
+  const lookupSignal = AbortSignal.any([
     signal,
+    AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
+  ]);
+  const result = await settleIncludingAbort(
+    fetchAntigravitySubscriptionMetadata(
+      { accessToken: args.accessToken },
+      lookupSignal,
+    ),
   );
+  signal.throwIfAborted();
   if (!result.ok) {
     L.warn("failed to read initial antigravity subscription metadata", {
-      error: result.error,
+      errorName: result.error instanceof Error ? result.error.name : "unknown",
+      ...(result.error instanceof HttpStatusError
+        ? { upstreamStatus: result.error.status }
+        : {}),
       orgId: args.orgId,
       userId: args.userId,
     });
@@ -450,19 +468,11 @@ async function readInitialSubscriptionMetadata(
   if (!metadata) {
     return {};
   }
+  const { subscriptionUsage, ...plan } = metadata;
   return {
-    ...(metadata.planType ? { planType: metadata.planType } : {}),
-    ...(metadata.subscriptionResetPeriod
-      ? { subscriptionResetPeriod: metadata.subscriptionResetPeriod }
-      : {}),
-    ...(metadata.subscriptionNextResetAt
-      ? { subscriptionNextResetAt: metadata.subscriptionNextResetAt }
-      : {}),
-    ...(metadata.subscriptionUsage
-      ? {
-          subscriptionUsageCache: buildUsageCacheSnapshot(metadata),
-          subscriptionUsageCachedAt: nowDate(),
-        }
+    ...plan,
+    ...(subscriptionUsage
+      ? { subscriptionUsageCache: buildUsageCacheSnapshot(metadata) }
       : {}),
   };
 }

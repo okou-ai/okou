@@ -1,22 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  applySandboxOperationAttribution,
-  runSandboxOperationAttribution,
-} from "../sandbox-operation-attribution";
+import { sandboxOperationSourceDimensions } from "../sandbox-operation-attribution";
 
 describe("sandbox operation attribution", () => {
   it("emits framework and subscription_provider_type for Antigravity runs", () => {
-    const attribution = runSandboxOperationAttribution("run-agy-1", {
+    const dimensions = sandboxOperationSourceDimensions({
       framework: "claude-code",
-      launchSnapshot: { framework: "antigravity" },
+      launchFramework: "antigravity",
       modelProvider: "antigravity",
     });
-
-    const dimensions = applySandboxOperationAttribution(
-      { source: "sandbox" },
-      attribution,
-    );
 
     expect(dimensions).toStrictEqual({
       source: "sandbox",
@@ -26,16 +18,11 @@ describe("sandbox operation attribution", () => {
   });
 
   it("falls back to agent_runs.framework when launchSnapshot is null", () => {
-    const attribution = runSandboxOperationAttribution("run-codex-1", {
+    const dimensions = sandboxOperationSourceDimensions({
       framework: "codex",
-      launchSnapshot: null,
+      launchFramework: null,
       modelProvider: "codex-oauth-token",
     });
-
-    const dimensions = applySandboxOperationAttribution(
-      { source: "sandbox" },
-      attribution,
-    );
 
     expect(dimensions).toStrictEqual({
       source: "sandbox",
@@ -45,16 +32,11 @@ describe("sandbox operation attribution", () => {
   });
 
   it("omits subscription_provider_type for built-in and non-subscription runs", () => {
-    const attribution = runSandboxOperationAttribution("run-builtin-1", {
+    const dimensions = sandboxOperationSourceDimensions({
       framework: "pi",
-      launchSnapshot: { framework: "pi" },
+      launchFramework: "pi",
       modelProvider: "built-in",
     });
-
-    const dimensions = applySandboxOperationAttribution(
-      { source: "sandbox" },
-      attribution,
-    );
 
     expect(dimensions).toStrictEqual({
       source: "sandbox",
@@ -63,16 +45,11 @@ describe("sandbox operation attribution", () => {
   });
 
   it("omits framework when both launchSnapshot and framework are absent", () => {
-    const attribution = runSandboxOperationAttribution("run-legacy-1", {
+    const dimensions = sandboxOperationSourceDimensions({
       framework: null,
-      launchSnapshot: null,
+      launchFramework: null,
       modelProvider: null,
     });
-
-    const dimensions = applySandboxOperationAttribution(
-      { source: "sandbox" },
-      attribution,
-    );
 
     expect(dimensions).toStrictEqual({
       source: "sandbox",
@@ -80,14 +57,12 @@ describe("sandbox operation attribution", () => {
   });
 
   it("attaches runner_auth_type and runner source for runless operations", () => {
-    const dimensions = applySandboxOperationAttribution(
-      { source: "sandbox", outcome: "removed" },
-      { runnerAuthType: "official-runner" },
-    );
+    const dimensions = sandboxOperationSourceDimensions({
+      runnerAuthType: "official-runner",
+    });
 
     expect(dimensions).toStrictEqual({
       source: "runner",
-      outcome: "removed",
       runner_auth_type: "official-runner",
     });
   });

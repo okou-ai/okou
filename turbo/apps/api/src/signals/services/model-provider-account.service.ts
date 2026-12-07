@@ -262,24 +262,21 @@ export function personalModelProviderAccounts(
   });
 }
 
-function initialUsageCacheValues(
+function subscriptionMetadataValues(
+  type: PersonalSubscriptionProviderType,
   metadata: PersonalProviderAccountMetadata | undefined,
 ) {
+  // Unread Google metadata must survive a same-identity update. On insert,
+  // omitting these nullable columns starts the new identity without a plan.
+  const missing = type === ANTIGRAVITY_TYPE ? undefined : null;
   const subscriptionUsageCache = metadata?.subscriptionUsageCache ?? null;
-  const subscriptionUsageCachedAt = metadata?.subscriptionUsageCachedAt ?? null;
-  if (
-    subscriptionUsageCache === null ||
-    subscriptionUsageCachedAt === null ||
-    !Number.isFinite(subscriptionUsageCachedAt.getTime())
-  ) {
-    return {
-      subscriptionUsageCache: null,
-      subscriptionUsageCachedAt: null,
-    };
-  }
   return {
+    planType: normalizedText(metadata?.planType) ?? missing,
+    subscriptionResetPeriod:
+      normalizedText(metadata?.subscriptionResetPeriod) ?? missing,
+    subscriptionNextResetAt: metadata?.subscriptionNextResetAt ?? missing,
     subscriptionUsageCache,
-    subscriptionUsageCachedAt,
+    subscriptionUsageCachedAt: subscriptionUsageCache ? nowDate() : null,
   };
 }
 
@@ -299,15 +296,10 @@ function accountMetadataValues(args: {
     externalAccountId,
     accountEmail: normalizedEmail(args.metadata?.accountEmail),
     workspaceName: normalizedText(args.metadata?.workspaceName),
-    planType: normalizedText(args.metadata?.planType),
     tokenExpiresAt: args.metadata?.tokenExpiresAt ?? null,
     needsReconnect: false,
     lastRefreshErrorCode: null,
-    subscriptionResetPeriod: normalizedText(
-      args.metadata?.subscriptionResetPeriod,
-    ),
-    subscriptionNextResetAt: args.metadata?.subscriptionNextResetAt ?? null,
-    ...initialUsageCacheValues(args.metadata),
+    ...subscriptionMetadataValues(args.type, args.metadata),
     updatedAt: nowDate(),
   };
 }

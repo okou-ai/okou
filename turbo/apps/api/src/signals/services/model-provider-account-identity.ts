@@ -37,7 +37,6 @@ export interface PersonalProviderAccountMetadata {
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
   readonly subscriptionUsageCache?: ModelProviderSubscriptionUsageCache | null;
-  readonly subscriptionUsageCachedAt?: Date | null;
 }
 
 export function hasClaudeIdentity(

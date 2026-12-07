@@ -21,16 +21,13 @@ import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { notFound } from "../../lib/error";
-import { settle, startUntrackedBestEffortCleanup, tapError } from "../utils";
+import { settle, tapError } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   AntigravityAccountUnavailable,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
-import {
-  fetchAntigravitySubscriptionMetadata,
-  type AntigravitySubscriptionMetadata,
-} from "./antigravity-usage.service";
+import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
 import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
@@ -207,41 +204,17 @@ function applyCachedSubscriptionUsage(
   };
 }
 
-interface PersistedSubscriptionMetadata {
-  readonly planType?: string | null;
-  readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: Date | null;
-}
-
 function boundedText(
   value: string | null | undefined,
   maxLength: number,
-): string | null {
+): string | undefined {
   const trimmed = value?.trim();
-  return trimmed && trimmed.length <= maxLength ? trimmed : null;
-}
-
-function validDate(value: Date | null | undefined): Date | null {
-  return value && Number.isFinite(value.getTime()) ? value : null;
-}
-
-function persistedSubscriptionMetadata(
-  metadata: SubscriptionMetadata | null | undefined,
-): PersistedSubscriptionMetadata | null {
-  if (!metadata) {
-    return null;
-  }
-  return {
-    planType: metadata.planType ?? null,
-    subscriptionResetPeriod: metadata.subscriptionResetPeriod ?? null,
-    subscriptionNextResetAt: metadata.subscriptionNextResetAt ?? null,
-  };
+  return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
 }
 
 interface RefreshedProviderResult {
   readonly provider: ModelProviderResponse;
   readonly cacheSnapshot: ModelProviderSubscriptionUsageCache | null;
-  readonly persistedMetadata?: PersistedSubscriptionMetadata | null;
 }
 
 interface RefreshProviderArgs {
@@ -304,7 +277,6 @@ function codexRefreshedProviderResult(
       metadata,
       metadata.subscriptionCredits,
     ),
-    persistedMetadata: persistedSubscriptionMetadata(metadata),
   };
 }
 
@@ -481,7 +453,6 @@ const refreshClaudeCodeProvider$ = command(
         metadata && metadata.usageResolved
           ? buildUsageCacheSnapshot(metadata)
           : null,
-      persistedMetadata: persistedSubscriptionMetadata(metadata),
     };
   },
 );
@@ -506,29 +477,6 @@ function unavailableAntigravityProviderResult(
   return { provider, cacheSnapshot: null };
 }
 
-export async function readAntigravitySubscriptionMetadata(
-  accessToken: string,
-  signal: AbortSignal,
-): Promise<
-  | {
-      readonly ok: true;
-      readonly value: AntigravitySubscriptionMetadata | undefined;
-    }
-  | { readonly ok: false; readonly error: unknown }
-> {
-  const result = await settle(
-    fetchAntigravitySubscriptionMetadata({ accessToken }, signal),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (!result.ok && result.error instanceof HttpStatusError) {
-    startUntrackedBestEffortCleanup(
-      result.error.response.body?.cancel() ?? Promise.resolve(),
-    );
-  }
-  return result;
-}
-
 function antigravityRefreshedProviderResult(
   provider: ModelProviderResponse,
   metadata: Awaited<ReturnType<typeof fetchAntigravitySubscriptionMetadata>>,
@@ -536,7 +484,6 @@ function antigravityRefreshedProviderResult(
   return {
     provider: withSubscriptionMetadata(provider, metadata),
     cacheSnapshot: metadata ? buildUsageCacheSnapshot(metadata) : null,
-    persistedMetadata: persistedSubscriptionMetadata(metadata),
   };
 }
 
@@ -575,10 +522,14 @@ const refreshAntigravityProvider$ = command(
       }
       throw grant.error;
     }
-    const firstMetadata = await readAntigravitySubscriptionMetadata(
-      grant.value.accessToken,
+    const firstMetadata = await settle(
+      fetchAntigravitySubscriptionMetadata(
+        { accessToken: grant.value.accessToken },
+        signal,
+      ),
       signal,
     );
+    signal.throwIfAborted();
     if (firstMetadata.ok) {
       return antigravityRefreshedProviderResult(
         args.provider,
@@ -620,17 +571,12 @@ const refreshAntigravityProvider$ = command(
       }
       throw retriedGrant.error;
     }
-    const retriedMetadata = await readAntigravitySubscriptionMetadata(
-      retriedGrant.value.accessToken,
+    const retriedMetadata = await fetchAntigravitySubscriptionMetadata(
+      { accessToken: retriedGrant.value.accessToken },
       signal,
     );
-    if (!retriedMetadata.ok) {
-      throw retriedMetadata.error;
-    }
-    return antigravityRefreshedProviderResult(
-      args.provider,
-      retriedMetadata.value,
-    );
+    signal.throwIfAborted();
+    return antigravityRefreshedProviderResult(args.provider, retriedMetadata);
   },
 );
 
@@ -701,30 +647,21 @@ const persistRefreshedSubscriptionUsage$ = command(
     const cachedAt = nowDate();
     const cachedAtIso = cachedAt.toISOString();
     for (const entry of args.refreshedEntries) {
-      if (entry.cacheSnapshot !== null && entry.provider.modelProviderId) {
-        const planType = boundedText(
-          entry.persistedMetadata?.planType,
-          PLAN_TYPE_MAX_LENGTH,
-        );
-        const subscriptionResetPeriod = boundedText(
-          entry.persistedMetadata?.subscriptionResetPeriod,
-          SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
-        );
-        const subscriptionNextResetAt = validDate(
-          entry.persistedMetadata?.subscriptionNextResetAt,
-        );
+      const snapshot = entry.cacheSnapshot;
+      if (snapshot !== null && entry.provider.modelProviderId) {
         await set(writeDb$)
           .update(modelProviderAccounts)
           .set({
-            subscriptionUsageCache: entry.cacheSnapshot,
+            subscriptionUsageCache: snapshot,
             subscriptionUsageCachedAt: cachedAt,
-            ...(planType !== null ? { planType } : {}),
-            ...(subscriptionResetPeriod !== null
-              ? { subscriptionResetPeriod }
-              : {}),
-            ...(subscriptionNextResetAt !== null
-              ? { subscriptionNextResetAt }
-              : {}),
+            planType: boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH),
+            subscriptionResetPeriod: boundedText(
+              snapshot.subscriptionResetPeriod,
+              SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
+            ),
+            subscriptionNextResetAt: snapshot.subscriptionNextResetAt
+              ? new Date(snapshot.subscriptionNextResetAt)
+              : undefined,
           })
           .where(
             and(
