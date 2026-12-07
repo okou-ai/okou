@@ -670,6 +670,7 @@ internal constructor(
             onSessionFailure(error)
         if (!authorized()) {
             defaultModel.synchronizeAfterSessionFailure()
+            builtInTools?.synchronizeAfterSessionFailure()
         }
     }
 }

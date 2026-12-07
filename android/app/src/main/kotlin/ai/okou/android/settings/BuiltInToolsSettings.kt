@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -73,6 +74,8 @@ internal class BuiltInToolsSettings(
     private var catalogRead: Job? = null
     private var catalogRefreshToken: Any? = null
     private var catalogSnapshot: TimedMemorySnapshot<List<DataToolFamily>>? = null
+    private val toolSaveJobs = mutableMapOf<String, Job>()
+    private var imageSaveJob: Job? = null
     private var toolRevision = 0L
     private var imageRevision = 0L
 
@@ -130,17 +133,23 @@ internal class BuiltInToolsSettings(
         read?.cancel()
         catalogRead = null
         clearCatalogFeedback()
-        read = scope.launch {
-            catalogRead = launch {
-                try {
-                    refreshCatalog()
-                } finally {
-                    if (catalogRead === currentCoroutineContext()[Job]) catalogRead = null
-                }
+        val parent =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val catalogJob =
+                    launch(start = CoroutineStart.LAZY) {
+                        try {
+                            refreshCatalog()
+                        } finally {
+                            if (catalogRead === currentCoroutineContext()[Job]) catalogRead = null
+                        }
+                    }
+                catalogRead = catalogJob
+                catalogJob.start()
+                launch { refreshToolPreferences() }
+                launch { refreshImagePreference() }
             }
-            launch { refreshToolPreferences() }
-            launch { refreshImagePreference() }
-        }
+        read = parent
+        parent.start()
     }
 
     private suspend fun refreshCatalog() {
@@ -309,7 +318,20 @@ internal class BuiltInToolsSettings(
         val choice = PendingToolChoice(enabled, visit)
         toolRevision++
         mutable.update { it.copy(savingTools = it.savingTools + (id to choice)) }
-        if (id !in current.savingTools) scope.launch { saveTool(id, enabled) }
+        if (id !in current.savingTools) {
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        saveTool(id, enabled)
+                    } finally {
+                        if (toolSaveJobs[id] === currentCoroutineContext()[Job]) {
+                            toolSaveJobs.remove(id)
+                        }
+                    }
+                }
+            toolSaveJobs[id] = job
+            job.start()
+        }
     }
 
     private suspend fun saveTool(id: String, first: Boolean) {
@@ -397,7 +419,18 @@ internal class BuiltInToolsSettings(
         val choice = PendingImageChoice(id, visit)
         imageRevision++
         mutable.update { it.copy(pendingImage = choice) }
-        if (current.pendingImage == null) scope.launch { saveImage(id) }
+        if (current.pendingImage == null) {
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        saveImage(id)
+                    } finally {
+                        if (imageSaveJob === currentCoroutineContext()[Job]) imageSaveJob = null
+                    }
+                }
+            imageSaveJob = job
+            job.start()
+        }
     }
 
     private suspend fun saveImage(first: String) {
@@ -510,17 +543,30 @@ internal class BuiltInToolsSettings(
         retiringCatalog?.cancel()
     }
 
+    internal fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        val retiringRead = read
+        read = null
+        catalogRead = null
+        clearCatalogFeedback()
+        val retiringTools = toolSaveJobs.values.toList()
+        toolSaveJobs.clear()
+        val retiringImage = imageSaveJob
+        imageSaveJob = null
+        mutable.update {
+            if (it.savingTools.isEmpty() && it.pendingImage == null) it
+            else it.copy(savingTools = emptyMap(), pendingImage = null)
+        }
+        retiringRead?.cancel()
+        retiringTools.forEach(Job::cancel)
+        retiringImage?.cancel()
+    }
+
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
             evictCatalog(callerJob = callerJob)
         onSessionFailure(error)
-        if (!authorized()) {
-            val retiring = read
-            read = null
-            catalogRead = null
-            clearCatalogFeedback()
-            retiring?.cancel()
-        }
+        synchronizeAfterSessionFailure()
     }
 
     private fun cacheDisabled(value: Set<String>) {

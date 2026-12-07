@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.MainCoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -287,20 +289,39 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             model.select("slack")
             model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
 
-            // Revoke overview access (403) while holding individual account reads behind a gate.
+            // Revoke overview access (403) while holding individual account reads and an in-flight
+            // picker policy write behind gates.
             val accountsGate = CountDownLatch(1)
+            val policyGate = CountDownLatch(1)
             try {
+                fixture.policyWriteReplyGate = policyGate
+                picker.saveDirectoryPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                assertTrue(
+                    withContext(Dispatchers.IO) {
+                        fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS)
+                    },
+                )
+                assertFalse(picker.state.value.pendingPolicies.isEmpty())
+                val revisionBefore403 = picker.state.value.revision
+
                 fixture.rejectOverviewStatus = 403
                 fixture.accountsReplyGate = accountsGate
                 model.pause()
                 model.resume()
                 model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
 
-                // Directory overview 403 also evicts shared picker overview, accounts, and
-                // policies.
+                // Directory overview 403 also evicts shared picker overview, accounts, policies,
+                // and cancels pending policy writes without bumping revision into a 403 re-poll.
                 assertNull(picker.state.value.overview.data)
                 assertEquals(ConnectorReadFailure.Unavailable, picker.state.value.overview.failure)
                 assertTrue(picker.state.value.details.isEmpty())
+                assertTrue(picker.state.value.pendingPolicies.isEmpty())
+                assertTrue(picker.state.value.policyFailures.isEmpty())
+                assertEquals(revisionBefore403, picker.state.value.revision)
 
                 // Re-selecting calendar must not surface revoked cachedAccounts while reloading.
                 model.select(CONNECTOR_CALENDAR)
@@ -316,6 +337,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.select(CONNECTOR_CALENDAR)
                 assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             } finally {
+                fixture.policyWriteReplyGate = null
+                policyGate.countDown()
                 accountsGate.countDown()
             }
             model.await { it.accounts.data?.size == 2 }
@@ -328,7 +351,10 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             picker.openOverview()
             picker.showAccounts("slack", opening = true)
             withTimeout(10.seconds) {
-                picker.state.first { it.details["slack"]?.accounts?.confirmedAt != null }
+                picker.state.first {
+                    it.details["slack"]?.accounts?.confirmedAt != null &&
+                        it.details["slack"]?.policies?.confirmedAt != null
+                }
             }
             val slackAccountsGate = CountDownLatch(1)
             try {
@@ -338,7 +364,11 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 withTimeout(10.seconds) {
                     model.uiState.first { it.accounts.startedAt != null }
                 }
+                // Release the accounts gate for subsequent picker reads after ConnectorModel's
+                // in-flight accounts read has started, then trigger a 403 on picker policies.
                 model.setOpen(false)
+                fixture.accountsReplyGate = null
+                slackAccountsGate.countDown()
                 fixture.denyPolicyReads = true
                 clock += 10.minutes
                 picker.showAccounts("slack", opening = false)
@@ -666,6 +696,125 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 } finally {
                     Dispatchers.resetMain()
                 }
+            }
+        }
+    }
+
+    @Test
+    fun immediateMainUnauthenticatedActionAndReadsEvictCleanly(): Unit = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val executor = Executors.newSingleThreadExecutor()
+            val mainThread = executor.submit<Thread> { Thread.currentThread() }.get()
+            val immediateMain =
+                object : MainCoroutineDispatcher() {
+                    override val immediate: MainCoroutineDispatcher = this
+
+                    override fun isDispatchNeeded(context: CoroutineContext): Boolean =
+                        Thread.currentThread() !== mainThread
+
+                    override fun dispatch(context: CoroutineContext, block: Runnable) {
+                        executor.execute(block)
+                    }
+                }
+            Dispatchers.setMain(immediateMain)
+            try {
+                withContext(immediateMain) {
+                    val clock = TestTimeSource()
+                    val store = ViewModelStore()
+                    var isAuthorized = true
+                    var sessionFailures = 0
+                    val firstFailure = CompletableDeferred<Exception>()
+                    val secondFailure = CompletableDeferred<Exception>()
+                    val model =
+                        ViewModelProvider.create(
+                                store,
+                                viewModelFactory {
+                                    initializer {
+                                        ConnectorModel(
+                                            fixture.service,
+                                            { isAuthorized },
+                                            clock = clock,
+                                            snapshotClock = clock,
+                                        ) { error ->
+                                            sessionFailures++
+                                            isAuthorized = false
+                                            if (!firstFailure.complete(error)) {
+                                                secondFailure.complete(error)
+                                            }
+                                        }
+                                    }
+                                },
+                            )[ConnectorModel::class]
+                    val modelJob = model.viewModelScope.coroutineContext.job
+                    try {
+                        model.setOpen(true)
+                        model.select(CONNECTOR_CALENDAR)
+                        model.await {
+                            it.browse.data != null &&
+                                it.connected.data != null &&
+                                it.detail.data != null &&
+                                it.accounts.data != null
+                        }
+
+                        // Unauthenticated action on an immediate Main dispatcher assigns
+                        // actionJob before starting and clears action + snapshots cleanly.
+                        fixture.unauthenticated = true
+                        assertTrue(
+                            model.rename(CONNECTOR_CALENDAR_PRIMARY, "Immediate unauthenticated"),
+                        )
+                        assertTrue(
+                            withTimeout(10.seconds) { firstFailure.await() }
+                                is ApiFailure.Unauthenticated,
+                        )
+                        withTimeout(10.seconds) { model.uiState.first { it.action == null } }
+                        assertFalse(isAuthorized)
+                        assertEquals(1, sessionFailures)
+                        assertNull(model.uiState.value.action)
+                        assertNull(model.uiState.value.browse.data)
+                        assertNull(model.uiState.value.connected.data)
+                        assertNull(model.uiState.value.detail.data)
+                        assertNull(model.uiState.value.accounts.data)
+
+                        // Unauthenticated directory refresh on an immediate Main dispatcher clears
+                        // startedAt marks instead of leaving stale handles or loading indicators.
+                        model.pause()
+                        isAuthorized = true
+                        model.resume()
+                        assertTrue(
+                            withTimeout(10.seconds) { secondFailure.await() }
+                                is ApiFailure.Unauthenticated,
+                        )
+                        withTimeout(10.seconds) {
+                            model.uiState.first {
+                                it.browse.startedAt == null &&
+                                    it.connected.startedAt == null &&
+                                    it.detail.startedAt == null &&
+                                    it.accounts.startedAt == null
+                            }
+                        }
+                        assertFalse(isAuthorized)
+                        assertTrue(sessionFailures >= 2)
+                        assertNull(model.uiState.value.browse.startedAt)
+                        assertNull(model.uiState.value.connected.startedAt)
+
+                        fixture.unauthenticated = false
+                        model.pause()
+                        isAuthorized = true
+                        model.resume()
+                        model.await {
+                            it.browse.data != null &&
+                                it.connected.data != null &&
+                                it.detail.data != null &&
+                                it.accounts.data != null
+                        }
+                    } finally {
+                        store.clear()
+                        withContext(NonCancellable) { modelJob.join() }
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+                executor.shutdown()
             }
         }
     }

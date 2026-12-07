@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -295,6 +296,122 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
         } finally {
             store.clear()
             runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val service = Service()
+        val rule = service.weeklyRule()
+        service.detail = service.detail.copy(automations = listOf(rule))
+        service.rulesRead = {
+            listOf(WorkspaceWorkflowAutomationsItem(workflow = service.summary, automation = rule))
+        }
+        service.connectionsRead = { setOf("gmail") }
+        val store = ViewModelStore()
+        var isAuthorized = true
+        val failures = mutableListOf<Exception>()
+        val model =
+            ViewModelProvider(
+                store,
+                viewModelFactory {
+                    initializer {
+                        WorkflowModel(
+                            service,
+                            { isAuthorized },
+                            {
+                                isAuthorized = false
+                                failures += it
+                            },
+                        ) {
+                            testScheduler.currentTime
+                        }
+                    }
+                },
+            )[WorkflowModel::class.java]
+        try {
+            model.foregroundChanged(true)
+            model.visibilityChanged(true)
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertNotNull(model.state.value.detail)
+
+            // Start a background connections refresh that remains in flight when the user saves.
+            val heldConnections = CompletableDeferred<Set<String>>()
+            service.connectionsRead = { heldConnections.await() }
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
+            runCurrent()
+
+            val heldSave = CompletableDeferred<WorkflowDetail>()
+            service.updateInstructions = { _, _ -> heldSave.await() }
+            val opened = checkNotNull(model.state.value.detail).editableInstructions()
+            val edited = opened.copy(value = opened.value.copy(instruction = "Pending edit"))
+            model.edit(edited)
+            model.save(edited)
+            runCurrent()
+            assertTrue(model.state.value.writing)
+            assertNotNull(model.state.value.editing)
+
+            // A 401 from the concurrent in-flight connections refresh cancels writeJob, clears
+            // writing/editing immediately, and prevents the cancelled save from republishing.
+            heldConnections.completeExceptionally(ApiFailure.Http(401, null, null, null))
+            runCurrent()
+            assertFalse(isAuthorized)
+            assertEquals(1, failures.size)
+            assertFalse(model.state.value.writing)
+            assertNull(model.state.value.editing)
+            assertNull(model.state.value.detail)
+            assertNull(model.state.value.catalog)
+
+            isAuthorized = true
+            heldSave.complete(service.detail.copy(displayName = "Stale post-401 save"))
+            runCurrent()
+            assertNull(model.state.value.detail)
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+
+        // Synchronous 401 on an immediate Main dispatcher (like Dispatchers.Main.immediate) clears
+        // catalogStartedAt and reloads cleanly once authorization returns.
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val immediateService = Service()
+        immediateService.catalogRead = { throw ApiFailure.Http(401, null, null, null) }
+        val immediateStore = ViewModelStore()
+        var immediateAuthorized = true
+        val immediateModel =
+            ViewModelProvider(
+                immediateStore,
+                viewModelFactory {
+                    initializer {
+                        WorkflowModel(
+                            immediateService,
+                            { immediateAuthorized },
+                            { immediateAuthorized = false },
+                        ) {
+                            testScheduler.currentTime
+                        }
+                    }
+                },
+            )[WorkflowModel::class.java]
+        try {
+            immediateModel.foregroundChanged(true)
+            immediateModel.visibilityChanged(true)
+            assertFalse(immediateAuthorized)
+            assertNull(immediateModel.state.value.catalog)
+            assertNull(immediateModel.state.value.catalogStartedAt)
+
+            immediateService.catalogRead = { listOf(immediateService.summary) }
+            immediateModel.visibilityChanged(false)
+            immediateAuthorized = true
+            immediateModel.visibilityChanged(true)
+            assertEquals(listOf(immediateService.summary), immediateModel.state.value.catalog)
+        } finally {
+            immediateStore.clear()
             Dispatchers.resetMain()
         }
     }

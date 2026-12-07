@@ -174,22 +174,29 @@ internal class ChatConnectorOptions(
             (mutable.value.details.keys + accountRequests.keys + policyRequests.keys).toSet()) {
             cancelDetails(slug)
         }
+        val retiringPolicies = policyJobs.values.toList()
+        policyJobs.clear()
         recentPolicies.clear()
         mutable.update { previous ->
             if (
                 previous.overview.data == null &&
                     previous.overview.failure == ConnectorReadFailure.Unavailable &&
                     previous.overview.confirmedAt == null &&
-                    previous.details.isEmpty()
+                    previous.details.isEmpty() &&
+                    previous.pendingPolicies.isEmpty() &&
+                    previous.policyFailures.isEmpty()
             ) {
                 previous
             } else {
                 previous.copy(
                     overview = ConnectorRead(failure = ConnectorReadFailure.Unavailable),
                     details = emptyMap(),
+                    pendingPolicies = emptyMap(),
+                    policyFailures = emptyList(),
                 )
             }
         }
+        retiringPolicies.forEach(Job::cancel)
     }
 
     fun discardServiceAccounts(slug: String) {
@@ -953,7 +960,8 @@ internal class ChatConnectorOptions(
             if (
                 previous.overview == overview &&
                     details == previous.details &&
-                    pendingPolicies == previous.pendingPolicies
+                    pendingPolicies == previous.pendingPolicies &&
+                    previous.policyFailures.isEmpty()
             ) {
                 previous
             } else {
@@ -961,6 +969,7 @@ internal class ChatConnectorOptions(
                     overview = overview,
                     details = details,
                     pendingPolicies = pendingPolicies,
+                    policyFailures = emptyList(),
                 )
             }
         }

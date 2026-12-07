@@ -8,6 +8,7 @@ import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -246,8 +247,8 @@ internal class PersonalInstructionsOwner(
                 refreshFailure = null,
                 initialReadStartedAt = initialReadStartedAt,
             )
-        op.job =
-            connection.scope.launch {
+        val job =
+            connection.scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!restored) {
                         val local = store.load(connection.identity)
@@ -287,6 +288,8 @@ internal class PersonalInstructionsOwner(
                     if (operation === op) finish(op)
                 }
             }
+        op.job = job
+        job.start()
     }
 
     private fun rememberConfirmed(
@@ -335,8 +338,8 @@ internal class PersonalInstructionsOwner(
             )
         // Accept a known-base intent synchronously, before a presentation can retire.
         val durable = if (refreshBeforeSave) null else checkNotNull(replaceDraft(attempt))
-        op.job =
-            connection.scope.launch {
+        val job =
+            connection.scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     submit(op, attempt, durable)
                 } catch (cancelled: CancellationException) {
@@ -349,6 +352,8 @@ internal class PersonalInstructionsOwner(
                     finish(op)
                 }
             }
+        op.job = job
+        job.start()
     }
 
     private suspend fun submit(

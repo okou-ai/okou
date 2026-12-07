@@ -18,10 +18,15 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -531,6 +536,168 @@ class BuiltInToolsCatalogCacheTest {
             runCurrent()
             assertFalse(isAuthorized)
             assertNull(model.state.value.options)
+        }
+    }
+
+    @Test
+    fun immediateConversationCatalog401ClearsCatalogReadHandleForRecovery() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            var catalogError: Exception? = null
+            var isAuthorized = true
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels() =
+                        catalogError?.let { throw it } ?: api.service.userModels()
+                }
+            val file = temporary.newFolder().resolve("default-model-immediate.preferences_pb")
+            val defaultStore =
+                DefaultModelStore(
+                    PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+                    backgroundScope,
+                )
+            val immediateScope =
+                CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+            try {
+                val model =
+                    DefaultModelSettings(
+                        immediateScope,
+                        service,
+                        api.identity,
+                        defaultStore,
+                        authorized = { isAuthorized },
+                        nowMillis = { testScheduler.currentTime },
+                        monotonicMillis = { testScheduler.currentTime },
+                    ) { error ->
+                        if (
+                            error is ApiFailure.Unauthenticated ||
+                                error is ApiFailure.Http && error.status == 401
+                        ) {
+                            isAuthorized = false
+                        }
+                    }
+                // Synchronous 401 on an immediate dispatcher (like Dispatchers.Main.immediate)
+                // during conversation-only catalog visibility must not leave a stale catalogRead
+                // handle blocking subsequent recovery when conversation stays visible.
+                catalogError = ApiFailure.Http(401, null, null, null)
+                model.foreground(true)
+                model.showConversation(true)
+                assertFalse(isAuthorized)
+                assertNull(model.state.value.options)
+                assertNull(model.state.value.catalogReadStartedAt)
+
+                catalogError = null
+                isAuthorized = true
+                model.showConversation(true)
+                model.state.first { it.options != null }
+            } finally {
+                immediateScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun workspaceSettings401CancelsRetryingToolAndDefaultModelWrites() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                DefaultModelApiFixture(api)
+                val file = temporary.newFolder().resolve("settings-cancel-writes.preferences_pb")
+                val defaultStore =
+                    DefaultModelStore(
+                        PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+                        backgroundScope,
+                    )
+                val families = listOf(DataToolFamily("finance", emptyMap()))
+                var toolSaveCalls = 0
+                var defaultModelSaveCalls = 0
+                var rejectEmail = false
+                var isAuthorized = true
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override val builtInTools: BuiltInToolsService =
+                            object : FixtureService() {
+                                override suspend fun catalog(): List<DataToolFamily> = families
+
+                                override suspend fun setEnabled(
+                                    id: String,
+                                    enabled: Boolean,
+                                ): Boolean {
+                                    toolSaveCalls++
+                                    throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                                }
+                            }
+
+                        override suspend fun updateDefaultModelPreference(
+                            update: UpdateDefaultModelPreference,
+                        ): DefaultModelPreference {
+                            defaultModelSaveCalls++
+                            throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                        }
+
+                        override suspend fun emailSubscription() =
+                            if (rejectEmail) throw ApiFailure.Http(401, null, null, null)
+                            else api.service.emailSubscription()
+                    }
+                val workspaceSettings =
+                    ViewModelProvider(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                WorkspaceSettingsModel(
+                                    service,
+                                    api.identity,
+                                    defaultStore,
+                                    initialWorkspaceAdmin = false,
+                                    readWorkspaceAdmin = { false },
+                                    authorized = { isAuthorized },
+                                    onSessionFailure = { isAuthorized = false },
+                                    nowMillis = { testScheduler.currentTime },
+                                    monotonicMillis = { testScheduler.currentTime },
+                                )
+                            }
+                        },
+                    )[WorkspaceSettingsModel::class.java]
+                workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
+                workspaceSettings.defaultModel.foreground(true)
+                workspaceSettings.defaultModel.state.first {
+                    it.options != null && it.record != null
+                }
+
+                val tools = checkNotNull(workspaceSettings.builtInTools)
+                tools.show()
+                tools.state.first { it.catalog.value == families && it.disabled != null }
+
+                tools.toggle(webSearchTool, false)
+                workspaceSettings.defaultModel.select("gpt-test")
+                runCurrent()
+                assertEquals(1, toolSaveCalls)
+                assertEquals(1, defaultModelSaveCalls)
+                assertFalse(tools.state.value.savingTools.isEmpty())
+                assertNotNull(workspaceSettings.defaultModel.state.value.pending)
+
+                // A sibling 401 immediately cancels retrying tool and default-model writes and
+                // clears their pending state without waiting for the 60s retry window.
+                rejectEmail = true
+                workspaceSettings.emailSubscription.visible(true)
+                runCurrent()
+                assertFalse(isAuthorized)
+                assertNull(tools.state.value.catalog.value)
+                assertTrue(tools.state.value.savingTools.isEmpty())
+                assertNull(workspaceSettings.defaultModel.state.value.options)
+                assertNull(workspaceSettings.defaultModel.state.value.pending)
+
+                advanceTimeBy(120_000L)
+                runCurrent()
+                assertEquals(1, toolSaveCalls)
+                assertEquals(1, defaultModelSaveCalls)
+            }
+        } finally {
+            viewModels.clear()
+            runCurrent()
+            Dispatchers.resetMain()
         }
     }
 
