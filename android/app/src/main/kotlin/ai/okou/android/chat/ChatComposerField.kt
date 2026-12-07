@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
@@ -857,6 +858,14 @@ internal fun ChatComposerField(
         }
     }
     compactWorkflow?.let { visit ->
+        val feedback = conversationSnackbar?.let { snackbar ->
+            val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
+            DisposableEffect(snackbar) {
+                routeFeedback(true)
+                onDispose { routeFeedback(false) }
+            }
+            SettingsSheetFeedback(snackbar, manageTimeout = false)
+        }
         fun closePicker() {
             dismissWorkflow()
             compactWorkflow = null
@@ -872,6 +881,7 @@ internal fun ChatComposerField(
                         closePicker()
                     true
                 },
+            feedback = feedback,
             alwaysFullScreen = true,
         ) {
             val picker = rememberComposerWorkflowPickerState(visit.token.query)
