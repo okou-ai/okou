@@ -59,15 +59,11 @@ test("An immediate send includes the selected format while its preference save i
   click(trigger);
   click(await screen.findByRole("option", { name: "PowerPoint" }));
   await started.promise;
-  try {
-    click(getAction("button", "Send"));
-    expect((await submission.promise).userMessage?.parts).toContainEqual({
-      type: "additional_info",
-      text: expect.stringContaining("User-selected presentation format: pptx"),
-    });
-  } finally {
-    release.resolve();
-  }
+  click(getAction("button", "Send"));
+  expect((await submission.promise).userMessage?.parts).toContainEqual({
+    type: "additional_info",
+    text: expect.stringContaining("User-selected presentation format: pptx"),
+  });
 });
 test("A failed save leaves the selected format available for sending", async () => {
   context.mocks.data.userPreferences({ presentationFormat: "pptx" });
