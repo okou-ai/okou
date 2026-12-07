@@ -40,8 +40,8 @@ use runner_host::service::{
 };
 use unit_file::{
     RUNNER_SERVICE_CONTROL_SUBGROUP_DIRECTIVE, RUNNER_SERVICE_CPU_DELEGATION_DIRECTIVE,
-    RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE, cleanup_unit_staging_files, remove_unit_file_if_exists,
-    resolve_config_path, validate_current_exe_path, validate_env_vars, validate_systemd_path,
+    RUNNER_SERVICE_NOFILE_LIMIT_DIRECTIVE, ServiceLaunchPaths, cleanup_unit_staging_files,
+    remove_unit_file_if_exists, validate_env_vars, validate_systemd_path,
 };
 
 const SERVICE_CONFIG_SNAPSHOT_DIR: &str = "service-config-snapshots";
@@ -355,12 +355,10 @@ async fn start(args: ServiceRunArgs, stdin_env: &[String]) -> RunnerResult<()> {
         )));
     }
 
-    let config_path = resolve_config_path(&args.config)?;
-    let exe_path = validate_current_exe_path(
-        std::env::current_exe().map_err(|e| RunnerError::Internal(format!("current_exe: {e}")))?,
-    )?;
-    validate_systemd_path("current executable path", &exe_path)?;
-    validate_systemd_path("config path", &config_path)?;
+    let ServiceLaunchPaths {
+        config_path,
+        exe_path,
+    } = ServiceLaunchPaths::resolve(&args.config)?;
     reconcile_drain_restart_override_removal(&unit, SystemdReloadPolicy::Unbounded).await?;
 
     let unit_for_start = unit.clone();
