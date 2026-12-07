@@ -154,7 +154,7 @@ internal fun ConversationRoute(
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value
-    val output = model.output.state.collectAsStateWithLifecycle().value
+    val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
     val input = if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
     val localMessages by
         remember(input, threadId) {
@@ -798,12 +798,15 @@ internal fun ConversationRoute(
         val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val motion =
             if (settledForMotion) {
+                // Use the read that produced the displayed rows, even when the route and its
+                // parent collect the history flow in different frames.
+                val presentedHistory = if (controls == null) state else controls.confirmed
                 key(visit) {
                     rememberConversationMotion(
                         ConversationMotionFrame(
                             visibleTimeline,
-                            transcript,
-                            state.liveHistoryAfter,
+                            presentedHistory?.transcript,
+                            presentedHistory?.liveHistoryAfter,
                             output,
                             previewId,
                             followupKey,

@@ -6,13 +6,17 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +26,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +62,9 @@ class ConversationMotionRouteTest {
     private val service = HistoryService()
     private val ownerJob = SupervisorJob()
     private val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+    private val controlsStore = ViewModelStore()
+    private val heldControls = mutableStateOf<ConversationRunControls?>(null)
+    private var latestControls: ConversationRunControls? = null
     private lateinit var model: ConversationHistoryModel
     private lateinit var cache: ChatCacheStore
     private lateinit var lease: ChatCacheStore.Lease
@@ -64,7 +75,12 @@ class ConversationMotionRouteTest {
         val first = row(1).getUnclippedBoundsInRoot()
         compose.mainClock.autoAdvance = false
         try {
+            // The route's own history collector can advance before the parent projection.
+            compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
             publish(2)
+            compose.mainClock.advanceTimeByFrame()
+            row(2).assertDoesNotExist()
+            compose.runOnIdle { heldControls.value = null }
             val entering = appear(2)
             val before = entering.getUnclippedBoundsInRoot().top
             compose.mainClock.advanceTimeBy(224)
@@ -136,12 +152,8 @@ class ConversationMotionRouteTest {
     private fun open(initialRows: Int) {
         service.count = initialRows
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
-        lease =
-            cache.open(
-                WorkspaceIdentity("https://fixture.example", "user", "session", "workspace"),
-            ) {
-                true
-            }
+        val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
+        lease = cache.open(identity) { true }
         model = compose.runOnIdle {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also {
                 it.open(
@@ -158,8 +170,28 @@ class ConversationMotionRouteTest {
                 )
             }
         }
+        val controlsModel = compose.runOnIdle {
+            ViewModelProvider(
+                controlsStore,
+                viewModelFactory {
+                    initializer {
+                        RunControlsModel(service, RunControlOwners(), identity, model, { true }, {})
+                    }
+                },
+            )[RunControlsModel::class.java]
+        }
         compose.setContent {
-            OkouTheme { ConversationRoute(model, CHAT_PERSONAL, ChatListUiState()) }
+            val controls =
+                conversationRunControls(controlsModel, model, CHAT_PERSONAL, composer = null)
+            SideEffect { latestControls = controls }
+            OkouTheme {
+                ConversationRoute(
+                    model,
+                    CHAT_PERSONAL,
+                    ChatListUiState(),
+                    controls = heldControls.value ?: controls,
+                )
+            }
         }
         compose.waitUntilExactlyOneExists(hasTestTag("message_${eventId(initialRows)}"), 5_000)
         row(initialRows).assertIsDisplayed()
@@ -197,6 +229,7 @@ class ConversationMotionRouteTest {
     fun close() {
         try {
             compose.runOnIdle {
+                controlsStore.clear()
                 if (::model.isInitialized) model.close()
                 ownerJob.cancel()
                 if (::lease.isInitialized) lease.close()
@@ -207,8 +240,11 @@ class ConversationMotionRouteTest {
         }
     }
 
-    private class HistoryService : ConversationHistoryService {
+    private class HistoryService : RunControlService {
         @Volatile var count = 0
+
+        override suspend fun sendControl(request: SendRequest): AcceptedInput =
+            error("No control write expected")
 
         override suspend fun historySnapshot(threadId: String): HistorySnapshot =
             throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)

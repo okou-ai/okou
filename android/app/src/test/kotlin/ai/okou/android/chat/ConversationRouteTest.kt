@@ -557,6 +557,7 @@ class ConversationRouteTest {
                         emptyList(),
                         presentation,
                         recoveryInProgress = true,
+                        output = output,
                     )
                 } else null
             OkouTheme {

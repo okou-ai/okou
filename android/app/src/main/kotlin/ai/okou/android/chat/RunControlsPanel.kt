@@ -45,6 +45,7 @@ internal class ConversationRunControls(
     displayedRunId: String?,
     val pending: List<RunControlIntent>,
     val presentation: ConversationContent,
+    val output: RunOutputState,
     val recoveryInProgress: Boolean = false,
 ) {
     val currentRunId = displayedRunId.takeUnless { it in state.settledRuns[threadId].orEmpty() }
@@ -144,7 +145,8 @@ internal fun conversationRunControls(
         confirmed?.controlRunIds(output)?.lastOrNull(),
         pending,
         presentation,
-        recoveryInProgress,
+        output = output,
+        recoveryInProgress = recoveryInProgress,
     )
 }
 
