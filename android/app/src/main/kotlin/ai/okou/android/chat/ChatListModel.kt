@@ -115,6 +115,10 @@ enum class ChatRowAction(
 
 internal data class ChatProjectDestination(val id: String?, val name: String?)
 
+@ConsistentCopyVisibility
+data class ChatPinOrderLock
+internal constructor(internal val projectId: String?, internal val blocksUnpin: Boolean)
+
 class ChatRowActionFailure
 internal constructor(
     val action: ChatRowAction,
@@ -181,6 +185,8 @@ data class ChatListUiState(
     internal val indicatorsRefreshFailureOrder: Long? = null,
     val filter: ChatListFilter = ChatListFilter.Inbox,
     val pendingRowActions: Map<String, ChatRowAction> = emptyMap(),
+    internal val activePinOrderLocks: Map<String, ChatPinOrderLock> = emptyMap(),
+    internal val inFlightProjectMoves: Map<String, Set<String>> = emptyMap(),
     internal val rowActionFailures: List<ChatRowActionFailure> = emptyList(),
     internal val confirmedRenameIds: Map<String, String> = emptyMap(),
     internal val conversationModelEdits: Map<String, ConversationModelEdits> = emptyMap(),
@@ -247,9 +253,8 @@ private fun ChatListUiState.discardReadIntent(
 internal val ChatListUiState.canRenameProject: Boolean
     get() = projectList.canRename
 
-internal val ChatListUiState.canDeleteProject: Boolean
-    get() =
-        projectList.canRename && pendingRowActions.values.none { it == ChatRowAction.MoveProject }
+internal fun ChatListUiState.canDeleteProject(projectId: String): Boolean =
+    projectList.canRename && inFlightProjectMoves.values.none { projectId in it }
 
 internal fun ChatListUiState.projectDestinations(
     thread: ConfirmedChat,
@@ -370,17 +375,18 @@ internal fun ChatListUiState.rowActions(
     group: ChatListGroup? = null,
     index: Int = -1,
 ): List<ChatRowAction> = buildList {
-    if (source != null && pendingRowActions.values.none { it.changesPinOrder }) {
+    if (source != null) {
         val pinned = thread.pinnedAt != null
-        if (pinned) add(ChatRowAction.Unpin)
-        // A refresh retains the last synchronized rank scope while it fetches the next one.
+        val pinReorderActive =
+            activePinOrderLocks.values.any { it.projectId == thread.projectId && it.blocksUnpin }
+        if (pinned && !pinReorderActive) add(ChatRowAction.Unpin)
+        // A synchronized network rank scope stays usable across refreshes and retryable failures.
         if (
             group != null &&
                 source == ChatListSource.Network &&
-                listPhase != ChatReadPhase.Failed &&
-                listReadFailure == null &&
                 projectsSource != null &&
-                (group.projectId == null || group.project != null)
+                (group.projectId == null || group.project != null) &&
+                activePinOrderLocks.values.none { it.projectId == group.projectId }
         ) {
             if (!pinned) add(ChatRowAction.Pin)
             else {
@@ -1087,9 +1093,27 @@ class ChatListModel(
             if (!action.updatesChat || action == ChatRowAction.Unmute) {
                 CompletableDeferred<Unit>().also { readWrites[threadId] = it }
             } else null
+        val pinOrderLock =
+            when (action) {
+                ChatRowAction.Pin ->
+                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = false)
+                ChatRowAction.MovePinUp,
+                ChatRowAction.MovePinDown ->
+                    ChatPinOrderLock(checkNotNull(pinGroup).projectId, blocksUnpin = true)
+                else -> null
+            }
+        val projectMoveScope =
+            if (movingProject) setOfNotNull(thread.projectId, value).takeIf { it.isNotEmpty() }
+            else null
         val pending =
             state.copy(
                 pendingRowActions = state.pendingRowActions + (threadId to action),
+                activePinOrderLocks =
+                    if (pinOrderLock == null) state.activePinOrderLocks
+                    else state.activePinOrderLocks + (threadId to pinOrderLock),
+                inFlightProjectMoves =
+                    if (projectMoveScope == null) state.inFlightProjectMoves
+                    else state.inFlightProjectMoves + (threadId to projectMoveScope),
                 rowActionFailures =
                     if (action == ChatRowAction.Rename)
                         state.rowActionFailures.filterNot { it.renameThreadId == threadId }
@@ -1103,6 +1127,13 @@ class ChatListModel(
             if (undoRequest == null) pending
             else
                 pending.withUndo(fromConversation, undoRequest.copy(phase = ChatUndoPhase.Applying))
+        fun ChatListUiState.releaseWriteLocks(): ChatListUiState =
+            if (threadId !in activePinOrderLocks && threadId !in inFlightProjectMoves) this
+            else
+                copy(
+                    activePinOrderLocks = activePinOrderLocks - threadId,
+                    inFlightProjectMoves = inFlightProjectMoves - threadId,
+                )
         viewModelScope.launch {
             try {
                 val edits =
@@ -1175,6 +1206,17 @@ class ChatListModel(
                                 action,
                                 edits,
                                 optimistic = action != ChatRowAction.Rename,
+                                publishOptimistic = {
+                                    if (action == ChatRowAction.Pin) {
+                                        val currentState = mutable.value
+                                        publishRows(
+                                            currentState.copy(
+                                                activePinOrderLocks =
+                                                    currentState.activePinOrderLocks - threadId,
+                                            ),
+                                        )
+                                    } else publishRows()
+                                },
                             ) {
                                 // Acknowledge replies that arrived while this chat was muted.
                                 markReadWithReceipt(threadId)
@@ -1200,9 +1242,10 @@ class ChatListModel(
                     return@launch
                 val rollback = submission?.let(rowMutations::discardRejected)
                 val rolledBack = rollback != null
+                val releaseLocksNow = submission?.uncertainEdit == null
                 if (rolledBack) {
                     val state = mutable.value
-                    publishRows(
+                    val next =
                         if (
                             rollback == ChatRowMutationOwner.Rollback.CheckMissingDelete ||
                                 undoRequest != null
@@ -1221,12 +1264,16 @@ class ChatListModel(
                                         threadId.takeIf { action == ChatRowAction.Rename },
                                     renameEventId = renameEventId,
                                 ),
-                            ),
-                    )
+                            )
+                    publishRows(if (releaseLocksNow) next.releaseWriteLocks() else next)
                     if (rollback == ChatRowMutationOwner.Rollback.MissingTarget) {
                         refreshList()
                         if (movingProject) refreshMetadata()
                     }
+                } else if (releaseLocksNow) {
+                    val currentState = mutable.value
+                    val released = currentState.releaseWriteLocks()
+                    if (released !== currentState) mutable.value = released
                 }
                 val confirmedRead = confirmation?.receiptCoversIntent
                 val settledRead = confirmation?.rejected == true || confirmedRead == true
@@ -1307,15 +1354,21 @@ class ChatListModel(
                             )
                 }
             } finally {
-                if (
-                    (intent == null || undoRequest != null) &&
-                        current() &&
-                        (renameEventId == null || pendingRenameIds.remove(threadId, renameEventId))
-                ) {
-                    mutable.value =
-                        mutable.value.copy(
-                            pendingRowActions = mutable.value.pendingRowActions - threadId,
-                        )
+                if (current()) {
+                    val releasePending =
+                        (intent == null || undoRequest != null) &&
+                            (renameEventId == null ||
+                                pendingRenameIds.remove(threadId, renameEventId))
+                    val currentState = mutable.value
+                    val released =
+                        if (releasePending) {
+                            currentState
+                                .copy(pendingRowActions = currentState.pendingRowActions - threadId)
+                                .releaseWriteLocks()
+                        } else {
+                            currentState.releaseWriteLocks()
+                        }
+                    if (released !== currentState) mutable.value = released
                 }
             }
         }
@@ -2219,7 +2272,7 @@ class ChatListModel(
         projectOwner.dismissProjectRenameRejection(rejection)
 
     internal fun deleteProject(id: String) {
-        if (mutable.value.canDeleteProject) projectOwner.deleteProject(id)
+        if (mutable.value.canDeleteProject(id)) projectOwner.deleteProject(id)
     }
 
     internal fun dismissProjectDeleteFeedback(feedback: ProjectDeleteFeedback) =

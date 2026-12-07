@@ -1212,6 +1212,7 @@ private fun WorkflowTime(
     val latestPick by rememberUpdatedState(pick)
     val latestFieldFocus by rememberUpdatedState(fieldFocus)
     var showing by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) { if (!enabled) showing = false }
     if (showing && enabled) {
         DisposableEffect(context, dark) {
             val (hour, minute) = value.split(":").map(String::toInt)

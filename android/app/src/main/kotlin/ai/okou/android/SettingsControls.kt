@@ -471,6 +471,9 @@ internal fun SettingsTrigger(
                 pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
             }
         } else if (visible) {
+            if (open && !enabled) {
+                open = false
+            }
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
             val shouldRestore = restoreFocus || resumeOrigin

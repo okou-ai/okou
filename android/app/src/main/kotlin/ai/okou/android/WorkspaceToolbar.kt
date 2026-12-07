@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -405,10 +406,9 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
-    var menu by remember(showFilter, hasUpdate) { mutableStateOf<WorkspaceMenuPage?>(null) }
+    var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     val filterFocus = remember { FocusRequester() }
-    var restoreMenuFocus by
-        remember(showFilter, hasUpdate) { mutableStateOf<FocusRequester?>(null) }
+    var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
     var anchorFocused by remember { mutableStateOf(false) }
     var restoreSettingsAnchor by remember { mutableStateOf(false) }
     val settingsAnchor =
@@ -417,22 +417,36 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
+    val activeMenu = menu?.takeIf {
+        when (it) {
+            WorkspaceMenuPage.Filter -> showFilter && selectFilter != null
+            WorkspaceMenuPage.Overflow ->
+                (showFilter || hasUpdate) &&
+                    (hasUpdate || openSettings != null || openProjectCreation != null)
+        }
+    }
 
     fun closeMenu() {
         restoreMenuFocus =
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) settingsFocus else filterFocus
+            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) settingsFocus
+            else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, showFilter, hasUpdate) {
-        if (menu == null) {
-            restoreMenuFocus?.requestFocus()
+    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
+        if (menu != null && activeMenu == null) {
+            menu = null
+        } else if (menu == null && restoreMenuFocus != null) {
+            val target =
+                if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
+                else restoreMenuFocus
+            target?.requestFocus()
             restoreMenuFocus = null
         }
     }
 
     val menuContent =
         @Composable {
-            menu?.let { page ->
+            activeMenu?.let { page ->
                 val items = buildList {
                     if (page == WorkspaceMenuPage.Overflow) {
                         if (hasUpdate && showFilter) {
@@ -500,7 +514,7 @@ internal fun WorkspaceToolbarActions(
                     close = ::closeMenu,
                     filter = page == WorkspaceMenuPage.Filter,
                 ) {
-                    if (hasUpdate && menu == WorkspaceMenuPage.Filter) {
+                    if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
                         menu = WorkspaceMenuPage.Overflow
                     } else {
                         closeMenu()
@@ -528,7 +542,7 @@ internal fun WorkspaceToolbarActions(
                         )
                     }
                 }
-                if (menu == WorkspaceMenuPage.Filter) menuContent()
+                if (activeMenu == WorkspaceMenuPage.Filter) menuContent()
             }
         }
     } else {
@@ -555,7 +569,7 @@ internal fun WorkspaceToolbarActions(
                     )
                 }
             }
-            if (hasUpdate || menu == WorkspaceMenuPage.Overflow) menuContent()
+            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) menuContent()
         }
     } else {
         IconButton(
@@ -581,6 +595,7 @@ internal data class WorkspaceMenuItem(
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val iconSize: Dp = menuIconSlot,
+    val key: Any = label,
     val onClick: () -> Unit,
 )
 
@@ -593,6 +608,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
+    if (items.isEmpty()) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =
@@ -635,17 +651,37 @@ private fun WorkspaceMenuItems(
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
     val popupFocus = remember { FocusRequester() }
-    val itemFocus = remember(items.size) { List(items.size) { FocusRequester() } }
+    val itemKeys =
+        remember(items) {
+            val counts = HashMap<Any, Int>(items.size)
+            items.map { item ->
+                val count = counts.getOrDefault(item.key, 0)
+                counts[item.key] = count + 1
+                item.key to count
+            }
+        }
+    val requesters = remember { HashMap<Pair<Any, Int>, FocusRequester>() }
+    val itemFocus =
+        remember(itemKeys) {
+            itemKeys.map { key -> requesters.getOrPut(key) { FocusRequester() } }
+        }
+    SideEffect { requesters.keys.retainAll(itemKeys.toHashSet()) }
     val enabled = items.indices.filter { items[it].enabled }
-    var focusedIndex by remember { mutableIntStateOf(-1) }
-    val openingIndex = remember {
-        if (showSelectedOnOpen) items.indexOfFirst { it.selected == true } else -1
+    var focusedKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
+    val focusedIndex = focusedKey?.let(itemKeys::indexOf) ?: -1
+    var appliedOpeningFocus by remember { mutableStateOf(false) }
+    val openingKey = remember {
+        if (showSelectedOnOpen)
+            items.indexOfFirst { it.selected == true }.takeIf { it >= 0 }?.let(itemKeys::get)
+        else null
     }
+    val openingIndex = openingKey?.let(itemKeys::indexOf) ?: -1
     val scroll = rememberScrollState()
     var selectedTop by remember { mutableIntStateOf(-1) }
-    var selectionPositioned by remember { mutableStateOf(openingIndex < 0) }
+    var selectionPositioned by remember { mutableStateOf(openingKey == null) }
+    val waitingForOpeningPlacement = !selectionPositioned && openingIndex >= 0
     val containerFocusable =
-        inputMode == InputMode.Touch || enabled.isEmpty() || !selectionPositioned
+        inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement
     LaunchedEffect(selectedTop) {
         if (selectedTop >= 0) {
             // Position a long menu before asking its selected item to take keyboard focus.
@@ -653,15 +689,17 @@ private fun WorkspaceMenuItems(
             selectionPositioned = true
         }
     }
-    LaunchedEffect(containerFocusable, enabled) {
+    LaunchedEffect(containerFocusable, itemKeys, enabled) {
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
-        } else if (openingIndex in enabled) {
+        } else if (!appliedOpeningFocus && openingIndex in enabled) {
             // The selected option may start outside the popup's viewport.
             withFrameNanos {}
+            appliedOpeningFocus = true
             itemFocus[openingIndex].requestFocus()
         } else if (focusedIndex !in enabled) {
+            appliedOpeningFocus = true
             itemFocus[enabled.first()].requestFocus()
         }
     }
@@ -708,8 +746,9 @@ private fun WorkspaceMenuItems(
             .padding(vertical = 8.dp),
     ) {
         val row: @Composable (Int) -> Unit = { index ->
+            val itemKey = itemKeys[index]
             val openAtItem =
-                if (index == openingIndex) {
+                if (itemKey == openingKey) {
                     Modifier.onPlaced {
                         if (selectedTop < 0) {
                             selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
@@ -719,21 +758,23 @@ private fun WorkspaceMenuItems(
             WorkspaceMenuRow(
                 items[index],
                 openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
-                    if (it.isFocused) focusedIndex = index
-                    else if (focusedIndex == index) focusedIndex = -1
+                    if (it.isFocused) focusedKey = itemKey
+                    else if (focusedKey == itemKey) focusedKey = null
                 },
-                focused = inputMode == InputMode.Keyboard && focusedIndex == index,
+                focused = inputMode == InputMode.Keyboard && focusedKey == itemKey,
             )
         }
         if (filter) {
-            row(0)
+            key(itemKeys[0]) { row(0) }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-            Column(Modifier.selectableGroup()) { for (index in 1..items.lastIndex) row(index) }
+            Column(Modifier.selectableGroup()) {
+                for (index in 1..items.lastIndex) key(itemKeys[index]) { row(index) }
+            }
         } else {
             for (index in items.indices) {
                 if (index == separatorBefore)
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-                row(index)
+                key(itemKeys[index]) { row(index) }
             }
         }
     }
@@ -759,7 +800,7 @@ private fun WorkspacePopupBackHandler(back: () -> Unit) {
 
 @Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, iconSize, onClick) = item
+    val (label, icon, selected, enabled, destructive, iconSize, _, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
