@@ -1,5 +1,6 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.FormFieldValidation
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
@@ -25,10 +26,12 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.WorkflowAutomationVariant4
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
+import ai.okou.android.collectFocusedSelection
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
+import ai.okou.android.restoreFormSelection
 import ai.okou.android.updates.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
@@ -49,11 +52,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -102,6 +106,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -114,7 +119,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.ceil
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -486,7 +490,6 @@ internal fun WorkflowEditor(
                 }
                 when (editing) {
                     is WorkflowEditSession.Instructions -> {
-                        val value = editing.draft.value
                         WorkflowField(
                             R.string.workflow_name,
                             editing.title,
@@ -495,7 +498,6 @@ internal fun WorkflowEditor(
                             fieldFocus,
                             validation =
                                 workflowValidation(
-                                    value.title,
                                     WORKFLOW_DISPLAY_NAME_LIMIT,
                                     stringResource(R.string.workflow_name_required),
                                 ),
@@ -506,7 +508,7 @@ internal fun WorkflowEditor(
                             available,
                             inputGuard,
                             fieldFocus,
-                            validation = workflowValidation(value.purpose, WORKFLOW_PURPOSE_LIMIT),
+                            validation = workflowValidation(WORKFLOW_PURPOSE_LIMIT),
                         )
                         WorkflowField(
                             R.string.workflow_instructions_heading,
@@ -515,11 +517,7 @@ internal fun WorkflowEditor(
                             inputGuard,
                             fieldFocus,
                             singleLine = false,
-                            validation =
-                                workflowValidation(
-                                    value.instruction,
-                                    WORKFLOW_INSTRUCTION_LIMIT,
-                                ),
+                            validation = workflowValidation(WORKFLOW_INSTRUCTION_LIMIT),
                         )
                     }
                     is WorkflowEditSession.Rule ->
@@ -753,6 +751,10 @@ private fun WorkflowRuleFields(
                 enabled,
                 inputGuard,
                 fieldFocus,
+                validation =
+                    workflowValidation(
+                        requiredMessage = stringResource(R.string.workflow_subject_required),
+                    ),
             )
         EditableTrigger.Calendar,
         EditableTrigger.CalendarUpdated,
@@ -764,7 +766,11 @@ private fun WorkflowRuleFields(
                 inputGuard,
                 fieldFocus,
                 validation =
-                    workflowValidation(fields.trimmedCalendarId, WORKFLOW_CALENDAR_ID_LIMIT),
+                    workflowValidation(
+                        WORKFLOW_CALENDAR_ID_LIMIT,
+                        stringResource(R.string.workflow_calendar_id_required),
+                        trim = true,
+                    ),
             )
     }
     WorkflowSecondary(
@@ -927,28 +933,38 @@ private val EditableTrigger.eventLabel: Int
         }
 
 private data class WorkflowValidation(
-    val lengthMessage: String,
+    val limit: Int?,
+    val lengthMessage: String?,
     val requiredMessage: String?,
-    val errorMessage: String?,
-)
+    val trim: Boolean,
+) {
+    fun error(input: CharSequence): String? {
+        val value = if (trim) input.trim() else input
+        return when {
+            requiredMessage != null && value.isBlank() -> requiredMessage
+            limit != null && value.length > limit -> lengthMessage
+            else -> null
+        }
+    }
+}
 
 @Composable
 private fun workflowValidation(
-    value: String,
-    limit: Int,
+    limit: Int? = null,
     requiredMessage: String? = null,
+    trim: Boolean = false,
 ): WorkflowValidation {
     val locale = LocalConfiguration.current.locales[0]
-    val formattedLimit =
-        remember(locale, limit) { NumberFormat.getIntegerInstance(locale).format(limit) }
-    val lengthMessage = stringResource(R.string.workflow_field_too_long, formattedLimit)
-    val errorMessage =
-        when {
-            requiredMessage != null && value.isBlank() -> requiredMessage
-            value.length > limit -> lengthMessage
-            else -> null
+    val lengthMessage =
+        if (limit == null) null
+        else {
+            val formatted =
+                remember(locale, limit) {
+                    NumberFormat.getIntegerInstance(locale).format(limit)
+                }
+            stringResource(R.string.workflow_field_too_long, formatted)
         }
-    return WorkflowValidation(lengthMessage, requiredMessage, errorMessage)
+    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim)
 }
 
 private class WorkflowFieldFocus(
@@ -964,13 +980,7 @@ private class WorkflowFieldFocus(
             (pending as? WorkflowEditSession.FocusTarget.Field)?.takeIf { it.field === input }
                 ?: return
         if (requester.requestFocus()) {
-            input.edit {
-                selection =
-                    TextRange(
-                        retained.range.start.coerceAtMost(length),
-                        retained.range.end.coerceAtMost(length),
-                    )
-            }
+            input.restoreFormSelection(retained.range)
             pending = null
         }
     }
@@ -1013,11 +1023,13 @@ private fun WorkflowField(
     inputGuard: InputTransformation,
     fieldFocus: WorkflowFieldFocus,
     singleLine: Boolean = true,
-    validation: WorkflowValidation? = null,
+    validation: WorkflowValidation,
 ) {
     val title = stringResource(label)
     val baseHeight = if (singleLine) OutlinedTextFieldDefaults.MinHeight else 112.dp
-    val errorMessage = validation?.errorMessage
+    val disclosure = remember(input) { FormFieldValidation() }
+    val transformation = remember(inputGuard, disclosure) { inputGuard.then(disclosure.trackEdits) }
+    val errorMessage = if (disclosure.showError) validation.error(input.text) else null
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val requester = remember { FocusRequester() }
         var focused by remember { mutableStateOf(false) }
@@ -1029,19 +1041,27 @@ private fun WorkflowField(
                 MaterialTheme.typography.bodySmall,
                 NativeAboveLabelPadding,
             )
-        val minimumHeight =
-            if (validation == null) baseHeight else baseHeight + OkouFormLayout.SupportingTextGap
         val supportHeight =
-            if (validation == null) 0.dp
-            else workflowSupportingHeight(validation, supportStyle, constraints.maxWidth)
+            workflowSupportingHeight(validation, errorMessage, supportStyle, constraints.maxWidth)
         OutlinedTextField(
             state = input,
-            inputTransformation = inputGuard,
+            inputTransformation = transformation,
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = minimumHeight + supportHeight + labelHeight)
+                    .heightIn(
+                        min =
+                            baseHeight +
+                                OkouFormLayout.SupportingTextGap +
+                                supportHeight +
+                                labelHeight,
+                    )
                     .focusRequester(requester)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged {
+                        if (focused && !it.isFocused && !fieldFocus.discarding) {
+                            disclosure.blur { validation.error(input.text) != null }
+                        }
+                        focused = it.isFocused
+                    }
                     .semantics {
                         contentDescription = title
                         if (errorMessage != null) error(errorMessage)
@@ -1053,32 +1073,28 @@ private fun WorkflowField(
             lineLimits =
                 if (singleLine) TextFieldLineLimits.SingleLine
                 else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-            supportingText =
-                if (validation == null) null
+            keyboardOptions =
+                if (singleLine) KeyboardOptions(imeAction = ImeAction.Done)
+                else KeyboardOptions.Default,
+            onKeyboardAction =
+                if (!singleLine) null
                 else {
-                    {
-                        Box(Modifier.height(supportHeight).clipToBounds()) {
-                            if (errorMessage != null) {
-                                Text(
-                                    errorMessage,
-                                    modifier =
-                                        Modifier.wrapContentHeight(
-                                            Alignment.Top,
-                                            unbounded = true,
-                                        ),
-                                    style = supportStyle,
-                                )
-                            }
-                        }
+                    { performDefaultAction ->
+                        val invalid = validation.error(input.text) != null
+                        disclosure.confirm(invalid)
+                        if (!invalid) performDefaultAction()
                     }
                 },
+            supportingText = {
+                Box(Modifier.height(supportHeight).clipToBounds()) {
+                    OkouFormFieldSupport(errorMessage, MaterialTheme.colorScheme.error)
+                }
+            },
         )
         LaunchedEffect(input, fieldFocus) {
             if (fieldFocus.discarding) return@LaunchedEffect
             fieldFocus.restore(input, requester)
-            snapshotFlow { if (focused) input.selection else null }
-                .filterNotNull()
-                .collect { fieldFocus.rememberSelection(input, it) }
+            input.collectFocusedSelection({ focused }) { fieldFocus.rememberSelection(input, it) }
         }
     }
 }
@@ -1086,6 +1102,7 @@ private fun WorkflowField(
 @Composable
 private fun workflowSupportingHeight(
     validation: WorkflowValidation,
+    errorMessage: String?,
     style: TextStyle,
     fieldWidth: Int,
 ): Dp {
@@ -1095,19 +1112,20 @@ private fun workflowSupportingHeight(
         remember(measurer, density, style, validation.lengthMessage, validation.requiredMessage) {
             with(density) {
                 // A localized fallback font can make one line taller than its nominal line height.
-                val lengthLine = measurer.measure(validation.lengthMessage, style, maxLines = 1)
+                val lengthLine =
+                    validation.lengthMessage?.let { measurer.measure(it, style, maxLines = 1) }
                 val requiredLine =
                     validation.requiredMessage?.let { measurer.measure(it, style, maxLines = 1) }
                 maxOf(
                     ceil(style.lineHeight.toPx()).toInt(),
-                    lengthLine.size.height,
+                    lengthLine?.size?.height ?: 0,
                     requiredLine?.size?.height ?: 0,
                 )
             }
         }
     val errorPixels =
-        remember(measurer, density, style, fieldWidth, validation.errorMessage) {
-            validation.errorMessage?.let {
+        remember(measurer, density, style, fieldWidth, errorMessage) {
+            errorMessage?.let {
                 // Material 3 adds 16 dp of supporting-text padding on each side.
                 val textWidth =
                     with(density) { (fieldWidth - 2 * 16.dp.roundToPx()).coerceAtLeast(0) }

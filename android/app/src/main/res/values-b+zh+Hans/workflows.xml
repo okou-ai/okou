@@ -129,4 +129,6 @@
     <string name="workflow_event_source">事件来源</string>
     <string name="workflow_source_gmail">Gmail · 收到邮件</string>
     <string name="workflow_source_calendar">Google Calendar · 创建日程</string>
+    <string name="workflow_subject_required">输入要匹配的邮件主题文本。</string>
+    <string name="workflow_calendar_id_required">输入日历 ID。</string>
 </resources>

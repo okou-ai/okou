@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
+import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenu
@@ -9,6 +10,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.showFeedbackResult
+import ai.okou.android.state.rememberSettingsChoiceFocus
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
@@ -333,9 +335,23 @@ private fun ArtifactLinkPanel(
                         enabled = retry || if (manage) state.canSave else usable != null,
                         modifier = Modifier.widthIn(min = 88.dp),
                         layoutLabels =
-                            if (manage && state.busy)
-                                listOf(stringResource(R.string.instructions_save))
-                            else emptyList(),
+                            listOf(
+                                stringResource(R.string.artifact_link_loading),
+                                stringResource(R.string.retry),
+                                stringResource(R.string.chat_rename_check_result),
+                            ) +
+                                if (manage) {
+                                    listOf(
+                                        stringResource(R.string.instructions_save),
+                                        stringResource(R.string.settings_saving),
+                                        stringResource(R.string.chat_project_checking),
+                                    )
+                                } else {
+                                    listOf(
+                                        stringResource(R.string.artifact_copy_link),
+                                        stringResource(R.string.artifact_share_link),
+                                    )
+                                },
                         retainDisabledFocus = state.busy,
                     )
                 }
@@ -364,28 +380,36 @@ private fun ArtifactLinkPanel(
             )
             if (manage && confirmed.canManage) {
                 ArtifactLinkNote(stringResource(R.string.artifact_link_who_can_view))
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    ArtifactAudience.entries.forEach { audience ->
-                        SettingsRadioRow(
-                            stringResource(audience.label()),
-                            selected = state.draft == audience,
-                            enabled = state.canEdit,
-                            supportingText =
-                                when (audience) {
-                                    ArtifactAudience.PRIVATE ->
-                                        stringResource(R.string.artifact_private_link_hint)
-                                    ArtifactAudience.ORGANIZATION ->
-                                        confirmed.organization?.let {
-                                            stringResource(
-                                                R.string.artifact_workspace_link_hint,
-                                                it,
-                                            )
-                                        }
-                                    ArtifactAudience.PUBLIC ->
-                                        stringResource(R.string.artifact_public_link_hint)
-                                },
-                            onClick = { select(audience) },
-                        )
+                SettingsChoiceFocus(
+                    rememberSettingsChoiceFocus(),
+                    initialKey = (state.draft ?: confirmed.audience).name,
+                    isAvailable = { key -> ArtifactAudience.entries.any { it.name == key } },
+                    revealOnOpen = true,
+                ) { position ->
+                    Column(Modifier.fillMaxWidth().selectableGroup()) {
+                        ArtifactAudience.entries.forEach { audience ->
+                            SettingsRadioRow(
+                                stringResource(audience.label()),
+                                selected = state.draft == audience,
+                                enabled = state.canEdit,
+                                supportingText =
+                                    when (audience) {
+                                        ArtifactAudience.PRIVATE ->
+                                            stringResource(R.string.artifact_private_link_hint)
+                                        ArtifactAudience.ORGANIZATION ->
+                                            confirmed.organization?.let {
+                                                stringResource(
+                                                    R.string.artifact_workspace_link_hint,
+                                                    it,
+                                                )
+                                            }
+                                        ArtifactAudience.PUBLIC ->
+                                            stringResource(R.string.artifact_public_link_hint)
+                                    },
+                                modifier = position(audience.name),
+                                onClick = { select(audience) },
+                            )
+                        }
                     }
                 }
             }

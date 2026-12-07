@@ -129,4 +129,6 @@
     <string name="workflow_event_source">이벤트 소스</string>
     <string name="workflow_source_gmail">Gmail · 메일 수신</string>
     <string name="workflow_source_calendar">Google Calendar · 일정 생성</string>
+    <string name="workflow_subject_required">제목에 포함될 텍스트를 입력하세요.</string>
+    <string name="workflow_calendar_id_required">캘린더 ID를 입력하세요.</string>
 </resources>

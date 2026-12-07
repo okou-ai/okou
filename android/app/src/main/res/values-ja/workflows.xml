@@ -129,4 +129,6 @@
     <string name="workflow_event_source">イベントのソース</string>
     <string name="workflow_source_gmail">Gmail · メール受信</string>
     <string name="workflow_source_calendar">Google Calendar · 予定作成</string>
+    <string name="workflow_subject_required">件名に含まれるテキストを入力してください。</string>
+    <string name="workflow_calendar_id_required">カレンダー ID を入力してください。</string>
 </resources>

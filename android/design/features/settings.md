@@ -104,7 +104,10 @@ Use shared [edit baseline and discard](../shared/state-and-feedback.md#editing-a
 Save is eligible only for a real difference against the latest
 confirmation, including clearing existing Instructions. Submit the
 current complete text. Display `Saving…` in the original action and
-disable duplicates. Update the confirmation and close to the Personal
+disable duplicates while retaining keyboard focus on that action.
+In the discard dialog, `Keep editing` restores the editor's focus,
+selection, scroll, and keyboard visibility from before the dialog.
+Update the confirmation and close to the Personal
 Instructions row on success. On failure, including missing response,
 end that attempt according to ordinary write rules and keep edit,
 selection and last confirmation. Show `Couldn’t save. Your changes are kept.` in the
