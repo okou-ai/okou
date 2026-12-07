@@ -69,6 +69,11 @@ const GRANTED_SCOPES = Object.freeze([
   "https://www.googleapis.com/auth/aicode",
 ]);
 
+const LOAD_CODE_ASSIST_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
+const RETRIEVE_USER_QUOTA_SUMMARY_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+
 function googleAccount(
   email: string,
   grantedScopes: readonly string[] = GRANTED_SCOPES,
@@ -87,6 +92,29 @@ function googleAccount(
     http.get(USERINFO_URL, ({ request }) => {
       receipts.lookups.push(request.headers.get("authorization") ?? "");
       return HttpResponse.json({ id: "google-user-1", email });
+    }),
+    http.post(LOAD_CODE_ASSIST_URL, () => {
+      return HttpResponse.json({
+        cloudaicompanionProject: "default-cloud-project",
+        currentTier: { id: "free-tier", name: "Free" },
+      });
+    }),
+    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
+      return HttpResponse.json({
+        groups: [
+          {
+            displayName: "Gemini",
+            buckets: [
+              {
+                bucketId: "gemini-5h",
+                window: "5h",
+                remainingFraction: 0.75,
+                resetTime: "2026-12-01T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      });
     }),
   );
   return receipts;
@@ -214,6 +242,9 @@ describe("Antigravity Google sign-in", () => {
       type: "antigravity",
       isActive: true,
       accountEmail: "member@gmail.com",
+      planType: "free",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
     });
 
     // Later plan and quota reads may refresh the token; the sign-in itself
@@ -245,6 +276,9 @@ describe("Antigravity Google sign-in", () => {
     expect(provider).toMatchObject({
       type: "antigravity",
       accountEmail: "member@gmail.com",
+      planType: "free",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: "2026-12-01T00:00:00.000Z",
     });
     expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
     expect(loadCodeAssistHeaders).toStrictEqual(["Bearer google-access-token"]);
@@ -404,5 +438,43 @@ describe("Antigravity Google sign-in", () => {
     );
     expect(expired.body.error.message).toBe("Sign-in expired. Start again.");
     expect(receipts.exchanges).toHaveLength(0);
+  });
+
+  it("completes sign-in with null planType when Cloud Code metadata transiently fails", async () => {
+    configureClient();
+    await optedInStaffMember();
+    googleAccount(`member-${randomUUID()}@gmail.com`);
+    server.use(
+      http.post(LOAD_CODE_ASSIST_URL, () => {
+        return HttpResponse.json(
+          { error: "service_unavailable" },
+          { status: 500 },
+        );
+      }),
+    );
+    const api = deviceAuthClient();
+    const started = await accept(api.start({ headers, body: {} }), [200]);
+    const state =
+      new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+
+    const completed = await accept(
+      api.complete({
+        headers,
+        body: {
+          sessionToken: started.body.sessionToken,
+          authorizationCode: redirectAddress({ state, code: "auth-code-5" }),
+        },
+      }),
+      [200],
+    );
+
+    expect(completed.body.status).toBe("complete");
+    expect(completed.body.provider).toMatchObject({
+      type: "antigravity",
+      isActive: true,
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
+    });
   });
 });

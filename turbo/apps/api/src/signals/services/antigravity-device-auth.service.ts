@@ -16,6 +16,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { logger } from "../../lib/log";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -31,11 +32,18 @@ import {
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import {
   upsertPersonalModelProviderAccount$,
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
 } from "./model-provider-account.service";
+import {
+  buildUsageCacheSnapshot,
+  readAntigravitySubscriptionMetadata,
+} from "./model-provider-subscription-usage.service";
+
+const L = logger("antigravity-device-auth.service");
 
 // Google OAuth for the official Antigravity desktop client, as used by
 // NoeFabris/opencode-antigravity-auth. Internal staff pilot only.
@@ -422,6 +430,43 @@ const failSession$ = command(
   },
 );
 
+async function readInitialSubscriptionMetadata(
+  args: Owner & { readonly accessToken: string },
+  signal: AbortSignal,
+): Promise<PersonalProviderAccountMetadata> {
+  const result = await readAntigravitySubscriptionMetadata(
+    args.accessToken,
+    signal,
+  );
+  if (!result.ok) {
+    L.warn("failed to read initial antigravity subscription metadata", {
+      error: result.error,
+      orgId: args.orgId,
+      userId: args.userId,
+    });
+    return {};
+  }
+  const metadata = result.value;
+  if (!metadata) {
+    return {};
+  }
+  return {
+    ...(metadata.planType ? { planType: metadata.planType } : {}),
+    ...(metadata.subscriptionResetPeriod
+      ? { subscriptionResetPeriod: metadata.subscriptionResetPeriod }
+      : {}),
+    ...(metadata.subscriptionNextResetAt
+      ? { subscriptionNextResetAt: metadata.subscriptionNextResetAt }
+      : {}),
+    ...(metadata.subscriptionUsage
+      ? {
+          subscriptionUsageCache: buildUsageCacheSnapshot(metadata),
+          subscriptionUsageCachedAt: nowDate(),
+        }
+      : {}),
+  };
+}
+
 const importClaimedSession$ = command(
   async (
     { get, set },
@@ -469,6 +514,14 @@ const importClaimedSession$ = command(
     if (!identity.ok) {
       return await fail(identity.error);
     }
+    const subscriptionMetadata = await readInitialSubscriptionMetadata(
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        accessToken: tokens.value.accessToken,
+      },
+      signal,
+    );
     const featureSwitchContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
@@ -504,6 +557,7 @@ const importClaimedSession$ = command(
             ...(initialTokenExpiresAt
               ? { tokenExpiresAt: initialTokenExpiresAt }
               : {}),
+            ...subscriptionMetadata,
           },
           mode: accountMutation(args.providerState),
           featureSwitchContext,

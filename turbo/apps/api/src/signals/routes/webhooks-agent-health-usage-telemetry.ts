@@ -23,6 +23,11 @@ import type { infer as zInfer } from "zod";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { logger } from "../../lib/log";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
+import {
+  applySandboxOperationAttribution,
+  runSandboxOperationAttribution,
+  type SandboxOperationAttribution,
+} from "../../lib/sandbox-operation-attribution";
 import { nowDate } from "../../lib/time";
 import { authorization$, request$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
@@ -856,20 +861,16 @@ function telemetryOomEvents(
 
 function recordTelemetrySandboxOperations(
   body: TelemetryBody,
-  attribution: {
-    readonly runId?: string;
-    readonly runnerAuthType?: "user" | "official-runner";
-  },
+  attribution: SandboxOperationAttribution,
 ): void {
   for (const op of body.sandboxOperations ?? []) {
-    const dimensions = sandboxOperationDimensions(op, {
-      runnerHostname: body.runnerHostname,
-      runnerVersion: body.runnerVersion,
-    });
-    if (attribution.runnerAuthType !== undefined) {
-      dimensions.runner_auth_type = attribution.runnerAuthType;
-      dimensions.source = "runner";
-    }
+    const dimensions = applySandboxOperationAttribution(
+      sandboxOperationDimensions(op, {
+        runnerHostname: body.runnerHostname,
+        runnerVersion: body.runnerVersion,
+      }),
+      attribution,
+    );
     recordSandboxOperation({
       actionType: op.action_type,
       sandboxType: "runner",
@@ -961,7 +962,12 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const db = get(db$);
   const [run] = await db
-    .select({ id: agentRuns.id })
+    .select({
+      id: agentRuns.id,
+      framework: agentRuns.framework,
+      launchSnapshot: agentRuns.launchSnapshot,
+      modelProvider: agentRuns.modelProvider,
+    })
     .from(agentRuns)
     .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, auth.userId)))
     .limit(1);
@@ -1045,7 +1051,10 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
     });
   }
 
-  recordTelemetrySandboxOperations(body, { runId });
+  recordTelemetrySandboxOperations(
+    body,
+    runSandboxOperationAttribution(runId, run),
+  );
 
   return {
     status: 200 as const,

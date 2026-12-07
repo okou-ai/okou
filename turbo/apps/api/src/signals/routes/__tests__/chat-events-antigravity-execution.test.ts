@@ -18,6 +18,7 @@ import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-event
 import { slackInteractiveContract } from "@okouai/api-contracts/contracts/slack-interactive";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
+import { webhookTelemetryContract } from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -43,6 +44,7 @@ import { runnersRoutes } from "../runners";
 import { slackEventsRoutes } from "../slack-events";
 import { slackInteractiveRoutes } from "../slack-interactive";
 import { userModelPreferenceRoutes } from "../user-model-preference";
+import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -73,6 +75,10 @@ const context = testContext();
 const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const LOAD_CODE_ASSIST_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
+const RETRIEVE_USER_QUOTA_SUMMARY_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 const antigravityDeviceAuthApi = setupApp({
   context,
@@ -82,6 +88,10 @@ const runnersSteerApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersSteerContract);
+const webhooksAgentTelemetryApi = setupApp({
+  context,
+  routes: webhooksAgentHealthUsageTelemetryRoutes,
+})(webhookTelemetryContract);
 
 /** Google issues the sign-in grant once and a fresh access token per run. */
 function mockGoogle() {
@@ -107,6 +117,30 @@ function mockGoogle() {
     }),
     http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
+    }),
+    http.post(LOAD_CODE_ASSIST_URL, () => {
+      return HttpResponse.json({
+        cloudaicompanionProject: "agy-project-1",
+        currentTier: { id: "standard-tier", name: "Standard" },
+        paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      });
+    }),
+    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
+      return HttpResponse.json({
+        groups: [
+          {
+            displayName: "Gemini",
+            buckets: [
+              {
+                bucketId: "gemini-5h-primary",
+                window: "5h",
+                remainingFraction: 0.8,
+                resetTime: "2026-12-08T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      });
     }),
   );
   return refreshes;
@@ -319,6 +353,35 @@ describe("Antigravity execution", () => {
           refresh_token: "test-google-refresh",
           client_id: "agy-client.example",
           client_secret: "agy-client-secret",
+        });
+
+        const telemetryTs = nowDate().toISOString();
+        const antigravityTelemetry = await accept(
+          webhooksAgentTelemetryApi.send({
+            headers: sandboxHeaders,
+            body: {
+              runId: run.runId,
+              sandboxOperations: [
+                {
+                  ts: telemetryTs,
+                  action_type: "cli_execution",
+                  duration_ms: 120,
+                  success: true,
+                },
+                {
+                  ts: telemetryTs,
+                  action_type: "agent_execute",
+                  duration_ms: 250,
+                  success: true,
+                },
+              ],
+            },
+          }),
+          [200],
+        );
+        expect(antigravityTelemetry.body).toStrictEqual({
+          success: true,
+          id: run.runId,
         });
 
         const memory = execution.startupInputs.memory;
@@ -651,8 +714,10 @@ describe("Antigravity execution", () => {
           model: "auto",
           prompt: "Confirm non-Antigravity prompts omit Antigravity overrides",
         });
-        const { execution: nonAntigravityExecution } =
-          await fixture.runExecution(nonAntigravityRun.runId);
+        const {
+          execution: nonAntigravityExecution,
+          sandboxHeaders: nonAntigravitySandboxHeaders,
+        } = await fixture.runExecution(nonAntigravityRun.runId);
         owner.rememberExecution(
           nonAntigravityRun.runId,
           nonAntigravityExecution.sandboxToken,
@@ -661,6 +726,28 @@ describe("Antigravity execution", () => {
         expect(nonAntigravityExecution.appendSystemPrompt ?? "").not.toContain(
           "# Antigravity Runtime Overrides",
         );
+
+        const builtInTelemetry = await accept(
+          webhooksAgentTelemetryApi.send({
+            headers: nonAntigravitySandboxHeaders,
+            body: {
+              runId: nonAntigravityRun.runId,
+              sandboxOperations: [
+                {
+                  ts: nowDate().toISOString(),
+                  action_type: "cli_execution",
+                  duration_ms: 95,
+                  success: true,
+                },
+              ],
+            },
+          }),
+          [200],
+        );
+        expect(builtInTelemetry.body).toStrictEqual({
+          success: true,
+          id: nonAntigravityRun.runId,
+        });
       });
     },
   );

@@ -27,7 +27,10 @@ import {
   AntigravityAccountUnavailable,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
-import { fetchAntigravitySubscriptionMetadata } from "./antigravity-usage.service";
+import {
+  fetchAntigravitySubscriptionMetadata,
+  type AntigravitySubscriptionMetadata,
+} from "./antigravity-usage.service";
 import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
@@ -52,6 +55,8 @@ const L = logger("model-provider-subscription-usage.service");
 const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
 
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const PLAN_TYPE_MAX_LENGTH = 32;
+const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 
 const storedSubscriptionUsageCacheSchema = object({
   accountEmail: string().nullable().optional(),
@@ -143,7 +148,7 @@ function withSubscriptionMetadata(
   };
 }
 
-function buildUsageCacheSnapshot(
+export function buildUsageCacheSnapshot(
   metadata: SubscriptionMetadata,
   subscriptionCredits?: ModelProviderResponse["subscriptionCredits"],
 ): ModelProviderSubscriptionUsageCache {
@@ -202,9 +207,41 @@ function applyCachedSubscriptionUsage(
   };
 }
 
+interface PersistedSubscriptionMetadata {
+  readonly planType?: string | null;
+  readonly subscriptionResetPeriod?: string | null;
+  readonly subscriptionNextResetAt?: Date | null;
+}
+
+function boundedText(
+  value: string | null | undefined,
+  maxLength: number,
+): string | null {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length <= maxLength ? trimmed : null;
+}
+
+function validDate(value: Date | null | undefined): Date | null {
+  return value && Number.isFinite(value.getTime()) ? value : null;
+}
+
+function persistedSubscriptionMetadata(
+  metadata: SubscriptionMetadata | null | undefined,
+): PersistedSubscriptionMetadata | null {
+  if (!metadata) {
+    return null;
+  }
+  return {
+    planType: metadata.planType ?? null,
+    subscriptionResetPeriod: metadata.subscriptionResetPeriod ?? null,
+    subscriptionNextResetAt: metadata.subscriptionNextResetAt ?? null,
+  };
+}
+
 interface RefreshedProviderResult {
   readonly provider: ModelProviderResponse;
   readonly cacheSnapshot: ModelProviderSubscriptionUsageCache | null;
+  readonly persistedMetadata?: PersistedSubscriptionMetadata | null;
 }
 
 interface RefreshProviderArgs {
@@ -267,6 +304,7 @@ function codexRefreshedProviderResult(
       metadata,
       metadata.subscriptionCredits,
     ),
+    persistedMetadata: persistedSubscriptionMetadata(metadata),
   };
 }
 
@@ -443,6 +481,7 @@ const refreshClaudeCodeProvider$ = command(
         metadata && metadata.usageResolved
           ? buildUsageCacheSnapshot(metadata)
           : null,
+      persistedMetadata: persistedSubscriptionMetadata(metadata),
     };
   },
 );
@@ -467,10 +506,16 @@ function unavailableAntigravityProviderResult(
   return { provider, cacheSnapshot: null };
 }
 
-async function readAntigravitySubscriptionMetadata(
+export async function readAntigravitySubscriptionMetadata(
   accessToken: string,
   signal: AbortSignal,
-) {
+): Promise<
+  | {
+      readonly ok: true;
+      readonly value: AntigravitySubscriptionMetadata | undefined;
+    }
+  | { readonly ok: false; readonly error: unknown }
+> {
   const result = await settle(
     fetchAntigravitySubscriptionMetadata({ accessToken }, signal),
     signal,
@@ -482,6 +527,17 @@ async function readAntigravitySubscriptionMetadata(
     );
   }
   return result;
+}
+
+function antigravityRefreshedProviderResult(
+  provider: ModelProviderResponse,
+  metadata: Awaited<ReturnType<typeof fetchAntigravitySubscriptionMetadata>>,
+): RefreshedProviderResult {
+  return {
+    provider: withSubscriptionMetadata(provider, metadata),
+    cacheSnapshot: metadata ? buildUsageCacheSnapshot(metadata) : null,
+    persistedMetadata: persistedSubscriptionMetadata(metadata),
+  };
 }
 
 const refreshAntigravityProvider$ = command(
@@ -524,12 +580,10 @@ const refreshAntigravityProvider$ = command(
       signal,
     );
     if (firstMetadata.ok) {
-      return {
-        provider: withSubscriptionMetadata(args.provider, firstMetadata.value),
-        cacheSnapshot: firstMetadata.value
-          ? buildUsageCacheSnapshot(firstMetadata.value)
-          : null,
-      };
+      return antigravityRefreshedProviderResult(
+        args.provider,
+        firstMetadata.value,
+      );
     }
     if (
       grant.value.refreshed ||
@@ -573,12 +627,10 @@ const refreshAntigravityProvider$ = command(
     if (!retriedMetadata.ok) {
       throw retriedMetadata.error;
     }
-    return {
-      provider: withSubscriptionMetadata(args.provider, retriedMetadata.value),
-      cacheSnapshot: retriedMetadata.value
-        ? buildUsageCacheSnapshot(retriedMetadata.value)
-        : null,
-    };
+    return antigravityRefreshedProviderResult(
+      args.provider,
+      retriedMetadata.value,
+    );
   },
 );
 
@@ -650,11 +702,29 @@ const persistRefreshedSubscriptionUsage$ = command(
     const cachedAtIso = cachedAt.toISOString();
     for (const entry of args.refreshedEntries) {
       if (entry.cacheSnapshot !== null && entry.provider.modelProviderId) {
+        const planType = boundedText(
+          entry.persistedMetadata?.planType,
+          PLAN_TYPE_MAX_LENGTH,
+        );
+        const subscriptionResetPeriod = boundedText(
+          entry.persistedMetadata?.subscriptionResetPeriod,
+          SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
+        );
+        const subscriptionNextResetAt = validDate(
+          entry.persistedMetadata?.subscriptionNextResetAt,
+        );
         await set(writeDb$)
           .update(modelProviderAccounts)
           .set({
             subscriptionUsageCache: entry.cacheSnapshot,
             subscriptionUsageCachedAt: cachedAt,
+            ...(planType !== null ? { planType } : {}),
+            ...(subscriptionResetPeriod !== null
+              ? { subscriptionResetPeriod }
+              : {}),
+            ...(subscriptionNextResetAt !== null
+              ? { subscriptionNextResetAt }
+              : {}),
           })
           .where(
             and(

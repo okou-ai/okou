@@ -81,7 +81,7 @@ interface CandidateBucket {
   readonly resetAt: Date | null;
 }
 
-interface AntigravitySubscriptionMetadata {
+export interface AntigravitySubscriptionMetadata {
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;

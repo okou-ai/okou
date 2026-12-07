@@ -59,6 +59,8 @@ function mockGoogle(quota: GoogleQuota) {
   const refreshRequests: URLSearchParams[] = [];
   let revokeRefreshGrant = false;
   let minAcceptedRefreshGeneration = 0;
+  let currentTier = quota.tier;
+  let cloudCodeErrorStatus: number | null = null;
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -85,6 +87,12 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
     }),
     http.post(LOAD_CODE_ASSIST, ({ request }) => {
+      if (cloudCodeErrorStatus !== null) {
+        return HttpResponse.json(
+          { error: "upstream_error" },
+          { status: cloudCodeErrorStatus },
+        );
+      }
       const auth = request.headers.get("authorization") ?? "";
       let generation = -1;
       if (auth === "Bearer test-google-sign-in-access") {
@@ -101,10 +109,16 @@ function mockGoogle(quota: GoogleQuota) {
       return HttpResponse.json({
         cloudaicompanionProject: "agy-project-1",
         currentTier: { id: "standard-tier", name: "Standard" },
-        paidTier: quota.tier,
+        paidTier: currentTier,
       });
     }),
     http.post(RETRIEVE_USER_QUOTA_SUMMARY, async ({ request }) => {
+      if (cloudCodeErrorStatus !== null) {
+        return HttpResponse.json(
+          { error: "upstream_error" },
+          { status: cloudCodeErrorStatus },
+        );
+      }
       quotaRequests.push(await request.json());
       return HttpResponse.json({ groups: quota.groups });
     }),
@@ -117,6 +131,12 @@ function mockGoogle(quota: GoogleQuota) {
     },
     revokeGrant() {
       revokeRefreshGrant = true;
+    },
+    setTier(tier: GoogleQuota["tier"]) {
+      currentTier = tier;
+    },
+    setCloudCodeErrorStatus(status: number | null) {
+      cloudCodeErrorStatus = status;
     },
   };
 }
@@ -353,5 +373,82 @@ describe("Google AI subscription usage", () => {
     });
     expect(quotaRequests).toHaveLength(3);
     expect(refreshRequests).toHaveLength(2);
+  });
+
+  it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const resetAt = inHours(4);
+    const google = mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.7,
+              resetTime: resetAt,
+            },
+          ],
+        },
+      ],
+    });
+
+    // Simulate an account created while Cloud Code was unavailable (plan_type = NULL).
+    google.setCloudCodeErrorStatus(500);
+    await connectGoogleAccount();
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
+    });
+
+    // Next successful usage refresh self-heals the stored plan_type and reset columns.
+    google.setCloudCodeErrorStatus(null);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+    });
+
+    // After the 5-minute usage cache expires, a failed refresh retains the persisted plan_type.
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    google.setCloudCodeErrorStatus(503);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsageCachedAt: null,
+    });
+
+    // An unrecognized tier during refresh never overwrites the persisted plan_type with NULL.
+    mockNow(baseTimeMs + 12 * 60 * 1000);
+    google.setCloudCodeErrorStatus(null);
+    google.setTier({ id: "mystery-tier", name: "Mystery" });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionResetPeriod: "5-hour window",
+      subscriptionNextResetAt: resetAt,
+    });
+    mockNow(baseTimeMs + 18 * 60 * 1000);
+    google.setCloudCodeErrorStatus(500);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+    });
+
+    // A recognized tier change updates the persisted plan_type cleanly.
+    mockNow(baseTimeMs + 24 * 60 * 1000);
+    google.setCloudCodeErrorStatus(null);
+    google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
+    mockNow(baseTimeMs + 30 * 60 * 1000);
+    google.setCloudCodeErrorStatus(500);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
   });
 });
