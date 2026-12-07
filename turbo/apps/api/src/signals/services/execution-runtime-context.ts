@@ -3,11 +3,16 @@ import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
-import type { ImageModel } from "@okouai/core/image-model-catalog";
-import type { agentRuns } from "@okouai/db/runtime/agent-run";
+import {
+  IMAGE_MODEL_CONFIGS,
+  type ImageModel,
+} from "@okouai/core/image-model-catalog";
+import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
+import { and, eq } from "drizzle-orm";
 import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
+import { db$ } from "../external/db";
 import { billableFirewallsForPermissions } from "./built-in-route-pricing";
 import {
   FREE_PRESENTATION_SLIDE_LIMIT,
@@ -32,7 +37,6 @@ import {
   modelProviderEnvironment,
   paidToolPlatformEnvironment,
 } from "./thread-environment.signals";
-import { builtInImageModelPrompt } from "./thread-run-prompt/runtime";
 
 /** Captured inputs for one admitted Thread Run. */
 export type ExecutionContextRun = Pick<
@@ -93,17 +97,45 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
         : {}),
-      ...(framework === "codex"
-        ? {
-            OKOU_CODEX_IMAGE_MODEL_INSTRUCTION:
-              run.selectedImageModel === null
-                ? "The built-in image generation tool is disabled for this run."
-                : builtInImageModelPrompt(run.selectedImageModel),
-          }
-        : {}),
+      ...(run.selectedImageModel === null
+        ? {}
+        : {
+            OKOU_RUN_IMAGE_MODEL:
+              IMAGE_MODEL_CONFIGS[run.selectedImageModel].alias,
+          }),
     },
   };
 }
+
+const codexImageModelChanged$ = command(
+  async ({ get }, { run, facts }: ExecutionInput, signal: AbortSignal) => {
+    const previousRunId = facts.nativeContinuation.generationRunId;
+    if (
+      run.framework !== "codex" ||
+      previousRunId === null ||
+      run.selectedImageModel === null
+    ) {
+      return false;
+    }
+    const [previous] = await get(db$)
+      .select({ selectedImageModel: agentRuns.selectedImageModel })
+      .from(agentRuns)
+      .where(
+        and(
+          eq(agentRuns.id, previousRunId),
+          eq(agentRuns.orgId, run.orgId),
+          eq(agentRuns.userId, run.userId),
+          eq(agentRuns.chatThreadId, run.chatThreadId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return (
+      previous !== undefined &&
+      previous.selectedImageModel !== run.selectedImageModel
+    );
+  },
+);
 
 function antigravityEnvironment(
   facts: ExecutionInput["facts"],
@@ -183,7 +215,7 @@ function executionEnvironment(input: ExecutionInput) {
 
 export const prepareExecutionRuntimeContext$ = command(
   async (
-    _context,
+    { set },
     input: ExecutionInput,
     resources: ExecutionRuntimeResources,
     signal: AbortSignal,
@@ -198,7 +230,10 @@ export const prepareExecutionRuntimeContext$ = command(
     const [prepared, networkPolicy] = await joinAllInOrder(
       [
         (async () => {
-          const memory = await resources.memory;
+          const [memory, imageModelChanged] = await Promise.all([
+            resources.memory,
+            set(codexImageModelChanged$, input, signal),
+          ]);
           signal.throwIfAborted();
           const prepared: PreparedExecutionContext = {
             ...executionModelConfiguration(
@@ -221,7 +256,12 @@ export const prepareExecutionRuntimeContext$ = command(
               Object.keys(untrustedEnvironment).length === 0
                 ? null
                 : untrustedEnvironment,
-            platformEnvironment: environment.platformEnvironment ?? {},
+            platformEnvironment: {
+              ...environment.platformEnvironment,
+              ...(imageModelChanged
+                ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
+                : {}),
+            },
             vars: environment.vars ?? null,
             firewalls: [...environment.firewalls],
             networkPolicies: environment.networkPolicies,

@@ -36,10 +36,14 @@ async fn codex_app_server_backend_resumes_existing_thread_with_current_image_mod
     }
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let mut runtime = common::guest_runtime_from_process_env()?;
-    let image_instruction = "Built-in image generation uses `nano-banana-2.1` for this run.";
+    let image_model = "nano-banana-2.1";
+    runtime
+        .config
+        .user_env
+        .insert("OKOU_RUN_IMAGE_MODEL".to_string(), image_model.to_string());
     runtime.config.user_env.insert(
-        "OKOU_CODEX_IMAGE_MODEL_INSTRUCTION".to_string(),
-        image_instruction.to_string(),
+        "OKOU_CODEX_IMAGE_MODEL_CHANGED".to_string(),
+        "1".to_string(),
     );
     common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
@@ -81,7 +85,7 @@ async fn codex_app_server_backend_resumes_existing_thread_with_current_image_mod
                 && event["payload"]["content"][0]["type"] == "input_text"
                 && event["payload"]["content"][0]["text"]
                     .as_str()
-                    .is_some_and(|text| text.ends_with(image_instruction))
+                    .is_some_and(|text| text.contains(&format!("changed to `{image_model}`")))
         })
         .ok_or("missing developer image model instruction")?;
     let input_event = session_events
@@ -89,6 +93,10 @@ async fn codex_app_server_backend_resumes_existing_thread_with_current_image_mod
         .position(|event| event["type"] == "mock.app_server.input")
         .ok_or("missing mock app-server input event")?;
     assert!(image_model_event < input_event);
+    assert_eq!(
+        session_events[input_event]["child_env_run_image_model"],
+        image_model
+    );
     assert_eq!(
         session_events[input_event]
             .get("thread_request_excludes_turns")

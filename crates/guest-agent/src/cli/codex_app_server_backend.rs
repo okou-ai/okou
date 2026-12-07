@@ -349,12 +349,12 @@ async fn run_codex_app_server(
             notification_state.thread_started_emitted = true;
         }
 
-        // A restored Codex thread keeps its earlier developer prompt in history.
         if native_resumed
-            && let Some(instruction) = runtime.user_env.get("OKOU_CODEX_IMAGE_MODEL_INSTRUCTION")
+            && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
+            && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
         {
             let text = format!(
-                "Current run image model update. Image model instructions from earlier runs are historical.\n\n{instruction}"
+                "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
             );
             race_with_heartbeat(
                 client.request_value(
