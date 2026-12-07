@@ -2,9 +2,11 @@ package ai.okou.android.connectors
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
+import ai.okou.android.chat.ComposerTarget
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -815,6 +817,112 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             } finally {
                 Dispatchers.resetMain()
                 executor.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun picker403ReadsCancelInFlightPolicyWritesAndClearPendingState(): Unit = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val clock = TestTimeSource()
+            val owner = SupervisorJob(coroutineContext.job)
+            val options =
+                ChatConnectorOptions(
+                    fixture.service,
+                    CoroutineScope(coroutineContext + owner),
+                    { true },
+                    clock,
+                ) {}
+            val calendarKey = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            val slackKey = ConnectorAccountKey("slack", CONNECTOR_SLACK_ACCOUNT)
+            try {
+                options.openOverview()
+                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                options.showAccounts("slack", opening = true)
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null &&
+                            it.details["slack"]?.policies?.confirmedAt != null
+                    }
+                }
+
+                // Queue retrying policy writes for both calendar and slack.
+                val initialReplies = CountDownLatch(2)
+                fixture.rejectPolicyWrite = 429
+                fixture.policyWriteRetryAfterSeconds = 60
+                fixture.onPolicyWriteReply = { initialReplies.countDown() }
+                options.savePolicy(
+                    ComposerTarget(),
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                options.savePolicy(
+                    ComposerTarget(),
+                    "slack",
+                    CONNECTOR_SLACK_ACCOUNT,
+                    ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
+                )
+                assertTrue(
+                    withContext(Dispatchers.IO) { initialReplies.await(10, TimeUnit.SECONDS) },
+                )
+                assertTrue(calendarKey in options.state.value.pendingPolicies)
+                assertTrue(slackKey in options.state.value.pendingPolicies)
+
+                // A picker 403 on calendar policies cancels calendar's pending policy write while
+                // leaving slack's unrelated pending write intact.
+                fixture.denyPolicyReads = true
+                clock += 10.minutes
+                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.policies?.failure ==
+                            ConnectorReadFailure.Unavailable
+                    }
+                }
+                assertFalse(calendarKey in options.state.value.pendingPolicies)
+                assertTrue(slackKey in options.state.value.pendingPolicies)
+
+                // A picker 403 on slack accounts cancels slack's pending policy write.
+                fixture.denyPolicyReads = false
+                fixture.denyAccountReads = true
+                options.showAccounts("slack", opening = false)
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        it.details["slack"]?.accounts?.failure == ConnectorReadFailure.Unavailable
+                    }
+                }
+                assertTrue(options.state.value.pendingPolicies.isEmpty())
+
+                // A picker 403 on overview cancels all pending policy writes without bumping
+                // revision into a 403 re-poll loop.
+                fixture.denyAccountReads = false
+                val overviewWriteReply = CountDownLatch(1)
+                fixture.onPolicyWriteReply = { overviewWriteReply.countDown() }
+                options.saveDirectoryPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                assertTrue(
+                    withContext(Dispatchers.IO) { overviewWriteReply.await(10, TimeUnit.SECONDS) },
+                )
+                assertTrue(calendarKey in options.state.value.pendingPolicies)
+                val revisionBefore403 = options.state.value.revision
+
+                fixture.rejectOverviewStatus = 403
+                clock += 10.minutes
+                options.showOverview(opening = false)
+                withTimeout(10.seconds) {
+                    options.state.first { it.overview.failure == ConnectorReadFailure.Unavailable }
+                }
+                assertTrue(options.state.value.details.isEmpty())
+                assertTrue(options.state.value.pendingPolicies.isEmpty())
+                assertTrue(options.state.value.policyFailures.isEmpty())
+                assertEquals(revisionBefore403, options.state.value.revision)
+            } finally {
+                fixture.onPolicyWriteReply = null
+                owner.cancel()
             }
         }
     }

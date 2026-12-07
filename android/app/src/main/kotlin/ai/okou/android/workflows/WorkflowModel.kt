@@ -915,9 +915,9 @@ internal constructor(
             if (connectionsRead.job !== callerJob) connectionsRead.invalidate()
             else connectionsRead.receipt = null
             if (detailLoad !== callerJob) cancelDetailRead()
-            val cancelledOtherWrite = writeJob != null && writeJob !== callerJob
+            val retiringWrite = writeJob?.takeIf { it !== callerJob }
+            val cancelledOtherWrite = retiringWrite != null
             if (cancelledOtherWrite) {
-                writeJob?.cancel()
                 writeJob = null
                 readsAfterWrite.clear()
             }
@@ -940,6 +940,7 @@ internal constructor(
                     savedRuleId = null,
                     issue = null,
                 )
+            retiringWrite?.cancel()
         }
         if (
             error is ApiFailure.Unauthenticated ||

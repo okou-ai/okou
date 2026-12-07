@@ -403,7 +403,7 @@ internal class DefaultModelSettings(
                 currentCoroutineContext().ensureActive()
                 if (error.isModelCatalogAccessDenied()) {
                     evictCatalogOptions(
-                        unavailable = true,
+                        unavailable = error is ApiFailure.Http && error.status == 403,
                         callerJob = currentCoroutineContext()[Job],
                     )
                 }

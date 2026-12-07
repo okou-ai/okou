@@ -529,13 +529,42 @@ class BuiltInToolsCatalogCacheTest {
             model.showSettings(SettingsDestination.Overview)
             model.state.first { it.options != null }
 
-            // A 401 on catalog refresh evicts options even when onFailure retires the session.
+            // A 401 on catalog refresh evicts options even when onFailure retires the session,
+            // without marking the catalog as 403-unavailable.
             catalogError = ApiFailure.Http(401, null, null, null)
             model.foreground(false)
             model.foreground(true)
             runCurrent()
             assertFalse(isAuthorized)
             assertNull(model.state.value.options)
+            assertFalse(model.state.value.catalogUnavailable)
+
+            // Background preference refresh 401 evicts options without setting catalogUnavailable,
+            // while a 403 on preference refresh evicts options and marks catalogUnavailable.
+            catalogError = null
+            isAuthorized = true
+            model.showSettings(SettingsDestination.Overview)
+            model.state.first { it.options != null }
+            assertFalse(model.state.value.catalogUnavailable)
+
+            catalogError = ApiFailure.Http(401, null, null, null)
+            model.showSettings(null)
+            runCurrent()
+            assertFalse(isAuthorized)
+            assertNull(model.state.value.options)
+            assertFalse(model.state.value.catalogUnavailable)
+
+            catalogError = null
+            isAuthorized = true
+            model.showSettings(SettingsDestination.Overview)
+            model.state.first { it.options != null }
+
+            catalogError = ApiFailure.Http(403, null, null, null)
+            model.showSettings(null)
+            runCurrent()
+            assertTrue(isAuthorized)
+            assertNull(model.state.value.options)
+            assertTrue(model.state.value.catalogUnavailable)
         }
     }
 
