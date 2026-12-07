@@ -242,6 +242,45 @@ const startImageProviderJob$ = command(
   },
 );
 
+const checkExpandedImageModelAccess$ = command(
+  async (
+    { set },
+    { orgId, userId }: { readonly orgId: string; readonly userId: string },
+    model: ImageOptions["model"],
+    signal: AbortSignal,
+  ) => {
+    if (!isExpandedImageModel(model)) {
+      return;
+    }
+    const context = await set(
+      loadUserFeatureSwitchContext$,
+      orgId,
+      userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.ExpandedImageModels, context)) {
+      return serviceUnavailable(
+        "This image model is unavailable in this workspace",
+        "NOT_CONFIGURED",
+      );
+    }
+    if (isImageModelRestrictedForPlan(model, null)) {
+      const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
+      if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
+        return {
+          status: 403 as const,
+          body: {
+            error: {
+              code: "FORBIDDEN",
+              message: "This image model requires a paid plan.",
+            },
+          },
+        };
+      }
+    }
+  },
+);
+
 const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const db = get(db$);
@@ -303,37 +342,13 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return options;
   }
 
-  if (isExpandedImageModel(options.model)) {
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.ExpandedImageModels,
-        await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
-      )
-    ) {
-      return serviceUnavailable(
-        "This image model is unavailable in this workspace",
-        "NOT_CONFIGURED",
-      );
-    }
-    if (
-      isImageModelRestrictedForPlan(options.model, null) &&
-      isImageModelRestrictedForPlan(
-        options.model,
-        (await set(loadOrgPlanCapabilities$, orgId, signal))?.planKey ?? null,
-      )
-    ) {
-      return {
-        status: 403 as const,
-        body: {
-          error: {
-            code: "FORBIDDEN",
-            message: "This image model requires a paid plan.",
-          },
-        },
-      };
-    }
-  }
-  return { auth, runId, options };
+  const denied = await set(
+    checkExpandedImageModelAccess$,
+    auth,
+    options.model,
+    signal,
+  );
+  return denied ?? { auth, runId, options };
 });
 
 const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
