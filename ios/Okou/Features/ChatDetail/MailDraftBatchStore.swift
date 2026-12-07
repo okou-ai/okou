@@ -60,16 +60,25 @@ final class MailDraftBatchStore {
   }
 
   func load() async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled else { return }
-    await withTaskGroup(of: Void.self) { group in
-      for card in cards { group.addTask { await card.load() } }
-    }
+    await readCards { await $0.load() }
   }
 
   func refresh() async {
-    guard active, !closed, snapshot(enabled), !Task.isCancelled else { return }
+    await readCards { await $0.refresh() }
+  }
+
+  private func readCards(_ read: @escaping @MainActor @Sendable (MailDraftCardStore) async -> Void)
+    async
+  {
     await withTaskGroup(of: Void.self) { group in
-      for card in cards { group.addTask { await card.refresh() } }
+      for (index, card) in cards.enumerated() {
+        if index >= 8 { _ = await group.next() }
+        guard active, !closed, snapshot(enabled), !Task.isCancelled else {
+          group.cancelAll()
+          break
+        }
+        group.addTask { await read(card) }
+      }
     }
   }
 

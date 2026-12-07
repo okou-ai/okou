@@ -63,7 +63,7 @@ enum MessageActionBody {
       } else {
         let text = String(content[run.range].characters)
         let matches = text.ranges(
-          of: #/https?://[^\s<>"`]+|/connectors/[^\s<>"`]+|/mail/drafts/batch\?[^\s<>"`]+/#)
+          of: #/https?://[^\s<>"`]+|/connectors/[^\s<>"`]+|/mail/drafts/batch[?#][^\s<>"`]+/#)
         candidates = matches.map { range in
           let value = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!"))
           let start = content.characters.index(

@@ -6,6 +6,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
+import pLimit, { type LimitFunction } from "p-limit";
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailAttachment,
@@ -17,7 +18,7 @@ import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
@@ -30,6 +31,8 @@ import {
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+
+const MAX_CONCURRENT_DRAFT_READS = 8;
 
 export interface MailDraftDescriptor {
   readonly mailDraftId: string;
@@ -250,24 +253,26 @@ interface MailDraftResourceSignals extends Pick<
 
 function createMailDraftResourceSignals(
   descriptor: MailDraftDescriptor,
+  limitReads: LimitFunction,
 ): MailDraftResourceSignals {
   const draftOverride$ = state<MailDraft | null | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
   const draftReloadVersion$ = state(0);
+  const readRemote$ = state<
+    ((client: ApiClientFactory) => Promise<MailDraft | null>) | null
+  >(null);
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
     const override = get(draftOverride$);
     if (override !== undefined) {
       return override;
     }
-    const response = await accept(
-      get(apiClient$)(mailContract).getDraft({
-        params: { mailDraftId: descriptor.mailDraftId },
-      }),
-      [200, 404],
-    );
-    return response.status === 200 ? response.body.mailDraft : null;
+    const read = get(readRemote$);
+    if (!read) {
+      throw new Error("Mail draft read owner is not initialized");
+    }
+    return await read(get(apiClient$));
   });
   const sidebarDraft$ = draft$;
   const reloadDraft$ = command(({ get, set }) => {
@@ -300,6 +305,24 @@ function createMailDraftResourceSignals(
     },
   );
   const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
+    // Registration owns both realtime updates and all reads for this card.
+    const read = (client: ApiClientFactory) => {
+      return limitReads(async () => {
+        signal.throwIfAborted();
+        const response = await accept(
+          client(mailContract).getDraft({
+            params: { mailDraftId: descriptor.mailDraftId },
+            fetchOptions: { signal },
+          }),
+          [200, 404],
+          signal,
+        );
+        return response.status === 200 ? response.body.mailDraft : null;
+      });
+    };
+    set(readRemote$, () => {
+      return read;
+    });
     set(
       setAblyInvalidationLoop$,
       {
@@ -504,8 +527,9 @@ function createMailDraftMutationSignals(
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
+  limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS),
 ): MailDraftSignals {
-  const resources = createMailDraftResourceSignals(descriptor);
+  const resources = createMailDraftResourceSignals(descriptor, limitReads);
   const mutations = createMailDraftMutationSignals(descriptor, resources);
   const attachmentPreviews = createAttachmentPreviews(
     descriptor,
@@ -528,12 +552,14 @@ export function createMailDraftSignals(
 export function createMailDraftCardSignalsRegistry(
   threadId?: string,
 ): MailDraftCardSignalsRegistry {
+  // All cards in a review share a mailbox read budget, including off-page drafts.
+  const limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS);
   return createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
     (descriptor) => {
-      return createMailDraftSignals(descriptor, threadId);
+      return createMailDraftSignals(descriptor, threadId, limitReads);
     },
     (signals) => {
       return signals.subscribeChanges$;

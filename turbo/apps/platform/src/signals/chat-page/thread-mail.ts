@@ -22,7 +22,7 @@ import type { MailDraftCardSignalsRegistry } from "./mail-draft.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
-  threadMailParams,
+  threadMailRoute,
 } from "./thread-mail-location.ts";
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
@@ -69,8 +69,9 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
   filtered$: MailSource<Row>,
   pending$: State<MailConfirmation<Row> | null>,
   result$: State<MailResult | null>,
+  initialSelection: ReadonlySet<string> = new Set(),
 ) {
-  const selected$ = state<ReadonlySet<string>>(new Set());
+  const selected$ = state(initialSelection);
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter((mail) => {
       return isReadyMail(mail);
@@ -188,29 +189,33 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
       }
     };
     signal.addEventListener("abort", retire, { once: true });
+    // A selection from the thread-wide list can include drafts with no mounted card.
+    const drafts = pending.mails.map(({ mailDraftId }) => {
+      const href = `/mail/drafts/${mailDraftId}`;
+      return set(registry.register$, {
+        mailDraftId,
+        href,
+        originalUrl: new URL(href, window.location.origin).href,
+      });
+    });
+    set(registry.subscribe$, ownerSignal);
     let succeeded = 0;
     let failed = 0;
     let awaitingConfirmation = 0;
     let skipped = 0;
-    for (const mail of pending.mails) {
+    for (const draft of drafts) {
       signal.throwIfAborted();
       // Re-read the explicit source before each turn; never widen a confirmation
       // to the full thread or send a row which stopped being ready.
       const source = await get(selection.mails$);
       signal.throwIfAborted();
       const current = source.find((row) => {
-        return row.mailDraftId === mail.mailDraftId;
+        return row.mailDraftId === draft.mailDraftId;
       });
       if (!current || !isActionableMail(current, pending.action)) {
         skipped += 1;
       } else {
-        const href = `/mail/drafts/${mail.mailDraftId}`;
-        const signals = set(registry.register$, {
-          mailDraftId: mail.mailDraftId,
-          href,
-          originalUrl: new URL(href, window.location.origin).href,
-        });
-        const outcome = await set(signals.mutate$, pending.action, signal);
+        const outcome = await set(draft.mutate$, pending.action, signal);
         signal.throwIfAborted();
         if (outcome.outcome === "sent" || outcome.outcome === "deleted") {
           succeeded += 1;
@@ -223,7 +228,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
         }
         if (outcome.outcome !== "failed") {
           const next = new Set(get(selection.selected$));
-          next.delete(mail.mailDraftId);
+          next.delete(draft.mailDraftId);
           set(selection.selected$, next);
         }
       }
@@ -278,26 +283,36 @@ function createMailLocationSignals(threadId: string) {
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
-      view: "list",
-    });
+    const { params, hash } = threadMailRoute(
+      get(searchParams$),
+      get(hash$),
+      threadId,
+      {
+        view: "list",
+      },
+    );
     if (query) {
       params.set("mailQuery", query);
     } else {
       params.delete("mailQuery");
     }
-    set(replaceSearchParams$, params, {}, get(hash$));
+    set(replaceSearchParams$, params, {}, hash);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
-      view: "list",
-    });
+    const { params, hash } = threadMailRoute(
+      get(searchParams$),
+      get(hash$),
+      threadId,
+      {
+        view: "list",
+      },
+    );
     if (filter === "all") {
       params.delete("mailFilter");
     } else {
       params.set("mailFilter", filter);
     }
-    set(replaceSearchParams$, params, {}, get(hash$));
+    set(replaceSearchParams$, params, {}, hash);
   });
   const close$ = command(({ get, set }) => {
     // A delayed popup dismissal must not close the detail that replaced it.

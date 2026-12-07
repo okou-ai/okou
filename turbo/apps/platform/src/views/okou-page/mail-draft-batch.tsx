@@ -28,9 +28,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type {
-  MailDraftBatchRow,
-  MailDraftBatchSignals,
+import {
+  MAIL_DRAFT_BATCH_PAGE_SIZE,
+  type MailDraftBatchRow,
+  type MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import type { ThreadMailFilter } from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -54,6 +55,7 @@ export function MailDraftBatchPanel({
   readonly showCloseButton?: boolean;
 }) {
   const pending = useGet(signals.pending$);
+  const filter = useGet(signals.filter$);
   const { t } = useTranslation();
   return (
     <section
@@ -85,7 +87,7 @@ export function MailDraftBatchPanel({
       </header>
       <MailDraftBatchFilters signals={signals} />
       <MailDraftBatchSelection signals={signals} />
-      <MailDraftBatchRows signals={signals} />
+      <MailDraftBatchRows key={filter} signals={signals} />
       <MailDraftBatchFooter signals={signals} />
       <MailDraftBatchConfirmation signals={signals} />
     </section>
@@ -97,7 +99,7 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
   const filter = useGet(signals.filter$);
   const setFilter = useSet(signals.setFilter$);
   const rows = useLastLoadable(signals.rows$);
-  const values = rows.state === "hasData" ? rows.data : [];
+  const values = rows.state === "hasData" ? rows.data : undefined;
   const filters: readonly { value: ThreadMailFilter; label: string }[] = [
     {
       value: "all",
@@ -143,11 +145,11 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
           >
             {label}
             <span className="text-xs text-muted-foreground">
-              {
-                values.filter((row) => {
-                  return value === "all" || row.status === value;
-                }).length
-              }
+              {value === "all"
+                ? signals.mailDraftIds.length
+                : (values?.filter((row) => {
+                    return row.status === value;
+                  }).length ?? "–")}
             </span>
           </Toggle>
         );
@@ -228,7 +230,8 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
 
 function MailDraftBatchRows({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const rows = useLastLoadable(signals.filtered$);
+  const visible = useLastLoadable(signals.visible$);
+  const scrollEndRef = useSet(signals.scrollEndRef$);
   const allRows = useLastLoadable(signals.rows$);
   const filter = useGet(signals.filter$);
   const noDraftsLeft =
@@ -238,20 +241,25 @@ function MailDraftBatchRows({ signals }: BatchProps) {
       return row.status === "sent" || row.status === "deleted";
     });
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-      {rows.state === "loading" ? (
+    <div
+      data-testid="mail-draft-batch-scroll"
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
+    >
+      {visible.state === "loading" ? (
         <div aria-busy="true" className="space-y-3 py-4">
-          {signals.mailDraftIds.map((id) => {
-            return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
-          })}
+          {signals.mailDraftIds
+            .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
+            .map((id) => {
+              return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
+            })}
         </div>
-      ) : rows.state === "hasError" ? (
+      ) : visible.state === "hasError" ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t(($) => {
             return $.chat.mail.manager.loadError;
           })}
         </p>
-      ) : rows.data.length === 0 ? (
+      ) : visible.data.rows.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t(($) => {
             return noDraftsLeft
@@ -260,7 +268,7 @@ function MailDraftBatchRows({ signals }: BatchProps) {
           })}
         </p>
       ) : (
-        rows.data.map((row) => {
+        visible.data.rows.map((row) => {
           return (
             <MailDraftBatchEmail
               key={row.mailDraftId}
@@ -270,6 +278,13 @@ function MailDraftBatchRows({ signals }: BatchProps) {
           );
         })
       )}
+      {visible.state === "hasData" && visible.data.hasMore ? (
+        <div
+          key={visible.data.rows.length}
+          ref={scrollEndRef}
+          aria-hidden="true"
+        />
+      ) : null}
     </div>
   );
 }
@@ -703,7 +718,7 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
   const pending = useGet(signals.pending$);
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
-  const count = selected.state === "hasData" ? selected.data.length : 0;
+  const count = selected.state === "hasData" ? selected.data.length : null;
   if (
     rows.state === "hasData" &&
     rows.data.every((row) => {
@@ -715,23 +730,27 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
       <span className="mr-auto text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.manager.selected;
-          },
-          { quantity: count },
+        {count === null ? (
+          <Skeleton className="h-4 w-16" />
+        ) : (
+          t(
+            ($) => {
+              return $.chat.mail.manager.selected;
+            },
+            { quantity: count },
+          )
         )}
       </span>
       <Button
         type="button"
         size="sm"
-        disabled={pending !== null || count === 0}
+        disabled={pending !== null || !count}
         onClick={() => {
           detach(prepare("send", signal), Reason.DomCallback);
         }}
       >
         <Send size={15} />
-        {count === 0
+        {!count
           ? t(($) => {
               return $.chat.actions.send;
             })

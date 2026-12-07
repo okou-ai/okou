@@ -19,19 +19,17 @@ struct ChatMailDraftBatchAction: Hashable, Sendable {
       url.scheme?.lowercased() == webURL.scheme?.lowercased(),
       url.host()?.lowercased() == webURL.host()?.lowercased(),
       Self.port(url) == Self.port(webURL), components.user == nil, components.password == nil,
-      components.fragment == nil, components.percentEncodedPath == "/mail/drafts/batch"
+      components.percentEncodedPath == "/mail/drafts/batch"
     else { return nil }
     var queryComponents = components
     // URLSearchParams encodes spaces as '+', unlike Foundation's queryItems decoder.
     queryComponents.percentEncodedQuery = components.percentEncodedQuery?
       .replacingOccurrences(of: "+", with: "%20")
     let query = queryComponents.queryItems ?? []
-    let memberships = query.filter { $0.name == "ids" }
     let titles = query.filter { $0.name == "title" }
-    guard memberships.count == 1, titles.count <= 1, let membership = memberships[0].value
+    guard titles.count <= 1,
+      let inputs = Self.members(query: query, fragment: components.percentEncodedFragment)
     else { return nil }
-    let inputs = membership.split(separator: ",", omittingEmptySubsequences: false)
-    guard (1...20).contains(inputs.count) else { return nil }
     var ids: [String] = []
     var seen = Set<String>()
     for input in inputs {
@@ -57,6 +55,22 @@ struct ChatMailDraftBatchAction: Hashable, Sendable {
     self.ids = ids
     self.title = title
     self.url = url
+  }
+
+  private static func members(query: [URLQueryItem], fragment: String?) -> [Substring]? {
+    let memberships = query.filter { $0.name == "ids" }
+    if let fragment {
+      let prefix = "mailBatchIds="
+      guard memberships.isEmpty, fragment.hasPrefix(prefix) else { return nil }
+      let parts = fragment.dropFirst(prefix.count).split(
+        separator: ",", omittingEmptySubsequences: false)
+      guard parts.count > 1, parts[0] == String(parts.count - 1) else { return nil }
+      return Array(parts.dropFirst())
+    }
+    guard memberships.count == 1, let membership = memberships[0].value, !membership.isEmpty else {
+      return nil
+    }
+    return membership.split(separator: ",", omittingEmptySubsequences: false)
   }
 
   // ECMAScript String.trim(), matching the shared URL producer rather than Foundation's set.

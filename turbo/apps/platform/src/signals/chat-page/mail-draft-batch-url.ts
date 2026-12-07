@@ -19,12 +19,11 @@ export function parseMailDraftBatchUrl(
     !url ||
     url.pathname !== MAIL_DRAFT_BATCH_PATH ||
     url.username ||
-    url.password ||
-    url.hash
+    url.password
   ) {
     return null;
   }
-  const batch = parseMailDraftBatchParams(url.searchParams);
+  const batch = parseMailDraftBatchParams(url.searchParams, url.hash);
   return batch
     ? {
         ...batch,

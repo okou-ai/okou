@@ -173,6 +173,36 @@ describe("okou mail batch-send", () => {
     expect(requests).toEqual([`GET ${FEATURES_URL}`]);
   });
 
+  it("groups 90 provider drafts in one review URL without putting the membership in the HTTP request", async () => {
+    const ids = Array.from({ length: 90 }, (_, i) => {
+      return `550e8400-e29b-41d4-a716-${String(i + 1).padStart(12, "0")}`;
+    });
+    const providerIds = ids.map((_, i) => {
+      return `r-${String(i + 1)}`;
+    });
+    const linked = stubLinkedDrafts(ids);
+    await run([
+      ...providerIds,
+      providerIds[0]!,
+      "--provider",
+      "gmail",
+      "--json",
+    ]);
+    expect(linked).toHaveLength(90);
+    const result = JSON.parse(String(stdout.mock.calls[0]?.[0]));
+    expect(result).toStrictEqual({
+      title: "Batch email",
+      mailDraftIds: ids,
+      batchUrl: `${APP}/mail/drafts/batch?title=Batch+email#mailBatchIds=90,${ids.join(",")}`,
+    });
+    expect(requests).toEqual([
+      `GET ${FEATURES_URL}`,
+      ...ids.map(() => {
+        return `POST ${LINK_URL}`;
+      }),
+    ]);
+  });
+
   it("links explicit Gmail IDs in order, treats UUID-shaped input as raw, and deduplicates resolved UUID aliases", async () => {
     vi.stubEnv("OKOU_APP_URL", "https://staging-app.omby.ai");
     const bodies = stubLinkedDrafts([
@@ -310,19 +340,13 @@ describe("okou mail batch-send", () => {
       ids: ["r-first"],
       title: "x".repeat(121),
     },
-    {
-      name: "more than 20 positional IDs",
-      ids: Array.from({ length: 21 }, (_, index) => {
-        return `r-${index}`;
-      }),
-      title: "Valid title",
-    },
+    { name: "empty draft ID", ids: ["r-first", " "], title: "Valid title" },
   ])(
     "rejects $name before linking any provider draft",
     async ({ ids, title }) => {
       await expectFailure(
         [...ids, "--provider", "gmail", "--title", title],
-        "Supply 1–20 nonempty draft IDs and a title of 1–120 characters.",
+        "Supply at least one nonempty draft ID and a title of 1–120 characters.",
       );
 
       expect(requests).toEqual([]);

@@ -5,7 +5,6 @@ import { Command } from "commander";
 import { array, string, uuid } from "zod";
 import {
   MAIL_DRAFT_BATCH_DEFAULT_TITLE,
-  MAIL_DRAFT_BATCH_LIMIT,
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchSchema,
   mailDraftBatchUrl,
@@ -26,9 +25,7 @@ interface BatchSendOptions {
   readonly json?: boolean;
 }
 
-const inputIdsSchema = array(string().trim().min(1))
-  .min(1)
-  .max(MAIL_DRAFT_BATCH_LIMIT);
+const inputIdsSchema = array(string().trim().min(1)).min(1);
 const titleSchema = string().trim().min(1).max(MAIL_DRAFT_BATCH_TITLE_LIMIT);
 
 export const batchSendCommand = new Command()
@@ -62,7 +59,8 @@ Examples:
   okou mail batch-send <outlook-draft-id-1> <outlook-draft-id-2> --provider outlook --json
 
 Notes:
-  - Accepts 1–20 drafts. Duplicates are removed in their original order.
+  - Pass all drafts for one review together. More rows appear as the reviewer scrolls. Selection includes drafts throughout the batch.
+  - Duplicate draft IDs are removed in their original order.
   - Without --provider, every argument must be an existing Okou draft UUID.
   - With --provider, existing provider drafts are linked using the current Chat account.
   - Returns one review URL, not one link per email. Return it on its own line and end the turn.
@@ -77,7 +75,7 @@ Notes:
       const title = titleSchema.safeParse(opts.title);
       if (!input.success || !title.success) {
         throw new Error(
-          "Supply 1–20 nonempty draft IDs and a title of 1–120 characters.",
+          "Supply at least one nonempty draft ID and a title of 1–120 characters.",
         );
       }
       const provider =

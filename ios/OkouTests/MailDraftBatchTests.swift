@@ -152,7 +152,7 @@ final class MailDraftBatchParsingTests: XCTestCase {
         webURL: URL(string: "ftp://app.example.invalid")!))
   }
 
-  func testInputCapPrecedesDedupAndIdentityIncludesOrderedIDsAndTitle() throws {
+  func testLargeBatchesDeduplicateInOrderAndIdentityIncludesTitle() throws {
     let origin = URL(string: "https://app.example.invalid")!
     let first = Fixture.ids[0]
     let second = Fixture.ids[1]
@@ -174,16 +174,24 @@ final class MailDraftBatchParsingTests: XCTestCase {
     XCTAssertEqual(action.identity, equivalent.identity)
     XCTAssertEqual(
       Set([action.identity, equivalent.identity, reordered.identity, retitled.identity]).count, 3)
-    let twenty = (1...20).map { "63010000-0000-4000-8000-" + String(format: "%012x", $0) }
+    let many = (1...90).map { "63010000-0000-4000-8000-" + String(format: "%012x", $0) }
     XCTAssertEqual(
-      ChatMailDraftBatchAction(value: Fixture.link(ids: twenty), webURL: origin)?.ids, twenty)
-    XCTAssertEqual(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(ids: Array(repeating: first, count: 20)), webURL: origin)?.ids,
-      [first])
+      ChatMailDraftBatchAction(value: Fixture.link(ids: many), webURL: origin)?.ids, many)
+    let fragment = "#mailBatchIds=90," + many.joined(separator: ",")
+    let large = try XCTUnwrap(
+      ChatMailDraftBatchAction(value: "/mail/drafts/batch?title=Review" + fragment, webURL: origin))
+    XCTAssertEqual(large.ids, many)
+    XCTAssertEqual(large.title, "Review")
+    XCTAssertNil(ChatMailDraftBatchAction(value: Fixture.link() + fragment, webURL: origin))
     XCTAssertNil(
+      ChatMailDraftBatchAction(value: "/mail/drafts/batch#mailBatchIds=90," + first, webURL: origin)
+    )
+    XCTAssertNil(
+      ChatMailDraftBatchAction(value: large.url.absoluteString + ",invalid", webURL: origin))
+    XCTAssertEqual(
       ChatMailDraftBatchAction(
-        value: Fixture.link(ids: Array(repeating: first, count: 21)), webURL: origin))
+        value: Fixture.link(ids: Array(repeating: first, count: 90)), webURL: origin)?.ids,
+      [first])
     XCTAssertNil(
       ChatMailDraftBatchAction(value: Fixture.link(ids: [first, ""]), webURL: origin))
     let specialUUIDs = [
