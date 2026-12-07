@@ -2626,10 +2626,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         val fixture = openWorkflowDraftFromArtifactSource()
         openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
         compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("artifact_preview_title") and hasText(fixture.site.title),
-            10_000,
-        )
+        waitForArtifactPreview(fixture.site.title)
 
         back()
         back()
@@ -2638,8 +2635,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         back()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
 
-        waitForTag("artifact_preview_title")
-        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.summary.title)
+        waitForArtifactPreview(fixture.summary.title)
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithTag("search_type_Artifacts").assertIsSelected()
         compose.onNodeWithTag("chat_search_query").assertTextContains("launch summary")
@@ -2654,8 +2650,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithTag("artifact_source_conversation").performClick()
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
 
-        waitForTag("artifact_preview_title")
-        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
+        waitForArtifactPreview(fixture.site.title)
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
         compose.onNodeWithTag("search_type_Artifacts").assertIsSelected()
         compose.onNodeWithTag("chat_search_query").assertTextContains("launch site")
@@ -2677,8 +2672,9 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         val trigger = "trigger_source_$id"
         waitForTag(trigger)
         compose.onNodeWithTag(trigger).performClick()
-        waitForTag("workflow_use")
-        compose.onNodeWithTag("workflow_use").performClick()
+        val use = hasTestTag("workflow_use") and isEnabled()
+        compose.waitUntilExactlyOneExists(use, 10_000)
+        compose.onNode(use).performClick()
         compose.waitUntilExactlyOneExists(
             hasTestTag("message_input") and hasText("/release-review", substring = true),
             10_000,
@@ -2692,8 +2688,14 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithTag("chat_search_query").performTextReplacement(query)
         waitFor(title)
         compose.onNodeWithText(title).performClick()
-        waitForTag("artifact_preview_title")
+        waitForArtifactPreview(title)
     }
+
+    private fun waitForArtifactPreview(title: String) =
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_preview_title") and hasText(title),
+            10_000,
+        )
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
