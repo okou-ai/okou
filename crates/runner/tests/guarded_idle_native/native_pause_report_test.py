@@ -24,7 +24,9 @@ class NativePauseReportTests(unittest.TestCase):
 
     def setUp(self):
         fixture.prepare_native_unpark(self)
-        self.collector["metadata"]["native_pause_policy_json"] = self.collector["metadata"].pop("native_unpark_policy_json")
+        report_test.move_pressure_policy_fixture(
+            self, "native_unpark_policy_json", "native_pause_policy_json"
+        )
         self.events = json.loads(json.dumps(self.events).replace("Unpark", "Pause"))
         source = json.loads(json.dumps(self.witnesses).replace("Unpark", "Pause"))
         self.witnesses = []

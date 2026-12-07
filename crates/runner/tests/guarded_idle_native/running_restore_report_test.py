@@ -10,13 +10,15 @@ import unittest
 
 import guest_preparation_report_fixture as fixture
 import running_restore_report as running
+import report_test
 
 
 class RunningRestoreReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_running_restore_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_running_restore_policy_json"
+        )
         self.choose("RunningRestore-allow-drop-fresh")
 
     def choose(self, case):

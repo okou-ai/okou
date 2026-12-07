@@ -41,6 +41,12 @@ def pressure_policy_fixture():
     }
 
 
+def move_pressure_policy_fixture(test, source_key, target_key):
+    """Retarget the existing policy JSON and keep its original digest binding."""
+    metadata = test.collector["metadata"]
+    metadata[target_key] = metadata.pop(source_key)
+
+
 def witness_receipt(
     case, phase, *, monotonic_ns, unix_ns, sandbox_id, backing_generation, evidence
 ):

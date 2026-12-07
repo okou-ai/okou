@@ -12,6 +12,7 @@ import uuid
 
 import guest_preparation_report_fixture as fixture
 import quiesce_report as quiesce
+import report_test
 
 
 def frame(kind, payload=b"", sequence=2):
@@ -23,8 +24,9 @@ def frame(kind, payload=b"", sequence=2):
 class QuiesceReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_quiesce_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_quiesce_policy_json"
+        )
         for value, old, new in (
             (self.values[2], "canonical_fixed_helper", "canonical_quiesce"),
             (self.values[3], "public_restore_polled_pending", "public_repark_polled_pending"),
