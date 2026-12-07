@@ -32,6 +32,23 @@ export type ModelRequestObservation = {
   firewallAuthFailure?: ReturnType<typeof parseFirewallAuthFailure>;
 };
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The error object of a failed Responses stream event, before Pi renders it as prose. */
+function responsesStreamError(
+  event: unknown,
+): Record<string, unknown> | undefined {
+  const value = record(event);
+  if (value?.type === "error") return value;
+  return value?.type === "response.failed"
+    ? record(record(value.response)?.error)
+    : undefined;
+}
+
 /** Inspect the actual response before SDKs can turn a nested message into prose. */
 function opaqueBadRequestReason(
   errorBody: string,
@@ -118,6 +135,7 @@ export class ModelRequestEventStream extends AssistantMessageEventStream {
 export function streamWithModelRequestDiagnostics(
   start: (
     fetch: NonNullable<SimpleStreamOptions["fetch"]>,
+    observeResponsesEvent: (event: unknown) => void,
   ) => AssistantMessageEventStream,
   fetchImpl: NonNullable<SimpleStreamOptions["fetch"]>,
   signal: AbortSignal | undefined,
@@ -154,6 +172,16 @@ export function streamWithModelRequestDiagnostics(
       );
     });
   };
+  // Pi renders a failed Responses event as `<code>: <message>` prose. Classify
+  // its error object the way Chat Completions keeps an HTTP 200 stream error.
+  const observeResponsesEvent = (event: unknown) => {
+    const error = responsesStreamError(event);
+    if (!error) return;
+    observation.failureReason = classifyProviderFailure(
+      JSON.stringify({ error: { code: error.code, message: error.message } }),
+      observation.httpStatus,
+    );
+  };
   const source = start(
     preserveProviderErrorStatus(
       guardPiUpstreamErrorBody(observedFetch),
@@ -168,6 +196,7 @@ export function streamWithModelRequestDiagnostics(
             opaqueBadRequestReason(body, status));
       },
     ),
+    observeResponsesEvent,
   );
   return new ModelRequestEventStream(source, observation);
 }

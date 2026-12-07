@@ -274,20 +274,24 @@ retries when its reason is `safety_policy_refusal`. A provider link containing
 `503` or `500` must not let the generic text matcher retry that refusal. The
 existing transient allowlist, retry budgets and terminal text guards are
 unchanged; absent or unclassified diagnostics retain native text matching.
-`model-structured-retry.test.ts` exercises enabled-budget sessions on the
-public Responses route over code-less HTTP 503 with canonical, numeric and
-redacted links, plus a real unclassified HTTP-200 transient. That route does not
-yet classify a refusal inside an HTTP 200 stream, so the text matcher still owns
-that case there. Original error text remains intact.
+`model-structured-retry.test.ts` exercises enabled-budget sessions on Auto's
+Chat Completions route and on the public Responses route. The refusal arrives in
+a code-less HTTP 503 body or inside an HTTP 200 stream, with and without a
+provider error code, and carries canonical, numeric and redacted links. Each
+route also keeps native text retries for a real unclassified HTTP-200 transient.
+Chat Completions keeps an in-stream error object as JSON; on Responses, the
+runtime classifies the `error` or `response.failed` event before Pi renders it
+as prose. Original error text remains intact.
 
 The existing `pi-coding-agent@1.1.0` patch also keeps a failed assistant message
 whose latest owned diagnostic is `safety_policy_refusal` out of `_checkCompaction`.
 This applies before automatic overflow recovery and threshold summarization:
 opaque link text such as `context_length_exceeded` must not cause another model
-request or omit the refused attempt from history. The same real-session regression
-uses prior history and enabled compaction over HTTP 503, and verifies that
-the refusal creates no `context_edit` or `compaction` entry. A genuine structured
-context overflow still produces one compaction and a successful continuation.
+request or omit the refused attempt from history. The same real-session
+regressions use prior history and enabled compaction for every refusal delivery
+on both routes, and verify that the refusal creates no `context_edit` or
+`compaction` entry. A genuine structured context overflow still produces one
+compaction and a successful continuation.
 Manual compaction, ordinary recovery settings and failed/nonzero semantics are
 unchanged. Remove this narrow guard only when pinned upstream honors the same
 owned terminal reason at automatic recovery and these regressions stay green.

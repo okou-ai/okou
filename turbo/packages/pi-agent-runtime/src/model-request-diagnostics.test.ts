@@ -41,7 +41,10 @@ afterAll(() => {
   return server.close();
 });
 
-function stream(signal?: AbortSignal) {
+function stream(
+  signal?: AbortSignal,
+  onProviderStreamEvent?: (event: unknown) => void,
+) {
   const model = resolvePiAgentModel(route);
   if (!model) throw new Error("Responses model is required");
   return piAgentStreamForConfig(route)(
@@ -51,7 +54,7 @@ function stream(signal?: AbortSignal) {
       tools: [],
     }),
     // One attempt keeps each observation attributable to a single request.
-    { apiKey: route.apiKey, signal, maxRetries: 0 },
+    { apiKey: route.apiKey, signal, maxRetries: 0, onProviderStreamEvent },
   );
 }
 
@@ -322,6 +325,59 @@ describe("Pi model request diagnostics", () => {
       expect(piModelFailureReason(result)).toBe(
         status === 529 ? "provider_overloaded" : "provider_server_error",
       );
+    },
+  );
+
+  it.each([
+    {
+      reason: "provider_rate_limited",
+      event: {
+        type: "error",
+        code: "rate_limit_exceeded",
+        message: "Private provider rate details",
+      },
+    },
+    {
+      reason: "context_window_exceeded",
+      event: {
+        type: "response.failed",
+        response: {
+          status: "failed",
+          error: {
+            code: "context_length_exceeded",
+            message: "Private prompt details",
+          },
+        },
+      },
+    },
+  ])(
+    "classifies a Responses $event.type event inside an HTTP 200 stream as $reason",
+    async ({ event, reason }) => {
+      server.use(
+        http.post(endpoint, () => {
+          return new HttpResponse(`data: ${JSON.stringify(event)}`, {
+            headers: { "content-type": "text/event-stream" },
+          });
+        }),
+      );
+      const events: unknown[] = [];
+      const result = await stream(undefined, (data) => {
+        events.push(data);
+      }).result();
+      // The caller's hook still sees the event the runtime classifies.
+      expect(events).toStrictEqual([event]);
+      expect(result.stopReason).toBe("error");
+      expect(result.diagnostics).toMatchObject([
+        {
+          details: {
+            httpStatus: 200,
+            transportAttempts: 1,
+            failureReason: reason,
+          },
+        },
+      ]);
+      expect(piModelFailureReason(result)).toBe(reason);
+      expect(JSON.stringify(result.diagnostics)).not.toContain("Private");
     },
   );
 
