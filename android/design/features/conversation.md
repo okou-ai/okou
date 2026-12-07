@@ -573,7 +573,9 @@ closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, or prose pun
 followed by whitespace arrives. Closed Markdown links and closed emphasis
 wrappers can promote immediately. Always re-evaluate a persisted replacement
 even when its text is unchanged so a final bare URL promotes without requiring a
-trailing boundary.
+trailing boundary. Apply this rule to each reply's own stream state, including
+cards collected from earlier replies in a collapsed turn. Separate adjacent
+wrapped URLs and preserve paired brackets inside a URL, including IPv6 hosts.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore

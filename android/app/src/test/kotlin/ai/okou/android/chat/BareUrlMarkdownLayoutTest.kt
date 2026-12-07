@@ -222,6 +222,7 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun streamingTerminatorPromotesBareUrlOnceWhitespaceOrClosingWrapperArrives() {
         val url = "https://a.okou.io/j0cekeay38.png"
+        val opened = mutableListOf<ConversationLink>()
         var text by mutableStateOf("($url")
         compose.setContent {
             OkouTheme(dark = false) {
@@ -238,7 +239,7 @@ class BareUrlMarkdownLayoutTest {
                     artifactTurnKey = "stream-wrap",
                     links =
                         ConversationLinkActions(
-                            open = { _, _ -> },
+                            open = { link, _ -> opened += link },
                             restoreKey = null,
                             restored = {},
                         ),
@@ -265,6 +266,12 @@ class BareUrlMarkdownLayoutTest {
         text = "[$bracketedUrl]Next"
         compose.waitUntilExactlyOneExists(hasText("cccccccccc.png") and hasClickAction(), 5_000)
         compose.onNodeWithText("]Next", substring = true).assertIsDisplayed()
+
+        val ipv6 = "https://[2001:db8::1]"
+        text = "{$wrappedUrl}[$ipv6]"
+        compose.waitUntilExactlyOneExists(hasText("bbbbbbbbbb.png") and hasClickAction(), 5_000)
+        compose.onNodeWithText(ipv6, substring = true).performFirstLinkClick()
+        assertEquals("$ipv6/", (opened.single() as ConversationLink.Web).url.toString())
     }
 
     @Test
@@ -511,6 +518,51 @@ class BareUrlMarkdownLayoutTest {
                 )
         assertEquals("1", target.markdownBlockPath)
         assertNull(target.markdownImage)
+    }
+
+    @Test
+    fun collapsedEarlierReplyPromotesOnlyItsTerminatedOrPersistedUrls() {
+        val ready = "/artifacts/aaaaaaaaaa.pdf"
+        val pending = "/artifacts/bbbbbbbbbb.pdf"
+        var earlier by
+            mutableStateOf(
+                HistoryMessage(
+                    "earlier",
+                    "run",
+                    HistoryRole.Assistant,
+                    listOf(HistoryBlock(HistoryBlockKind.Text, "$ready and $pending")),
+                    streaming = true,
+                ),
+            )
+        val latest =
+            earlier.copy(
+                id = "latest",
+                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Working")),
+            )
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme {
+                ConversationMessageRow(
+                    conversationTurns(listOf(earlier, latest), setOf("run")).messages.single(),
+                    artifactActions =
+                        ChatArtifactActions(
+                            open = { link, _ -> opened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                )
+            }
+        }
+        val readyCard = hasText("aaaaaaaaaa.pdf") and hasClickAction()
+        val pendingCard = hasText("bbbbbbbbbb.pdf") and hasClickAction()
+        compose.onNode(readyCard).assertIsDisplayed()
+        compose.onAllNodes(pendingCard).assertCountEquals(0)
+
+        compose.runOnIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
+        compose.waitUntilExactlyOneExists(pendingCard, 5_000)
+        compose.onNode(pendingCard).performClick()
+        compose.onAllNodes(readyCard).assertCountEquals(1)
+        assertEquals(listOf(pending), opened)
     }
 
     @Test

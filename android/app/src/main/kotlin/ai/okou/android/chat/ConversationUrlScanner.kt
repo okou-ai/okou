@@ -194,9 +194,9 @@ private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_
 private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
 private const val BareUrlCharacter = "[^\\s\\p{Z}\\u001C-\\u001F$BareUrlExcludedDelimiters]"
 
-private val bareUrlTokenRegex =
+private val bareUrlStartRegex =
     Regex(
-        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)$BareUrlCharacter+|/banking/access(?:\\?$BareUrlCharacter*|(?![A-Za-z0-9_/-]))",
+        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)(?=$BareUrlCharacter)|/banking/access\\?|(/banking/access)(?![A-Za-z0-9_/-])",
     )
 
 private val urlHintRegex =
@@ -240,33 +240,79 @@ internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.cont
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
 
-internal fun findBareUrlTokens(text: String): Sequence<MatchResult> =
-    bareUrlTokenRegex.findAll(text)
-
 internal class BareUrlSource(val text: String) {
     private val firstAngleBracket = text.indexOf('<')
 
-    fun wrappedTokenEnd(start: Int, end: Int): Int {
-        val open = text.getOrNull(start - 1)
-        val close =
-            when (open) {
-                '[' -> ']'
-                '{' -> '}'
-                else -> return end
+    inner class Token(val start: Int, val end: Int, private val pairedBracketEnd: Int) {
+        val raw: String
+            get() = text.substring(start, end)
+
+        fun destination(): String {
+            var sentenceEnd = end
+            while (
+                sentenceEnd > pairedBracketEnd &&
+                    text[sentenceEnd - 1] in TrailingSentencePunctuation
+            ) {
+                sentenceEnd--
             }
-        // The token regex keeps square and curly brackets inside URLs. A closing bracket
-        // that matches a wrapper outside the token belongs to the surrounding prose.
-        var depth = 0
-        for (index in start until end) {
-            when (text[index]) {
-                open -> depth++
-                close -> {
-                    if (depth == 0) return index
-                    depth--
-                }
+            var trimmedEnd = sentenceEnd
+            while (
+                trimmedEnd > pairedBracketEnd &&
+                    (text[trimmedEnd - 1] in TrailingMarkdownMarks ||
+                        text[trimmedEnd - 1] in TrailingSentencePunctuation)
+            ) {
+                trimmedEnd--
             }
+            val original = raw
+            if (trimmedEnd == end || isMailDraftBatchUrl(original)) return original
+            if (trimmedEnd < sentenceEnd) {
+                val walletCandidate = text.substring(start, sentenceEnd)
+                if (isWalletActionUrl(walletCandidate)) return walletCandidate
+            }
+            return text.substring(start, trimmedEnd)
         }
-        return end
+    }
+
+    fun tokens(from: Int = 0, limit: Int = text.length): Sequence<Token> = sequence {
+        val prefixes = bareUrlStartRegex.toPattern().matcher(text).region(from, limit)
+        while (prefixes.find()) {
+            val start = prefixes.start()
+            val prefixEnd = prefixes.end()
+            // The banking access path is also a complete URL without a query.
+            val token =
+                if (prefixes.start(1) >= 0) Token(start, prefixEnd, start)
+                else readToken(start, prefixEnd, limit)
+            yield(token)
+            prefixes.region(token.end, limit)
+        }
+    }
+
+    private fun readToken(start: Int, prefixEnd: Int, limit: Int): Token {
+        val wrapper = text.getOrNull(start - 1)
+        var squareDepth = 0
+        var braceDepth = 0
+        var pairedEnd = start
+        var end = prefixEnd
+        while (end < limit) {
+            val ch = text[end]
+            if (ch.isWhitespace() || ch in BareUrlExcludedDelimiters) break
+            when (ch) {
+                '[' -> squareDepth++
+                '{' -> braceDepth++
+                ']' ->
+                    if (squareDepth > 0) {
+                        squareDepth--
+                        pairedEnd = end + 1
+                    } else if (wrapper == '[') break
+                '}' ->
+                    if (braceDepth > 0) {
+                        braceDepth--
+                        pairedEnd = end + 1
+                    } else if (wrapper == '{') break
+            }
+            end++
+        }
+        return Token(start, end, pairedEnd)
     }
 
     fun hasTokenBoundary(index: Int): Boolean {
@@ -430,26 +476,6 @@ internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
         cursor++
     }
     return cursor > end && cursor < source.length && source[cursor].isWhitespace()
-}
-
-internal fun trimCandidateUrl(value: String): String {
-    val trimmed = value.trim()
-    if (trimmed.isNotEmpty() && isMailDraftBatchUrl(trimmed)) {
-        return trimmed
-    }
-    val withoutSentencePunct = trimmed.trimEnd { it in TrailingSentencePunctuation }
-    if (withoutSentencePunct.isNotEmpty() && isWalletActionUrl(withoutSentencePunct)) {
-        return withoutSentencePunct
-    }
-    var url = trimmed
-    var previous = ""
-    while (url != previous) {
-        previous = url
-        url =
-            url.trimEnd { it in TrailingMarkdownMarks }
-                .trimEnd { it in TrailingSentencePunctuation }
-    }
-    return url
 }
 
 private val stripeHostedPath = Regex("^/(?:redirect/authenticate|3d_secure_2/hosted)(?:/|$)")

@@ -1424,8 +1424,11 @@ internal data class ReplyArtifactGroup(
 internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArtifact> =
     earlier
         .asSequence()
-        .flatMap { it.blocks }
-        .flatMap { it.artifactMarkdownBlocks() }
+        .flatMap { message ->
+            message.blocks.asSequence().flatMap { block ->
+                block.artifactMarkdownBlocks(requireUrlTerminator = message.streaming)
+            }
+        }
         .flatMap { it.artifacts() }
         .distinctBy { messageArtifactIdentity(it.link) ?: it.link }
         .toList()
@@ -1467,7 +1470,7 @@ internal fun List<ReplyArtifact>.afterLatestReply(
 private fun HistoryBlock.artifactMarkdownBlocks(
     interactiveLinks: Boolean = false,
     showCode: Boolean = false,
-    requireUrlTerminator: Boolean = false,
+    requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext? = null,
 ): List<HistoryMarkdownBlock> =
     if (
@@ -1793,12 +1796,13 @@ private fun renderHistoryMarkdownNode(
                         children().all { it.isPlainInlineRun() })
 
             private fun canContinueBareUrlIntoSibling(
-                rawSource: String,
+                source: BareUrlSource,
                 runStart: Int,
                 runEnd: Int,
                 probe: Node,
                 probeRange: IntRange,
             ): Boolean {
+                val rawSource = source.text
                 val probeSlice = rawSource.substring(probeRange.first, probeRange.last + 1)
                 if (probe is MarkdownText) {
                     return '\n' !in probeSlice && '\r' !in probeSlice
@@ -1821,10 +1825,8 @@ private fun renderHistoryMarkdownNode(
                 if (!trailingAsteriskEmphasis && !trailingUnderscoreEmphasis) return true
 
                 val pendingUrl =
-                    findBareUrlTokens(rawSource.substring(runStart, runEnd))
-                        .lastOrNull()
-                        ?.takeIf { it.range.last + 1 == runEnd - runStart }
-                        ?.value ?: return true
+                    source.tokens(runStart, runEnd).lastOrNull()?.takeIf { it.end == runEnd }?.raw
+                        ?: return true
                 return isMailDraftBatchUrl(pendingUrl + probeSlice) ||
                     (trailingUnderscoreEmphasis &&
                         isWalletActionUrl(pendingUrl.trimEnd { it in TrailingSentencePunctuation }))
@@ -1871,7 +1873,7 @@ private fun renderHistoryMarkdownNode(
                         if (probeRange.first != runEnd) break
                         if (
                             !canContinueBareUrlIntoSibling(
-                                rawSource,
+                                source,
                                 firstRange.first,
                                 runEnd,
                                 probe,
@@ -1883,12 +1885,11 @@ private fun renderHistoryMarkdownNode(
                         runEnd = probeRange.last + 1
                         probe = probe.next
                     }
-                    val runText = rawSource.substring(firstRange.first, runEnd)
                     var textCursor = firstRange.first
                     var consumedIndex = 0
                     var emittedAny = false
-                    for (match in findBareUrlTokens(runText)) {
-                        val absStart = firstRange.first + match.range.first
+                    for (token in source.tokens(firstRange.first, runEnd)) {
+                        val absStart = token.start
                         if (absStart < textCursor) continue
                         // Stop once we pass the current sibling so following Emphasis nodes keep
                         // their own styling when no URL crossed into them.
@@ -1905,19 +1906,14 @@ private fun renderHistoryMarkdownNode(
                                 absStart
                             }
                         if (!source.hasTokenBoundary(boundaryIndex)) continue
-                        val absRawEnd =
-                            source.wrappedTokenEnd(
-                                absStart,
-                                firstRange.first + match.range.last + 1,
-                            )
                         if (
                             requireUrlTerminator &&
                                 !closedEmphasis &&
-                                !hasStreamingUrlBoundary(rawSource, absRawEnd)
+                                !hasStreamingUrlBoundary(rawSource, token.end)
                         ) {
                             continue
                         }
-                        val candidate = trimCandidateUrl(rawSource.substring(absStart, absRawEnd))
+                        val candidate = token.destination()
                         if (candidate.isEmpty()) continue
                         val absTrimmedEnd = absStart + candidate.length
                         val action =

@@ -109,28 +109,30 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun trimCandidateUrlStripsProsePunctuationWhilePreservingWalletSignatures() {
+    fun bareUrlDestinationsStripProsePunctuationWhilePreservingWalletSignatures() {
+        fun destination(value: String) = BareUrlSource(value).tokens().single().destination()
+
         assertEquals(
             "https://a.okou.io/abc1234567.png",
-            trimCandidateUrl("https://a.okou.io/abc1234567.png。**"),
+            destination("https://a.okou.io/abc1234567.png。**"),
         )
         assertEquals(
             "https://app.okou.ai/connectors/github/connect?threadId=$threadId",
-            trimCandidateUrl("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
+            destination("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
         )
         val wallet = "https://login.link.com/auth?scope=payment_methods.agentic&state=sig_abc_123_"
-        assertEquals(wallet, trimCandidateUrl("$wallet."))
-        assertEquals(wallet, trimCandidateUrl("$wallet）"))
+        assertEquals(wallet, destination("$wallet."))
+        assertEquals(wallet, destination("$wallet）"))
         val multiScopeWallet =
             "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
-        assertEquals(multiScopeWallet, trimCandidateUrl("$multiScopeWallet."))
+        assertEquals(multiScopeWallet, destination("$multiScopeWallet."))
 
         val batchWithPunctuatedTitle = "/mail/drafts/batch?ids=$actionId&title=Q4+Update."
-        assertEquals(batchWithPunctuatedTitle, trimCandidateUrl(batchWithPunctuatedTitle))
+        assertEquals(batchWithPunctuatedTitle, destination(batchWithPunctuatedTitle))
         val batchWithStarTitle = "https://app.okou.ai/mail/drafts/batch?ids=$actionId&title=Hot*"
-        assertEquals(batchWithStarTitle, trimCandidateUrl(batchWithStarTitle))
+        assertEquals(batchWithStarTitle, destination(batchWithStarTitle))
         val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
-        assertEquals("/mail/drafts/batch?ids=$actionId", trimCandidateUrl(batchWithoutTitlePeriod))
+        assertEquals("/mail/drafts/batch?ids=$actionId", destination(batchWithoutTitlePeriod))
         assertFalse(
             isMailDraftBatchUrl(
                 "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
@@ -153,10 +155,12 @@ class ConversationUrlScannerTest {
         assertTrue(hasStreamingUrlBoundary("$raw. Next", raw.length))
         assertTrue(hasStreamingUrlBoundary("$raw。 ", raw.length))
 
-        val wrapped = "[https://[::1]/images?size[]=small]Next"
+        val first = "https://[2001:db8::1]/images?size[]=small"
+        val second = "https://example.com/?filter=items[0]"
+        val wrapped = "[$first]{$second}Next"
         assertEquals(
-            wrapped.indexOf("]Next"),
-            BareUrlSource(wrapped).wrappedTokenEnd(1, wrapped.length),
+            listOf(first, second),
+            BareUrlSource(wrapped).tokens().map { it.destination() }.toList(),
         )
     }
 
@@ -192,11 +196,12 @@ class ConversationUrlScannerTest {
         }
         assertEquals(
             listOf("/ssh/authorize/$requestId", "/vnc/authorize/$requestId"),
-            findBareUrlTokens("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId")
-                .map { it.value }
+            BareUrlSource("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId")
+                .tokens()
+                .map { it.raw }
                 .toList(),
         )
-        assertTrue(findBareUrlTokens("Path /banking/access-denied").toList().isEmpty())
+        assertTrue(BareUrlSource("Path /banking/access-denied").tokens().none())
     }
 
     @Test
