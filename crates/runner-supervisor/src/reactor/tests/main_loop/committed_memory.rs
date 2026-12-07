@@ -38,10 +38,30 @@ enum LookupResponse {
     Archive,
 }
 
+fn committed_memory_tarball(content: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let encoder = flate2::write::GzEncoder::new(&mut bytes, flate2::Compression::default());
+        let mut builder = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "file.txt", content)
+            .unwrap();
+        let encoder = builder.into_inner().unwrap();
+        encoder.finish().unwrap();
+    }
+    bytes
+}
+
 async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
     const WAIT: Duration = Duration::from_secs(5);
     const VERSION: &str = "committed-memory-version";
-    const ARCHIVE: &[u8] = b"committed memory archive bytes";
+    const MEMORY_FILE: &[u8] = b"committed memory archive bytes";
+    let archive = committed_memory_tarball(MEMORY_FILE);
+    let archive_for_server = archive.clone();
     let run_id = RunId::new_v4();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let api_url = format!("http://{}", listener.local_addr().unwrap());
@@ -73,7 +93,7 @@ async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
                 continue;
             } else if request_line.starts_with("GET /committed-memory.tar.gz ") {
                 assert!(matches!(lookup_response, Some(LookupResponse::Archive)));
-                http_response("200 OK", ARCHIVE)
+                http_response("200 OK", &archive_for_server)
             } else if request_line.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup "))
             {
                 http_response("204 No Content", b"")
@@ -108,6 +128,8 @@ async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
     );
     let budget = Arc::clone(&config.capacity.budget);
     let status_path = env._temp_dir.path().join("status.json");
+    let background_fill = config.exec_config.background_fill.clone();
+    let decoded_cache = config.exec_config.decoded_cache.clone();
     let cached_archive = config
         .exec_config
         .home
@@ -166,7 +188,7 @@ async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
             &serde_json::json!({
                 "archive": {
                     "versionId": VERSION,
-                    "archiveSize": ARCHIVE.len(),
+                    "archiveSize": archive.len(),
                     "archiveUrl": format!("{api_url}/committed-memory.tar.gz"),
                 },
             })
@@ -189,7 +211,18 @@ async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
         })
         .await
         .expect("Runner should publish the fetched archive to its versioned cache");
-        assert_eq!(content, ARCHIVE);
+        assert_eq!(content, archive);
+        tokio::time::timeout(WAIT, background_fill.wait_idle_for_test())
+            .await
+            .expect("Runner should finish decoded warming for committed Memory");
+        let decoded = decoded_cache
+            .get_ready("memory", VERSION)
+            .await
+            .unwrap()
+            .expect("Runner should populate DecodedCache for committed Memory");
+        assert_eq!(decoded.files.len(), 1);
+        assert_eq!(decoded.files[0].path, "file.txt");
+        assert_eq!(decoded.files[0].content, MEMORY_FILE);
     }
     shutdown(&env, runner.detach()).await;
     stop.send(()).unwrap();
