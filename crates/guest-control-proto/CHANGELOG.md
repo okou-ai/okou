@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.22](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.21...guest-control-proto-v0.23.22) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the run context codec ([#54903](https://github.com/okou-ai/okou/issues/54903)) ([df2eab2](https://github.com/okou-ai/okou/commit/df2eab25837c95f78aded8f8fef38e6f25545b4c)) [#54900](https://github.com/okou-ai/okou/issues/54900)
+
 ## [0.23.21](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.20...guest-control-proto-v0.23.21) (2026-12-07)
 
 

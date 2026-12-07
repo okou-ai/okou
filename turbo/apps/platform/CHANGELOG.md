@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1237.1](https://github.com/okou-ai/okou/compare/app-v0.1237.0...app-v0.1237.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **platform:** align remote access navigation and forms with the design system ([#54881](https://github.com/okou-ai/okou/issues/54881)) ([ce4a4e3](https://github.com/okou-ai/okou/commit/ce4a4e3ec46b3b539b7a8d05c50667d4f19893f9))
+* **platform:** tidy the built-in tools cards ([#54878](https://github.com/okou-ai/okou/issues/54878)) ([3bcf7a6](https://github.com/okou-ai/okou/commit/3bcf7a602bb5c4dbb903c1ded6c643c63762a310))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.173.0
+    * @okouai/core bumped to 8.922.1
+    * @okouai/ui bumped to 1.27.1
+
 ## [0.1237.0](https://github.com/okou-ai/okou/compare/app-v0.1236.0...app-v0.1237.0) (2026-12-07)
 
 

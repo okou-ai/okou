@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.97.0](https://github.com/okou-ai/okou/compare/android-v0.96.2...android-v0.97.0) (2026-12-07)
+
+
+### Features
+
+* **android:** show background push diagnostics in developer options ([#54886](https://github.com/okou-ai/okou/issues/54886)) ([492fd71](https://github.com/okou-ai/okou/commit/492fd7139290b2bcb6a1797aa2a3681b310c38ac))
+
+
+### Bug Fixes
+
+* **android:** align form validation and choice interaction ([#54876](https://github.com/okou-ai/okou/issues/54876)) ([74dde56](https://github.com/okou-ai/okou/commit/74dde562e291c7aa1bd02dcdeaf9a3bc69617928))
+* **android:** keep unclaimed prompts in the conversation timeline ([#54877](https://github.com/okou-ai/okou/issues/54877)) ([a365ed0](https://github.com/okou-ai/okou/commit/a365ed0ee70aa185740ad0181bedf3d97822244a))
+* **android:** route feedback through the active pane ([#54893](https://github.com/okou-ai/okou/issues/54893)) ([61e8092](https://github.com/okou-ai/okou/commit/61e8092e81f7449ac1d854d477458be59544fe26))
+
+
+### Refactoring
+
+* **android:** separate composer uploads, draft sync, and send retry cadence ([#54891](https://github.com/okou-ai/okou/issues/54891)) ([dcfc368](https://github.com/okou-ai/okou/commit/dcfc368bb77d65ee4227237f4fc6bad2fdbd6cea))
+
 ## [0.96.2](https://github.com/okou-ai/okou/compare/android-v0.96.1...android-v0.96.2) (2026-12-07)
 
 

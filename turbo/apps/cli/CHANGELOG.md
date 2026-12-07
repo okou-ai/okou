@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.62.0](https://github.com/okou-ai/okou/compare/cli-v10.61.0...cli-v10.62.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** replace computer-use-helper with bundled agent-desktop ([#54880](https://github.com/okou-ai/okou/issues/54880)) ([c36df66](https://github.com/okou-ai/okou/commit/c36df66dca9a20be7296e9d9c13779b3e26e7710))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.173.0
+    * @okouai/core bumped to 8.922.1
+    * @okouai/pi-agent-runtime bumped to 1.53.9
+
 ## [10.61.0](https://github.com/okou-ai/okou/compare/cli-v10.60.0...cli-v10.61.0) (2026-12-07)
 
 

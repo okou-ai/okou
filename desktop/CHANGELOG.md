@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.61.0](https://github.com/okou-ai/okou/compare/desktop-v0.60.0...desktop-v0.61.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** replace computer-use-helper with bundled agent-desktop ([#54880](https://github.com/okou-ai/okou/issues/54880)) ([c36df66](https://github.com/okou-ai/okou/commit/c36df66dca9a20be7296e9d9c13779b3e26e7710))
+
 ## [0.60.0](https://github.com/okou-ai/okou/compare/desktop-v0.59.0...desktop-v0.60.0) (2026-12-07)
 
 
