@@ -19,7 +19,7 @@ const {
   api,
   chat,
   entitledChatActor,
-  configureSubscriptionPiModel,
+  connectSubscriptionPiModel,
   sendChatRun,
   sendWaitingChatInput,
   cancelChatRun: cancelAndAcknowledge,
@@ -35,7 +35,8 @@ async function cancelChatRun(actor: ApiTestUser, runId: string) {
 describe("CHAT-02: composer image model", () => {
   it("uses a queued image model choice in the run prompt and provider request", async () => {
     const { actor } = await entitledChatActor();
-    await configureSubscriptionPiModel(actor, {}, "gpt-6-astra");
+    await connectSubscriptionPiModel(actor);
+    await api.updateUserModelPreference(actor, "gpt-6-astra");
     if (!actor.orgId) {
       throw new Error("An image model selection requires a workspace");
     }
