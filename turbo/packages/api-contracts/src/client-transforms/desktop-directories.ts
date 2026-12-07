@@ -18,7 +18,7 @@ export const desktopDirectoryCommandTransforms: readonly ClientResponseTransform
       path: computerUseSessionHostsContract.next.path,
       status: 200,
       maxVersion: null,
-      since: "workspace-folder-browser",
+      since: "#54850",
       transform: (body) => {
         const parsed = computerUseHostCommandNextResponseSchema.parse(body);
         if (
