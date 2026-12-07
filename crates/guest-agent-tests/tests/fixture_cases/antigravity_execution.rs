@@ -43,7 +43,7 @@ fn runtime(
     mode: &str,
     memory: Option<RunArtifact>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
-    runtime_with_timeout(root, server, mode, memory, None)
+    runtime_with_timeout(root, server, mode, memory, None, None)
 }
 
 fn runtime_with_timeout(
@@ -52,6 +52,7 @@ fn runtime_with_timeout(
     mode: &str,
     memory: Option<RunArtifact>,
     agent_execution_timeout_secs: Option<&str>,
+    shared_http: Option<&HttpClient>,
 ) -> Result<GuestRuntime, Box<dyn std::error::Error>> {
     common::ensure_canonical_workspace_for_test()?;
     let dir = root.join(mode);
@@ -151,7 +152,10 @@ fn runtime_with_timeout(
             .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
     }
     Ok(GuestRuntime {
-        http: HttpClient::for_config(&config)?,
+        http: match shared_http {
+            Some(client) => client.clone(),
+            None => HttpClient::for_config(&config)?,
+        },
         config,
         paths: GuestPaths::from_runtime_dir(dir),
         workload_containment: None,
@@ -167,6 +171,8 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    // Every mode in this matrix uses the same recording endpoint and API identity.
+    let mut shared_http = None;
     for mode in [
         "success",
         "terminal-tool-call",
@@ -197,7 +203,15 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "resume-missing-no-recovery",
         "resume-missing-empty-recovery",
     ] {
-        let runtime = runtime(root.path(), &server.base_url, mode, None)?;
+        let runtime = runtime_with_timeout(
+            root.path(),
+            &server.base_url,
+            mode,
+            None,
+            None,
+            shared_http.as_ref(),
+        )?;
+        shared_http.get_or_insert_with(|| runtime.http.clone());
         let dir = root.path().join(mode);
         let token = CancellationToken::new();
         let execute =
@@ -1106,7 +1120,8 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
 
     let mode = "cancel-hold-timeout";
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
+    let runtime =
+        runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"), None)?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1238,7 +1253,8 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
 
     let mode = "cancel-grace-exceeded";
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
+    let runtime =
+        runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"), None)?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1426,7 +1442,7 @@ fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
     // event delivery, while the steered-declaration worker uses its own real-time
     // runtime against MockServer.
     let mode = "steer-timeout-pending";
-    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"), None)?;
     let dir = root.path().join(mode);
     let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
