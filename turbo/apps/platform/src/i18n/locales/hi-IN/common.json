@@ -3061,7 +3061,6 @@
       "aboutQueuedMessage": "इस पंक्तिबद्ध संदेश के बारे में",
       "automationEvent": "ऑटोमेशन घटना",
       "automationEventDescription": "लाइन में प्रतीक्षा करता है और शुरू हो सकने पर अपने आप चलता है।",
-      "cancellationRecoveryPending": "पंक्तिबद्ध कार्य जारी रखने से पहले रद्द किए गए रन को अंतिम रूप दिया जा रहा है।",
       "event_one": "{{count}} घटना",
       "event_other": "{{count}} घटनाएँ",
       "itemsWaiting": "{{items}} प्रतीक्षा कर रहा है",

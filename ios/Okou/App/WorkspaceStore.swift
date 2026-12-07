@@ -705,7 +705,7 @@ extension WorkspaceStore {
         continue
       }
       do {
-        _ = try await sync.cancellationRecoveryPending(threadID: id)
+        try await sync.confirmThreadAvailable(threadID: id)
         dismissed.insert(id)
       } catch is UnavailableChatThread {
         confirmed.insert(id)

@@ -1,5 +1,4 @@
 import {
-  chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -79,12 +78,6 @@ async function details(
       return response;
     },
   );
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   const app = await startPage({
     context,
     ...pageOptions,
@@ -445,12 +438,6 @@ test("A hidden conversation opened by its link stays open and current after the 
       cloudBrowserEnabled: false,
     });
   });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   const app = await startPage({
     context,
     ...pageOptions,
@@ -545,12 +532,6 @@ async function replaceSnapshotUnderHiddenConversation(
       muted: false,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
-    });
-  });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
     });
   });
   const app = await startPage({

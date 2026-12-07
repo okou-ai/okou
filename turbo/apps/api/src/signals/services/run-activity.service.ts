@@ -7,10 +7,7 @@ import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import {
-  publishChatThreadDetailChangedSafely,
-  publishDesktopShellAuthorizationChangedSafely,
-} from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { runSlotReleasePlan } from "./agent-run-terminal-transition.service";
@@ -98,8 +95,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
     signal.throwIfAborted();
     if (outcome.ok) {
       set(scheduleReleasedSlotPicks$, outcome.value.released, signal);
-      // The released run's cancellation recovery barrier is over; open chat
-      // threads re-read their detail.
+      // A released chat slot changes shell approval eligibility for its owner.
       const releasedRunIds = new Set(
         outcome.value.released.map((slot) => {
           return slot.runId;
@@ -107,11 +103,6 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
       );
       for (const row of outcome.value.silent) {
         if (row.chatThreadId !== null && releasedRunIds.has(row.runId)) {
-          await publishChatThreadDetailChangedSafely(
-            row.userId,
-            row.chatThreadId,
-          );
-          signal.throwIfAborted();
           await publishDesktopShellAuthorizationChangedSafely(row.userId);
           signal.throwIfAborted();
         }

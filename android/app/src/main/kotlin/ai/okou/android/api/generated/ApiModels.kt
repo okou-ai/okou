@@ -17045,7 +17045,6 @@ data class HistoryRows(
 @Serializable
 data class ThreadDetail(
     val `lastReadAt`: String?,
-    val `cancellationRecoveryPending`: Boolean,
 )
 
 @Serializable

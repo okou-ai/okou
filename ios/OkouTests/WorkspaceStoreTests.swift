@@ -30,7 +30,7 @@ final class WorkspaceStoreTests: XCTestCase {
         ]
         return historyPage(rows: rows, lastSequence: 1)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -179,7 +179,7 @@ final class WorkspaceStoreTests: XCTestCase {
           ] : []
         return historyPage(rows: rows, lastSequence: 2)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read":
         guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
         unread.withLock { $0 = false }
@@ -282,7 +282,7 @@ final class WorkspaceStoreTests: XCTestCase {
           }
           return historyPage(rows: rows, lastSequence: lastSequence)
         case "/api/chat-threads/\(storeThreadID)":
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default: throw URLError(.unsupportedURL)
         }
       }
@@ -349,7 +349,7 @@ final class WorkspaceStoreTests: XCTestCase {
           return response
         }
         if path == "/api/chat-threads/\(id)" {
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         throw URLError(.unsupportedURL)
       }
@@ -458,7 +458,7 @@ final class WorkspaceRefreshTests: XCTestCase {
         }
         return historyPage(rows: rows, lastSequence: last)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(storeThreadID)/mark-read":
         return ChatHTTPResponse(body: #"{"lastReadAt":"2026-10-26T00:00:00Z"}"#)
       default: throw URLError(.unsupportedURL)
@@ -522,7 +522,7 @@ final class WorkspaceRefreshTests: XCTestCase {
           ] : []
         return historyPage(rows: rows, lastSequence: 1)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -595,7 +595,7 @@ final class WorkspaceRefreshTests: XCTestCase {
             historyEvent(sequence: 3, type: "run.completed")
           ], lastSequence: 3)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -721,7 +721,7 @@ final class WorkspaceRefreshTests: XCTestCase {
           return response
         }
         if path == "/api/chat-threads/\(id)" {
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         throw URLError(.unsupportedURL)
       }
@@ -744,11 +744,7 @@ final class WorkspaceRefreshTests: XCTestCase {
     XCTAssertEqual(selected.messages.map(\.text), ["Initial \(storeThreadID)"])
     XCTAssertEqual(other.messages.map(\.text), ["Initial \(otherID)", "Latest reply"])
     XCTAssertEqual(store.selectedThreadID, storeThreadID)
-    XCTAssertEqual(
-      Set(requests.withLock { $0 }),
-      [
-        "/api/chat-threads/\(otherID)/event-rows", "/api/chat-threads/\(otherID)"
-      ])
+    XCTAssertEqual(Set(requests.withLock { $0 }), ["/api/chat-threads/\(otherID)/event-rows"])
 
     requests.withLock { $0.removeAll() }
     await store.refresh([.threadList])

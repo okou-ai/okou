@@ -2,7 +2,7 @@ import {
   chatThreadDraftSchema,
   type SuggestionPreset,
 } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
@@ -42,7 +42,6 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 
 interface ChatThreadRealtimeInvalidations {
-  readonly threadDetail: RealtimeInvalidationCommands;
   readonly automations: RealtimeInvalidationCommands;
 }
 
@@ -255,11 +254,6 @@ export const subscribeChatThreadRealtime$ = command(
         loopCommand$: handlers.onArtifactCatalogChanged$,
       },
       {
-        kind: "invalidate",
-        topic: `chatThreadDetailChanged:${threadId}`,
-        invalidations: invalidations.threadDetail,
-      },
-      {
         kind: "command",
         topic: artifactChangedTopic,
         loopCommand$: handlers.onArtifactsChanged$,
@@ -306,36 +300,6 @@ export const subscribeChatThreadRealtime$ = command(
     }
   },
 );
-
-export function createCancellationRecoverySignals(threadId: string) {
-  const threadDetailReloadCounter$ = state(0);
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-
-  const cancellationRecoveryPending$ = computed(async (get) => {
-    if (get(optimisticCreateUnsettled$)) {
-      return false;
-    }
-    get(threadDetailReloadCounter$);
-    const client = get(apiClient$)(chatThreadByIdContract);
-    const result = await accept(
-      client.get({ params: { id: threadId } }),
-      [200, 404],
-    );
-    if (result.status === 404) {
-      return false;
-    }
-    return result.body.cancellationRecoveryPending;
-  });
-
-  const reload$ = command(({ set }) => {
-    set(threadDetailReloadCounter$, (value) => {
-      return value + 1;
-    });
-  });
-
-  return { pending$: cancellationRecoveryPending$, reload$ };
-}
 
 export function createRemoteChatThreadDraft(threadId: string) {
   const optimisticCreateUnsettled$ =

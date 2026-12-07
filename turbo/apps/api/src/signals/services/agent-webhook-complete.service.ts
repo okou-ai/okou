@@ -25,10 +25,7 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishChatThreadDetailChangedSafely,
-  publishDesktopShellAuthorizationChangedSafely,
-} from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
@@ -463,35 +460,28 @@ export const dispatchCompleteSideEffectsCore$ = command(
       signal.throwIfAborted();
     }
     if (input.kind === "cancellation-recovery") {
-      if (input.chatThreadId !== null) {
-        await publishChatThreadDetailChangedSafely(
-          input.userId,
-          input.chatThreadId,
-        );
-        signal.throwIfAborted();
-        if (input.chatEventsAppended) {
-          waitUntil(
-            set(
-              projectCommittedChatThreadSearch$,
-              {
-                userId: input.userId,
-                orgId: input.orgId,
-                threadId: input.chatThreadId,
-              },
-              signal,
-            ),
-          );
-          await set(
-            publishChatThreadMessageCreated$,
+      if (input.chatThreadId !== null && input.chatEventsAppended) {
+        waitUntil(
+          set(
+            projectCommittedChatThreadSearch$,
             {
               userId: input.userId,
               orgId: input.orgId,
               threadId: input.chatThreadId,
             },
             signal,
-          );
-          signal.throwIfAborted();
-        }
+          ),
+        );
+        await set(
+          publishChatThreadMessageCreated$,
+          {
+            userId: input.userId,
+            orgId: input.orgId,
+            threadId: input.chatThreadId,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
       }
       return;
     }

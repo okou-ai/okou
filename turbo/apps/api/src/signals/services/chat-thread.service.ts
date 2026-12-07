@@ -65,7 +65,6 @@ import { now, nowDate, nowDateSql } from "../../lib/time";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
-import { cancellationRecoveryPendingForThread } from "./chat-active-run.service";
 import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
@@ -165,17 +164,14 @@ export function chatThreadDetail(args: {
   readonly userId: string;
 }): Computed<Promise<ChatThreadDetail | null>> {
   const thread$ = ownedChatThreadDetail(args.orgId, args.threadId, args.userId);
-  const recoveryPending$ = cancellationRecoveryPendingForThread(args);
   return computed(async (get): Promise<ChatThreadDetail | null> => {
     const thread = await get(thread$);
     if (!thread) {
       return null;
     }
-    const cancellationRecoveryPending = await get(recoveryPending$);
 
     return {
       lastReadAt: thread.lastReadAt?.toISOString() ?? null,
-      cancellationRecoveryPending,
     };
   });
 }

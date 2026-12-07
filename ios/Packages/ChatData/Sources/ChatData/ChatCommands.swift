@@ -174,7 +174,7 @@ public actor ChatCommands {
   }
 
   public func stop(thread: ChatThread) async throws {
-    let current = try await sync.history(threadID: thread.id)
+    let current = try await sync.eventHistory(threadID: thread.id)
     // Stop is explicit. Changing saved settings does not revoke an admitted run.
     let revoked = current.queuedEventIDs.map {
       (eventID: $0, clientEventID: UUID().uuidString.lowercased())

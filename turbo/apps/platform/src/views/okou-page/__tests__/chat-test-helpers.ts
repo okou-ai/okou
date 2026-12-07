@@ -11,7 +11,6 @@ import {
 } from "../../../mocks/mock-helpers.ts";
 import {
   chatThreadsContract,
-  chatThreadByIdContract,
   chatThreadComputerUseHostContract,
   chatThreadDraftContract,
   chatThreadModelSelectionContract,
@@ -383,11 +382,6 @@ export function mockChatLifecycle(
      */
     sendGate?:
       Promise<void> | ((message: { prompt?: string }) => Promise<void>);
-    /**
-     * Promise the thread metadata handler awaits before responding. Lets tests
-     * prove event-derived UI does not wait for activeRunIds metadata.
-     */
-    threadGate?: Promise<void>;
     afterInitialEventsList?: () => void;
     onRunCreate?: (
       body: {
@@ -819,15 +813,6 @@ export function mockChatLifecycle(
         hasMore: rows.length < remaining.length,
       }),
     );
-  });
-  context.mocks.api(chatThreadByIdContract.get, async ({ respond }) => {
-    if (options?.threadGate) {
-      await options.threadGate;
-    }
-    return respond(200, {
-      lastReadAt: "2026-03-10T00:00:00Z",
-      cancellationRecoveryPending: false,
-    });
   });
   context.mocks.api(chatThreadDraftContract.get, ({ respond }) => {
     return respond(200, {

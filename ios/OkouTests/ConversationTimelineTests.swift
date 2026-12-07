@@ -21,7 +21,7 @@ final class ConversationTimelineTests: XCTestCase {
         ChatEvent(id: "done-2", runId: "next", createdAt: early, eventType: .runCompleted),
         answer("delayed-answer", run: "first", at: early),
         ChatEvent(id: "done-1", runId: "first", createdAt: early, eventType: .runCompleted)
-      ], recovering: false)
+      ])
     let conversation = ConversationHistoryFixture(count: 0).conversation()
     defer { conversation.close() }
     let projection = ConversationProjection(store: conversation.graph)

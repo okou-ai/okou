@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ChatEventProjection {
-  public static func history(rows: [ChatEvent], recovering: Bool) throws -> ChatHistory {
+  public static func history(rows: [ChatEvent]) throws -> ChatHistory {
     let revoked = Set(rows.compactMap(\.revokesEventId))
     let terminated = Set(rows.filter { $0.eventType.isTerminal }.compactMap(\.runId))
     let interrupted = Set(rows.filter { $0.eventType == .controlInterrupt }.compactMap(\.runId))
@@ -36,9 +36,7 @@ public enum ChatEventProjection {
       rows: rows, revoked: revoked, interrupted: interrupted, queuedInputs: queuedInputs)
 
     let state: ChatExecutionState
-    if recovering {
-      state = .recovering
-    } else if !activeRuns.isDisjoint(with: interrupted) {
+    if !activeRuns.isDisjoint(with: interrupted) {
       state = .stopping
     } else if !activeRuns.isEmpty {
       state = .running

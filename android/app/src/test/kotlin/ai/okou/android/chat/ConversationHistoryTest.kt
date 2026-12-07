@@ -99,7 +99,7 @@ internal abstract class ConversationHistoryTestFixture {
 
         override suspend fun threadDetail(threadId: String): ThreadDetail {
             threadStatus?.let { throw ApiFailure.Http(it, null, null, null) }
-            return ThreadDetail(null, false)
+            return ThreadDetail(null)
         }
 
         override suspend fun historySnapshot(threadId: String): HistorySnapshot {
@@ -1209,8 +1209,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         var serverReadAt: String? = null
         val service =
             object : Service() {
-                override suspend fun threadDetail(threadId: String) =
-                    ThreadDetail(serverReadAt, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(serverReadAt)
 
                 override suspend fun markRead(
                     threadId: String,

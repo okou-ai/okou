@@ -416,8 +416,6 @@ final class ChatCommandContractTests: XCTestCase {
           body:
             "{\"rows\":[],\"cursor\":{\"lastEventId\":\"\(eventIdentity(3))\",\"lastSeqId\":3},\"hasMore\":false}"
         )
-      case "/api/chat-threads/\(fixtureThread)":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
       case "/api/chat/events":
         let control = try JSONDecoder().decode(CapturedControl.self, from: chatRequestBody(request))
         commands.withLock { $0.append(control) }

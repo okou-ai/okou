@@ -86,7 +86,6 @@ export interface ChatRunInfo {
   readonly modelRuntimeProvider: string | null;
   readonly selectedModel: string | null;
   readonly lastEventSequence: number | null;
-  readonly cancellationRecoveryCompleted: boolean | null;
   readonly autonomyBudget: number | null;
 }
 
@@ -128,7 +127,6 @@ export const loadTerminalChatCallbackContext$ = command(
         modelRuntimeProvider: agentRuns.modelRuntimeProvider,
         selectedModel: agentRuns.selectedModel,
         lastEventSequence: agentRuns.lastEventSequence,
-        cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
         autonomyBudget: agentRuns.autonomyBudget,
         orgId: agentRuns.orgId,
         joinedThreadId: chatThreads.id,
@@ -204,7 +202,6 @@ export const loadTerminalChatCallbackContext$ = command(
         modelRuntimeProvider: row.modelRuntimeProvider,
         selectedModel: row.selectedModel,
         lastEventSequence: row.lastEventSequence,
-        cancellationRecoveryCompleted: row.cancellationRecoveryCompleted,
         autonomyBudget: row.autonomyBudget,
       },
       chatThread: {

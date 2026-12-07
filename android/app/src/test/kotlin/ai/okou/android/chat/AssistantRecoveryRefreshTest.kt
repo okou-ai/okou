@@ -297,10 +297,15 @@ class AssistantRecoveryRefreshTest {
         withRecovery { f ->
             val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            val originalDetail = f.api.historyDetail
-            f.api.historyDetail = {
-                if (entered.complete(Unit)) release.await()
-                originalDetail()
+            val originalCommand = f.api.commandResponse
+            f.api.commandResponse = { request ->
+                if (
+                    request.method == "POST" &&
+                        request.requestUrl?.encodedPath == "/api/chat/events" &&
+                        entered.complete(Unit)
+                )
+                    release.await()
+                originalCommand(request)
             }
             try {
                 assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)

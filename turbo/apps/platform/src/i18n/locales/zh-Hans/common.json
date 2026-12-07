@@ -3047,7 +3047,6 @@
       "aboutQueuedMessage": "关于这条排队消息",
       "automationEvent": "自动化事件",
       "automationEventDescription": "排队等待，可以开始时自动执行。",
-      "cancellationRecoveryPending": "正在收尾已取消的运行，之后继续处理排队中的任务。",
       "event_one": "{{count}} 个事件",
       "event_other": "{{count}} 个事件",
       "itemsWaiting": "{{items}}等待中",

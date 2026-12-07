@@ -391,8 +391,6 @@ const chatThreadDetailSchema = object({
    * is newer than this timestamp.
    */
   lastReadAt: string().nullable(),
-  /** A cancelled run is still preserving its resumable session. */
-  cancellationRecoveryPending: boolean(),
 });
 
 const chatThreadMetadataSchema = object({

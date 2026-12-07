@@ -1,7 +1,4 @@
-import {
-  chatThreadByIdContract,
-  chatThreadEventsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { startPage } from "../../../__tests__/page-helper.ts";
@@ -78,21 +75,6 @@ async function readPrivateChat(host: string) {
       });
     },
   );
-  let recovery = false;
-  const initialDetail = context.mocks.deferred<void>();
-  const refreshed = context.mocks.deferred<void>();
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    if (!recovery && !initialDetail.settled()) {
-      initialDetail.resolve();
-    }
-    if (recovery && !refreshed.settled()) {
-      refreshed.resolve();
-    }
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: recovery,
-    });
-  });
   try {
     const opening = await startPage({
       ...ws.pageOptions,
@@ -102,15 +84,7 @@ async function readPrivateChat(host: string) {
       env: { VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "private-chat-test" },
     });
 
-    const topic = "chatThreadDetailChanged:" + thread.id;
-    await Promise.all([arrival.promise, initialDetail.promise]);
-    recovery = true;
-    context.mocks.ably.triggerOnChannel(
-      "user:" + ws.pageOptions.auth.user.id,
-      topic,
-      {},
-    );
-    await refreshed.promise;
+    await arrival.promise;
     const pane = await screen.findByRole("region", { name: "Chat thread" });
     expect(
       pane.querySelector("[data-role=user], [data-role=assistant]"),

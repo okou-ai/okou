@@ -4,6 +4,7 @@ import { chatRelationsRoutes } from "./chat-relations";
 import { chatThreadActivitySummaryRoutes } from "./chat-threads-activity-summary";
 import { chatThreadFollowupRoutes } from "./chat-threads-followup";
 import { chatInputStatusRoutes } from "./chat-input-status";
+import { chatThreadDetailTransforms } from "@okouai/api-contracts/client-transforms/chat-thread-detail";
 import { command, computed } from "ccstate";
 import {
   chatSearchContract,
@@ -417,6 +418,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   {
     route: chatThreadByIdContract.get,
     handler: authRoute({ requireOrganization: true }, getChatThreadInner$),
+    responseTransforms: chatThreadDetailTransforms,
   },
   {
     route: chatThreadArtifactsContract.list,

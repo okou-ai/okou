@@ -249,13 +249,10 @@ class RealtimeRoutingTest {
             val warmed = model.warming.state.value
             val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
             val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
-            api.historyDetail = {
-                jsonResponse("""{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":true}""")
-            }
+            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
             realtime.invalidate(selectedDetail + otherDetail)
             model.history.uiState.first {
-                it.detailPhase == ChatReadPhase.Ready &&
-                    it.detail?.cancellationRecoveryPending == true
+                it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
             }
             advanceTimeBy(1_000)
             runCurrent()
@@ -266,16 +263,14 @@ class RealtimeRoutingTest {
             assertEquals(listOf("/api/chat-threads/$CHAT_PERSONAL"), paths.toList())
 
             paths.clear()
-            api.historyDetail = {
-                jsonResponse("""{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":false}""")
-            }
+            api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
             val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
             realtime.invalidate(message + selectedDetail + otherDetail)
             model.history.uiState.first {
                 it.phase == HistoryPhase.Ready &&
                     it.confirmation != confirmation &&
                     it.detailPhase == ChatReadPhase.Ready &&
-                    it.detail?.cancellationRecoveryPending == false
+                    it.detail?.lastReadAt == null
             }
             model.warming.state.first {
                 it.phase == ChatReadPhase.Ready && it.revision > warmed.revision
@@ -336,9 +331,7 @@ class RealtimeRoutingTest {
                 release.await()
                 rows(request)
             }
-            api.historyDetail = {
-                jsonResponse("""{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":true}""")
-            }
+            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
             realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             runCurrent()
             try {
@@ -346,8 +339,7 @@ class RealtimeRoutingTest {
                 realtime.invalidate(ChatChanges(detailThreads = setOf(CHAT_PERSONAL)))
                 val detail =
                     model.history.uiState.first {
-                        it.detailPhase == ChatReadPhase.Ready &&
-                            it.detail?.cancellationRecoveryPending == true
+                        it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
                     }
                 assertEquals(HistoryPhase.Loading, detail.phase)
                 release.countDown()
@@ -367,14 +359,13 @@ class RealtimeRoutingTest {
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
             val answered = CountDownLatch(1)
+            val staleReadAt = "2026-11-12T00:00:00.000Z"
             api.commandResponse = { request ->
                 if (request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL") {
                     entered.countDown()
                     release.await()
                     answered.countDown()
-                    jsonResponse(
-                        """{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":true}""",
-                    )
+                    jsonResponse("""{"lastReadAt":"$staleReadAt"}""")
                 } else null
             }
             realtime.invalidate(ChatChanges(detailThreads = setOf(CHAT_PERSONAL)))
@@ -387,18 +378,14 @@ class RealtimeRoutingTest {
                 }
                 release.countDown()
                 assertTrue(answered.await(10, TimeUnit.SECONDS))
-                api.historyDetail = {
-                    jsonResponse(
-                        """{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":false}""",
-                    )
-                }
+                api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
                 realtime.invalidate(ChatChanges(detailThreads = setOf(CHAT_IN_PROJECT)))
                 val current =
                     model.history.uiState.first {
-                        it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
+                        it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt != null
                     }
                 assertEquals(CHAT_IN_PROJECT, current.thread?.id)
-                assertEquals(false, current.detail?.cancellationRecoveryPending)
+                assertEquals(CHAT_DATE, current.detail?.lastReadAt)
                 assertEquals(HistoryPhase.Ready, current.phase)
             } finally {
                 release.countDown()

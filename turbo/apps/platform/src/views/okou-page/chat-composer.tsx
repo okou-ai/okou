@@ -332,13 +332,11 @@ function ComposerStripRow({
   text,
   onRemove,
   removeAriaLabel,
-  cancellationRecoveryPending,
 }: {
   kind: "queued" | "automation-event";
   text: string;
   onRemove?: () => void;
   removeAriaLabel: string;
-  cancellationRecoveryPending?: boolean;
 }) {
   const { t } = useTranslation();
   const isAutomationEvent = kind === "automation-event";
@@ -363,17 +361,13 @@ function ComposerStripRow({
     : t(($) => {
         return $.chat.queue.queuedMessage;
       });
-  const itemDescription = cancellationRecoveryPending
+  const itemDescription = isAutomationEvent
     ? t(($) => {
-        return $.chat.queue.cancellationRecoveryPending;
+        return $.chat.queue.automationEventDescription;
       })
-    : isAutomationEvent
-      ? t(($) => {
-          return $.chat.queue.automationEventDescription;
-        })
-      : t(($) => {
-          return $.chat.queue.queuedMessageDescription;
-        });
+    : t(($) => {
+        return $.chat.queue.queuedMessageDescription;
+      });
   return (
     <div
       role="listitem"
@@ -425,39 +419,11 @@ function ComposerStripRow({
   );
 }
 
-function PendingItemsStripHeader({
-  label,
-  cancellationRecoveryPending,
-}: {
-  label: string | null;
-  cancellationRecoveryPending: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="px-5 pt-3 pb-2">
-      {label ? <p className="text-sm text-muted-foreground">{label}</p> : null}
-      {cancellationRecoveryPending ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className="mt-1 text-xs text-muted-foreground"
-        >
-          {t(($) => {
-            return $.chat.queue.cancellationRecoveryPending;
-          })}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
-  const cancellationRecoveryPending =
-    useLastResolved(signals.queue.cancellationRecoveryPending$) ?? false;
   const removeQueuedMessage = useSet(signals.queue.removeQueuedMessage$);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
@@ -508,10 +474,9 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   }
   return (
     <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
-      <PendingItemsStripHeader
-        label={label}
-        cancellationRecoveryPending={cancellationRecoveryPending}
-      />
+      <div className="px-5 pt-3 pb-2">
+        <p className="text-sm text-muted-foreground">{label}</p>
+      </div>
       <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
         {pendingEvents.map((item) => {
           return item.kind === "message" ? (
@@ -528,7 +493,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
               removeAriaLabel={t(($) => {
                 return $.chat.queue.removeQueuedMessage;
               })}
-              cancellationRecoveryPending={cancellationRecoveryPending}
             />
           ) : (
             <ComposerStripRow
@@ -549,7 +513,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
               removeAriaLabel={t(($) => {
                 return $.chat.queue.skipAutomationEvent;
               })}
-              cancellationRecoveryPending={cancellationRecoveryPending}
             />
           );
         })}

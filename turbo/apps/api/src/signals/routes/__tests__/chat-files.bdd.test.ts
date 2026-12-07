@@ -191,7 +191,6 @@ describe("chat thread lifecycle", () => {
     expect(created.title).toBe("Launch notes");
     const initial = await chat.readThread(member, created.id);
     expect(initial.lastReadAt).toBeTruthy();
-    expect(initial.cancellationRecoveryPending).toBeFalsy();
     await expect(
       chat.readThreadDraft(member, created.id),
     ).resolves.toMatchObject({
@@ -298,7 +297,7 @@ describe("chat thread lifecycle", () => {
     });
 
     await expect(chat.readThread(owner, thread.id)).resolves.toMatchObject({
-      cancellationRecoveryPending: false,
+      lastReadAt: expect.any(String),
     });
     const peerRead = await chat.requestReadThread(peer, thread.id, [404]);
     if (!("error" in peerRead.body)) {

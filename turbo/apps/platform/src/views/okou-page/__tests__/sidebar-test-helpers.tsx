@@ -202,12 +202,6 @@ export function mockSidebarThreadStory(
     remoteGate,
   );
 
-  targetContext.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   targetContext.mocks.api(chatThreadPinContract.pin, ({ params, respond }) => {
     threads = threads.map((thread) => {
       return thread.id === params.id
