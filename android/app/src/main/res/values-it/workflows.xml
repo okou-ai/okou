@@ -131,4 +131,6 @@
     <string name="workflow_event_source">Origine dell’evento</string>
     <string name="workflow_source_gmail">Gmail · Email ricevuta</string>
     <string name="workflow_source_calendar">Google Calendar · Evento creato</string>
+    <string name="workflow_subject_required">Inserisci il testo da cercare nell’oggetto.</string>
+    <string name="workflow_calendar_id_required">Inserisci un ID calendario.</string>
 </resources>

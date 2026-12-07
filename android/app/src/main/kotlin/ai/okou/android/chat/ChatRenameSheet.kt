@@ -2,55 +2,25 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.R
 import ai.okou.android.RenameFieldError
+import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.normalizedRenameName
-import ai.okou.android.okouFormInputStyle
-import ai.okou.android.okouFormLabelHeight
-import ai.okou.android.okouFormSupportingTextStyle
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.filterNotNull
 
 internal enum class RenameStatus {
     Editing,
@@ -237,9 +207,6 @@ private fun WorkspaceNameFormBody(
     noticeIsError: Boolean,
     submit: (() -> Unit)? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val focus = remember { FocusRequester() }
-    val input = field.input
     val requiredMessage = stringResource(R.string.chat_rename_required)
     val lengthMessage =
         if (projectName) stringResource(R.string.chat_project_name_too_long, ProjectNameLimit)
@@ -250,95 +217,21 @@ private fun WorkspaceNameFormBody(
             RenameFieldError.TooLong -> lengthMessage
             null -> null
         }
-    val supportingStyle = okouFormSupportingTextStyle()
-    val inputStyle = okouFormInputStyle()
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
-    // A fallback font can need more vertical space than the configured line height.
-    val supportingLineHeight =
-        remember(textMeasurer, density, supportingStyle, requiredMessage, lengthMessage) {
-            with(density) {
-                listOfNotNull(requiredMessage, lengthMessage)
-                    .maxOf {
-                        textMeasurer
-                            .measure(
-                                AnnotatedString(it),
-                                supportingStyle,
-                                softWrap = false,
-                                maxLines = 1,
-                            )
-                            .size
-                            .height
-                            .toDp()
-                    }
-                    .coerceAtLeast(supportingStyle.lineHeight.toDp())
-            }
-        }
-    val inputLineHeight = with(density) { inputStyle.lineHeight.toDp() }
-    val outlineMinHeight = OutlinedTextFieldDefaults.MinHeight
-    val fieldPadding = OkouFormLayout.FieldPadding.calculateTopPadding()
-    // Material's minimum includes the supporting slot. Center the short input in its own outline.
-    val inputVerticalPadding = maxOf(fieldPadding, (outlineMinHeight - inputLineHeight) / 2)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        var fieldFocused by remember { mutableStateOf(false) }
-        val labelHeight =
-            if (projectName) okouFormLabelHeight(label, constraints.maxWidth) else 0.dp
-        val message = validationMessage ?: notice?.let { stringResource(it) }
-        val hasError = validationMessage != null || noticeIsError
-        OutlinedTextField(
-            state = input,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(
-                        min =
-                            outlineMinHeight +
-                                labelHeight +
-                                OkouFormLayout.SupportingTextGap +
-                                supportingLineHeight,
-                    )
-                    .focusRequester(focus)
-                    .onFocusChanged { fieldFocused = it.isFocused }
-                    .semantics {
-                        contentDescription = label
-                        if (hasError && message != null) error(message)
-                    },
-            textStyle = inputStyle,
-            readOnly = readOnly,
-            labelPosition = TextFieldLabelPosition.Above(),
-            label =
-                if (projectName) {
-                    { OkouFormLabel(label) }
-                } else null,
-            supportingText = {
-                OkouFormFieldSupport(
-                    message,
-                    if (hasError) colors.error else colors.onSurfaceVariant,
-                    Modifier.fillMaxWidth()
-                        .animateContentSize(tween(250, easing = ChatListMotionEasing))
-                        .heightIn(min = supportingLineHeight),
-                )
-            },
-            isError = hasError,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            onKeyboardAction = submit?.let { action -> { action() } },
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
-        )
+    RenameTextField(
+        field.input,
+        label,
+        retainedSelection = { field.focusedSelection },
+        retainSelection = { field.focusedSelection = it },
+        readOnly = readOnly,
+        showLabel = projectName,
+        message = validationMessage ?: notice?.let { stringResource(it) },
+        hasError = validationMessage != null || noticeIsError,
+        supportReferences = listOfNotNull(requiredMessage, lengthMessage),
+        submit = submit,
+    )
+    if (field.overlongSubmission != null) {
         LaunchedEffect(field) {
-            focus.requestFocus()
-            // The old field collapses its selection when losing focus during window teardown.
-            val retainedSelection = field.focusedSelection
-            if (input.selection != retainedSelection) input.edit { selection = retainedSelection }
-            snapshotFlow { input.selection.takeIf { fieldFocused } }
-                .filterNotNull()
-                .collect {
-                    field.focusedSelection = it
-                }
-        }
-        if (field.overlongSubmission != null) {
-            LaunchedEffect(field) {
-                snapshotFlow { input.text }.collect { field.clearLengthErrorOnEdit() }
-            }
+            snapshotFlow { field.input.text }.collect { field.clearLengthErrorOnEdit() }
         }
     }
 }

@@ -129,4 +129,6 @@
     <string name="workflow_event_source">事件來源</string>
     <string name="workflow_source_gmail">Gmail · 收到郵件</string>
     <string name="workflow_source_calendar">Google Calendar · 建立行程</string>
+    <string name="workflow_subject_required">輸入要比對的郵件主旨文字。</string>
+    <string name="workflow_calendar_id_required">輸入日曆 ID。</string>
 </resources>

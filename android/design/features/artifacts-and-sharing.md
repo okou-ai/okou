@@ -301,10 +301,15 @@ selected-version link.
 
 Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
 Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
-and workspace use wrapping `bodyMedium` supporting text. Link surface uses
-1dp supporting border, 12dp corners, 8dp vertical and 12dp horizontal
+and workspace use wrapping `bodyMedium` supporting text. Bring the current
+choice into view when opening the panel. In keyboard mode focus it and
+move between options with arrow keys. Tap or press the confirm key to
+choose a draft scope, then Save to apply it. Link surface uses 1dp
+supporting border, 12dp corners, 8dp vertical and 12dp horizontal
 padding, 14/20sp wrapping text. Use the original button slot and panel
-status area for progress and errors. Keep previous scope effective
+status area for progress and errors. Measure the action slot for its
+longest localized label through loading, saving, checking, and retry.
+Keep previous scope effective
 during submit. Ordinary access save has shared failure handling.
 
 On preparation keep one source-bound request and retry safe retrieval

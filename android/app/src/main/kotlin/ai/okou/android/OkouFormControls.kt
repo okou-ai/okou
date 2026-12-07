@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,12 +43,14 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filterNotNull
 
 /** Content spacing shared by Okou's compact editing forms. */
 internal object OkouFormLayout {
@@ -54,6 +59,45 @@ internal object OkouFormLayout {
     val SupportingTextGap = 4.dp
     val GroupGap = 16.dp
     val ActionGap = 8.dp
+}
+
+internal suspend fun TextFieldState.collectFocusedSelection(
+    isFocused: () -> Boolean,
+    retain: (TextRange) -> Unit,
+) {
+    snapshotFlow { selection.takeIf { isFocused() } }.filterNotNull().collect { retain(it) }
+}
+
+internal fun TextFieldState.restoreFormSelection(range: TextRange) {
+    val clamped =
+        TextRange(range.start.coerceAtMost(text.length), range.end.coerceAtMost(text.length))
+    if (selection != clamped) edit { selection = clamped }
+}
+
+internal class FormFieldValidation {
+    private var editedSinceBlur = false
+    var showError by mutableStateOf(false)
+        private set
+
+    // This runs after the form's input guard and only observes native user edits.
+    val trackEdits = InputTransformation {
+        if (
+            !editedSinceBlur &&
+                changes.changeCount != 0 &&
+                !originalText.contentEquals(asCharSequence())
+        ) {
+            editedSinceBlur = true
+        }
+    }
+
+    fun blur(isInvalid: () -> Boolean) {
+        if (editedSinceBlur) showError = isInvalid()
+        editedSinceBlur = false
+    }
+
+    fun confirm(invalid: Boolean) {
+        showError = invalid
+    }
 }
 
 @Composable internal fun okouFormInputStyle() = MaterialTheme.typography.bodyLarge
@@ -147,16 +191,15 @@ internal fun okouFormSupportingTextHeight() =
 @Composable internal fun okouFormSupportingTextStyle() = MaterialTheme.typography.bodySmall
 
 @Composable
-internal fun okouFormSupportingLineHeight(reference: String): Dp {
+internal fun okouFormSupportingLineHeight(vararg references: String): Dp {
     val style = okouFormSupportingTextStyle()
     val measurer = rememberTextMeasurer()
     return with(LocalDensity.current) {
-        measurer
-            .measure(AnnotatedString(reference), style, softWrap = false, maxLines = 1)
-            .size
-            .height
-            .toDp()
-            .coerceAtLeast(style.lineHeight.toDp())
+        references.fold(style.lineHeight.toDp()) { height, reference ->
+            val line =
+                measurer.measure(AnnotatedString(reference), style, softWrap = false, maxLines = 1)
+            maxOf(height, line.size.height.toDp())
+        }
     }
 }
 

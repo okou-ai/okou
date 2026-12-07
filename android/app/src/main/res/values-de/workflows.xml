@@ -130,4 +130,6 @@
     <string name="workflow_event_source">Ereignisquelle</string>
     <string name="workflow_source_gmail">Gmail · E-Mail empfangen</string>
     <string name="workflow_source_calendar">Google Calendar · Termin erstellt</string>
+    <string name="workflow_subject_required">Gib einen Text für die Betreffsuche ein.</string>
+    <string name="workflow_calendar_id_required">Gib eine Kalender-ID ein.</string>
 </resources>
