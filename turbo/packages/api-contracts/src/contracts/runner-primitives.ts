@@ -14,17 +14,11 @@ export const CANONICAL_WORKING_DIR = `${CANONICAL_GUEST_HOME_DIR}/workspace`;
  * reuse-decision block. `reused` means the sandbox was unparked from the idle
  * pool; the remaining variants describe why reuse did not happen.
  *
- * `featureDisabled` is legacy: written by older runners while reuse was gated
- * by the `sandboxReuse` feature flag (removed when reuse went to full rollout
- * in #10744). Retained here so historical `agent_runs.sandbox_reuse_result`
- * rows still parse on read. The runner no longer emits it.
- *
- * `noSessionId` is also legacy: preceding runners use it for multiple causes,
+ * `noSessionId` is legacy: preceding runners use it for multiple causes,
  * so historical rows cannot identify the exact non-reuse reason.
  */
 export const sandboxReuseResultSchema = zEnum([
   "reused",
-  "featureDisabled",
   "noSessionId",
   "noReuseKey",
   "poolMiss",
