@@ -1,9 +1,8 @@
+use super::framing::{ContentEncodingPolicy, read_json_body, validate_json_control_request};
 use super::{
-    Bytes, Duration, Full, Incoming, IngressHandler, Method, Request, Response, StatusCode,
-    response,
+    Bytes, Duration, Full, Incoming, IngressHandler, Request, Response, StatusCode, response,
 };
 use api_contracts::generated::types::webhooks::run::storages::memory_archive::ResponseArchive;
-use http_body_util::{BodyExt, Limited};
 use runner_executor::executor::ExecutorConfig;
 use runner_host::paths::HomePaths;
 use runner_storage::SandboxOpReporter;
@@ -33,8 +32,10 @@ impl IngressHandler {
         &self,
         request: Request<Incoming>,
     ) -> Response<Full<Bytes>> {
-        if request.method() != Method::POST {
-            return response(StatusCode::METHOD_NOT_ALLOWED, "");
+        if let Err(status) =
+            validate_json_control_request(&request, ContentEncodingPolicy::UnencodedOnly, MAX_BODY)
+        {
+            return response(status, "");
         }
         if !self.has_current_heartbeat_generation(&request) {
             return response(StatusCode::CONFLICT, "");
@@ -42,26 +43,9 @@ impl IngressHandler {
         let Some(warm) = self.memory_warm.get() else {
             return response(StatusCode::SERVICE_UNAVAILABLE, "");
         };
-        if request.headers().contains_key("upgrade")
-            || request
-                .headers()
-                .get("content-type")
-                .is_none_or(|v| v != "application/json")
-        {
-            return response(StatusCode::BAD_REQUEST, "");
-        }
-        let body = match tokio::time::timeout(
-            BODY_TIMEOUT,
-            Limited::new(request.into_body(), MAX_BODY).collect(),
-        )
-        .await
-        {
-            Ok(Ok(body)) => body.to_bytes(),
-            Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
-                return response(StatusCode::PAYLOAD_TOO_LARGE, "");
-            }
-            Ok(Err(_)) => return response(StatusCode::BAD_REQUEST, ""),
-            Err(_) => return response(StatusCode::REQUEST_TIMEOUT, ""),
+        let body = match read_json_body(request.into_body(), MAX_BODY, BODY_TIMEOUT, || {}).await {
+            Ok(body) => body,
+            Err(status) => return response(status, ""),
         };
         let Ok(archive) = serde_json::from_slice::<ResponseArchive>(&body) else {
             return response(StatusCode::BAD_REQUEST, "");
@@ -92,10 +76,73 @@ mod tests {
     use super::*;
     use crate::ingress::test_support::{HOST, RUNNER_VERSION, TOKEN};
     use crate::ingress::{
-        IngressRuntime,
+        HEARTBEAT_GENERATION_HEADER, IngressRuntime,
         tests::{namespace, request},
     };
     use runner_host::runner_process_identity::RunnerProcessIdentity;
+
+    fn warm_request_head(
+        identity: RunnerProcessIdentity,
+        credential: &str,
+        generation: u64,
+    ) -> String {
+        format!(
+            "POST /runners/{}/control/memory-warm HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {credential}\r\n{HEARTBEAT_GENERATION_HEADER}: {generation}\r\n",
+            identity.runner_id(),
+        )
+    }
+
+    #[tokio::test]
+    async fn memory_warm_checks_headers_before_generation_and_readiness() {
+        let (_root, directory) = namespace();
+        let identity = RunnerProcessIdentity::new(uuid::Uuid::from_u128(123), 7).unwrap();
+        let runtime = IngressRuntime::start(
+            directory.clone(),
+            identity,
+            HOST.into(),
+            TOKEN,
+            RUNNER_VERSION,
+        )
+        .await
+        .unwrap();
+        let socket = directory.join(format!("{}.sock", identity.runner_id()));
+        for (generation, unavailable_status) in [(6, 409), (7, 503)] {
+            let head = warm_request_head(identity, TOKEN, generation);
+            let oversized = format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                MAX_BODY + 1,
+            );
+            for (headers, expected_status) in [
+                ("Content-Type: application/json\r\n\r\n", unavailable_status),
+                ("\r\n", 400),
+                (
+                    "Content-Type: application/json\r\nUpgrade: websocket\r\n\r\n",
+                    400,
+                ),
+                (
+                    "Content-Type: application/json\r\nContent-Encoding: identity\r\n\r\n",
+                    400,
+                ),
+                (
+                    "Content-Type: application/json\r\nContent-Encoding: gzip\r\n\r\n",
+                    400,
+                ),
+                (&oversized, 413),
+            ] {
+                let (status, _, _) = request(&socket, &format!("{head}{headers}")).await;
+                assert_eq!(
+                    status, expected_status,
+                    "generation {generation}, {headers:?}"
+                );
+            }
+            let wrong_method = head.replacen("POST", "GET", 1);
+            assert_eq!(
+                request(&socket, &format!("{wrong_method}\r\n")).await.0,
+                405
+            );
+        }
+        runtime.shutdown().await;
+    }
 
     #[tokio::test]
     async fn authenticated_current_runner_warms_a_resident_memory_archive() {
@@ -148,23 +195,40 @@ mod tests {
             "archiveUrl": "https://storage.example/archive.tar.gz",
         })
         .to_string();
-        let send = |credential: &str, generation, body: &str| {
+        let send = |credential: &str, generation| {
             format!(
-                "POST /runners/{}/control/memory-warm HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {credential}\r\nx-okou-runner-heartbeat-generation: {generation}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                identity.runner_id(),
-                body.len(),
+                "{}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{json}",
+                warm_request_head(identity, credential, generation),
+                json.len(),
             )
         };
-        assert_eq!(
-            request(&socket, &send("wrong-token", 7, &json)).await.0,
-            401
+        assert_eq!(request(&socket, &send("wrong-token", 7)).await.0, 401);
+        assert_eq!(request(&socket, &send(TOKEN, 6)).await.0, 409);
+        let chunked = format!(
+            "{}Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
+            warm_request_head(identity, TOKEN, 7),
         );
-        assert_eq!(request(&socket, &send(TOKEN, 6, &json)).await.0, 409);
+        let oversized = " ".repeat(MAX_BODY + 1);
         assert_eq!(
-            request(&socket, &send(TOKEN, 7, &" ".repeat(MAX_BODY + 1)))
-                .await
-                .0,
+            request(
+                &socket,
+                &format!("{chunked}{:x}\r\n{oversized}\r\n0\r\n\r\n", oversized.len()),
+            )
+            .await
+            .0,
             413
+        );
+        assert_eq!(
+            request(
+                &socket,
+                &format!(
+                    "{chunked}{:x}\r\n{json}\r\n0\r\nx-test-trailer: value\r\n\r\n",
+                    json.len()
+                ),
+            )
+            .await
+            .0,
+            400
         );
         assert!(
             decoded
@@ -173,7 +237,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert_eq!(request(&socket, &send(TOKEN, 7, &json)).await.0, 202);
+        assert_eq!(request(&socket, &send(TOKEN, 7)).await.0, 202);
         tokio::time::timeout(Duration::from_secs(5), queue.wait_idle_for_test())
             .await
             .expect("peer warm should finish");

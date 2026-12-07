@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
-import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -11,6 +9,11 @@ import { array, enum as zEnum, number, object, string } from "zod";
 import { optionalEnv } from "../../lib/env";
 import { activityExcerpt, activityPhrases } from "../../lib/run-activity";
 import { writeDb$ } from "../external/db";
+import {
+  fetchRunnerControl,
+  resolveRunnerControlTarget,
+  type RunnerControlTarget,
+} from "../external/runner-control";
 import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
 import { generateVertexText } from "../external/vertex-text";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
@@ -39,12 +42,6 @@ const runnerActivitySnapshotSchema = object({
   revision: string().min(1).max(128),
   entries: array(runnerActivityEntrySchema).max(16),
 });
-
-interface ActivityRunnerTarget {
-  readonly runnerId: string;
-  readonly hostname: string;
-  readonly heartbeatGeneration: number;
-}
 
 interface RunnerActivitySnapshot {
   readonly revision: string;
@@ -146,7 +143,7 @@ async function generatePhrase(
 
 async function fetchRunnerActivitySnapshot(
   runId: string,
-  target: ActivityRunnerTarget,
+  target: RunnerControlTarget,
   signal: AbortSignal,
 ): Promise<RunnerActivitySnapshot | null> {
   const secret = optionalEnv("OFFICIAL_RUNNER_SECRET");
@@ -154,23 +151,15 @@ async function fetchRunnerActivitySnapshot(
     return null;
   }
   const fetched = await settleIncludingAbort(async () => {
-    const response = await fetch(
-      `https://${target.hostname}/runners/${target.runnerId}/control/runs/${runId}/activity`,
+    const response = await fetchRunnerControl(
+      target,
       {
+        path: `runs/${runId}/activity`,
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${OFFICIAL_RUNNER_TOKEN_PREFIX}${secret}`,
-          "X-Okou-Runner-Heartbeat-Generation": String(
-            target.heartbeatGeneration,
-          ),
-        },
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.any([
-          signal,
-          AbortSignal.timeout(RUNNER_ACTIVITY_TIMEOUT_MS),
-        ]),
+        secret,
+        timeoutMs: RUNNER_ACTIVITY_TIMEOUT_MS,
       },
+      signal,
     );
     if (response.status !== 200) {
       await response.body?.cancel();
@@ -232,7 +221,7 @@ const generateSummary$ = command(
     { set },
     identity: ActivityRunIdentity,
     prompt: string,
-    runnerTarget: ActivityRunnerTarget | null,
+    runnerTarget: RunnerControlTarget | null,
     signal: AbortSignal,
   ): Promise<ActivitySummaryResponse> => {
     const db = set(writeDb$);
@@ -377,18 +366,13 @@ export const requestActivitySummary$ = command(
         response: emptyResponse(identity.runId, "ineligible"),
       };
     }
-    const runnerTarget: ActivityRunnerTarget | null =
-      run.status === "running" &&
-      run.runnerGroup?.startsWith("vm0/") &&
-      run.runnerId &&
-      run.runnerHostname &&
-      isCanonicalRunnerHostname(run.runnerHostname) &&
-      run.runnerHeartbeatGeneration !== null
-        ? {
+    const runnerTarget =
+      run.status === "running" && run.runnerGroup?.startsWith("vm0/")
+        ? resolveRunnerControlTarget({
             runnerId: run.runnerId,
             hostname: run.runnerHostname,
             heartbeatGeneration: run.runnerHeartbeatGeneration,
-          }
+          })
         : null;
     const response = await set(
       generateSummary$,
