@@ -81,7 +81,9 @@ final class ShellSessionsTests: XCTestCase {
     let list = await request(owner, "shell.list")
     XCTAssertEqual(list["result"]["sessions"].array?.count, 1)
     let exited = await request(
-      owner, "shell.cmd", ["sessionId": .string(id), "command": .string("exit 7")])
+      owner, "shell.cmd",
+      ["sessionId": .string(id), "command": .string("printf 'last words'; exit 7")])
+    XCTAssertTrue(output(exited).contains("last words"))
     XCTAssertEqual(exited["result"]["session"]["state"].string, "closed")
     XCTAssertEqual(exited["result"]["session"]["shellExitCode"].number, 7)
     XCTAssertEqual(exited["result"]["session"]["commandState"].string, "unknown")

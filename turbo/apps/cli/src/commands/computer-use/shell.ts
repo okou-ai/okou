@@ -228,8 +228,6 @@ An observation returning running is not command completion. Never replay uncerta
 Use the returned nextCursor to observe more output.
 Sessions and background jobs stay open until shell close, shell exit, Desktop Stop, logout or Shell Access off.
 Close sessions you no longer need; a computer allows 8 live sessions.
-idleRemainingSeconds appears only from older Desktop builds, which close a session after that many seconds
-without shell cmd interaction.
 Expiry or revocation blocks new operations without closing PTYs.
 ${
   remoteDevicesEnabled === true

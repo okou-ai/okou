@@ -411,9 +411,9 @@ public actor ShellSessions {
     }
     return (result, false)
   }
-  private func drain(_ session: Session) {
-    guard session.live else { return }
-    let output = session.terminalOpen ? read(session.terminal) : (data: Data(), ended: false)
+  private func drainTerminal(_ session: Session) {
+    guard session.terminalOpen else { return }
+    let output = read(session.terminal)
     if !output.data.isEmpty {
       session.output.append(output.data)
       session.endCursor += output.data.count
@@ -427,6 +427,10 @@ public actor ShellSessions {
       session.terminalEndedAt = now()
       session.sources.removeValue(forKey: session.terminal)?.cancel()
     }
+  }
+  private func drain(_ session: Session) {
+    guard session.live else { return }
+    drainTerminal(session)
     if session.metadataOpen {
       let metadata = read(session.metadata)
       session.events.append(metadata.data)
@@ -489,6 +493,8 @@ public actor ShellSessions {
     var signal: Int32 = 0
     let exited = okou_shell_exit(session.pid, &code, &signal)
     if exited != 0 {
+      // The shell can write and exit after the read above; keep that output.
+      drainTerminal(session)
       session.reaped = true
       session.shellExitSignal = signal == 0 ? nil : Int(signal)
       session.shellExitCode = exited < 0 || code < 0 ? nil : Int(code)

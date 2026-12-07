@@ -41,7 +41,9 @@ export const desktopShellSessionSchema = object({
   closeReason: string().nullable(),
   oldestCursor: number().int().nonnegative(),
   endCursor: number().int().nonnegative(),
-  // Only Desktop builds that close idle sessions report this countdown.
+  // Installed Desktop builds with the removed idle timeout still send this.
+  // The Desktop contract gate keeps it declared until the Desktop floor
+  // excludes those builds; remove it then (#54807).
   idleRemainingSeconds: number().nonnegative().optional(),
   cols: number().int().positive(),
   rows: number().int().positive(),
