@@ -48,7 +48,7 @@ export function ConnectorEntryCard({
   footer,
   action,
   interactive,
-  relaxedDescription = false,
+  insetDescription = false,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
@@ -60,8 +60,8 @@ export function ConnectorEntryCard({
   readonly footer?: ReactNode;
   readonly action: ReactNode;
   readonly interactive: boolean;
-  /** Adds space between the title row and the description. */
-  readonly relaxedDescription?: boolean;
+  /** Starts the description under the label, leaving the icon in its own column. */
+  readonly insetDescription?: boolean;
 }) {
   return (
     <div
@@ -84,7 +84,7 @@ export function ConnectorEntryCard({
         </span>
         <span
           data-testid="connector-card-label"
-          className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+          className="min-w-0 flex-auto truncate text-sm font-medium text-foreground"
         >
           {label}
         </span>
@@ -92,7 +92,11 @@ export function ConnectorEntryCard({
       </div>
       {showDescription ? (
         <div
-          className={cn("px-5 pb-4", relaxedDescription ? "pt-2.5" : "pt-1")}
+          className={cn(
+            "pb-4 pr-5 pt-1",
+            // px-5 + the 20px icon box + gap-2.5 puts the text under the label.
+            insetDescription ? "pl-[50px]" : "pl-5",
+          )}
         >
           <div
             data-testid="connector-help-text"

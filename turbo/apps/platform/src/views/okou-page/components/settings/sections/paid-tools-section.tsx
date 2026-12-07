@@ -1,5 +1,4 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
-import { cn } from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
@@ -65,8 +64,8 @@ interface ToolToggleRowProps {
   readonly title: string;
   readonly description: string;
   readonly grouped?: boolean;
-  /** Cards layout: extra controls shown inline after the description. */
-  readonly extra?: ReactNode;
+  /** Cards layout: a control in the title row, before the switch. */
+  readonly headerAction?: ReactNode;
   readonly extraStatus?: ReactNode;
 }
 
@@ -126,7 +125,7 @@ function ToolToggleCard({
   icon: Icon,
   title,
   description,
-  extra,
+  headerAction,
   extraStatus,
 }: ToolToggleRowProps) {
   const { t } = useTranslation();
@@ -151,32 +150,34 @@ function ToolToggleCard({
         {extraStatus}
       </div>
     ) : undefined;
+  const toolSwitch = (
+    <Switch
+      size="compact"
+      aria-label={title}
+      checked={toggle.checked}
+      disabled={toggle.disabled}
+      onCheckedChange={toggle.toggle}
+    />
+  );
   // Same card as the connector directory; the switch takes the indicator slot.
   return (
     <ConnectorEntryCard
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
-      description={
-        extra ? (
-          <>
-            {description} {extra}
-          </>
-        ) : (
-          description
-        )
-      }
+      description={description}
       showDescription
-      relaxedDescription
+      insetDescription
       interactive={false}
       action={null}
       indicator={
-        <Switch
-          size="compact"
-          aria-label={title}
-          checked={toggle.checked}
-          disabled={toggle.disabled}
-          onCheckedChange={toggle.toggle}
-        />
+        headerAction ? (
+          <div className="flex min-w-0 shrink items-center gap-3">
+            {headerAction}
+            {toolSwitch}
+          </div>
+        ) : (
+          toolSwitch
+        )
       }
       footer={footer}
     />
@@ -283,7 +284,7 @@ function useImageModelPicker(
       </p>
     </div>
   ) : null;
-  return { label, preferred, onSelect: submit, disabled, toolOn, status };
+  return { label, preferred, onSelect: submit, disabled, status };
 }
 
 function ImageModelRow({
@@ -336,7 +337,7 @@ function ImageGenerationRows({
   );
 }
 
-/** Cards layout: the model picker follows the description as a pill; its save status uses the card footer. */
+/** Cards layout: the model picker sits in the title row before the switch; its save status uses the card footer. */
 function ImageGenerationCard({
   tool,
   imageModel,
@@ -346,29 +347,21 @@ function ImageGenerationCard({
 }) {
   const { t } = useTranslation();
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  // No negative margin: the description's line clamp would clip the trigger's border.
+  // The switch already shows on/off, so the pill carries no status dot.
+  // -my-0.5 keeps the 24px pill inside the 20px title row, so row heights match.
   const pill = (
-    <span className="inline-block align-middle">
-      <ImageModelPicker
-        preferred={picker.preferred}
-        label={picker.label}
-        disabled={picker.disabled}
-        onSelect={picker.onSelect}
-        upgrade={imageModel.upgrade}
-        trigger={{
-          className:
-            "inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3",
-          leadingIcon: (
-            <span
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                picker.toolOn ? "bg-primary-400" : "bg-muted-foreground/40",
-              )}
-            />
-          ),
-        }}
-      />
-    </span>
+    <ImageModelPicker
+      preferred={picker.preferred}
+      label={picker.label}
+      disabled={picker.disabled}
+      onSelect={picker.onSelect}
+      upgrade={imageModel.upgrade}
+      trigger={{
+        className:
+          "-my-0.5 inline-flex h-6 w-auto min-w-0 max-w-44 gap-1 rounded-full border-border/80 bg-white pl-2.5 pr-2 py-0 text-xs font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3",
+        leadingIcon: null,
+      }}
+    />
   );
   return (
     <ToolToggleCard
@@ -380,7 +373,7 @@ function ImageGenerationCard({
       description={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].description;
       })}
-      extra={pill}
+      headerAction={pill}
       extraStatus={picker.status}
     />
   );
