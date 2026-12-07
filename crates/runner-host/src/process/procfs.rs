@@ -104,28 +104,32 @@ pub(super) async fn read_ppid_from(proc_root: &Path, pid: u32) -> Option<u32> {
     parse_process_ppid(&content)
 }
 
-/// Return the byte fields after the `/proc/{pid}/stat` comm field.
-///
-/// Format: `pid (comm) state ppid pgrp ...`
-/// The comm field may contain spaces and parentheses, so we find the
-/// last `)` to skip past it reliably.
-fn stat_fields_after_comm(content: &[u8]) -> Option<impl Iterator<Item = &[u8]> + '_> {
-    let close_paren = content.iter().rposition(|byte| *byte == b')')?;
-    let after_comm = content.get(close_paren + 1..)?;
-    Some(
-        after_comm
-            .split(|byte| byte.is_ascii_whitespace())
-            .filter(|field| !field.is_empty()),
-    )
+struct StatLine<'a> {
+    prefix: &'a [u8],
+    tail: &'a [u8],
 }
 
-fn process_comm(content: &[u8]) -> Option<&[u8]> {
-    let open_paren = content.iter().position(|byte| *byte == b'(')?;
-    let close_paren = content.iter().rposition(|byte| *byte == b')')?;
-    if close_paren <= open_paren {
-        return None;
+impl<'a> StatLine<'a> {
+    fn parse(content: &'a [u8]) -> Option<Self> {
+        // The comm field may contain spaces and parentheses. Only the last
+        // closing parenthesis separates it from the numeric tail.
+        let close = content.iter().rposition(|&byte| byte == b')')?;
+        Some(Self {
+            prefix: content.get(..close)?,
+            tail: content.get(close + 1..)?,
+        })
     }
-    content.get(open_paren + 1..close_paren)
+
+    fn comm(&self) -> Option<&'a [u8]> {
+        let open = self.prefix.iter().position(|&byte| byte == b'(')?;
+        self.prefix.get(open + 1..)
+    }
+
+    fn fields(&self) -> impl Iterator<Item = &'a [u8]> {
+        self.tail
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|field| !field.is_empty())
+    }
 }
 
 enum ProcessCommRead {
@@ -139,12 +143,16 @@ fn read_process_comm_for_scan(proc_root: &Path, pid: u32) -> ProcessCommRead {
     let path = proc_root.join(pid.to_string()).join("stat");
     match std::fs::read(&path) {
         Ok(content) => {
-            let Some(comm) = process_comm(&content) else {
+            let Some(line) = StatLine::parse(&content) else {
+                return ProcessCommRead::Invalid;
+            };
+            let Some(comm) = line.comm() else {
                 return ProcessCommRead::Invalid;
             };
             ProcessCommRead::Name {
                 comm: comm.to_vec(),
-                live: parse_process_stat(&content).map(|stat| process_stat_is_live(&stat)),
+                live: parse_process_stat_fields(line.fields())
+                    .map(|stat| process_stat_is_live(&stat)),
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => ProcessCommRead::Missing,
@@ -172,15 +180,20 @@ fn parse_u64_field(field: &[u8]) -> Option<u64> {
 }
 
 fn parse_process_ppid(content: &[u8]) -> Option<u32> {
-    let mut fields = stat_fields_after_comm(content)?;
+    let line = StatLine::parse(content)?;
+    let mut fields = line.fields();
     let _state = fields.next()?;
     parse_u32_field(fields.next()?)
 }
 
 /// Parse process facts from `/proc/{pid}/stat` content.
 fn parse_process_stat(content: &[u8]) -> Option<ProcessStat> {
-    let mut fields = stat_fields_after_comm(content)?;
+    parse_process_stat_fields(StatLine::parse(content)?.fields())
+}
 
+fn parse_process_stat_fields<'a>(
+    mut fields: impl Iterator<Item = &'a [u8]>,
+) -> Option<ProcessStat> {
     // After the comm field, index 0 is stat field 3 (`state`), index 1 is
     // field 4 (`ppid`), index 2 is field 5 (`pgrp`), and index 19 is field
     // 22 (`starttime`).
