@@ -35,6 +35,7 @@ interface QueuedComputerUseCommand {
   readonly hostId: SQLWrapper;
   readonly orgId: SQLWrapper;
   readonly userId: SQLWrapper;
+  readonly kind: SQLWrapper;
 }
 
 export function computerUseDeviceCommandAllowed(
@@ -47,7 +48,10 @@ export function computerUseDeviceCommandAllowed(
 export function computerUseRunCommandAllowed(
   command: QueuedComputerUseCommand,
 ) {
-  return sql`CASE WHEN ${command.runId} IS NULL THEN TRUE
+  return sql`CASE WHEN ${command.runId} IS NULL
+    THEN CASE WHEN ${command.kind} = 'directories.list'
+      THEN ${computerUseHostDeviceAllowed(command, command.hostId)}
+      ELSE TRUE END
     WHEN ${remoteDeviceMode(command)}
     THEN ${computerUseDeviceCommandAllowed(command)}
     ELSE TRUE END`;

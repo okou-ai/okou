@@ -3,6 +3,8 @@ import {
   chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -12,11 +14,13 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadWorkspaceRoutes } from "../chat-threads-workspace";
+import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -40,10 +44,15 @@ function signIn(actor: ApiTestUser) {
 
 const app = setupApp({
   context,
-  routes: [...chatThreadCreateRoutes, ...chatThreadWorkspaceRoutes],
+  routes: [
+    ...chatThreadCreateRoutes,
+    ...chatThreadWorkspaceRoutes,
+    ...remoteDevicesRoutes,
+  ],
 });
 const threadsApi = app(chatThreadsContract);
 const workspaceApi = app(chatThreadWorkspaceContract);
+const remoteDevicesApi = app(remoteDevicesContract);
 
 describe("chat thread workspace routes and prompt injection", () => {
   it("sets, reads, updates, lists recent, and removes a thread workspace without granting device access", async () => {
@@ -263,4 +272,172 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(prompt).toContain("cloud sandbox with its own file system");
     },
   );
+
+  it("requires device access to browse folders, dispatches directories.list to capable Desktop hosts, and fails closed on revocation", async () => {
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    const other = member(owner.orgId ?? undefined);
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+
+    const legacyHost = await desktops.startComputerUseHost(owner, {
+      installationId: randomUUID(),
+      hostName: "Legacy Mac",
+      supportedCapabilities: ["apps.list"],
+    });
+    const host = await desktops.startComputerUseHost(owner, {
+      installationId: randomUUID(),
+      hostName: "Ethan's MacBook Air",
+      supportedCapabilities: ["apps.list", "directories.list"],
+    });
+
+    signIn(owner);
+    const blockedBeforeApproval = await workspaceApi.browseDirectories({
+      headers,
+      body: { connectionId: host.hostId },
+    });
+    expect(blockedBeforeApproval.status).toBe(403);
+    if (blockedBeforeApproval.status === 403) {
+      expect(blockedBeforeApproval.body.error.code).toBe(
+        "REMOTE_DEVICE_ACCESS_REQUIRED",
+      );
+    }
+
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const findDeviceId = (connectionId: string) => {
+      const device = directory.body.devices.find((item) => {
+        return item.connections.some((conn) => {
+          return conn.id === connectionId;
+        });
+      });
+      expect(device).toBeDefined();
+      return device!.id;
+    };
+    const hostDeviceId = findDeviceId(host.hostId);
+    const legacyDeviceId = findDeviceId(legacyHost.hostId);
+
+    await accept(
+      remoteDevicesApi.setAccess({
+        headers,
+        params: { deviceId: legacyDeviceId },
+        body: { mode: "for", hours: 1 },
+      }),
+      [200],
+    );
+    const unsupported = await workspaceApi.browseDirectories({
+      headers,
+      body: { connectionId: legacyHost.hostId },
+    });
+    expect(unsupported.status).toBe(409);
+    if (unsupported.status === 409) {
+      expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
+    }
+
+    await accept(
+      remoteDevicesApi.setAccess({
+        headers,
+        params: { deviceId: hostDeviceId },
+        body: { mode: "for", hours: 1 },
+      }),
+      [200],
+    );
+
+    const queued = await accept(
+      workspaceApi.browseDirectories({
+        headers,
+        body: { connectionId: host.hostId, path: "~/workspace" },
+      }),
+      [200],
+    );
+    expect(queued.body.status).toBe("queued");
+
+    const claimed = await desktops.claimNextComputerUseCommand(
+      host.connection,
+      ["apps.list", "directories.list"],
+    );
+    expect(claimed.status).toBe("command");
+    if (claimed.status !== "command") {
+      throw new Error("Expected directories.list command");
+    }
+    expect(claimed.command.id).toBe(queued.body.commandId);
+    expect(claimed.command.kind).toBe("directories.list");
+    expect(claimed.command.payload).toStrictEqual({ path: "~/workspace" });
+
+    const listing = {
+      path: "/Users/ethan/workspace",
+      parentPath: "/Users/ethan",
+      homePath: "/Users/ethan",
+      directories: [
+        { name: "coffee-watch", path: "/Users/ethan/workspace/coffee-watch" },
+        { name: "okou", path: "/Users/ethan/workspace/okou" },
+      ],
+      truncated: false,
+    };
+    await desktops.completeComputerUseCommandWith(
+      host.connection,
+      queued.body.commandId,
+      { status: "succeeded", result: listing },
+    );
+
+    signIn(owner);
+    const completed = await accept(
+      workspaceApi.getDirectoryListing({
+        headers,
+        params: { commandId: queued.body.commandId },
+      }),
+      [200],
+    );
+    expect(completed.body).toStrictEqual({
+      status: "succeeded",
+      listing,
+    });
+
+    // Cross-member cannot browse or read another member's listing.
+    signIn(other);
+    const otherBrowse = await workspaceApi.browseDirectories({
+      headers,
+      body: { connectionId: host.hostId },
+    });
+    expect(otherBrowse.status).toBe(404);
+    const otherRead = await workspaceApi.getDirectoryListing({
+      headers,
+      params: { commandId: queued.body.commandId },
+    });
+    expect(otherRead.status).toBe(404);
+
+    // Revoking device access blocks both Desktop claiming and Web polling.
+    signIn(owner);
+    const secondQueued = await accept(
+      workspaceApi.browseDirectories({
+        headers,
+        body: { connectionId: host.hostId },
+      }),
+      [200],
+    );
+    await accept(
+      remoteDevicesApi.setAccess({
+        headers,
+        params: { deviceId: hostDeviceId },
+        body: { mode: "denied" },
+      }),
+      [200],
+    );
+
+    const revokedClaim = await desktops.claimNextComputerUseCommand(
+      host.connection,
+      ["apps.list", "directories.list"],
+    );
+    expect(revokedClaim).toStrictEqual({ status: "idle" });
+
+    signIn(owner);
+    const revokedRead = await workspaceApi.getDirectoryListing({
+      headers,
+      params: { commandId: secondQueued.body.commandId },
+    });
+    expect(revokedRead.status).toBe(403);
+    if (revokedRead.status === 403) {
+      expect(revokedRead.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    }
+  });
 });

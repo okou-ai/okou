@@ -202,6 +202,28 @@ export const chatThreadHandlers = [
     return respond(200, { workspace: body.workspace });
   }),
 
+  // POST /api/chat-threads/workspaces/directories
+  mockApi(chatThreadWorkspaceContract.browseDirectories, ({ respond }) => {
+    return respond(200, {
+      commandId: "b0000000-0000-4000-a000-000000000099",
+      status: "queued",
+    });
+  }),
+
+  // GET /api/chat-threads/workspaces/directories/:commandId
+  mockApi(chatThreadWorkspaceContract.getDirectoryListing, ({ respond }) => {
+    return respond(200, {
+      status: "succeeded",
+      listing: {
+        path: "/Users/okou",
+        parentPath: "/Users",
+        homePath: "/Users/okou",
+        directories: [],
+        truncated: false,
+      },
+    });
+  }),
+
   // POST /api/chat-thread-unreads/mark-read
   mockApi(chatThreadMarkAllReadContract.markAllRead, ({ respond }) => {
     return respond(204);
