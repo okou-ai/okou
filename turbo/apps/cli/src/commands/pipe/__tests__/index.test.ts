@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createConnection, createServer, type AddressInfo } from "node:net";
 import { Command } from "commander";
 import { http, HttpResponse, ws } from "msw";
@@ -12,6 +13,8 @@ const API_BASE = "http://localhost:3000/api/computer-use";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
+const TEST_PIPE_SIG = "B".repeat(43);
+const TEST_PIPE_EXP = 1_900_000_000;
 
 function createSandboxToken(capabilities: readonly string[]): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
@@ -31,6 +34,13 @@ function startLocalRelay(): Promise<{
   const pipes = new Map<string, Map<"client" | "host", RelaySocket>>();
   relayServer.on("connection", (socket, request) => {
     const url = new URL(request.url ?? "/", "http://relay");
+    if (
+      url.searchParams.get("exp") !== String(TEST_PIPE_EXP) ||
+      url.searchParams.get("sig") !== TEST_PIPE_SIG
+    ) {
+      socket.close(1008, "Unauthorized");
+      return;
+    }
     const role: "client" | "host" =
       url.searchParams.get("role") === "host" ? "host" : "client";
     const peers =
@@ -120,6 +130,13 @@ let relay: { readonly url: string; readonly close: () => Promise<void> };
 beforeEach(async () => {
   relay = await startLocalRelay();
   server.use(
+    http.post(`${API_BASE}/shell/pipes`, () => {
+      return HttpResponse.json({
+        pipeId: randomBytes(32).toString("base64url"),
+        exp: TEST_PIPE_EXP,
+        sig: TEST_PIPE_SIG,
+      });
+    }),
     ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
       return server.connect();
     }),
@@ -292,7 +309,11 @@ describe("okou pipe command", () => {
     });
 
     expect(hostState.pipeUrl).toBeDefined();
-    const terminator = new WebSocket(`${hostState.pipeUrl}?role=host`);
+    const terminatorUrl = new URL(hostState.pipeUrl!);
+    expect(terminatorUrl.searchParams.get("exp")).toBe(String(TEST_PIPE_EXP));
+    expect(terminatorUrl.searchParams.get("sig")).toBe(TEST_PIPE_SIG);
+    terminatorUrl.searchParams.set("role", "host");
+    const terminator = new WebSocket(terminatorUrl);
     terminator.addEventListener("open", () => {
       terminator.send(
         JSON.stringify({ type: "close", reason: "Remote test done" }),

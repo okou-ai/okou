@@ -1,4 +1,11 @@
-import { boolean, object, uuid, type infer as zInfer } from "zod";
+import {
+  boolean,
+  number,
+  object,
+  string,
+  uuid,
+  type infer as zInfer,
+} from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -79,6 +86,28 @@ export const desktopShellContract = initContract().router({
     summary:
       "Interact with computer-scoped native Shell sessions through the existing command pipeline",
   },
+  createPipe: {
+    method: "POST",
+    path: "/api/computer-use/shell/pipes",
+    headers: authHeadersSchema,
+    body: object({}),
+    responses: {
+      200: object({
+        pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        exp: number().int().positive(),
+        sig: string().regex(/^[A-Za-z0-9_-]{43}$/),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary:
+      "Mint a time-bounded signed pipe grant for connecting a Run sandbox and Desktop host to the pipe relay",
+  },
 });
 
+export const desktopShellPipeGrantSchema =
+  desktopShellContract.createPipe.responses[200];
+
 export type DesktopShellRequest = zInfer<typeof desktopShellRequestSchema>;
+export type DesktopShellPipeGrant = zInfer<typeof desktopShellPipeGrantSchema>;

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   createConnection,
@@ -14,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
 import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
-import { connectPipe, createPipeUrl, serveForward } from "../client";
+import { buildSignedPipeUrl, connectPipe, serveForward } from "../client";
 import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
 
@@ -154,10 +155,22 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+function testPipeUrl(relayUrl: string): string {
+  return buildSignedPipeUrl(
+    {
+      pipeId: randomBytes(32).toString("base64url"),
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      sig: randomBytes(32).toString("base64url"),
+    },
+    relayUrl,
+  );
+}
+
 async function connectToInProcessHost(
   options: PipeConnectionOptions = {},
 ): Promise<PipeConnection> {
   connection = await connectPipe(
+    testPipeUrl(relay.url),
     async (pipeUrl) => {
       const { log: _clientLog, ...hostOptions } = options;
       runPipeHost(
@@ -175,7 +188,7 @@ async function connectToInProcessHost(
         },
       );
     },
-    { ...options, pipeUrl: createPipeUrl(relay.url) },
+    options,
   );
   return connection;
 }
@@ -455,7 +468,7 @@ describe("pipe host launch command", () => {
     // Stand-in host script: records its arguments where the test can read them.
     const marker = join(directory, "started.txt");
     const script = `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, process.argv[2]);\n`;
-    const pipeUrl = createPipeUrl("wss://pipe.okou.site");
+    const pipeUrl = testPipeUrl("wss://pipe.okou.site");
     const command = buildHostLaunchCommand(script, pipeUrl);
 
     const { stdout } = await execFileAsync("sh", ["-c", command], {

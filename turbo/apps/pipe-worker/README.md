@@ -7,10 +7,17 @@ Object for that ID keeps one current socket per role, sends both a `paired`
 text message whenever both are connected, and forwards binary messages
 verbatim.
 
-The relay does not authenticate either side. The pipe ID is 32 random bytes
-created by the sandbox and delivered to the computer only through Desktop
-Shell, which already checks that the Run may use that computer. A pipe only
-carries TCP streams to the computer's loopback interface; servers behind it
+The Worker authenticates WebSocket upgrade requests at the edge before routing
+to any Durable Object. An authorized Run calls `POST /api/computer-use/shell/pipes`
+to obtain a fresh 256-bit `pipeId` and an HMAC-SHA256 presigned grant
+(`?exp=<unixSeconds>&sig=<base64url>`, valid for 3 hours to match the maximum
+pipe lifetime). The signature covers `v1:<pipeId>:<exp>` under the
+`PIPE_SIGNING_SECRET` Worker secret (64 hex digits, derived via HKDF-SHA256 with
+info `okou-pipe-signing-v1` from `SECRETS_ENCRYPTION_KEY`). Missing, malformed,
+expired, or mismatched grants receive `401 Unauthorized` without instantiating
+`PipeRendezvous`. The signed URL is delivered to the computer only through
+Desktop Shell, which already checks that the Run may use that computer. A pipe
+only carries TCP streams to the computer's loopback interface; servers behind it
 (an rsync daemon, a dev server) are started separately, for example through
 Desktop Shell. Multiplexing, flow control and reliability live in the CLI
 (`turbo/apps/cli/src/lib/pipe`); the relay never parses binary frames.
@@ -46,10 +53,14 @@ them, so a dropped connection loses nothing. The relay supports that:
 | `production`         | `okou-pipe-production` | `pipe.okou.site` (custom domain) |
 
 Production deploys run automatically through `.github/workflows/release-please.yml`
-(`deploy-pipe-worker-production`) when a `chore: release main` PR releases
-`turbo/apps/pipe-worker`, using `CF_ACCOUNT_ID` and
-`CF_API_WORKER_DEPLOY_API_TOKEN` (which needs `Workers Scripts Write` and
-`Workers Routes Write` on `okou.site`). For a manual deploy, run
-`pnpm run deploy:production` from this directory with a Cloudflare account that
-owns the `okou.site` zone. Deploys restart the Durable Objects and drop every
-open socket; open pipes reconnect and resume.
+(`deploy-pipe-worker-production`) via `.github/scripts/deploy-pipe-worker.sh`
+when a `chore: release main` PR releases `turbo/apps/pipe-worker`, after API and
+Runner promotion complete. The deploy script derives `PIPE_SIGNING_SECRET` from
+`SECRETS_ENCRYPTION_KEY` via HKDF-SHA256 (`okou-pipe-signing-v1`), deploys with
+`CF_ACCOUNT_ID` and `CF_API_WORKER_DEPLOY_API_TOKEN` (which needs `Workers
+Scripts Write` and `Workers Routes Write` on `okou.site`), and verifies
+`https://pipe.okou.site/healthz` (which returns `503` if `PIPE_SIGNING_SECRET`
+is missing or malformed). For a manual deploy, run
+`SECRETS_ENCRYPTION_KEY=<64-hex> bash .github/scripts/deploy-pipe-worker.sh production`
+with a Cloudflare account that owns the `okou.site` zone. Deploys restart the
+Durable Objects and drop every open socket; open pipes reconnect and resume.

@@ -1,3 +1,4 @@
+import { createHmac, hkdfSync } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,18 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const TEST_MASTER_KEY = "0123456789abcdef".repeat(4);
+const TEST_SIGNING_SECRET = Buffer.from(
+  hkdfSync(
+    "sha256",
+    Buffer.from(TEST_MASTER_KEY, "hex"),
+    "",
+    "okou-pipe-signing-v1",
+    32,
+  ),
+).toString("hex");
+const PIPE_GRANT_TTL_SECONDS = 3 * 60 * 60;
 
 let miniflare: Miniflare;
 let baseUrl: URL;
@@ -23,6 +36,9 @@ beforeAll(async () => {
       cf: false,
       telemetry: { enabled: false },
       resourcePersistencePath: directory,
+      bindings: {
+        PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+      },
       durableObjects: {
         PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
       },
@@ -42,6 +58,30 @@ function pipeId(): string {
   );
 }
 
+function signPipe(
+  id: string,
+  exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
+  secretHex = TEST_SIGNING_SECRET,
+): { readonly exp: number; readonly sig: string } {
+  const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
+    .update(`v1:${id}:${exp}`)
+    .digest("base64url");
+  return { exp, sig };
+}
+
+function signedPipeUrl(
+  origin: URL,
+  id: string,
+  role: string,
+  grant = signPipe(id),
+): URL {
+  const url = new URL(`/v1/pipes/${id}`, origin);
+  url.searchParams.set("role", role);
+  url.searchParams.set("exp", String(grant.exp));
+  url.searchParams.set("sig", grant.sig);
+  return url;
+}
+
 interface Peer {
   readonly socket: WebSocket;
   readonly next: () => Promise<string | ArrayBuffer>;
@@ -49,7 +89,7 @@ interface Peer {
 }
 
 async function connect(id: string, role: string): Promise<Peer> {
-  const url = new URL(`/v1/pipes/${id}?role=${role}`, baseUrl);
+  const url = signedPipeUrl(baseUrl, id, role);
   url.protocol = "ws:";
   const socket = new WebSocket(url.href);
   socket.binaryType = "arraybuffer";
@@ -87,16 +127,25 @@ async function connect(id: string, role: string): Promise<Peer> {
   };
 }
 
-async function listPendingDoAlarms(root: string): Promise<number> {
+async function listDoInstanceSqliteFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) await walk(full);
-      else if (entry.name.endsWith(".sqlite")) files.push(full);
+      else if (
+        entry.name.endsWith(".sqlite") &&
+        entry.name !== "metadata.sqlite"
+      )
+        files.push(full);
     }
   };
   await walk(join(root, "do"));
+  return files;
+}
+
+async function listPendingDoAlarms(root: string): Promise<number> {
+  const files = await listDoInstanceSqliteFiles(root);
   let alarms = 0;
   for (const file of files) {
     const db = new DatabaseSync(file);
@@ -181,6 +230,9 @@ describe("pipe relay", () => {
         cf: false,
         telemetry: { enabled: false },
         resourcePersistencePath: localDir,
+        bindings: {
+          PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+        },
         durableObjects: {
           PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
         },
@@ -190,7 +242,7 @@ describe("pipe relay", () => {
     try {
       const localBaseUrl = await localMiniflare.ready;
       const openLocal = async (id: string, role: string): Promise<Peer> => {
-        const url = new URL(`/v1/pipes/${id}?role=${role}`, localBaseUrl);
+        const url = signedPipeUrl(localBaseUrl, id, role);
         url.protocol = "ws:";
         const socket = new WebSocket(url.href);
         socket.binaryType = "arraybuffer";
@@ -342,5 +394,123 @@ describe("pipe relay", () => {
       { headers: { Upgrade: "websocket" } },
     );
     expect(role.status).toBe(400);
+  });
+
+  it("reports healthz 200 when configured and 503 when PIPE_SIGNING_SECRET is missing or invalid", async () => {
+    const healthy = await miniflare.dispatchFetch(
+      new URL("/healthz", baseUrl).href,
+    );
+    expect(healthy.status).toBe(200);
+    expect(await healthy.text()).toBe("ok");
+
+    const unconfigured = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "pipe-relay-unconfigured-test",
+        scriptPath: fileURLToPath(
+          new URL("../../dist/index.js", import.meta.url).href,
+        ),
+        modules: true,
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        durableObjects: {
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+        },
+      }),
+    );
+    try {
+      const unconfiguredBase = await unconfigured.ready;
+      const health = await unconfigured.dispatchFetch(
+        new URL("/healthz", unconfiguredBase).href,
+      );
+      expect(health.status).toBe(503);
+
+      const id = pipeId();
+      const attempt = await unconfigured.dispatchFetch(
+        signedPipeUrl(unconfiguredBase, id, "client").href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(attempt.status).toBe(401);
+    } finally {
+      await unconfigured.dispose();
+    }
+  });
+
+  it("rejects unsigned, forged, cross-pipe, expired, and over-lived grants at the edge without instantiating Durable Objects", async () => {
+    const authDir = await mkdtemp(join(tmpdir(), "pipe-worker-auth-"));
+    const authMiniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "pipe-relay-auth-test",
+        scriptPath: fileURLToPath(
+          new URL("../../dist/index.js", import.meta.url).href,
+        ),
+        modules: true,
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        resourcePersistencePath: authDir,
+        bindings: {
+          PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+        },
+        durableObjects: {
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+        },
+      }),
+    );
+    let disposed = false;
+    try {
+      const authBase = await authMiniflare.ready;
+      const id = pipeId();
+      const otherId = pipeId();
+      const nowSeconds = Math.floor(Date.now() / 1000);
+
+      const unsigned = await authMiniflare.dispatchFetch(
+        new URL(`/v1/pipes/${id}?role=client`, authBase).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(unsigned.status).toBe(401);
+
+      const wrongKey = await authMiniflare.dispatchFetch(
+        signedPipeUrl(
+          authBase,
+          id,
+          "client",
+          signPipe(id, nowSeconds + 60, "ff".repeat(32)),
+        ).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(wrongKey.status).toBe(401);
+
+      const replayedAcrossPipe = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", signPipe(otherId)).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(replayedAcrossPipe.status).toBe(401);
+
+      const expired = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", signPipe(id, nowSeconds)).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(expired.status).toBe(401);
+
+      const overLived = await authMiniflare.dispatchFetch(
+        signedPipeUrl(
+          authBase,
+          id,
+          "client",
+          signPipe(id, nowSeconds + PIPE_GRANT_TTL_SECONDS + 600),
+        ).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(overLived.status).toBe(401);
+
+      await authMiniflare.dispose();
+      disposed = true;
+      // None of the rejected requests reached PipeRendezvous, so no DO instance SQLite file exists.
+      expect(await listDoInstanceSqliteFiles(authDir)).toEqual([]);
+    } finally {
+      if (!disposed) await authMiniflare.dispose();
+      await rm(authDir, { recursive: true, force: true });
+    }
   });
 });

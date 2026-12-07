@@ -2,10 +2,12 @@ import { DurableObject } from "cloudflare:workers";
 
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
-// one socket per role and forwards binary messages verbatim. It does not
-// authenticate either side: the pipe ID is a 256-bit secret that travels only
-// through the authorized Desktop Shell channel, and the host enforces what a
-// stream may access.
+// one socket per role and forwards binary messages verbatim. Admission is
+// authenticated at the Worker edge before reaching Durable Objects via an
+// HMAC-SHA256 presigned grant (`?exp=<unixSeconds>&sig=<base64url>`) minted by
+// the Okou API using the `okou-pipe-signing-v1` HKDF subkey; the pipe ID itself
+// remains a 256-bit capability secret delivered only through Desktop Shell, and
+// the host enforces what a stream may access.
 //
 // Peers own reliability: every data frame is sequenced and kept until the
 // other side acknowledges it, so a peer whose connection drops reconnects to
@@ -23,12 +25,17 @@ import { DurableObject } from "cloudflare:workers";
 
 interface Env {
   readonly PIPE_RENDEZVOUS: DurableObjectNamespace<PipeRendezvous>;
+  /** Dedicated 256-bit HMAC-SHA256 signing subkey, encoded as 64 hex digits. */
+  readonly PIPE_SIGNING_SECRET?: string;
 }
 
 type Role = "client" | "host";
 
 // base64url without padding of 32 random bytes.
 const PIPE_PATH = /^\/v1\/pipes\/([A-Za-z0-9_-]{43})$/;
+const PIPE_EXP_PATTERN = /^[1-9]\d{0,11}$/;
+const PIPE_SIG_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const PIPE_SECRET_PATTERN = /^[0-9a-f]{64}$/i;
 
 // The host is woken through Desktop Shell after the client connects; allow
 // for queueing, Desktop claim latency, and Node startup on the host.
@@ -37,6 +44,8 @@ const PAIR_TIMEOUT_MS = 90_000;
 const PEER_RECONNECT_GRACE_MS = 90_000;
 // A Run lasts at most two hours; close forgotten pipes after that.
 const MAX_PIPE_LIFETIME_MS = 3 * 60 * 60 * 1000;
+const MAX_PIPE_GRANT_TTL_SECONDS = MAX_PIPE_LIFETIME_MS / 1000;
+const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
 const EXPIRES_AT_KEY = "expiresAt";
 
 const PAIRED_MESSAGE = JSON.stringify({ type: "paired" });
@@ -267,10 +276,89 @@ function closeQuietly(ws: WebSocket, code: number, reason: string): void {
   }
 }
 
+let cachedSigningKey: {
+  readonly secret: string;
+  readonly key: Promise<CryptoKey>;
+} | null = null;
+
+function bytesFromHex(hex: string): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function bytesFromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
+  if (!PIPE_SIG_PATTERN.test(value)) return null;
+  const binary = atob(`${value.replaceAll("-", "+").replaceAll("_", "/")}=`);
+  if (binary.length !== 32) return null;
+  const canonical = btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+  if (canonical !== value) return null;
+  const bytes = new Uint8Array(32);
+  for (let index = 0; index < 32; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function getSigningKey(secret: string | undefined): Promise<CryptoKey> | null {
+  if (!secret || !PIPE_SECRET_PATTERN.test(secret)) {
+    return null;
+  }
+  if (cachedSigningKey?.secret === secret) {
+    return cachedSigningKey.key;
+  }
+  const key = crypto.subtle.importKey(
+    "raw",
+    bytesFromHex(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  cachedSigningKey = { secret, key };
+  return key;
+}
+
+async function verifyPipeGrant(
+  pipeId: string,
+  url: URL,
+  env: Env,
+): Promise<boolean> {
+  const keyPromise = getSigningKey(env.PIPE_SIGNING_SECRET);
+  if (!keyPromise) return false;
+  const expRaw = url.searchParams.get("exp");
+  const sigRaw = url.searchParams.get("sig");
+  if (!expRaw || !sigRaw || !PIPE_EXP_PATTERN.test(expRaw)) {
+    return false;
+  }
+  const exp = Number(expRaw);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (
+    !Number.isSafeInteger(exp) ||
+    exp <= nowSeconds ||
+    exp > nowSeconds + MAX_PIPE_GRANT_TTL_SECONDS + MAX_CLOCK_SKEW_SECONDS
+  ) {
+    return false;
+  }
+  const signature = bytesFromBase64Url(sigRaw);
+  if (!signature) return false;
+  const message = UTF8_ENCODER.encode(`v1:${pipeId}:${expRaw}`);
+  return crypto.subtle.verify("HMAC", await keyPromise, signature, message);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/healthz") {
+      if (!getSigningKey(env.PIPE_SIGNING_SECRET)) {
+        return new Response("Pipe signing secret is not configured", {
+          status: 503,
+        });
+      }
       return new Response("ok");
     }
     const match = PIPE_PATH.exec(url.pathname);
@@ -285,6 +373,9 @@ export default {
     }
     if (!parseRole(url.searchParams.get("role"))) {
       return new Response("Invalid role", { status: 400 });
+    }
+    if (!(await verifyPipeGrant(match[1], url, env))) {
+      return new Response("Unauthorized", { status: 401 });
     }
     const stub = env.PIPE_RENDEZVOUS.get(
       env.PIPE_RENDEZVOUS.idFromName(match[1]),
