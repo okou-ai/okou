@@ -19,10 +19,10 @@ fn every_termination_round_trips_with_stable_bytes() {
         (ExecTermination::WaitFailed, vec![0x04]),
     ] {
         let mut encoded = Vec::new();
-        append_termination(&mut encoded, termination);
+        termination.append_encoded(&mut encoded);
 
         assert_eq!(encoded, expected);
-        assert_eq!(encoded.len(), termination_encoded_len(termination));
+        assert_eq!(encoded.len(), termination.encoded_len());
 
         let mut offset = 0;
         assert_eq!(

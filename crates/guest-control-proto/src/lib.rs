@@ -169,8 +169,8 @@
 //!
 //! ### Process termination
 //!
-//! Exec, guest DNS readiness, and guest storage-manifest results share the same
-//! process termination encoding:
+//! Guest Control exec and DNS readiness results and Firecracker raw exec
+//! success responses share this process termination segment:
 //!
 //! - `0x00`: exited, followed by signed `[4B exit_code]`.
 //! - `0x01`: timed out.
@@ -284,6 +284,7 @@ pub use payloads::home_drive_mount::{
 pub use payloads::memory_snapshot::{
     MEMORY_SNAPSHOT_PAYLOAD_SIZE, MemorySnapshot, decode_memory_snapshot,
 };
+pub use payloads::process_termination::ExecTerminationPrefix;
 pub use payloads::run_activity_snapshot::{
     DecodedRunActivitySnapshotRequest, DecodedRunActivitySnapshotResult,
     RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES, RUN_ACTIVITY_SNAPSHOT_MAX_RUN_ID_BYTES,

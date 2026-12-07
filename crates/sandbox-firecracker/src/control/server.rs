@@ -20,9 +20,7 @@ use super::protocol::{
     ExecRequest, TerminateAction, TerminateRequest, TerminateResponse, TerminateStatus,
     read_frame_payload_len, write_frame,
 };
-use crate::exec_operation_result::{
-    captured_exec_result, exec_termination_from_vsock_termination, validate_exec_capture_timeout,
-};
+use crate::exec_operation_result::{captured_exec_result, validate_exec_capture_timeout};
 use crate::guest_operations::{GuestOperationStartError, GuestOperationStartGate};
 use crate::park_coordinator::{ParkCoordinator, RunControlMismatch, TerminateAdmission};
 use crate::runtime_dirs::set_private_runtime_socket_mode;
@@ -600,7 +598,7 @@ fn exec_result_from_operation_result(
     let result = captured_exec_result(result)?;
 
     Ok(ExecResult::Success {
-        termination: exec_termination_from_vsock_termination(result.termination),
+        termination: result.termination,
         stdout: result.stdout,
         stderr: result.stderr,
         stdout_truncated: result.stdout_truncated,

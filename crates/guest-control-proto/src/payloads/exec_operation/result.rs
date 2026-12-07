@@ -1,8 +1,6 @@
 use crate::error::ProtocolError;
 use crate::frame::encode_into;
-use crate::payloads::process_termination::{
-    TerminationDecodeErrors, append_termination, decode_termination, termination_encoded_len,
-};
+use crate::payloads::process_termination::{TerminationDecodeErrors, decode_termination};
 use crate::read::{
     checked_payload_len_add, ensure_payload_fits_message, ensure_u16_len, ensure_u32_len,
     expect_consumed, read_slice, read_str, read_u8, read_u16, read_u32,
@@ -81,7 +79,7 @@ fn validate_exec_result_payload(
     let stdout_len = exec_operation_captured_output_encoded_len(result.stdout, "stdout")?;
     let stderr_len = exec_operation_captured_output_encoded_len(result.stderr, "stderr")?;
 
-    let mut payload_len = termination_encoded_len(result.termination);
+    let mut payload_len = result.termination.encoded_len();
     payload_len = checked_payload_len_add(payload_len, 4)?;
     payload_len = checked_payload_len_add(payload_len, stdout_len)?;
     payload_len = checked_payload_len_add(payload_len, stderr_len)?;
@@ -93,7 +91,7 @@ fn validate_exec_result_payload(
 }
 
 fn append_exec_result_payload(p: &mut Vec<u8>, result: DecodedExecResult<'_>, diagnostic_len: u16) {
-    append_termination(p, result.termination);
+    result.termination.append_encoded(p);
     p.extend_from_slice(&result.duration_ms.to_be_bytes());
     append_exec_operation_captured_output(p, result.stdout);
     append_exec_operation_captured_output(p, result.stderr);
