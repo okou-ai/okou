@@ -238,10 +238,11 @@ test("Closing the sidebar with an unacknowledged neutral hover disconnects clean
     buttons: 0,
     modifiers: 0,
   });
-  click(close);
-  await waitFor(() => {
-    return expect(cdp.activeConnections()).toBe(0);
+  await act(() => {
+    click(close);
+    return Promise.resolve();
   });
+  expect(cdp.activeConnections()).toBe(0);
   await act(() => {
     return hover.release();
   });
@@ -310,10 +311,10 @@ test("Closing the sidebar with both a pending neutral hover and a held Shift key
   click(close);
   await keyup.received;
   expect(cdp.activeConnections()).toBe(1);
-  await keyup.release();
-  await waitFor(() => {
-    return expect(cdp.activeConnections()).toBe(0);
+  await act(async () => {
+    await keyup.release();
   });
+  expect(cdp.activeConnections()).toBe(0);
   await act(() => {
     return hover.release();
   });
@@ -371,12 +372,50 @@ test("Closing the sidebar with an unacknowledged drag move still waits for the d
   expect(cdp.inputForTarget("example-page").at(-1)?.params?.type).toBe(
     "mouseReleased",
   );
-  await release.release();
-  await Promise.resolve();
-  expect(cdp.activeConnections()).toBe(1);
-  await drag.release();
-  await waitFor(() => {
-    return expect(cdp.activeConnections()).toBe(0);
+  await act(async () => {
+    await release.release();
   });
+  expect(cdp.activeConnections()).toBe(1);
+  await act(async () => {
+    await drag.release();
+  });
+  expect(cdp.activeConnections()).toBe(0);
+  expect(errors.reports).toStrictEqual([]);
+});
+
+test("Closing the sidebar with an unacknowledged modified hover still waits for its receipt before closing", async () => {
+  initSentry();
+  const { cdp, errors, close } = await sidebar();
+  const image = screen.getByRole("img", {
+    name: "Live browser view",
+  }) as HTMLCanvasElement;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  const modifiedHover = cdp.holdNext("Input.dispatchMouseEvent");
+  fireEvent.pointerMove(image, {
+    pointerType: "mouse",
+    pointerId: 1,
+    buttons: 0,
+    shiftKey: true,
+    clientX: 360,
+    clientY: 225,
+  });
+  await modifiedHover.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params).toMatchObject({
+    type: "mouseMoved",
+    button: "none",
+    buttons: 0,
+    modifiers: 8,
+  });
+  await act(() => {
+    click(close);
+    return Promise.resolve();
+  });
+  expect(cdp.activeConnections()).toBe(1);
+  await act(async () => {
+    await modifiedHover.release();
+  });
+  expect(cdp.activeConnections()).toBe(0);
   expect(errors.reports).toStrictEqual([]);
 });
