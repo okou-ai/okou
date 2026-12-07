@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.25](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.24...guest-control-server-v0.25.25) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** reuse exec wait projection for dns readiness ([#54921](https://github.com/okou-ai/okou/issues/54921)) ([30fb8bc](https://github.com/okou-ai/okou/commit/30fb8bcdeb47a8e1314a7c3554670e631d7911d9)) [#54918](https://github.com/okou-ai/okou/issues/54918)
+
 ## [0.25.24](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.23...guest-control-server-v0.25.24) (2026-12-07)
 
 ## [0.25.23](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.22...guest-control-server-v0.25.23) (2026-12-07)

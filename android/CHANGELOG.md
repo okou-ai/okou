@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.98.0](https://github.com/okou-ai/okou/compare/android-v0.97.0...android-v0.98.0) (2026-12-07)
+
+
+### Features
+
+* **android:** add streaming-safe bare url scanning and complete previewable artifact cards ([#54625](https://github.com/okou-ai/okou/issues/54625)) ([d5f0c5e](https://github.com/okou-ai/okou/commit/d5f0c5e98d4f0d581a331b21ea4e57bca26261d6))
+* **android:** animate live conversation updates ([#54911](https://github.com/okou-ai/okou/issues/54911)) ([f8026d8](https://github.com/okou-ai/okou/commit/f8026d89bf360f20e3ab96885b3241ec5e14a64b))
+* **android:** animate the first-send destination chip ([#54917](https://github.com/okou-ai/okou/issues/54917)) ([bb20705](https://github.com/okou-ai/okou/commit/bb207058d2c558853ce132dea16a895e1a75030e))
+* **android:** unify workspace search, workflows, connectors, and artifacts into omnibox hub ([#54731](https://github.com/okou-ai/okou/issues/54731)) ([d0cdc8e](https://github.com/okou-ai/okou/commit/d0cdc8e4784a1693808077849a0daeb8a70a5ca5))
+
+
+### Performance Improvements
+
+* **android:** coalesce post-write indicator reads ([#54904](https://github.com/okou-ai/okou/issues/54904)) ([2f72358](https://github.com/okou-ai/okou/commit/2f72358a07f67be1094ab2c9a4d6f72db0736cbb))
+
 ## [0.97.0](https://github.com/okou-ai/okou/compare/android-v0.96.2...android-v0.97.0) (2026-12-07)
 
 
