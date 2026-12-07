@@ -196,7 +196,10 @@ export function VncDisplayNameField({
               })
             }
           />
-          <p id="vnc-connection-name-help" className="text-muted-foreground">
+          <p
+            id="vnc-connection-name-help"
+            className="text-xs text-muted-foreground"
+          >
             {t(($) => {
               return $.remoteControlSetup.automaticNameHelp;
             })}
@@ -206,8 +209,8 @@ export function VncDisplayNameField({
     );
   }
   return (
-    <label className="grid gap-2 text-sm">
-      <span>
+    <label className="grid gap-2">
+      <span className="text-sm font-medium text-foreground">
         {t(($) => {
           return $.remoteControlSetup.name;
         })}
@@ -221,7 +224,7 @@ export function VncDisplayNameField({
           return $.remoteControlSetup.namePlaceholder;
         })}
       />
-      <span className="text-sm text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteControlSetup.nameHelp;
         })}
@@ -254,7 +257,10 @@ export function VncEndpointFields({
       <div className="grid gap-4">
         {apple ? (
           <div className="grid min-w-0 gap-2 text-sm">
-            <label htmlFor="vnc-loopback-host">
+            <label
+              htmlFor="vnc-loopback-host"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.remoteControlSetup.deviceAddress;
               })}
@@ -287,7 +293,10 @@ export function VncEndpointFields({
         ) : (
           <div className="grid min-w-0 gap-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="vnc-destination-host">
+              <label
+                htmlFor="vnc-destination-host"
+                className="text-sm font-medium text-foreground"
+              >
                 {t(($) => {
                   return $.remoteControlSetup.deviceAddress;
                 })}
@@ -358,8 +367,8 @@ function VncPortField({
   const { t } = useTranslation();
   const transport = useGet(vncTransport$);
   return (
-    <label className="grid gap-2 text-sm">
-      <span>
+    <label className="grid gap-2">
+      <span className="text-sm font-medium text-foreground">
         {t(($) => {
           return $.ssh.port;
         })}
@@ -729,7 +738,7 @@ function VncProfileGuidance({
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
         <p>{description}</p>
       </div>
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteConnectionHelp.loginDifferences;
@@ -739,7 +748,7 @@ function VncProfileGuidance({
           <VncLoginDifferences />
         </div>
       </details>
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteConnectionHelp.technicalDetails;
@@ -808,7 +817,10 @@ export function ComputerScreenService({
   return (
     <div className="grid gap-5">
       <div className="grid gap-2">
-        <label htmlFor="computer-screen-service">
+        <label
+          htmlFor="computer-screen-service"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.remoteComputerSetup.screenService;
           })}
@@ -890,7 +902,10 @@ export function VncSecurityProfileField({
       <div className={compact ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
         {showServiceGroup && (
           <div className="grid gap-2">
-            <label htmlFor="vnc-service-group">
+            <label
+              htmlFor="vnc-service-group"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.remoteControlSetup.vncGroup;
               })}
@@ -932,7 +947,10 @@ export function VncSecurityProfileField({
           </div>
         )}
         <div className="grid min-w-0 content-start gap-2">
-          <label htmlFor="vnc-profile" className="text-sm">
+          <label
+            htmlFor="vnc-profile"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.remoteControlSetup.vncLoginMethod;
             })}
@@ -997,7 +1015,7 @@ function SshConnectionLabel({
 function VncSshConnectionHelp({ isEmpty }: { readonly isEmpty: boolean }) {
   const { t } = useTranslation();
   return isEmpty ? (
-    <p id="vnc-ssh-empty-help" className="text-sm text-muted-foreground">
+    <p id="vnc-ssh-empty-help" className="text-xs text-muted-foreground">
       {t(
         ($) => {
           return $.remoteConnectionHelp.sshEmptyHelp;
@@ -1038,7 +1056,10 @@ function VncSshConnectionFields({ disabled }: { readonly disabled: boolean }) {
     });
   return (
     <div className="grid min-w-0 gap-2">
-      <label htmlFor="vnc-ssh-connection" className="text-sm">
+      <label
+        htmlFor="vnc-ssh-connection"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.vnc.transport.sshConnection;
         })}
@@ -1153,7 +1174,10 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
   const signal = useGet(pageSignal$);
   return (
     <div className="grid gap-3 text-sm">
-      <label htmlFor="vnc-rsa-pin">
+      <label
+        htmlFor="vnc-rsa-pin"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.vnc.rsaAes.pin;
         })}
@@ -1172,12 +1196,15 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
           editPin(event.currentTarget.value);
         }}
       />
-      <p id="vnc-rsa-pin-help" className="text-muted-foreground">
+      <p id="vnc-rsa-pin-help" className="text-xs text-muted-foreground">
         {t(($) => {
           return $.vnc.rsaAes.pinHelp;
         })}
       </p>
-      <label htmlFor="vnc-rsa-public-key">
+      <label
+        htmlFor="vnc-rsa-public-key"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.vnc.rsaAes.publicKey;
         })}
@@ -1208,7 +1235,7 @@ function VncRsaPinFields({ disabled }: { readonly disabled: boolean }) {
           return $.vnc.rsaAes.importKey;
         })}
       </Button>
-      <p id="vnc-rsa-import-help" className="text-muted-foreground">
+      <p id="vnc-rsa-import-help" className="text-xs text-muted-foreground">
         {t(($) => {
           return $.vnc.rsaAes.importHelp;
         })}
@@ -1235,7 +1262,10 @@ function VncCertificateNameField() {
   const editServerName = useSet(editVncServerName$);
   return (
     <>
-      <label htmlFor="vnc-server-name" className="text-sm">
+      <label
+        htmlFor="vnc-server-name"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.remoteConnectionHelp.certificateLabel;
         })}
@@ -1287,7 +1317,10 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
   return (
     <div className="grid gap-3">
       <VncCertificateNameField />
-      <label htmlFor="vnc-trust" className="text-sm">
+      <label
+        htmlFor="vnc-trust"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.vnc.security.title;
         })}
@@ -1324,7 +1357,10 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
       </p>
       {trust === "custom_ca" && (
         <div className="grid gap-2 text-sm">
-          <label htmlFor="vnc-ca-bundle">
+          <label
+            htmlFor="vnc-ca-bundle"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.vnc.security.caBundle;
             })}
@@ -1344,7 +1380,7 @@ export function VncTlsFields({ disabled }: { readonly disabled: boolean }) {
             })}
             className="min-h-32 font-mono text-xs"
           />
-          <p id="vnc-ca-help" className="text-muted-foreground">
+          <p id="vnc-ca-help" className="text-xs text-muted-foreground">
             {t(($) => {
               return $.vnc.security.caHelp;
             })}
@@ -1430,7 +1466,10 @@ function VncAuthenticationMethodSelector({
   ];
   return (
     <div className="grid gap-2 text-sm">
-      <label htmlFor="vnc-auth-method">
+      <label
+        htmlFor="vnc-auth-method"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.vnc.credential.authentication;
         })}
@@ -1501,8 +1540,8 @@ function VncClientCertificateInputs({
   const mountSecret = useSet(mountVncCertificateSecret$);
   return (
     <>
-      <label className="grid gap-2 text-sm">
-        <span>
+      <label className="grid gap-2">
+        <span className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.vnc.credential.certificateChain;
           })}
@@ -1516,8 +1555,8 @@ function VncClientCertificateInputs({
           autoComplete="off"
         />
       </label>
-      <label className="grid gap-2 text-sm">
-        <span>
+      <label className="grid gap-2">
+        <span className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.vnc.credential.privateKey;
           })}
@@ -1564,7 +1603,10 @@ function VncPasswordInput({
           compact && "min-h-7",
         )}
       >
-        <label htmlFor="vnc-password">
+        <label
+          htmlFor="vnc-password"
+          className="text-sm font-medium text-foreground"
+        >
           {classic
             ? t(($) => {
                 return $.vnc.credential.password;
@@ -1628,7 +1670,10 @@ function VncUsernameInput({
   return (
     <div className="grid content-start gap-2 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor="vnc-username">
+        <label
+          htmlFor="vnc-username"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.vnc.credential.username;
           })}
@@ -1734,8 +1779,8 @@ export function VncCredentialFields({
           defaultValue={credential?.name ?? ""}
         />
       ) : (
-        <label className="grid gap-2 text-sm">
-          <span>
+        <label className="grid gap-2">
+          <span className="text-sm font-medium text-foreground">
             {t(($) => {
               return $.vnc.credential.name;
             })}

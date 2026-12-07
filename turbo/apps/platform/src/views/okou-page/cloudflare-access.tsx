@@ -204,6 +204,87 @@ function pasteAccessCredentials(event: ClipboardEvent<HTMLInputElement>) {
   clientSecret.value = credentials.clientSecret;
 }
 
+function AccessCredentialFields() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="grid gap-2">
+        <div className="flex items-center gap-1">
+          <label
+            htmlFor="cloudflare-clientId"
+            className="text-sm font-medium text-foreground"
+          >
+            {t(($) => {
+              return $.remoteNetworkGuide.clientId;
+            })}
+          </label>
+          <RemoteNetworkCredentialHelp provider="cloudflare" />
+        </div>
+        <RemoteSecretInput
+          id="cloudflare-clientId"
+          aria-describedby="cloudflare-clientId-help"
+          name="clientId"
+          placeholder={t(($) => {
+            return $.cloudflareAccess.clientIdPlaceholder;
+          })}
+          required
+          pattern="[!-~]+"
+          maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
+          autoComplete="new-password"
+          spellCheck={false}
+          onPaste={pasteAccessCredentials}
+        />
+        <p
+          id="cloudflare-clientId-help"
+          className="text-xs text-muted-foreground"
+        >
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientIdHelp;
+            },
+            { provider: "Cloudflare" },
+          )}
+        </p>
+      </div>
+      <div className="grid gap-2">
+        <label
+          htmlFor="cloudflare-clientSecret"
+          className="text-sm font-medium text-foreground"
+        >
+          {t(($) => {
+            return $.remoteNetworkGuide.clientSecret;
+          })}
+        </label>
+        <RemoteSecretInput
+          id="cloudflare-clientSecret"
+          aria-describedby="cloudflare-clientSecret-help"
+          name="clientSecret"
+          placeholder={t(($) => {
+            return $.cloudflareAccess.clientSecretPlaceholder;
+          })}
+          required
+          pattern="[!-~]+"
+          maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
+          autoComplete="new-password"
+          spellCheck={false}
+          onPaste={pasteAccessCredentials}
+        />
+        <p
+          id="cloudflare-clientSecret-help"
+          className="text-xs text-muted-foreground"
+        >
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientSecretHelp;
+            },
+            { provider: "Cloudflare" },
+          )}
+        </p>
+      </div>
+    </>
+  );
+}
+
 function AccessFields({
   config,
   scopeField,
@@ -218,9 +299,11 @@ function AccessFields({
     <>
       <div className="grid gap-2">
         <label className="grid gap-2">
-          {t(($) => {
-            return $.remoteNetworkScope.networkName;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.remoteNetworkScope.networkName;
+            })}
+          </span>
           <Input
             name="accessName"
             placeholder={t(($) => {
@@ -233,7 +316,7 @@ function AccessFields({
             defaultValue={config?.name}
           />
         </label>
-        <p id="cloudflare-name-help" className="text-sm text-muted-foreground">
+        <p id="cloudflare-name-help" className="text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteNetworkScope.networkNameHelp;
           })}
@@ -254,51 +337,7 @@ function AccessFields({
           })}
         </label>
       )}
-      {(!config || replace) && (
-        <>
-          <RemoteNetworkCredentialHelp provider="cloudflare" />
-          <div className="grid gap-2">
-            <label htmlFor="cloudflare-clientId">
-              {t(($) => {
-                return $.remoteNetworkGuide.clientId;
-              })}
-            </label>
-            <RemoteSecretInput
-              id="cloudflare-clientId"
-              name="clientId"
-              placeholder={t(($) => {
-                return $.cloudflareAccess.clientIdPlaceholder;
-              })}
-              required
-              pattern="[!-~]+"
-              maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
-              autoComplete="new-password"
-              spellCheck={false}
-              onPaste={pasteAccessCredentials}
-            />
-          </div>
-          <div className="grid gap-2">
-            <label htmlFor="cloudflare-clientSecret">
-              {t(($) => {
-                return $.remoteNetworkGuide.clientSecret;
-              })}
-            </label>
-            <RemoteSecretInput
-              id="cloudflare-clientSecret"
-              name="clientSecret"
-              placeholder={t(($) => {
-                return $.cloudflareAccess.clientSecretPlaceholder;
-              })}
-              required
-              pattern="[!-~]+"
-              maxLength={CLOUDFLARE_ACCESS_TOKEN_MAX_LENGTH}
-              autoComplete="new-password"
-              spellCheck={false}
-              onPaste={pasteAccessCredentials}
-            />
-          </div>
-        </>
-      )}
+      {(!config || replace) && <AccessCredentialFields />}
     </>
   );
 }
@@ -464,7 +503,6 @@ export function CloudflareAccessDialog({
           />
         </DialogBody>
         <RemoteFormFooter
-          separated
           onBack={onBack}
           onCancel={onCancel ?? close}
           cancelLabel={t(($) => {

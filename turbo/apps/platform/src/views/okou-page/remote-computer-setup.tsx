@@ -97,7 +97,7 @@ function ComputerNetworkSelection() {
         </div>
       )}
       {networks.state !== "loading" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <AddComputerNetwork primary={available.length === 0} />
           {available.length > 0 && (
             <Button

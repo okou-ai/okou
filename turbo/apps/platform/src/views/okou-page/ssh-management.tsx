@@ -66,14 +66,12 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink, KeyRound, LockKeyhole } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import {
   Button,
   DialogBody,
   Input,
   Textarea,
-  SegmentControl,
-  SegmentControlItem,
   Select,
   SelectTrigger,
   SelectValue,
@@ -103,6 +101,7 @@ import { SshLoadError } from "./ssh-load-error.tsx";
 import { localizedSshError } from "../../lib/ssh-error.ts";
 import { SshHostWarning } from "./ssh-connection-status.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
+import { RemoteRadioOptions } from "./remote-radio-options.tsx";
 
 function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
   const { t } = useTranslation();
@@ -136,7 +135,10 @@ function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
   ] satisfies { value: SshConnectionMode; label: string }[];
   return (
     <div className="grid gap-2">
-      <span id="ssh-connection-mode">
+      <span
+        id="ssh-connection-mode"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.ssh.cloudflare.mode;
         })}
@@ -178,9 +180,11 @@ function SshConnectionName({
   const { t } = useTranslation();
   return (
     <label className="grid gap-2">
-      {t(($) => {
-        return $.remoteControlSetup.name;
-      })}
+      <span className="text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.remoteControlSetup.name;
+        })}
+      </span>
       <Input
         name="displayName"
         placeholder={t(($) => {
@@ -191,7 +195,7 @@ function SshConnectionName({
         maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
         defaultValue={connection?.displayName}
       />
-      <span className="text-sm text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteControlSetup.nameHelp;
         })}
@@ -213,7 +217,10 @@ function GuidedSshEndpointFields({
     <div className="grid gap-3">
       <div className="grid gap-2">
         <div className="flex items-center gap-1">
-          <label htmlFor="guided-ssh-host">
+          <label
+            htmlFor="guided-ssh-host"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.remoteControlSetup.address;
             })}
@@ -222,6 +229,9 @@ function GuidedSshEndpointFields({
         </div>
         <Input
           id="guided-ssh-host"
+          aria-describedby={
+            editor.mode === "direct" ? "guided-ssh-host-help" : undefined
+          }
           name="host"
           value={setup?.address ?? initialHost ?? ""}
           onChange={(event) => {
@@ -233,7 +243,7 @@ function GuidedSshEndpointFields({
         />
       </div>
       {editor.mode === "direct" && (
-        <p className="text-sm text-muted-foreground">
+        <p id="guided-ssh-host-help" className="text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteControlSetup.directHelp;
           })}
@@ -270,7 +280,10 @@ function GuidedSshConnectionName() {
           pattern=".*\S.*"
           maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
         />
-        <p id="ssh-connection-name-help" className="text-muted-foreground">
+        <p
+          id="ssh-connection-name-help"
+          className="text-xs text-muted-foreground"
+        >
           {t(($) => {
             return $.remoteControlSetup.automaticNameHelp;
           })}
@@ -300,9 +313,11 @@ function GuidedSshAdvancedFields({
       </summary>
       <div className="mt-4 grid gap-4">
         <label className="grid gap-2">
-          {t(($) => {
-            return $.ssh.port;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.port;
+            })}
+          </span>
           <Input
             name="port"
             type="number"
@@ -339,13 +354,15 @@ function EndpointFields({
         }
       >
         <label className="grid gap-2">
-          {t(($) => {
-            return protectedHost
-              ? $.ssh.cloudflare.publishedHost
-              : editor.mode === "tailscale" || editor.mode === "tailscale_ssh"
-                ? $.tailscale.peer
-                : $.ssh.host;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return protectedHost
+                ? $.ssh.cloudflare.publishedHost
+                : editor.mode === "tailscale" || editor.mode === "tailscale_ssh"
+                  ? $.tailscale.peer
+                  : $.ssh.host;
+            })}
+          </span>
           <Input
             name="host"
             placeholder={t(($) => {
@@ -365,9 +382,11 @@ function EndpointFields({
               : "grid gap-2"
           }
         >
-          {t(($) => {
-            return $.ssh.port;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.port;
+            })}
+          </span>
           <Input
             name="port"
             disabled={protectedHost || editor.mode === "tailscale_ssh"}
@@ -387,9 +406,11 @@ function EndpointFields({
         </label>
         {editor.mode === "tailscale_ssh" && (
           <label className="grid gap-2">
-            {t(($) => {
-              return $.ssh.port;
-            })}
+            <span className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.ssh.port;
+              })}
+            </span>
             <Input value="22" disabled />
           </label>
         )}
@@ -410,7 +431,10 @@ function PrivateKeyFields({
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <label htmlFor="ssh-private-key">
+            <label
+              htmlFor="ssh-private-key"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.ssh.privateKey;
               })}
@@ -458,7 +482,7 @@ function PrivateKeyFields({
             detach(importFile(null, signal), Reason.DomCallback);
           }}
         />
-        <p id="ssh-private-key-help" className="text-sm text-muted-foreground">
+        <p id="ssh-private-key-help" className="text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteControlSetup.sshPrivateKeyHelp;
           })}
@@ -484,7 +508,10 @@ function PrivateKeyFields({
         )}
       </div>
       <div className="grid gap-2">
-        <label htmlFor="ssh-passphrase">
+        <label
+          htmlFor="ssh-passphrase"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.ssh.passphrase;
           })}
@@ -512,28 +539,28 @@ function GuidedSshAuthenticationMethod({
   const editor = useGet(sshCredentialEditor$);
   const chooseMethod = useSet(chooseSshAuthMethod$);
   return (
-    <SegmentControl
-      aria-label={t(($) => {
+    <RemoteRadioOptions
+      ariaLabel={t(($) => {
         return $.remoteControlSetup.sshLoginMethod;
       })}
       value={editor.method}
       onValueChange={chooseMethod}
       disabled={disabled}
-      className="max-w-full justify-self-start"
-    >
-      <SegmentControlItem value="password">
-        <LockKeyhole aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.usePassword;
-        })}
-      </SegmentControlItem>
-      <SegmentControlItem value="private_key">
-        <KeyRound aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.useSshKey;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      options={[
+        {
+          value: "password",
+          label: t(($) => {
+            return $.remoteControlSetup.usePassword;
+          }),
+        },
+        {
+          value: "private_key",
+          label: t(($) => {
+            return $.remoteControlSetup.useSshKey;
+          }),
+        },
+      ]}
+    />
   );
 }
 
@@ -555,36 +582,44 @@ function SshAuthenticationFields({
     <>
       {!guided && (
         <div className="grid gap-2">
-          <span id="ssh-auth-method-label">
+          <span
+            id="ssh-auth-method-label"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.credential.authentication;
             })}
           </span>
-          <SegmentControl
-            className="justify-self-start"
+          <RemoteRadioOptions
             disabled={disabled}
-            aria-labelledby="ssh-auth-method-label"
+            ariaLabelledBy="ssh-auth-method-label"
             value={editor.method}
             onValueChange={chooseMethod}
-          >
-            <SegmentControlItem value="private_key">
-              {t(($) => {
-                return $.ssh.privateKey;
-              })}
-            </SegmentControlItem>
-            <SegmentControlItem value="password">
-              {t(($) => {
-                return $.ssh.credential.password;
-              })}
-            </SegmentControlItem>
-          </SegmentControl>
+            options={[
+              {
+                value: "private_key",
+                label: t(($) => {
+                  return $.ssh.privateKey;
+                }),
+              },
+              {
+                value: "password",
+                label: t(($) => {
+                  return $.ssh.credential.password;
+                }),
+              },
+            ]}
+          />
         </div>
       )}
       {editor.method === "password" ? (
         <div key="password" className="grid gap-2">
           <label
             htmlFor="ssh-password"
-            className={guided ? "flex min-h-7 items-center" : undefined}
+            className={cn(
+              "text-sm font-medium text-foreground",
+              guided && "flex min-h-7 items-center",
+            )}
           >
             {t(($) => {
               return $.ssh.credential.password;
@@ -618,7 +653,7 @@ function SshAuthenticationFields({
           {guided && (
             <p
               id="ssh-password-help"
-              className="text-sm leading-relaxed text-muted-foreground"
+              className="text-xs leading-relaxed text-muted-foreground"
             >
               {t(($) => {
                 return $.remoteControlSetup.passwordHelp;
@@ -679,9 +714,11 @@ export function SshCredentialFields({
         />
       ) : (
         <label className="grid gap-2">
-          {t(($) => {
-            return $.ssh.credential.name;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.credential.name;
+            })}
+          </span>
           <Input
             name="credentialName"
             placeholder={t(($) => {
@@ -699,7 +736,10 @@ export function SshCredentialFields({
       )}
       <div className="grid gap-2">
         <div className="flex min-h-7 items-center gap-1">
-          <label htmlFor="ssh-login-username">
+          <label
+            htmlFor="ssh-login-username"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.username;
             })}
@@ -1193,7 +1233,10 @@ function TailscaleSshLogin({
     >
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor="tailscale-ssh-login-username">
+          <label
+            htmlFor="tailscale-ssh-login-username"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.tailscale.username;
             })}
@@ -1290,7 +1333,7 @@ function SshHostFields({
       {dialog.kind === "edit" ? (
         <>
           <SshConnectionName connection={dialog.connection} />
-          <details className="border-t border-divider pt-4">
+          <details>
             <summary className="cursor-default text-sm font-medium">
               {t(($) => {
                 return $.remoteControlSetup.connectionSettings;
@@ -1518,7 +1561,6 @@ function SshHostForm({
               <RemoteFormBackButton onClick={dismiss} disabled={isSaving} />
             ) : undefined
           }
-          separated
           onCancel={inline ? undefined : dismiss}
           cancelLabel={t(($) => {
             return $.ssh.cancel;
@@ -1739,7 +1781,7 @@ export function SshHostCard({
   return (
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteControlSetup.securityAndPermissions;

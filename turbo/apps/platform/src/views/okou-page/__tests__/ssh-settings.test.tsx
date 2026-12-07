@@ -31,6 +31,9 @@ import {
   sshHost,
 } from "./connectors-remote-control-test-helpers.ts";
 
+// The login method radios carry the same labels as the secret fields.
+const SECRET_FIELD_SELECTOR = "input:not([type='radio']), textarea";
+
 const context = testContext();
 const CREDENTIALS_PATH =
   "/connectors?scope=remote-control&remoteView=credentials";
@@ -65,7 +68,12 @@ function hostPath(connection: SshConnectionResponse): string {
 
 function radio(name: string, container: ParentNode): HTMLElement {
   const found = queryAllByRoleFast("radio", container).find((candidate) => {
-    return candidate.textContent?.trim() === name;
+    // A radio is named by its wrapping label through aria-labelledby.
+    const labelledBy = candidate.getAttribute("aria-labelledby");
+    const label = labelledBy
+      ? document.getElementById(labelledBy)?.textContent
+      : candidate.textContent;
+    return label?.trim() === name;
   });
   if (!found) {
     throw new Error(`Expected radio named "${name}"`);
@@ -143,7 +151,12 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   await openCredentials();
   const dialog = await openNewCredential();
 
-  await fill(within(dialog).getByLabelText("Private key"), PRIVATE_KEY);
+  await fill(
+    within(dialog).getByLabelText("Private key", {
+      selector: SECRET_FIELD_SELECTOR,
+    }),
+    PRIVATE_KEY,
+  );
   const lateRead = context.mocks.deferred<void>();
   await user.upload(
     within(dialog).getByLabelText("Choose private key file"),
@@ -154,9 +167,16 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   ).resolves.toBeInTheDocument();
 
   click(radio("Password", dialog));
-  await fill(within(dialog).getByLabelText("Password"), "discarded secret");
+  await fill(
+    within(dialog).getByLabelText("Password", {
+      selector: SECRET_FIELD_SELECTOR,
+    }),
+    "discarded secret",
+  );
   click(radio("Private key", dialog));
-  const keyField = await within(dialog).findByLabelText("Private key");
+  const keyField = await within(dialog).findByLabelText("Private key", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   expect(keyField).toHaveValue("");
   lateRead.resolve();
   await waitFor(() => {
@@ -167,7 +187,9 @@ test("Password credentials preserve whitespace, clear mode-switched secrets, and
   expect(keyField).toHaveValue("");
 
   click(radio("Password", dialog));
-  const password = await within(dialog).findByLabelText("Password");
+  const password = await within(dialog).findByLabelText("Password", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   expect(password).toHaveValue("");
   await fill(password, "  open sesame  ");
   click(getConnectorAction("button", "Add credential", dialog));
@@ -198,7 +220,9 @@ test("A known credential rejection leaves the retained input editable", async ()
   await openCredentials();
   const dialog = await openNewCredential();
   click(radio("Password", dialog));
-  const password = await within(dialog).findByLabelText("Password");
+  const password = await within(dialog).findByLabelText("Password", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   await fill(password, "s3cret password");
 
   click(getConnectorAction("button", "Add credential", dialog));
@@ -323,7 +347,9 @@ test("An oversized key file shows a recoverable error without submitting credent
   const user = userEvent.setup({ delay: null });
   await openCredentials();
   const dialog = await openNewCredential();
-  const keyField = within(dialog).getByLabelText("Private key");
+  const keyField = within(dialog).getByLabelText("Private key", {
+    selector: SECRET_FIELD_SELECTOR,
+  });
   await fill(keyField, PRIVATE_KEY);
 
   await user.upload(

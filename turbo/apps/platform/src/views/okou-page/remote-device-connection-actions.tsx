@@ -189,7 +189,10 @@ function MoveConnectionForm({
       >
         <DialogBody className="grid content-start gap-4">
           <div className="grid gap-2 text-sm font-medium">
-            <label htmlFor="move-connection-destination">
+            <label
+              htmlFor="move-connection-destination"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.remoteDevices.destination;
               })}

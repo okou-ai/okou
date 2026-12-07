@@ -16,6 +16,9 @@ import {
   REMOTE_TIMESTAMP,
 } from "./connectors-remote-control-test-helpers.ts";
 
+// The login method radios also carry a "Password" label.
+const PASSWORD_FIELD_SELECTOR = "input:not([type='radio'])";
+
 const context = testContext();
 const base = "/connectors?scope=remote-control";
 const ssh = sshHost(1, "Workshop shell"),
@@ -97,11 +100,17 @@ test.each([
       name: "Change login details",
     });
     expect(toggle).not.toBeChecked();
-    expect(controls.queryByLabelText(/^Password$/)).toBeNull();
+    expect(
+      controls.queryByLabelText(/^Password$/, {
+        selector: PASSWORD_FIELD_SELECTOR,
+      }),
+    ).toBeNull();
     await userEvent
       .setup({ delay: null })
       .click(controls.getByText("Change login details"));
-    const password = await controls.findByLabelText(/^Password$/);
+    const password = await controls.findByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    });
     expect(password).toHaveAttribute("type", "password");
     expect(password).toBeRequired();
     expect(password).toHaveValue("");
@@ -115,7 +124,9 @@ test.each([
     await userEvent
       .setup({ delay: null })
       .click(controls.getByText("Change login details"));
-    const fresh = await controls.findByLabelText(/^Password$/);
+    const fresh = await controls.findByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    });
     expect(fresh).toHaveValue("");
     expect(fresh).toBeRequired();
     expect(fresh).toHaveAttribute("type", "password");
@@ -179,12 +190,21 @@ test("Back keeps a credential name within its detail and clears replacement secr
     name: "Change login details",
   });
   await userEvent.setup({ delay: null }).click(change);
-  await fill(within(editor).getByLabelText(/^Password$/), "fixture-only");
+  await fill(
+    within(editor).getByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    }),
+    "fixture-only",
+  );
   expect(name).toHaveValue("Draft login");
   await press("Back", editor);
   const reopened = await edit();
   expect(reopened.name).toHaveValue("Draft login");
-  expect(within(reopened.editor).queryByLabelText(/^Password$/)).toBeNull();
+  expect(
+    within(reopened.editor).queryByLabelText(/^Password$/, {
+      selector: PASSWORD_FIELD_SELECTOR,
+    }),
+  ).toBeNull();
   await press("Back", reopened.editor);
   await press("Back", await screen.findByRole("dialog", { name: shell.name }));
   click(await findFastControl("link", shell.name));

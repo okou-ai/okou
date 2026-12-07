@@ -1,20 +1,11 @@
 import { remoteDraftBoundary$ } from "../../signals/remote-form-draft.ts";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Skeleton,
-} from "@okouai/ui";
-import { buttonVariants } from "@okouai/ui/components/ui/button";
+import { Skeleton } from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
   useLastResolved,
   useSet,
 } from "ccstate-react";
-import { Laptop, Network, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
@@ -51,12 +42,15 @@ import {
   PrivateNetworkPanel,
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
-import { RemoteCredentialsPanel } from "./remote-credentials-page.tsx";
+import {
+  RemoteCredentialsPanel,
+  RemoteCredentialsToolbar,
+} from "./remote-credentials-page.tsx";
 
 function Count({ value }: { readonly value?: number }) {
   const numberFormat = useGet(numberFormat$);
   return value === undefined ? null : (
-    <span className="ml-auto text-xs font-normal tabular-nums text-muted-foreground">
+    <span className="text-[11px]/4 tabular-nums text-muted-foreground/70">
       {numberFormat.format(value)}
     </span>
   );
@@ -113,12 +107,6 @@ function useResourceLabels() {
           ? $.remoteDevices.connections
           : $.remoteAccessDirectory.devices;
       }),
-      description: t(($) => {
-        return legacy
-          ? $.remoteControlSetup.entryDescription
-          : $.remoteAccessDirectory.devicesDescription;
-      }),
-      icon: Laptop,
       count:
         flag.state === "loading" ? null : legacy ? (
           <LegacyConnectionCount />
@@ -131,10 +119,6 @@ function useResourceLabels() {
       label: t(($) => {
         return $.remoteControlSetup.networkTitle;
       }),
-      description: t(($) => {
-        return $.remoteAccessDirectory.networksDescription;
-      }),
-      icon: Network,
       count: <NetworkCount />,
     },
     {
@@ -142,10 +126,6 @@ function useResourceLabels() {
       label: t(($) => {
         return $.connectors.catalog.remoteControl.credentials;
       }),
-      description: t(($) => {
-        return $.remoteControlSetup.credentialsDescription;
-      }),
-      icon: KeyRound,
       count: <CredentialCount />,
     },
   ];
@@ -164,7 +144,7 @@ function ResourceControls({ network }: { readonly network: boolean }) {
   return (
     <div
       ref={devices && !network ? mountCreation : undefined}
-      className="flex flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-1 basis-72 items-center gap-2"
     >
       <div className="min-w-0 flex-1">
         <ConnectorDirectorySearch
@@ -223,6 +203,54 @@ export function RemoteAccessDirectory({
   ) : null;
 }
 
+/**
+ * Devices, private networks and saved logins, styled like the Artifacts
+ * library's plain tabs, alongside the search and add controls. Each tab is a
+ * link because it changes the addressable scope; its look mirrors
+ * `TabsTrigger` in the `plain` variant.
+ */
+function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
+  const { t } = useTranslation();
+  const items = useResourceLabels();
+  const params = useGet(searchParams$);
+  const setScope = useSet(setConnectorsScope$);
+  return (
+    <nav
+      aria-label={t(($) => {
+        return $.connectors.catalog.remoteAccess;
+      })}
+      className="flex min-w-0 flex-wrap items-center gap-0.5"
+    >
+      {items.map(({ value, label, count }) => {
+        return (
+          <Link
+            key={value}
+            pathname="/connectors"
+            options={{
+              searchParams: connectorsScopeSearchParams(params, value),
+            }}
+            onClick={(event) => {
+              if (shouldHandleLinkClick(event)) {
+                // Keep the current directory mounted while switching resources.
+                event.preventDefault();
+                if (scope !== value) {
+                  setScope(value);
+                }
+              }
+            }}
+            aria-current={scope === value ? "page" : undefined}
+            data-testid={`connectors-scope-${value}`}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-aria-[current=page]:hover:bg-state-hover not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-state-selected aria-[current=page]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {label}
+            {count}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 function OwnerDirectory({
   scope,
   covered,
@@ -230,109 +258,31 @@ function OwnerDirectory({
   readonly scope: RemoteAccessScope;
   readonly covered: boolean;
 }) {
-  const { t } = useTranslation();
   const items = useResourceLabels();
   const mountDraft = useSet(useGet(remoteDraftBoundary$));
   const current = items.find((item) => {
     return item.value === scope;
   });
-  const params = useGet(searchParams$);
-  const setScope = useSet(setConnectorsScope$);
-  const label = t(($) => {
-    return $.connectors.catalog.remoteAccess;
-  });
   return (
-    <div className="@container" ref={mountDraft}>
-      <div className="grid min-w-0 gap-3 @2xl:grid-cols-[11.5rem_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
-        <nav
-          aria-label={label}
-          className="sticky top-0 hidden min-w-0 grid-cols-[minmax(0,1fr)] gap-1 border-r border-divider pr-3 @2xl:grid"
-        >
-          {items.map(({ value, label: name, icon: Icon, count }) => {
-            return (
-              <Link
-                key={value}
-                pathname="/connectors"
-                options={{
-                  searchParams: connectorsScopeSearchParams(params, value),
-                }}
-                onClick={(event) => {
-                  if (shouldHandleLinkClick(event)) {
-                    // Keep the current directory mounted while switching resources.
-                    event.preventDefault();
-                    if (scope !== value) {
-                      setScope(value);
-                    }
-                  }
-                }}
-                aria-current={scope === value ? "page" : undefined}
-                data-testid={`connectors-scope-${value}`}
-                className={buttonVariants({
-                  variant: "quiet",
-                  size: "sm",
-                  className:
-                    "h-auto min-h-9 w-full min-w-0 justify-start gap-2 whitespace-normal text-left text-muted-foreground aria-[current=page]:bg-gray-50 aria-[current=page]:font-semibold aria-[current=page]:text-foreground",
-                })}
-              >
-                <Icon size={16} aria-hidden />
-                <span className="min-w-0 break-words">{name}</span>
-                {count}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="@2xl:hidden">
-          <Select
-            items={items}
-            value={scope}
-            onValueChange={(value) => {
-              if (value) {
-                setScope(value);
-              }
-            }}
-          >
-            <SelectTrigger aria-label={label} className="w-auto max-w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => {
-                return (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid min-w-0 gap-4">
-          <header className="grid gap-1">
-            <h2
-              id="remote-resource-heading"
-              className="sr-only text-lg font-semibold tracking-tight @2xl:not-sr-only"
-            >
-              {current?.label}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {current?.description}
-            </p>
-          </header>
-          <div className="@container grid min-w-0 gap-4">
-            {scope === "credentials" ? (
-              <RemoteCredentialsPanel />
-            ) : (
-              <>
-                <ResourceControls network={scope === "private-network"} />
-                {scope === "private-network" ? (
-                  <PrivateNetworkPanel covered={covered} />
-                ) : (
-                  <RemoteControlPanel covered={covered} />
-                )}
-              </>
-            )}
-          </div>
-        </div>
+    <div className="@container grid min-w-0 gap-4" ref={mountDraft}>
+      <h2 id="remote-resource-heading" className="sr-only">
+        {current?.label}
+      </h2>
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <RemoteAccessTabs scope={scope} />
+        {scope === "credentials" ? (
+          <RemoteCredentialsToolbar />
+        ) : (
+          <ResourceControls network={scope === "private-network"} />
+        )}
       </div>
+      {scope === "credentials" ? (
+        <RemoteCredentialsPanel />
+      ) : scope === "private-network" ? (
+        <PrivateNetworkPanel covered={covered} />
+      ) : (
+        <RemoteControlPanel covered={covered} />
+      )}
     </div>
   );
 }

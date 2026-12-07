@@ -7,7 +7,13 @@ import {
   ExternalLink,
   CircleHelp,
 } from "lucide-react";
-import { Button, CopyButton, DialogDescription, DialogBody } from "@okouai/ui";
+import {
+  Button,
+  IconButton,
+  CopyButton,
+  DialogDescription,
+  DialogBody,
+} from "@okouai/ui";
 import { searchParams$ } from "../../signals/route.ts";
 import {
   remoteNetworkGuide$,
@@ -526,44 +532,25 @@ export function RemoteNetworkCredentialHelp({
   const { t } = useTranslation();
   const open = useSet(openRemoteNetworkGuide$);
   return (
-    <div className="mt-2 grid gap-1 border-t border-divider pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h3 className="text-base font-semibold">
-          {t(($) => {
-            return $.remoteNetworkGuide.credentialsTitle;
-          })}
-        </h3>
-        <Button
-          type="button"
-          variant="quiet"
-          className="h-auto min-h-9 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
-          aria-label={t(($) => {
-            return $.remoteNetworkGuide.open;
-          })}
-          onClick={(event) => {
-            const field = event.currentTarget
-              .closest("form")
-              ?.elements.namedItem("tailscaleTags");
-            open(
-              provider,
-              field instanceof HTMLInputElement ? field.value.trim() : "",
-            );
-          }}
-        >
-          <CircleHelp size={14} aria-hidden />
-          {t(($) => {
-            return $.remoteNetworkGuide.helpLink;
-          })}
-        </Button>
-      </div>
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        {t(($) => {
-          return provider === "tailscale"
-            ? $.remoteNetworkGuide.tailscaleCredentialSource
-            : $.remoteNetworkGuide.cloudflareCredentialSource;
-        })}
-      </p>
-    </div>
+    <IconButton
+      type="button"
+      showTooltip
+      className="size-7 text-muted-foreground"
+      aria-label={t(($) => {
+        return $.remoteNetworkGuide.open;
+      })}
+      onClick={(event) => {
+        const field = event.currentTarget
+          .closest("form")
+          ?.elements.namedItem("tailscaleTags");
+        open(
+          provider,
+          field instanceof HTMLInputElement ? field.value.trim() : "",
+        );
+      }}
+    >
+      <CircleHelp size={16} aria-hidden />
+    </IconButton>
   );
 }
 

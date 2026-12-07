@@ -1,4 +1,3 @@
-import { SegmentControl, SegmentControlItem } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { openDirectoryCredential$ } from "../../signals/okou-page/settings/remote-control-directory.ts";
@@ -6,6 +5,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { sshCredentials$ } from "../../signals/ssh.ts";
 import { vncCredentials$ } from "../../signals/vnc.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { RemoteRadioOptions } from "./remote-radio-options.tsx";
 
 export function RemoteCredentialProtocol({
   protocol,
@@ -20,33 +20,36 @@ export function RemoteCredentialProtocol({
   const ssh = useLastResolved(sshCredentials$);
   const vnc = useLastResolved(vncCredentials$);
   return (
-    <SegmentControl
-      size="sm"
-      className="justify-self-start"
-      aria-label={t(($) => {
+    <RemoteRadioOptions
+      ariaLabel={t(($) => {
         return $.connectors.catalog.remoteControl.type;
       })}
       value={protocol}
       disabled={disabled}
       onValueChange={(value) => {
-        if ((value === "ssh" || value === "vnc") && value !== protocol) {
+        if (value !== protocol) {
           detach(
             open({ kind: "create-credential", protocol: value }, lifetime),
             Reason.DomCallback,
           );
         }
       }}
-    >
-      <SegmentControlItem value="ssh" disabled={!ssh}>
-        {t(($) => {
-          return $.ssh.label;
-        })}
-      </SegmentControlItem>
-      <SegmentControlItem value="vnc" disabled={!vnc}>
-        {t(($) => {
-          return $.vnc.label;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      options={[
+        {
+          value: "ssh",
+          label: t(($) => {
+            return $.ssh.label;
+          }),
+          disabled: !ssh,
+        },
+        {
+          value: "vnc",
+          label: t(($) => {
+            return $.vnc.label;
+          }),
+          disabled: !vnc,
+        },
+      ]}
+    />
   );
 }
