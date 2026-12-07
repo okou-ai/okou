@@ -2,6 +2,11 @@ import "./initialize-fetch.node.ts";
 import type { Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
 import { Agent, buildConnector } from "undici";
+import {
+  runnerDispatchWarmSocketOutcomes,
+  type RunnerDispatchWarmOrigin,
+  type RunnerDispatchWarmSocketOutcome,
+} from "./signals/external/runner-dispatch-transport";
 import { safeSync } from "./signals/utils";
 
 // Stay below Caddy's 5-minute default idle_timeout while covering burst gaps.
@@ -16,13 +21,20 @@ interface WarmOriginWaiter {
   readonly callback: buildConnector.Callback;
 }
 
+interface WarmOriginAttempt {
+  readonly origin: string;
+  state: RunnerDispatchWarmOrigin["state"];
+}
+
 interface ConnectingWarmOrigin {
   readonly state: "connecting";
+  readonly attempt: WarmOriginAttempt;
   waiter?: WarmOriginWaiter;
 }
 
 interface ReadyWarmOrigin {
   readonly state: "ready";
+  readonly attempt: WarmOriginAttempt;
   readonly socket: WarmSocket;
   readonly detach: () => void;
 }
@@ -108,38 +120,65 @@ function warmOriginKey(opts: buildConnector.Options): string | undefined {
 
 function retainReadyWarmSocket(
   store: WarmOriginStore,
-  key: string,
+  attempt: WarmOriginAttempt,
   socket: WarmSocket,
 ): void {
-  const dispose = () => {
+  const key = attempt.origin;
+  const dispose = (reason: "expired" | "peer_closed") => {
     if (store.warmOrigins.get(key) !== readyEntry) {
       return;
     }
+    attempt.state = reason;
     store.warmOrigins.delete(key);
     readyEntry.detach();
     destroySocket(socket);
   };
+  const onExpiry = () => {
+    dispose("expired");
+  };
+  const onPeerClose = () => {
+    dispose("peer_closed");
+  };
   const expiry = AbortSignal.timeout(store.warmSocketLifetimeMs);
   const readyEntry: ReadyWarmOrigin = {
     state: "ready",
+    attempt,
     socket,
     detach() {
-      expiry.removeEventListener("abort", dispose);
-      socket.off("error", dispose);
-      socket.off("close", dispose);
-      socket.off("end", dispose);
+      expiry.removeEventListener("abort", onExpiry);
+      socket.off("error", onPeerClose);
+      socket.off("close", onPeerClose);
+      socket.off("end", onPeerClose);
     },
   };
+  attempt.state = "ready";
   store.warmOrigins.set(key, readyEntry);
-  expiry.addEventListener("abort", dispose, { once: true });
-  socket.once("error", dispose);
-  socket.once("close", dispose);
-  socket.once("end", dispose);
+  expiry.addEventListener("abort", onExpiry, { once: true });
+  socket.once("error", onPeerClose);
+  socket.once("close", onPeerClose);
+  socket.once("end", onPeerClose);
+}
+
+function connectCold(
+  store: WarmOriginStore,
+  opts: buildConnector.Options,
+  callback: buildConnector.Callback,
+  outcome: RunnerDispatchWarmSocketOutcome,
+): void {
+  store.baseConnect(opts, (err, socket) => {
+    if (err !== null) {
+      callback(err, null);
+      return;
+    }
+    runnerDispatchWarmSocketOutcomes().set(socket, outcome);
+    callback(null, socket);
+  });
 }
 
 function settleWarmWaiter(
   store: WarmOriginStore,
   waiter: WarmOriginWaiter,
+  attempt: WarmOriginAttempt,
   err: Error | null,
   socket: WarmSocket | null,
 ): void {
@@ -151,6 +190,7 @@ function settleWarmWaiter(
     return;
   }
   if (err) {
+    attempt.state = "connect_error";
     if (socket) {
       destroySocket(socket);
     }
@@ -158,12 +198,14 @@ function settleWarmWaiter(
     return;
   }
   if (!socket || !isReusableWarmSocket(socket)) {
+    attempt.state = "unusable";
     if (socket) {
       destroySocket(socket);
     }
-    store.baseConnect(waiter.opts, waiter.callback);
+    connectCold(store, waiter.opts, waiter.callback, "miss_unusable");
     return;
   }
+  runnerDispatchWarmSocketOutcomes().set(socket, "connecting_hit");
   waiter.callback(null, socket);
 }
 
@@ -176,6 +218,7 @@ function connectWithWarmCache(
   const entry = key ? store.warmOrigins.get(key) : undefined;
   if (key && entry) {
     store.warmOrigins.delete(key);
+    entry.attempt.state = "claimed";
     if (entry.state === "connecting") {
       entry.waiter = { opts, callback };
       return;
@@ -192,24 +235,34 @@ function connectWithWarmCache(
           return;
         }
         if (!isReusableWarmSocket(socket)) {
+          entry.attempt.state = "unusable";
           destroySocket(socket);
-          store.baseConnect(opts, callback);
+          connectCold(store, opts, callback, "miss_unusable");
           return;
         }
+        runnerDispatchWarmSocketOutcomes().set(socket, "ready_hit");
         callback(null, socket);
       });
       return;
     }
+    entry.attempt.state = "unusable";
     destroySocket(socket);
+    connectCold(store, opts, callback, "miss_unusable");
+    return;
   }
-  store.baseConnect(opts, callback);
+  connectCold(
+    store,
+    opts,
+    callback,
+    key ? "miss_no_entry" : "miss_incompatible",
+  );
 }
 
 function startWarmOrigin(
   store: WarmOriginStore,
   origin: string,
   hasFreeSocket: (origin: string) => boolean,
-): void {
+): RunnerDispatchWarmOrigin | undefined {
   if (store.destroyed) {
     return;
   }
@@ -219,23 +272,26 @@ function startWarmOrigin(
   }
   const key = parsed.origin;
   if (hasFreeSocket(key)) {
-    return;
+    return { origin: key, state: "skipped_free" };
   }
   for (const [entryKey, entry] of store.warmOrigins) {
     if (entry.state === "ready" && !isReusableWarmSocket(entry.socket)) {
+      entry.attempt.state = "unusable";
       store.warmOrigins.delete(entryKey);
       entry.detach();
       destroySocket(entry.socket);
     }
   }
-  if (
-    store.warmOrigins.has(key) ||
-    store.warmOrigins.size >= MAX_WARM_CONNECTIONS
-  ) {
-    return;
+  const existing = store.warmOrigins.get(key);
+  if (existing) {
+    return existing.attempt;
+  }
+  if (store.warmOrigins.size >= MAX_WARM_CONNECTIONS) {
+    return { origin: key, state: "skipped_cap" };
   }
 
-  const entry: ConnectingWarmOrigin = { state: "connecting" };
+  const attempt: WarmOriginAttempt = { origin: key, state: "connecting" };
+  const entry: ConnectingWarmOrigin = { state: "connecting", attempt };
   store.warmOrigins.set(key, entry);
 
   let inFlightSocket: WarmSocket | undefined;
@@ -249,7 +305,7 @@ function startWarmOrigin(
     if (entry.waiter) {
       const waiter = entry.waiter;
       entry.waiter = undefined;
-      settleWarmWaiter(store, waiter, err, socket);
+      settleWarmWaiter(store, waiter, attempt, err, socket);
       return;
     }
     if (store.destroyed || store.warmOrigins.get(key) !== entry) {
@@ -258,14 +314,21 @@ function startWarmOrigin(
       }
       return;
     }
-    if (err || !socket || !isReusableWarmSocket(socket) || hasFreeSocket(key)) {
+    if (err || !socket || !isReusableWarmSocket(socket)) {
+      attempt.state = err ? "connect_error" : "unusable";
       store.warmOrigins.delete(key);
       if (socket) {
         destroySocket(socket);
       }
       return;
     }
-    retainReadyWarmSocket(store, key, socket);
+    if (hasFreeSocket(key)) {
+      attempt.state = "skipped_free";
+      store.warmOrigins.delete(key);
+      destroySocket(socket);
+      return;
+    }
+    retainReadyWarmSocket(store, attempt, socket);
   };
 
   const started = safeSync(() => {
@@ -280,15 +343,17 @@ function startWarmOrigin(
     ]);
   });
   if ("error" in started) {
+    attempt.state = "connect_error";
     if (store.warmOrigins.get(key) === entry) {
       store.warmOrigins.delete(key);
     }
-    return;
+    return attempt;
   }
   if (!settled && isSocket(started.ok)) {
     inFlightSocket = started.ok;
     store.inFlightWarmSockets.add(started.ok);
   }
+  return attempt;
 }
 
 function destroyWarmStore(store: WarmOriginStore): void {
@@ -350,7 +415,7 @@ export function createRunnerDispatchPool(options?: RunnerDispatchPoolOptions) {
     },
     poolStats,
     warmOrigin(origin: string) {
-      startWarmOrigin(store, origin, (key) => {
+      return startWarmOrigin(store, origin, (key) => {
         return poolStats(key).free > 0;
       });
     },
