@@ -2,7 +2,7 @@
 
 use crate::filesystem::{self, FilesystemObservation};
 use guest_contracts::diagnostics::{
-    CliTerminationReason, FailureClass, FailureDetailSource, FailureDiagnostic, FailureReason,
+    CliTerminationReason, FailureDetailSource, FailureDiagnostic, FailureReason,
 };
 
 // Match Runner's available-byte diagnostic threshold. Cache admission reserves
@@ -11,22 +11,20 @@ const FULL_AVAILABLE_BYTES: u64 = 1024 * 1024;
 
 /// Refine an unclassified terminal failure from fresh rootfs/home observations.
 ///
-/// The selected execution failure (or an internal framework-owned disk-full
-/// signal that preserves raw error privacy) and unexplained abnormal exits
-/// (`FallbackExitCode` or non-control `CliExecutionError`) trigger fresh
-/// no-write filesystem measurements. Tool output and Agent prose never enter
-/// this boundary. The reason remains in memory even when the filesystem cannot
-/// persist either diagnostic file before `/complete`.
+/// Check the mounts when the selected failure reports disk exhaustion or the CLI
+/// disappears without a terminal result. Frameworks can pass private evidence
+/// without exposing raw errors. The reason remains available to `/complete`
+/// even when neither diagnostic file can be written.
 pub fn refine_disk_full_failure(
     exit_code: i32,
     selected_failure_message: Option<&str>,
-    explicit_disk_full_signal: bool,
+    probe_disk_without_message: bool,
     diagnostic: &mut FailureDiagnostic,
 ) {
     let Some(reason) = resolve_disk_full_failure_reason(
         exit_code,
         selected_failure_message,
-        explicit_disk_full_signal,
+        probe_disk_without_message,
         diagnostic,
         filesystem::observe,
     ) else {
@@ -39,7 +37,7 @@ pub fn refine_disk_full_failure(
 fn resolve_disk_full_failure_reason(
     exit_code: i32,
     selected_failure_message: Option<&str>,
-    explicit_disk_full_signal: bool,
+    probe_disk_without_message: bool,
     diagnostic: &FailureDiagnostic,
     observe: impl FnOnce() -> (Option<FilesystemObservation>, Option<FilesystemObservation>),
 ) -> Option<FailureReason> {
@@ -47,11 +45,15 @@ fn resolve_disk_full_failure_reason(
         || diagnostic.failure_reason.is_some()
         || diagnostic.heartbeat.is_some()
         || is_guest_control_termination(diagnostic)
-        || !should_probe_disk_full(
-            selected_failure_message,
-            explicit_disk_full_signal,
-            diagnostic,
-        )
+    {
+        return None;
+    }
+
+    // CliExecutionError also covers startup configuration and rejected RPCs.
+    // Disk pressure alone cannot identify what caused either of those errors.
+    if !(probe_disk_without_message
+        || diagnostic.failure_detail_source == Some(FailureDetailSource::FallbackExitCode)
+        || selected_failure_message.is_some_and(is_explicit_disk_full_message))
     {
         return None;
     }
@@ -75,17 +77,6 @@ fn is_guest_control_termination(diagnostic: &FailureDiagnostic) -> bool {
         })
 }
 
-fn should_probe_disk_full(
-    selected_failure_message: Option<&str>,
-    explicit_disk_full_signal: bool,
-    diagnostic: &FailureDiagnostic,
-) -> bool {
-    explicit_disk_full_signal
-        || selected_failure_message.is_some_and(is_explicit_disk_full_message)
-        || diagnostic.failure_detail_source == Some(FailureDetailSource::FallbackExitCode)
-        || diagnostic.failure_class == FailureClass::CliExecutionError
-}
-
 /// Whether a bounded CLI error or stderr line explicitly reports disk exhaustion.
 pub(crate) fn is_explicit_disk_full_message(message: &str) -> bool {
     let message = message.to_ascii_lowercase();
@@ -98,16 +89,16 @@ pub(crate) fn is_explicit_disk_full_message(message: &str) -> bool {
 }
 
 fn contains_os_error_28(message: &str) -> bool {
-    const NEEDLE: &str = "os error 28";
-    let mut remainder = message;
-    while let Some(index) = remainder.find(NEEDLE) {
-        let after = &remainder[index + NEEDLE.len()..];
-        if !after.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-            return true;
-        }
-        remainder = after;
-    }
-    false
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    message
+        .match_indices("os error 28")
+        .any(|(start, matched)| {
+            !message[..start].bytes().next_back().is_some_and(is_word)
+                && !message[start + matched.len()..]
+                    .bytes()
+                    .next()
+                    .is_some_and(is_word)
+        })
 }
 
 fn exhausted(observation: FilesystemObservation) -> bool {

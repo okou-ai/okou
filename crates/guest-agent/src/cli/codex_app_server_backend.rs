@@ -800,6 +800,10 @@ async fn steer_active_input(
                         AgentError::CliProcessExited { status, .. } => {
                             AgentError::CliProcessExited { message, status }
                         }
+                        AgentError::CliTransport { probe_disk, .. } => AgentError::CliTransport {
+                            message,
+                            probe_disk,
+                        },
                         _ => AgentError::Execution(message),
                     };
                     Err(NativeRunError::Execution(error))
@@ -920,13 +924,7 @@ fn app_server_error(error: CodexAppServerError) -> AgentError {
             max_chars,
         };
     }
-    let message = error.to_string();
-    match error {
-        CodexAppServerError::ChildExited { status, .. } => {
-            AgentError::CliProcessExited { message, status }
-        }
-        _ => AgentError::Execution(message),
-    }
+    error.into()
 }
 
 fn codex_input_too_large_counts(error: &CodexAppServerError) -> Option<(u64, u64)> {

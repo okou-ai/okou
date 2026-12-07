@@ -1,6 +1,7 @@
 //! First-completion attribution with a genuinely exhausted private home mount.
 
 use super::*;
+use guest_agent::cli::codex_app_server::{CodexAppServerError, JsonRpcError, JsonRpcId};
 use guest_contracts::session_history_identity::SessionHistorySourceRef;
 use std::fs::File;
 use std::io::{self, Write};
@@ -242,14 +243,9 @@ async fn assert_full_home_completions() -> TestResult {
             env::Framework::Antigravity => &antigravity_metadata,
             _ => &metadata,
         };
-        let agent_framework = match case.framework {
-            env::Framework::Antigravity => AgentFramework::Antigravity,
-            _ => AgentFramework::Pi,
-        };
-        let mut diagnostic = FailureDiagnostic::new(
+        let mut diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
+            &config,
             FailureClass::CliNonzero,
-            agent_framework,
-            PromptMetadata::from_prompt(&config.prompt),
         )
         .with_cli_exit_code(case.exit_code)
         .with_failure_detail_source(case.detail_source);
@@ -268,7 +264,7 @@ async fn assert_full_home_completions() -> TestResult {
             CompletionState {
                 last_event_sequence: Some(23),
                 failure_message: case.failure_message,
-                explicit_disk_full_signal: case.explicit_disk_full_signal,
+                probe_disk_without_message: case.explicit_disk_full_signal,
                 failure_diagnostic: (case.exit_code != 0).then_some(diagnostic),
                 session_metadata: Some(case_metadata),
             },
@@ -300,6 +296,51 @@ async fn assert_full_home_completions() -> TestResult {
             "{}",
             case.label
         );
+    }
+
+    // Both errors cross the same CLI execution boundary after a thread starts.
+    // Only the lost transport warrants attributing its failure to this full mount.
+    config.framework = env::Framework::Codex;
+    config.cli_agent_type = "codex".into();
+    let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    for (error, expected_reason) in [
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32602,
+                    message: "Invalid params".into(),
+                    data: None,
+                }),
+            },
+            "unknown",
+        ),
+        (
+            CodexAppServerError::Disconnected {
+                method: "turn/start".into(),
+            },
+            "guest_home_filesystem_full",
+        ),
+    ] {
+        let error = AgentError::from(error);
+        let message = error.to_string();
+        let diagnostic = failure_diagnostics::cli_execution_error_for_config(&config, &error);
+        let request = record_first_completion(
+            server,
+            &guest_paths,
+            config.clone(),
+            1,
+            CompletionState {
+                last_event_sequence: None,
+                failure_message: Some(&message),
+                probe_disk_without_message: error.warrants_disk_probe(),
+                failure_diagnostic: Some(diagnostic),
+                session_metadata: Some(&codex_metadata),
+            },
+        )
+        .await?;
+        assert_eq!(request["failureReason"], expected_reason, "{message}");
     }
 
     assert_eq!(std::fs::read(session_path)?, native_history);

@@ -59,7 +59,7 @@ pub(super) enum NativeRunOutcome {
 
 pub(super) enum NativeRunOutput {
     CodexAppServer { stderr: Vec<String> },
-    AntigravityAcp { disk_full_signal: bool },
+    AntigravityAcp,
 }
 
 impl NativeRunOutcome {
@@ -113,13 +113,11 @@ impl NativeRunOutcome {
         output: NativeRunOutput,
         failure_diagnostic: impl FnOnce() -> Option<CliFailureDiagnostic>,
     ) -> Result<CliExecutionResult, AgentError> {
-        let (backend, active_input_backend, stderr_lines, extra_disk_full_signal) = match output {
+        let (backend, active_input_backend, stderr_lines) = match output {
             NativeRunOutput::CodexAppServer { stderr } => {
-                (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr), false)
+                (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr))
             }
-            NativeRunOutput::AntigravityAcp { disk_full_signal } => {
-                (ANTIGRAVITY_ACP_LABEL, "Antigravity", None, disk_full_signal)
-            }
+            NativeRunOutput::AntigravityAcp => (ANTIGRAVITY_ACP_LABEL, "Antigravity", None),
         };
         if let Err(active_input_error) = active_input_result {
             if matches!(&self, Self::Completed(result) if matches!(result.as_ref(), Err(NativeRunError::Heartbeat(_))))
@@ -147,7 +145,6 @@ impl NativeRunOutcome {
                     if let Some(stderr_lines) = stderr_lines {
                         result.stderr_lines = stderr_lines;
                     }
-                    result.disk_full_signal |= extra_disk_full_signal;
                     return Ok(result);
                 }
                 Err(NativeRunError::Execution(error)) => {
@@ -226,14 +223,15 @@ pub(super) fn native_execution_result(
 
 /// Retain stderr on the existing execution-error path without replacing typed
 /// failures or changing heartbeat/cancellation precedence.
-pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentError {
+pub(super) fn with_stderr_tail(mut error: AgentError, stderr: &[String]) -> AgentError {
     const MAX_TAIL_BYTES: usize = 4096;
     const TRUNCATED: &str = "[truncated] ";
 
-    let (mut message, status) = match error {
-        AgentError::Execution(message) => (message, None),
-        AgentError::CliProcessExited { message, status } => (message, Some(status)),
-        other => return other,
+    let message = match &mut error {
+        AgentError::Execution(message)
+        | AgentError::CliTransport { message, .. }
+        | AgentError::CliProcessExited { message, .. } => message,
+        _ => return error,
     };
     let stderr = stderr.join("\n");
 
@@ -256,10 +254,7 @@ pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentErr
     for fragment in tail {
         message.push_str(&fragment);
     }
-    match status {
-        Some(status) => AgentError::CliProcessExited { message, status },
-        None => AgentError::Execution(message),
-    }
+    error
 }
 
 pub(super) async fn run_with_execution_deadline(

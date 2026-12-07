@@ -139,17 +139,17 @@ fn unexplained_abnormal_exits_and_explicit_signals_classify_exhausted_filesystem
             &generic_fallback,
         ),
         (
-            "non-control-cli-execution-error",
+            "lost-cli-transport",
             1,
             Some("execution: antigravity acp process failed"),
-            false,
+            true,
             &execution_error,
         ),
         (
-            "non-control-cli-execution-error-without-message",
+            "observed-cli-exit-without-message",
             1,
             None,
-            false,
+            true,
             &execution_error,
         ),
         (
@@ -208,6 +208,7 @@ fn explicit_disk_full_message_matches_whole_error_tokens() {
         "write failed: ENOSPC",
         "No space left on device",
         "os error 28",
+        "retry after os error 280: write failed (OS error 28)",
         "database or disk is full",
         "SQLITE_FULL: cannot commit",
         "sqlite_full",
@@ -220,6 +221,7 @@ fn explicit_disk_full_message_matches_whole_error_tokens() {
         "enospc_wrapper_name",
         "my_sqlite_fullness_metric",
         "os error 280",
+        "os error 28_private_marker",
     ] {
         assert!(!is_explicit_disk_full_message(negative), "{negative}");
     }
@@ -238,6 +240,11 @@ fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
     )
     .with_failure_detail_source(FailureDetailSource::AntigravityResult);
     let stderr_result = diagnostic().with_failure_detail_source(FailureDetailSource::Stderr);
+    let rejected_request = FailureDiagnostic::new(
+        FailureClass::CliExecutionError,
+        AgentFramework::Codex,
+        PromptMetadata::from_prompt("continue"),
+    );
     let known_provider = diagnostic()
         .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
         .with_failure_reason(FailureReason::ProviderRateLimited);
@@ -267,6 +274,12 @@ fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
             &antigravity_result,
         ),
         (1, Some("network error"), false, &stderr_result),
+        (
+            1,
+            Some("codex app-server RPC error for turn/start: invalid params"),
+            false,
+            &rejected_request,
+        ),
         (1, Some("ENOSPC"), true, &known_provider),
         (124, Some("ENOSPC"), true, &timeout),
         (1, Some("ENOSPC"), true, &heartbeat_without_termination),

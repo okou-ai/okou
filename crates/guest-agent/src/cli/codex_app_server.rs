@@ -246,6 +246,11 @@ impl From<CodexAppServerError> for AgentError {
             CodexAppServerError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
+            CodexAppServerError::Disconnected { .. } => AgentError::CliTransport {
+                message,
+                probe_disk: true,
+            },
+            CodexAppServerError::Io(error) => AgentError::from_cli_io(message, &error),
             _ => AgentError::Execution(message),
         }
     }

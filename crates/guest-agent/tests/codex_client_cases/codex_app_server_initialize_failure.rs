@@ -120,10 +120,15 @@ async fn initialize_eof_while_alive_does_not_report_cleanup_signal() -> TestResu
     );
     assert_eq!(client.stderr_tail(), ["stdout closed while alive"]);
     let runtime = backend_runtime(root.path(), &binary)?;
-    let diagnostic = guest_agent::failure_diagnostics::cli_execution_error_for_config(
-        &runtime.config,
-        &AgentError::from(error),
-    );
+    let error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&runtime, None),
+    )
+    .await?
+    .expect_err("the backend must retain the disconnect");
+    assert!(error.warrants_disk_probe());
+    let diagnostic =
+        guest_agent::failure_diagnostics::cli_execution_error_for_config(&runtime.config, &error);
     assert_eq!(diagnostic.cli_observed_exit, None);
     assert!(!diagnostic.is_codex_app_server_sigkill());
     Ok(())

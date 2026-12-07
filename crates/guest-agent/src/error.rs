@@ -36,6 +36,14 @@ pub enum AgentError {
         status: std::process::ExitStatus,
     },
 
+    /// A native CLI transport failure, separate from a valid RPC rejection.
+    #[error("execution: {message}")]
+    CliTransport {
+        message: String,
+        /// An unexpected close or private disk-full signal warrants measuring disk space.
+        probe_disk: bool,
+    },
+
     /// Codex rejected an app-server turn because its text input exceeded the
     /// authoritative character limit reported in the structured RPC response.
     #[error(
@@ -93,4 +101,32 @@ pub enum AgentError {
     /// The aggregate final telemetry budget expired before worker retirement.
     #[error("final telemetry shutdown deadline exceeded")]
     TelemetryShutdownTimeout,
+}
+
+impl AgentError {
+    /// Whether evidence beyond the display message warrants checking disk space.
+    pub fn warrants_disk_probe(&self) -> bool {
+        matches!(
+            self,
+            Self::CliProcessExited { .. }
+                | Self::CliTransport {
+                    probe_disk: true,
+                    ..
+                }
+        )
+    }
+
+    pub(crate) fn from_cli_io(message: String, error: &std::io::Error) -> Self {
+        use std::io::ErrorKind;
+        Self::CliTransport {
+            message,
+            probe_disk: matches!(
+                error.kind(),
+                ErrorKind::BrokenPipe
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::UnexpectedEof
+            ),
+        }
+    }
 }

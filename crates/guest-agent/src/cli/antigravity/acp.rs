@@ -85,6 +85,17 @@ impl From<AntigravityAcpError> for AgentError {
             AntigravityAcpError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
+            AntigravityAcpError::Disconnected { .. } => AgentError::CliTransport {
+                message,
+                probe_disk: true,
+            },
+            AntigravityAcpError::Io(error) => AgentError::from_cli_io(message, &error),
+            AntigravityAcpError::Protocol(_) | AntigravityAcpError::Json(_) => {
+                AgentError::CliTransport {
+                    message,
+                    probe_disk: false,
+                }
+            }
             _ => AgentError::Execution(message),
         }
     }
