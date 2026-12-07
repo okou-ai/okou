@@ -142,7 +142,7 @@ internal fun ConversationRoute(
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
-    recovery: @Composable (HistoryMessage) -> Unit = { AssistantFailureCard(it.failureReason) },
+    recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value

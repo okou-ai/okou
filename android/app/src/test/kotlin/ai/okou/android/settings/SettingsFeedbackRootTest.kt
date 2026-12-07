@@ -8,6 +8,7 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
 import androidx.compose.ui.input.key.Key
@@ -187,5 +188,61 @@ class SettingsFeedbackRootTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp")
+    fun switchingModelAccountInSettingsRefreshesUsageLimitCardOnBack() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.settings.onlyGoogleAi = true
+        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.primaryGoogleAiAccount] = 0
+        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.alternateGoogleAiAccount] = 0
+        app.transport.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") != null) {
+                jsonResponse("""{"events":[],"hasMore":false}""")
+            } else {
+                val selectedPersonal =
+                    chatEventWire()
+                        .replace(
+                            """"selectedModel":null""",
+                            """"selectedModel":"gemini-4-neon"""",
+                        )
+                jsonResponse("""{"events":[$selectedPersonal],"hasMore":false}""")
+            }
+        }
+        val previousCommand = app.transport.commandResponse
+        app.transport.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/v2/models") {
+                jsonResponse(
+                    """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"gemini-4-neon","name":"Gemini 4 Neon","provider":"antigravity"}]}""",
+                )
+            } else previousCommand(request)
+        }
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(),
+                RecoveryApiFixture.failure("usage_limit"),
+            ),
+        )
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
+        compose.onNodeWithText("google-work@example.com").assertDoesNotExist()
+
+        compose.openChatListSettings()
+        compose.onNodeWithText("Model accounts").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-work@example.com"), 10_000)
+        compose.onNodeWithText("google-work@example.com").assertIsEnabled().performClick()
+        compose.waitUntil("Google AI account switch confirmed", 10_000) {
+            app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
+        }
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("google-work@example.com"), 10_000)
+        compose.onNodeWithText("google-personal@example.com").assertDoesNotExist()
     }
 }
