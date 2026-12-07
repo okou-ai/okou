@@ -104,9 +104,7 @@ final class DirectoryBrowserTests: XCTestCase {
     try FileManager.default.createDirectory(
       at: home.appendingPathComponent("project-a"), withIntermediateDirectories: true)
 
-    let executor = CommandExecutor(
-      helper: NativeProcess(executable: home.appendingPathComponent("missing-gui-helper")),
-      directories: DirectoryBrowser(home: home))
+    let executor = CommandExecutor(directories: DirectoryBrowser(home: home))
     let capabilities = await executor.supportedCapabilities()
     XCTAssertTrue(capabilities.contains("directories.list"))
 

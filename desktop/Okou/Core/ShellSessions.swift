@@ -64,14 +64,17 @@ public actor ShellSessions {
   private var reaper: Task<Void, Never>?
   private let now: @Sendable () -> ContinuousClock.Instant
   private let home: URL
+  private let helpersDirectory: URL?
   private let maximumOutput = 1024 * 1024
   private let maximumRead = 32 * 1024
 
   public init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    helpersDirectory: URL? = nil,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
   ) {
     self.home = home
+    self.helpersDirectory = helpersDirectory
     self.now = now
   }
 
@@ -291,9 +294,14 @@ public actor ShellSessions {
         if [[ -r "$OKOU_SHELL_HOME/.zshrc" ]]; then
           ZDOTDIR="$OKOU_SHELL_HOME" source "$OKOU_SHELL_HOME/.zshrc"
         fi
+        # Prepend bundled Desktop helpers (such as agent-desktop) after loading
+        # user shell configuration so signed bundle binaries stay first on PATH.
+        if [[ -n "${OKOU_HELPERS_DIR:-}" && -d "$OKOU_HELPERS_DIR" ]]; then
+          export PATH="$OKOU_HELPERS_DIR:$PATH"
+        fi
         # This headless PTY receives complete command files, not a visual editor.
         # Keep wrapper paths out of terminal output and the user's shell history.
-        unset HISTFILE ZDOTDIR OKOU_SHELL_HOME
+        unset HISTFILE ZDOTDIR OKOU_SHELL_HOME OKOU_HELPERS_DIR
         unsetopt ZLE
         /bin/stty -echo
         zmodload zsh/parameter
@@ -315,12 +323,15 @@ public actor ShellSessions {
         """#
       try rc.write(
         to: directory.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
-      let environment = [
+      var environment = [
         "HOME=\(home.path)", "OKOU_SHELL_HOME=\(home.path)", "ZDOTDIR=\(directory.path)",
         "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         "TERM=xterm-256color", "LANG=en_US.UTF-8", "SHELL=/bin/zsh",
         "USER=\(NSUserName())", "LOGNAME=\(NSUserName())",
       ]
+      if let helpersDirectory {
+        environment.append("OKOU_HELPERS_DIR=\(helpersDirectory.path)")
+      }
       let allocated = environment.map { strdup($0) }
       defer { for pointer in allocated { free(pointer) } }
       var pointers = allocated + [nil]

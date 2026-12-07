@@ -78,18 +78,11 @@ public enum JSONValue: Codable, Sendable, Equatable {
 }
 
 public struct DesktopFailure: Error, LocalizedError, Sendable {
-  public enum Interruption: Sendable, Equatable {
-    case suspendedPermissionRefresh
-    case suspendedCommandPreflight
-  }
-
   public let code: String
   public let message: String
-  public let interruption: Interruption?
-  public init(_ code: String, _ message: String, interruption: Interruption? = nil) {
+  public init(_ code: String, _ message: String) {
     self.code = code
     self.message = message
-    self.interruption = interruption
   }
   public var errorDescription: String? { message }
   public var response: JSONValue {

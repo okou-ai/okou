@@ -197,12 +197,10 @@ final class ShellSessionsTests: XCTestCase {
     await owner.stop()
   }
 
-  func testShellDispatchDoesNotRequireGUIHelperAndStopRetiresQueuedClaims() async throws {
+  func testShellDispatchAndStopRetireQueuedClaims() async throws {
     let (owner, home) = try await fixture()
     defer { try? FileManager.default.removeItem(at: home) }
-    let executor = CommandExecutor(
-      helper: NativeProcess(executable: home.appendingPathComponent("missing-gui-helper")),
-      shells: owner)
+    let executor = CommandExecutor(shells: owner)
     await executor.configureShell(enabled: true, policyRevision: 1)
     let capabilities = await executor.supportedCapabilities()
     let permission = try XCTUnwrap(capabilities.first { $0.hasPrefix("shell.permission:") })
@@ -226,6 +224,30 @@ final class ShellSessionsTests: XCTestCase {
     let count = await owner.count()
     XCTAssertEqual(count, 0)
     await executor.stop()
+  }
+
+  func testShellPrependsBundledHelpersDirectoryToPathAfterUserZshrc() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let helpers = home.appendingPathComponent("Helpers")
+    try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    try "export PATH=/usr/bin:/bin\n".write(
+      to: home.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+    let stub = helpers.appendingPathComponent("agent-desktop")
+    try "#!/bin/sh\necho bundled-agent-desktop\n".write(
+      to: stub, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+    let owner = ShellSessions(home: home, helpersDirectory: helpers)
+    await owner.configure(permissionId: permission, revision: 1)
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd", ["command": .string("command -v agent-desktop && agent-desktop")]))
+    XCTAssertEqual(reply["status"].string, "succeeded")
+    let text = output(reply)
+    XCTAssertTrue(text.contains(stub.path), text)
+    XCTAssertTrue(text.contains("bundled-agent-desktop"), text)
+    await owner.stop()
   }
 
   func testBoundedNonConsumingOutput() async throws {

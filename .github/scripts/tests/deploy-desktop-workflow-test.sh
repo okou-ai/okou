@@ -258,7 +258,7 @@ Dir.mktmpdir("desktop-artifact-reuse") do |dir|
   File.chmod(0755, "#{bin}/aws")
   app = "#{dir}/package/Okou.app"
   FileUtils.mkdir_p(app)
-  %w[Okou.app.dSYM computer-use-helper.dSYM].each { |bundle| FileUtils.mkdir_p("#{dir}/package/dSYMs/#{bundle}") }
+  FileUtils.mkdir_p("#{dir}/package/dSYMs/Okou.app.dSYM")
   artifact = "#{dir}/artifact"
   target = "a" * 40
   output, status = Open3.capture2e("bash", "#{root}/.github/scripts/artifacts/build-okou-desktop-artifact.sh", target, "1.2.3", app, artifact)

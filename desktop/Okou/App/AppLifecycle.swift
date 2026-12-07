@@ -186,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func smokeTest(configuration: DesktopConfiguration) throws {
     guard Bundle.main.bundleIdentifier != nil, configuration.product == "okou",
-      FileManager.default.isExecutableFile(atPath: DesktopModel.helperURL.path)
+      FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopURL.path),
+      FileManager.default.isExecutableFile(atPath: DesktopModel.agentDesktopHelperURL.path)
     else {
       throw DesktopFailure("invalid_package", "Native app package is incomplete")
     }
@@ -313,8 +314,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     permissionMenu.autoenablesItems = false
     permissionMenu.addItem(item("Accessibility settings", action: #selector(accessibilitySettings)))
     permissionMenu.addItem(item("Screen Recording settings", action: #selector(screenSettings)))
-    permissionMenu.addItem(
-      item("Browser Automation settings", action: #selector(automationSettings)))
     let permissions = item("Permissions")
     permissions.submenu = permissionMenu
     menu.addItem(permissions)
@@ -399,14 +398,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
   @objc private func refreshStatus() {
-    Task {
-      do { try await model.refreshPermissions() } catch { model.error = error.localizedDescription }
-    }
+    Task { await model.refreshPermissions() }
   }
   @objc private func toggleAwake() { model.setKeepAwake(!model.keepAwake) }
   @objc private func accessibilitySettings() { model.openPermissionSettings("Accessibility") }
   @objc private func screenSettings() { model.openPermissionSettings("ScreenCapture") }
-  @objc private func automationSettings() { model.openPermissionSettings("Automation") }
   @objc private func toggleDeveloper() {
     model.developerToolsEnabled.toggle()
     scheduleMenus()

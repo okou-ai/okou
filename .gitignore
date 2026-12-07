@@ -211,7 +211,7 @@ e2e/results/
 desktop/Resources/desktop-runtime-config.json
 desktop/.build/
 desktop/.build-app/
-desktop/ComputerUse/.build/
+desktop/.cache/
 desktop/out/
 .codex
 codex-work/

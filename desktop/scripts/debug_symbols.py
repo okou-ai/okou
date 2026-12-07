@@ -45,16 +45,11 @@ def verify_symbols(app, symbols):
         raise ValueError("Invalid app executable name")
     pairs = [
         (app / "Contents/MacOS" / executable, f"{app.name}.dSYM", executable),
-        (
-            app / "Contents/Helpers/computer-use-helper",
-            "computer-use-helper.dSYM",
-            "computer-use-helper",
-        ),
     ]
     if symbols.is_symlink() or {p.name for p in symbols.iterdir()} != {
         p[1] for p in pairs
     }:
-        raise ValueError(f"Expected app and helper dSYM bundles: {symbols}")
+        raise ValueError(f"Expected app dSYM bundle: {symbols}")
     for path in symbols.rglob("*"):
         if path.is_symlink() or not (path.is_dir() or path.is_file()):
             raise ValueError(f"Unexpected debug symbols entry: {path}")
