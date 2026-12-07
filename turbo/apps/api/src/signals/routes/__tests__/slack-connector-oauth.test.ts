@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -37,6 +38,7 @@ import {
   createPublicSlackOrgApi,
   uniqueSlackUserId,
 } from "./helpers/slack-public-install";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -47,6 +49,59 @@ const SLACK_TARGET = { kind: "builtin", connectorSlug: "slack" } as const;
 
 function uniqueTeamId(): string {
   return `T_${randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+}
+
+function settleRetryDelaysImmediately(): void {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
+
+function readMembershipUserId(args: unknown): string | undefined {
+  return typeof args === "object" &&
+    args !== null &&
+    "userId" in args &&
+    typeof args.userId === "string"
+    ? args.userId
+    : undefined;
+}
+
+function mockSlackOAuthGrant(
+  authorization: URL,
+  grant: SlackGrant,
+  onExchange?: () => void,
+): void {
+  mockSlackIdentityLookup(context, {
+    id: grant.slackUserId,
+    team_id: grant.teamId,
+    real_name: "Slack User",
+    profile: {
+      email: grant.email ?? `${grant.slackUserId}@slack.test`,
+      display_name: "Slack User",
+    },
+  });
+  const requestedBotScopes = authorization.searchParams.get("scope");
+  const botScopes = grant.botScopes ?? requestedBotScopes;
+  context.mocks.slack.oauth.v2.access.mockImplementationOnce(() => {
+    onExchange?.();
+    return Promise.resolve({
+      ok: true,
+      team: { id: grant.teamId, name: `Workspace ${grant.teamId}` },
+      authed_user: {
+        id: grant.slackUserId,
+        access_token: `xoxp-${grant.slackUserId}`,
+        scope: authorization.searchParams.get("user_scope") ?? "",
+      },
+      ...(botScopes
+        ? {
+            access_token: `xoxb-${grant.teamId}`,
+            bot_user_id: `UBOT_${grant.teamId}`,
+            scope: botScopes,
+          }
+        : {}),
+    });
+  });
 }
 
 /** The actor's browser session; the actor is a real member of its org. */
@@ -155,33 +210,7 @@ async function completeAtSlack(
   grant: SlackGrant,
   callbackActor: ApiTestUser,
 ) {
-  mockSlackIdentityLookup(context, {
-    id: grant.slackUserId,
-    team_id: grant.teamId,
-    real_name: "Slack User",
-    profile: {
-      email: grant.email ?? `${grant.slackUserId}@slack.test`,
-      display_name: "Slack User",
-    },
-  });
-  const requestedBotScopes = authorization.searchParams.get("scope");
-  const botScopes = grant.botScopes ?? requestedBotScopes;
-  context.mocks.slack.oauth.v2.access.mockResolvedValueOnce({
-    ok: true,
-    team: { id: grant.teamId, name: `Workspace ${grant.teamId}` },
-    authed_user: {
-      id: grant.slackUserId,
-      access_token: `xoxp-${grant.slackUserId}`,
-      scope: authorization.searchParams.get("user_scope") ?? "",
-    },
-    ...(botScopes
-      ? {
-          access_token: `xoxb-${grant.teamId}`,
-          bot_user_id: `UBOT_${grant.teamId}`,
-          scope: botScopes,
-        }
-      : {}),
-  });
+  mockSlackOAuthGrant(authorization, grant);
   return await callback(callbackActor, {
     code: `code-${randomUUID()}`,
     state: authorization.searchParams.get("state") ?? "",
@@ -421,6 +450,123 @@ describe("Slack account connection before installation", () => {
       [memberSlackUserId, adminSlackUserId].sort(),
     );
   });
+
+  it("slack-connector-oauth-033 continues delivering sibling pending Slack welcomes when Clerk rate-limits one member during installation", async () => {
+    const startedAt = now();
+    mockNow(startedAt);
+    configureSlack();
+    const bdd = createBddApi(context);
+    const admin = bdd.user({ orgRole: "org:admin" });
+    const firstMember = bdd.user({ orgId: admin.orgId, orgRole: "org:member" });
+    const secondMember = bdd.user({
+      orgId: admin.orgId,
+      orgRole: "org:member",
+    });
+    const teamId = uniqueTeamId();
+    const firstSlackUserId = uniqueSlackUserId();
+    const secondSlackUserId = uniqueSlackUserId();
+    const adminSlackUserId = uniqueSlackUserId();
+
+    const firstStart = await startAccountConnect(firstMember, {
+      workspaceId: teamId,
+      slackUserId: firstSlackUserId,
+    });
+    await completeAtSlack(
+      firstStart.authorization,
+      { teamId, slackUserId: firstSlackUserId },
+      firstMember,
+    );
+    await flushWaitUntilForTest();
+
+    const secondStart = await startAccountConnect(secondMember, {
+      workspaceId: teamId,
+      slackUserId: secondSlackUserId,
+    });
+    await completeAtSlack(
+      secondStart.authorization,
+      { teamId, slackUserId: secondSlackUserId },
+      secondMember,
+    );
+    await flushWaitUntilForTest();
+    expect(welcomeRecipients()).toStrictEqual([]);
+
+    mockNow(startedAt + 61_000);
+    const status = await readStatus(admin);
+    const authorization = await followEntry(status.installUrl);
+    const baseMembershipList =
+      context.mocks.clerk.users.getOrganizationMembershipList.getMockImplementation();
+    const pendingUserIds = new Set([firstMember.userId, secondMember.userId]);
+    let failedUserId: string | null = null;
+    let rateLimitedLookups = 0;
+    context.mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
+      (args: unknown) => {
+        const userId = readMembershipUserId(args);
+        if (failedUserId === null && userId && pendingUserIds.has(userId)) {
+          failedUserId = userId;
+        }
+        if (userId === failedUserId) {
+          rateLimitedLookups += 1;
+          return Promise.reject(new ClerkTransportTestError(429, []));
+        }
+        return baseMembershipList
+          ? baseMembershipList(args)
+          : Promise.resolve({ data: [] });
+      },
+    );
+
+    mockSlackOAuthGrant(authorization, {
+      teamId,
+      slackUserId: adminSlackUserId,
+    });
+    createRouteMocks(context).clerk.session(
+      admin.userId,
+      admin.orgId,
+      admin.orgRole,
+    );
+    const installed = await accept(
+      clients()(slackOauthContract).callback({
+        extraHeaders: { authorization: "Bearer clerk-session" },
+        query: {
+          code: `code-${randomUUID()}`,
+          state: authorization.searchParams.get("state") ?? "",
+        },
+      }),
+      [307],
+    );
+    await flushWaitUntilForTest();
+
+    expect(locationOf(installed).searchParams.get("status")).toBe("connected");
+    expect(failedUserId).not.toBeNull();
+    expect(rateLimitedLookups).toBe(1);
+    const failedActor =
+      failedUserId === firstMember.userId ? firstMember : secondMember;
+    const failedSlackUserId =
+      failedUserId === firstMember.userId
+        ? firstSlackUserId
+        : secondSlackUserId;
+    const healthySlackUserId =
+      failedUserId === firstMember.userId
+        ? secondSlackUserId
+        : firstSlackUserId;
+    expect(welcomeRecipients().sort()).toStrictEqual(
+      [adminSlackUserId, healthySlackUserId].sort(),
+    );
+
+    const retry = await startAccountConnect(failedActor, {
+      workspaceId: teamId,
+      slackUserId: failedSlackUserId,
+    });
+    await completeAtSlack(
+      retry.authorization,
+      { teamId, slackUserId: failedSlackUserId },
+      failedActor,
+    );
+    await flushWaitUntilForTest();
+
+    expect(welcomeRecipients().sort()).toStrictEqual(
+      [adminSlackUserId, healthySlackUserId, failedSlackUserId].sort(),
+    );
+  });
 });
 
 describe("Slack account connection with an installed bot", () => {
@@ -444,6 +590,70 @@ describe("Slack account connection with an installed bot", () => {
     });
     expect(welcome?.channel).toBe(org.slackUserId);
     expect(welcome?.blocks).toBeDefined();
+  });
+
+  it("slack-connector-oauth-032 settles transient Clerk membership read failures during detached account-connect welcome without rejecting waitUntil", async () => {
+    settleRetryDelaysImmediately();
+    const startedAt = now();
+    mockNow(startedAt);
+    const org = await installedAdminWithoutChat();
+
+    const { authorization } = await startAccountConnect(org.actor, {
+      workspaceId: org.slackWorkspaceId,
+      slackUserId: org.slackUserId,
+    });
+    mockNow(startedAt + 59_000);
+    mockSlackOAuthGrant(
+      authorization,
+      { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
+      () => {
+        mockNow(startedAt + 61_000);
+      },
+    );
+    createRouteMocks(context).clerk.session(
+      org.actor.userId,
+      org.actor.orgId,
+      org.actor.orgRole,
+    );
+    let failedLookups = 0;
+    context.mocks.clerk.users.getOrganizationMembershipList.mockReset();
+    context.mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
+      () => {
+        failedLookups += 1;
+        return Promise.reject(new ClerkTransportTestError(502, []));
+      },
+    );
+
+    const firstAttempt = await accept(
+      clients()(slackOauthContract).callback({
+        extraHeaders: { authorization: "Bearer clerk-session" },
+        query: {
+          code: `code-${randomUUID()}`,
+          state: authorization.searchParams.get("state") ?? "",
+        },
+      }),
+      [307],
+    );
+    await flushWaitUntilForTest();
+
+    expect(locationOf(firstAttempt).searchParams.get("status")).toBe(
+      "connected",
+    );
+    expect(failedLookups).toBe(3);
+    expect(welcomeRecipients()).toStrictEqual([]);
+
+    const retry = await startAccountConnect(org.actor, {
+      workspaceId: org.slackWorkspaceId,
+      slackUserId: org.slackUserId,
+    });
+    await completeAtSlack(
+      retry.authorization,
+      { teamId: org.slackWorkspaceId, slackUserId: org.slackUserId },
+      org.actor,
+    );
+    await flushWaitUntilForTest();
+
+    expect(welcomeRecipients()).toStrictEqual([org.slackUserId]);
   });
 
   it("slack-connector-oauth-016 (1/2) requests OAuth before binding and rejects another Slack identity", async () => {

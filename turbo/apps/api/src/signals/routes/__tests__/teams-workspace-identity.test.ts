@@ -17,6 +17,7 @@ import { integrationsTeamsMessageRoutes } from "../integrations-teams-message";
 import { teamsConnectRoutes } from "../teams-connect";
 import { teamsOauthRoutes } from "../teams-oauth";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
@@ -27,7 +28,7 @@ import {
   teamsConnectFixture,
   type TeamsConnectFixture,
 } from "./helpers/teams-connect";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 
 const context = testContext();
 const memberships = createStore();
@@ -58,6 +59,22 @@ interface TeamsProvider {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function settleRetryDelaysImmediately(): void {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
+
+function readMembershipUserId(args: unknown): string | undefined {
+  return typeof args === "object" &&
+    args !== null &&
+    "userId" in args &&
+    typeof args.userId === "string"
+    ? args.userId
+    : undefined;
 }
 
 function setupEnv(): void {
@@ -371,6 +388,149 @@ describe("Teams workspace identity", () => {
     expect(connectWelcomes(teams)).toHaveLength(1);
 
     await botInstalled(fixture, installedEventId);
+
+    expect(connectWelcomes(teams)).toHaveLength(1);
+  });
+
+  it("teams-workspace-identity-017 settles transient Clerk membership read failures during detached Teams bot-install welcomes and continues to remaining members", async () => {
+    setupEnv();
+    settleRetryDelaysImmediately();
+    const startedAt = now();
+    mockNow(startedAt);
+    const fixture = teamsConnectFixture();
+    const secondUserId = `user_second_${fixture.fixtureId}`;
+    const firstProfile = profileOf(fixture);
+    const secondProfile = profileOf(fixture, {
+      aadObjectId: `aad-second-${fixture.fixtureId}`,
+      displayName: "Grace Hopper",
+      principalName: `grace-${fixture.fixtureId}@example.test`,
+    });
+    await seedMember(fixture.orgId, fixture.userId, "admin");
+    await seedMember(fixture.orgId, secondUserId, "member");
+    const teams = serveTeams(fixture);
+
+    serveMicrosoft(firstProfile);
+    await completeOauth(fixture.userId, fixture.orgId, "connect");
+    serveMicrosoft(secondProfile);
+    await completeOauth(secondUserId, fixture.orgId, "connect", "org:member");
+    serveMicrosoft(firstProfile);
+    await completeOauth(fixture.userId, fixture.orgId, "install");
+    expect(connectWelcomes(teams)).toStrictEqual([]);
+
+    mockNow(startedAt + 61_000);
+    const baseMembershipList =
+      context.mocks.clerk.users.getOrganizationMembershipList.getMockImplementation();
+    const pendingUserIds = new Set([fixture.userId, secondUserId]);
+    let failedUserId: string | null = null;
+    let failedLookups = 0;
+    context.mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
+      (args: unknown) => {
+        const userId = readMembershipUserId(args);
+        if (failedUserId === null && userId && pendingUserIds.has(userId)) {
+          failedUserId = userId;
+        }
+        if (userId === failedUserId) {
+          failedLookups += 1;
+          return Promise.reject(new ClerkTransportTestError(502, []));
+        }
+        return baseMembershipList
+          ? baseMembershipList(args)
+          : Promise.resolve({ data: [] });
+      },
+    );
+
+    await botInstalled(fixture, `activity-installed-${fixture.fixtureId}`);
+
+    expect(failedUserId).not.toBeNull();
+    expect(failedLookups).toBe(3);
+    const healthyAadObjectId =
+      failedUserId === fixture.userId
+        ? secondProfile.aadObjectId
+        : firstProfile.aadObjectId;
+    const failedAadObjectId =
+      failedUserId === fixture.userId
+        ? firstProfile.aadObjectId
+        : secondProfile.aadObjectId;
+    expect(connectWelcomes(teams)).toHaveLength(1);
+    expect(teams.conversations).toMatchObject([
+      { members: [{ id: healthyAadObjectId }] },
+    ]);
+
+    await seedMember(fixture.orgId, fixture.userId, "admin");
+    await botInstalled(
+      fixture,
+      `activity-installed-retry-${fixture.fixtureId}`,
+    );
+
+    expect(connectWelcomes(teams)).toHaveLength(2);
+    expect(teams.conversations).toMatchObject([
+      { members: [{ id: healthyAadObjectId }] },
+      { members: [{ id: failedAadObjectId }] },
+    ]);
+  });
+
+  it("teams-workspace-identity-018 settles Clerk rate-limit errors during detached Teams OAuth account-connect welcome without rejecting waitUntil", async () => {
+    setupEnv();
+    const startedAt = now();
+    mockNow(startedAt);
+    const fixture = teamsConnectFixture();
+    const profile = profileOf(fixture);
+    await seedMember(fixture.orgId, fixture.userId);
+    const teams = serveTeams(fixture);
+    serveMicrosoft(profile);
+
+    await completeOauth(fixture.userId, fixture.orgId, "install");
+    await botInstalled(fixture, `activity-installed-${fixture.fixtureId}`);
+    expect(connectWelcomes(teams)).toStrictEqual([]);
+
+    const oauth = setupApp({ context, routes: teamsOauthRoutes })(
+      teamsOauthContract,
+    );
+    signIn(fixture.userId, fixture.orgId, "org:admin");
+    const started = await accept(
+      oauth.connect({ query: { flow: "connect" }, extraHeaders: SESSION }),
+      [307],
+    );
+    const state = locationOf(started).searchParams.get("state") ?? "";
+
+    mockNow(startedAt + 59_000);
+    server.use(
+      http.get("https://graph.microsoft.com/v1.0/me", () => {
+        mockNow(startedAt + 61_000);
+        return HttpResponse.json({
+          id: profile.aadObjectId,
+          displayName: profile.displayName,
+          userPrincipalName: profile.principalName,
+        });
+      }),
+    );
+    let rateLimitedLookups = 0;
+    context.mocks.clerk.users.getOrganizationMembershipList.mockReset();
+    context.mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
+      () => {
+        rateLimitedLookups += 1;
+        return Promise.reject(new ClerkTransportTestError(429, []));
+      },
+    );
+
+    const firstAttempt = await accept(
+      oauth.callback({
+        query: { state, code: `code-${randomUUID()}` },
+        extraHeaders: SESSION,
+      }),
+      [307],
+    );
+    await flushWaitUntilForTest();
+
+    expect(locationOf(firstAttempt).searchParams.get("status")).toBe(
+      "connected",
+    );
+    expect(rateLimitedLookups).toBe(1);
+    expect(connectWelcomes(teams)).toStrictEqual([]);
+
+    await seedMember(fixture.orgId, fixture.userId);
+    serveMicrosoft(profile);
+    await completeOauth(fixture.userId, fixture.orgId, "connect");
 
     expect(connectWelcomes(teams)).toHaveLength(1);
   });

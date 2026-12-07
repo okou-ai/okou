@@ -426,6 +426,41 @@ const notifyTeamsConnect$ = command(
   },
 );
 
+const deliverPendingTeamsConnectWelcome$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly tenantId: string;
+      readonly connection: typeof teamsOrgConnections.$inferSelect;
+      readonly installation: TeamsInstallation;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const membership = await set(
+      getMemberRoleAndUpdateCache$,
+      args.orgId,
+      args.connection.userId,
+      signal,
+    );
+    if (membership.kind !== "member") {
+      return;
+    }
+    await set(
+      notifyTeamsConnect$,
+      {
+        connectionId: args.connection.id,
+        installation: args.installation,
+        tenantId: args.tenantId,
+        serviceUrl: args.installation.serviceUrl ?? undefined,
+        teamsUserId: args.connection.teamsUserId ?? undefined,
+        teamsUserDisplayName: args.connection.teamsUserDisplayName ?? undefined,
+      },
+      signal,
+    );
+  },
+);
+
 /** Deliver pending welcomes only through the account's own workspace bot. */
 export const notifyPendingTeamsConnectWelcomes$ = command(
   async (
@@ -461,25 +496,14 @@ export const notifyPendingTeamsConnectWelcomes$ = command(
       );
     signal.throwIfAborted();
     for (const { connection, installation } of rows) {
-      const membership = await set(
-        getMemberRoleAndUpdateCache$,
-        args.orgId,
-        connection.userId,
-        signal,
-      );
-      if (membership.kind !== "member") {
-        continue;
-      }
       const result = await settle(
         set(
-          notifyTeamsConnect$,
+          deliverPendingTeamsConnectWelcome$,
           {
-            connectionId: connection.id,
-            installation,
+            orgId: args.orgId,
             tenantId: args.tenantId,
-            serviceUrl: installation.serviceUrl ?? undefined,
-            teamsUserId: connection.teamsUserId ?? undefined,
-            teamsUserDisplayName: connection.teamsUserDisplayName ?? undefined,
+            connection,
+            installation,
           },
           signal,
         ),

@@ -389,6 +389,38 @@ export const notifySlackConnect$ = command(
   },
 );
 
+const deliverPendingSlackConnectWelcome$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly connection: typeof slackOrgConnections.$inferSelect;
+      readonly installation: SlackInstallation;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const membership = await set(
+      getMemberRoleAndUpdateCache$,
+      args.orgId,
+      args.connection.userId,
+      signal,
+    );
+    if (membership.kind !== "member") {
+      return;
+    }
+    await set(
+      notifySlackConnect$,
+      {
+        installation: args.installation,
+        slackUserId: args.connection.slackUserId,
+        orgId: args.orgId,
+        userId: args.connection.userId,
+      },
+      signal,
+    );
+  },
+);
+
 /** Pending welcomes cannot borrow the bot from a different Okou workspace. */
 export const notifyPendingSlackConnectWelcomes$ = command(
   async (
@@ -431,23 +463,13 @@ export const notifyPendingSlackConnectWelcomes$ = command(
       );
     signal.throwIfAborted();
     for (const { connection, installation } of rows) {
-      const membership = await set(
-        getMemberRoleAndUpdateCache$,
-        args.orgId,
-        connection.userId,
-        signal,
-      );
-      if (membership.kind !== "member") {
-        continue;
-      }
       const result = await settle(
         set(
-          notifySlackConnect$,
+          deliverPendingSlackConnectWelcome$,
           {
-            installation,
-            slackUserId: connection.slackUserId,
             orgId: args.orgId,
-            userId: connection.userId,
+            connection,
+            installation,
           },
           signal,
         ),
