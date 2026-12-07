@@ -6248,7 +6248,8 @@
     "actions": {
       "addCredits": "Guthaben hinzufügen",
       "openModelSettings": "Modelleinstellungen öffnen",
-      "reconnectClaude": "Claude Code erneut verbinden"
+      "reconnectClaude": "Claude Code erneut verbinden",
+      "reconnectGoogleAi": "Google AI erneut verbinden"
     },
     "askAdmin": "Bitten Sie einen Workspace-Administrator, Guthaben hinzuzufügen oder den Workspace-Tarif zu erweitern.",
     "claudeReconnect": "Die Authentifizierung des Claude-Code-Abonnements ist fehlgeschlagen. Verbinden Sie Claude Code unter Einstellungen > Modelle erneut und versuchen Sie es noch einmal.",
@@ -6258,6 +6259,7 @@
     "contentPolicyRejected": "Der Modellanbieter hat diese Anfrage aufgrund seiner Richtlinie zur Inhaltssicherheit abgelehnt. Ein erneuter Versuch mit derselben Eingabe wird wieder fehlschlagen. Formulieren Sie die Anfrage um, beginnen Sie eine neue Unterhaltung oder wechseln Sie das Modell.",
     "executionTimeout": "Dieser Lauf hat sein Zeitlimit erreicht.",
     "failed": "Lauf fehlgeschlagen",
+    "googleAiReconnect": "Die Google-AI-Sitzung muss erneut verbunden werden. Verbinden Sie Google AI unter Einstellungen > Modelle erneut und versuchen Sie es noch einmal.",
     "modelRoutesUnavailable": "Alle integrierten Routen für dieses Modell sind vorübergehend nicht verfügbar.",
     "modelTemporarilyUnavailable": "Modell vorübergehend nicht verfügbar",
     "modelUnavailable": "Das aktuelle Modell ist nicht verfügbar.",

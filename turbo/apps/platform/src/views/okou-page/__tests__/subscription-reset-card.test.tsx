@@ -213,3 +213,24 @@ test("subscription-reset-card-013 zero credits expose a single disabled reset ac
   expect(action).toHaveAccessibleName("0 resets");
   expect(action).toBeDisabled();
 });
+test("subscription-reset-card-014 an Antigravity account labels itself Google AI and hides reset controls", async () => {
+  await standalone(
+    account(
+      {
+        type: "antigravity",
+        framework: "claude-code",
+        accountEmail: "pilot@gmail.com",
+        subscriptionResetSupported: false,
+      },
+      "Claude",
+    ),
+  );
+  const main = within(await screen.findByRole("main"));
+  await main.findByText("Google AI · pilot@gmail.com");
+  expect(main.queryByText(/Claude Code/u)).toBeNull();
+  expect(main.getByText(recovery)).toBeInTheDocument();
+  expect(main.queryByLabelText(/resets?$/u, { selector: "button" })).toBeNull();
+  expect(main.queryByText(/Remaining resets:/u)).toBeNull();
+  const icon = main.getByTestId("subscription-reset-card").querySelector("img");
+  expect(icon).toHaveAttribute("src", expect.stringContaining("google-one-"));
+});

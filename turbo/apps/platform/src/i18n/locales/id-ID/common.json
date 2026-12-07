@@ -6221,7 +6221,8 @@
     "actions": {
       "addCredits": "Tambah kredit",
       "openModelSettings": "Buka setelan model",
-      "reconnectClaude": "Hubungkan kembali Claude Code"
+      "reconnectClaude": "Hubungkan kembali Claude Code",
+      "reconnectGoogleAi": "Hubungkan kembali Google AI"
     },
     "askAdmin": "Minta admin ruang kerja untuk menambah kredit atau meningkatkan paket ruang kerja.",
     "claudeReconnect": "Autentikasi langganan Claude Code gagal. Hubungkan kembali Claude Code di Setelan > Model, lalu coba lagi.",
@@ -6231,6 +6232,7 @@
     "contentPolicyRejected": "Penyedia model menolak permintaan ini berdasarkan kebijakan keamanan kontennya. Mencoba lagi dengan masukan yang sama akan tetap gagal. Ubah kalimat permintaan, mulai percakapan baru, atau beralih ke model lain.",
     "executionTimeout": "Proses ini mencapai batas waktu eksekusi.",
     "failed": "Eksekusi gagal",
+    "googleAiReconnect": "Sesi Google AI perlu dihubungkan kembali. Hubungkan kembali Google AI di Setelan > Model, lalu coba lagi.",
     "modelRoutesUnavailable": "Semua rute bawaan untuk model ini sementara tidak tersedia.",
     "modelTemporarilyUnavailable": "Model sementara tidak tersedia",
     "modelUnavailable": "Model saat ini tidak tersedia.",

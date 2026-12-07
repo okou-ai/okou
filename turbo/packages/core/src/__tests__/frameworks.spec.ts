@@ -18,8 +18,12 @@ describe("frameworks", () => {
       expect(SUPPORTED_FRAMEWORKS).toContain("codex");
     });
 
-    it("has exactly 2 frameworks", () => {
-      expect(SUPPORTED_FRAMEWORKS).toHaveLength(2);
+    it("includes antigravity", () => {
+      expect(SUPPORTED_FRAMEWORKS).toContain("antigravity");
+    });
+
+    it("has exactly 3 frameworks", () => {
+      expect(SUPPORTED_FRAMEWORKS).toHaveLength(3);
     });
   });
 
@@ -30,6 +34,10 @@ describe("frameworks", () => {
 
     it("returns true for codex", () => {
       expect(isSupportedFramework("codex")).toBe(true);
+    });
+
+    it("returns true for antigravity", () => {
+      expect(isSupportedFramework("antigravity")).toBe(true);
     });
 
     it("returns false for undefined", () => {
@@ -49,6 +57,12 @@ describe("frameworks", () => {
     it("does not throw for claude-code", () => {
       expect(() => {
         return assertSupportedFramework("claude-code");
+      }).not.toThrow();
+    });
+
+    it("does not throw for antigravity", () => {
+      expect(() => {
+        return assertSupportedFramework("antigravity");
       }).not.toThrow();
     });
 
@@ -73,7 +87,7 @@ describe("frameworks", () => {
     it("lists supported frameworks in error message", () => {
       expect(() => {
         return assertSupportedFramework("unknown");
-      }).toThrow("Supported frameworks: claude-code, codex");
+      }).toThrow("Supported frameworks: claude-code, codex, antigravity");
     });
   });
 
@@ -84,6 +98,10 @@ describe("frameworks", () => {
 
     it("returns claude-code for claude-code", () => {
       expect(getValidatedFramework("claude-code")).toBe("claude-code");
+    });
+
+    it("returns antigravity for antigravity", () => {
+      expect(getValidatedFramework("antigravity")).toBe("antigravity");
     });
 
     it("throws for unknown framework", () => {
@@ -102,6 +120,10 @@ describe("frameworks", () => {
       expect(getFrameworkDisplayName("codex")).toBe("Codex");
     });
 
+    it('returns "Antigravity" for antigravity', () => {
+      expect(getFrameworkDisplayName("antigravity")).toBe("Antigravity");
+    });
+
     it("throws for unknown framework", () => {
       expect(() => {
         return getFrameworkDisplayName("unknown");
@@ -116,6 +138,10 @@ describe("frameworks", () => {
 
     it('returns "AGENTS.md" for codex', () => {
       expect(getInstructionsFilename("codex")).toBe("AGENTS.md");
+    });
+
+    it('returns "GEMINI.md" for antigravity', () => {
+      expect(getInstructionsFilename("antigravity")).toBe("GEMINI.md");
     });
 
     it('returns "CLAUDE.md" for undefined (defaults to claude-code)', () => {

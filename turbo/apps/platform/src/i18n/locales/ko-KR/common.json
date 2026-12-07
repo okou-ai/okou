@@ -6221,7 +6221,8 @@
     "actions": {
       "addCredits": "크레딧 추가",
       "openModelSettings": "모델 설정 열기",
-      "reconnectClaude": "Claude Code 다시 연결"
+      "reconnectClaude": "Claude Code 다시 연결",
+      "reconnectGoogleAi": "Google AI 다시 연결"
     },
     "askAdmin": "워크스페이스 관리자에게 크레딧 추가 또는 요금제 업그레이드를 요청하세요.",
     "claudeReconnect": "Claude Code 구독 인증에 실패했습니다. 설정 > 모델에서 Claude Code를 다시 연결한 후 다시 시도하세요.",
@@ -6231,6 +6232,7 @@
     "contentPolicyRejected": "모델 제공업체가 콘텐츠 안전 정책에 따라 이 요청을 거부했습니다. 동일한 입력으로 재시도하면 다시 실패합니다. 요청을 바꾸거나 새 대화를 시작하거나 다른 모델로 전환하세요.",
     "executionTimeout": "이 실행이 시간 제한에 도달했습니다.",
     "failed": "실행 실패",
+    "googleAiReconnect": "Google AI 세션을 다시 연결해야 합니다. 설정 > 모델에서 Google AI를 다시 연결한 후 다시 시도하세요.",
     "modelRoutesUnavailable": "이 모델의 모든 기본 제공 경로를 일시적으로 사용할 수 없습니다.",
     "modelTemporarilyUnavailable": "모델을 일시적으로 사용할 수 없음",
     "modelUnavailable": "현재 모델을 사용할 수 없습니다.",
