@@ -17,10 +17,9 @@ use crate::drain::{
 use crate::error::to_io_error;
 use crate::helper_output::{elapsed_ms, truncate_utf8};
 use crate::helper_program::TestHelperProgram;
-use crate::process::{extract_exit_code, spawn_in_own_process_group};
+use crate::process::spawn_in_own_process_group;
 use crate::quiesce::OperationGuard;
 use crate::user::apply_command_identity;
-use crate::wait::WaitOutcome;
 pub(crate) use crate::worker_ownership::LazyConnectionWorkerSubmitError as GuestDnsReadinessSubmitError;
 use crate::worker_ownership::{LazyConnectionWorker, SingleActivePermit};
 use crate::writer::GuestWriter;
@@ -237,26 +236,14 @@ fn run_probe(
         FixedGroupDrainPolicy::DrainAfterExit,
     );
 
-    let (termination, wait_diagnostic) = match outcome {
-        WaitOutcome::Exited(status) => (
-            GuestDnsReadinessTermination::Exited {
-                exit_code: extract_exit_code(status),
-            },
-            None,
-        ),
-        WaitOutcome::TimedOut => (GuestDnsReadinessTermination::TimedOut, None),
-        WaitOutcome::Cancelled => (GuestDnsReadinessTermination::Cancelled, None),
-        WaitOutcome::WaitFailed(message) => (
-            GuestDnsReadinessTermination::WaitFailed,
-            Some(format!(
-                "failed to wait for guest DNS readiness process: {message}"
-            )),
-        ),
-    };
+    let (termination, wait_diagnostic) =
+        outcome.into_exec_result("failed to wait for guest DNS readiness process");
     let answer = stdout_result.captured.unwrap_or_default();
-    let diagnostic = wait_diagnostic.unwrap_or_else(|| {
+    let diagnostic = if termination == GuestDnsReadinessTermination::WaitFailed {
+        wait_diagnostic
+    } else {
         String::from_utf8_lossy(&stderr_result.captured.unwrap_or_default()).into_owned()
-    });
+    };
     GuestDnsReadinessOutput {
         termination,
         duration_ms: elapsed_ms(started),
