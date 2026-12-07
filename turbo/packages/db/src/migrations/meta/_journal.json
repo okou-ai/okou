@@ -4327,6 +4327,20 @@
       "when": 1796620112084,
       "tag": "1696_drop_run_model_catalog_pi_route_class",
       "breakpoints": true
+    },
+    {
+      "idx": 1697,
+      "version": "7",
+      "when": 1796621837305,
+      "tag": "1697_drop_agent_run_automation_account_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 1698,
+      "version": "7",
+      "when": 1796621864332,
+      "tag": "1698_validate_agent_run_capture_checks",
+      "breakpoints": true
     }
   ]
 }
