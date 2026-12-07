@@ -190,9 +190,11 @@ class ConnectorModel(
                 }
             },
             onPolicyAccessLost = { slug, id ->
-                replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = null) }
+                invalidateAccountPolicy(slug, id, clearActivePolicy = true)
             },
-            onPolicyUncertain = ::markServicePolicyStale,
+            onPolicyUncertain = { slug, id ->
+                invalidateAccountPolicy(slug, id, clearActivePolicy = false)
+            },
             canReportPolicyFailure = { origin ->
                 when (origin) {
                     is ConnectorPolicyOrigin.Directory ->
@@ -1522,16 +1524,32 @@ class ConnectorModel(
         if (restartAccounts && canLoad()) refreshDetail()
     }
 
-    private fun markServicePolicyStale(slug: String, connectionId: String) {
+    private fun invalidateAccountPolicy(
+        slug: String,
+        connectionId: String,
+        clearActivePolicy: Boolean,
+    ) {
         if (!authorized()) return
         invalidateReceiptAccountRead(slug)
+        fun clearPolicy(accounts: List<ConnectorSavedAccount>) = accounts.map { account ->
+            if (account.id == connectionId && account.policy != null) account.copy(policy = null)
+            else account
+        }
+
         val restartAccounts = mutableState.value.slug == slug && accountsJob?.isActive == true
         if (restartAccounts) {
             accountsJob?.cancel()
             accountsJob = null
         }
         recentServices.getFresh(slug)?.let { cached ->
-            putRecentService(slug, cached.copy(accounts = cached.accounts.copy(confirmedAt = null)))
+            val updatedAccounts =
+                cached.accounts.copy(
+                    data =
+                        if (clearActivePolicy) cached.accounts.data?.let(::clearPolicy)
+                        else cached.accounts.data,
+                    confirmedAt = null,
+                )
+            putRecentService(slug, cached.copy(accounts = updatedAccounts))
         }
         mutableState.update { state ->
             val overview = state.connected.data
@@ -1542,24 +1560,30 @@ class ConnectorModel(
                     overview +
                         (slug to
                             connectedService.copy(
-                                accounts =
-                                    connectedService.accounts.map { account ->
-                                        if (account.id == connectionId && account.policy != null)
-                                            account.copy(policy = null)
-                                        else account
-                                    },
+                                accounts = clearPolicy(connectedService.accounts),
                             ))
             state.copy(
                 connected = state.connected.copy(data = updatedOverview),
                 accounts =
                     if (state.slug == slug)
                         state.accounts.copy(
+                            data =
+                                if (clearActivePolicy) state.accounts.data?.let(::clearPolicy)
+                                else state.accounts.data,
                             startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
                             confirmedAt = null,
                         )
                     else state.accounts,
                 cachedAccounts =
-                    if (state.slug == slug) state.cachedAccounts?.copy(confirmedAt = null)
+                    if (state.slug == slug)
+                        state.cachedAccounts?.let { cached ->
+                            cached.copy(
+                                data =
+                                    if (clearActivePolicy) cached.data?.let(::clearPolicy)
+                                    else cached.data,
+                                confirmedAt = null,
+                            )
+                        }
                     else state.cachedAccounts,
             )
         }

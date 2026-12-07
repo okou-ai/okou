@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.chat.ComposerTarget
@@ -189,6 +190,80 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 false,
                 settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
             )
+        }
+
+    @Test
+    fun policyWriteDenialClearsAccountPolicyTimestampWithoutAbortingInFlightDetailRead() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val picker = model.chatOptions
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            picker.showAccounts("slack", opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null &&
+                        it.details["slack"]?.policies?.confirmedAt != null
+                }
+            }
+            assertNotNull(model.uiState.value.accounts.confirmedAt)
+
+            fixture.rejectPolicyWrite = 403
+            picker.savePolicy(
+                ComposerTarget(),
+                CONNECTOR_CALENDAR,
+                CONNECTOR_CALENDAR_PRIMARY,
+                ConnectorAccountPolicyRequestPolicy.DENY,
+            )
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.policyFailures.size == 1 && it.pendingPolicies.isEmpty()
+                }
+            }
+            assertNull(
+                model.uiState.value
+                    .accountsFor(CONNECTOR_CALENDAR)
+                    .single { it.id == CONNECTOR_CALENDAR_PRIMARY }
+                    .policy,
+            )
+            assertNotNull(
+                model.uiState.value
+                    .accountsFor(CONNECTOR_CALENDAR)
+                    .single { it.id == CONNECTOR_CALENDAR_SECONDARY }
+                    .policy,
+            )
+            assertNull(model.uiState.value.accounts.confirmedAt)
+
+            // Hold slack detail and account reads in flight while a picker policy write returns
+            // 403: the detail read must complete uninterrupted and the account read must restart.
+            val detailGate = CountDownLatch(1)
+            val accountsGate = CountDownLatch(1)
+            fixture.detailReplyGate = detailGate
+            fixture.accountsReplyGate = accountsGate
+            try {
+                model.select("slack")
+                model.await { it.detail.startedAt != null && it.accounts.startedAt != null }
+                fixture.denyPolicyReads = true
+                picker.savePolicy(
+                    ComposerTarget(),
+                    "slack",
+                    CONNECTOR_SLACK_ACCOUNT,
+                    ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
+                )
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.policyFailures.size == 2 && it.pendingPolicies.isEmpty()
+                    }
+                }
+            } finally {
+                fixture.detailReplyGate = null
+                fixture.accountsReplyGate = null
+                detailGate.countDown()
+                accountsGate.countDown()
+            }
+            val loaded = model.await {
+                it.detail.data?.entry?.slug == "slack" && it.accounts.data != null
+            }
+            assertNull(loaded.accounts.data?.single { it.id == CONNECTOR_SLACK_ACCOUNT }?.policy)
         }
 
     private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {

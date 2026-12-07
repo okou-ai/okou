@@ -176,11 +176,13 @@ internal class EmailSubscriptionSettings(
                     )
             }
         } finally {
-            val current = mutable.value
-            mutable.value =
-                current.copy(
-                    read = current.read.copy(refreshing = false, initialReadStartedAt = null),
-                )
+            if (work === currentCoroutineContext()[Job]) {
+                val current = mutable.value
+                mutable.value =
+                    current.copy(
+                        read = current.read.copy(refreshing = false, initialReadStartedAt = null),
+                    )
+            }
         }
     }
 
