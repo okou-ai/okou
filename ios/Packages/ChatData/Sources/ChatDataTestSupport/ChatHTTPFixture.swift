@@ -184,8 +184,9 @@ public func matchesChatRequest(
     }
 }
 
-public func requireRunUsageRequest(_ request: URLRequest, threadID: String, runIDs: [String]) throws
-{
+public func requireRunUsageRequest(
+  _ request: URLRequest, threadID: String, runIDs: [String]
+) throws {
   guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/usage"),
     let body = try? JSONDecoder().decode([String: [String]].self, from: chatRequestBody(request)),
     body == ["runIds": runIDs]

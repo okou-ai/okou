@@ -44,12 +44,6 @@ final class AttachmentFlowFixture: Sendable {
     let state = self.state
     http = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
-      let file =
-        attachment
-        ?? ChatAttachment(
-          id: Self.fileID, filename: "notes.txt", contentType: "text/plain", size: 5,
-          url: "artifact://\(Self.fileID)")
-      let metadata = try JSONEncoder().encodeString(file)
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
@@ -76,25 +70,9 @@ final class AttachmentFlowFixture: Sendable {
         await draftRead()
         return try ChatHTTPResponse(
           json: state.value.withLock { $0.draft })
-      case "/api/uploads/prepare" where request.httpMethod == "POST":
-        state.value.withLock { $0.preparations.append(chatRequestBody(request)) }
-        let url = "https://\(request.url!.host!)/storage/object"
-        return ChatHTTPResponse(
-          body: String(metadata.dropLast()) + ",\"uploadUrl\":\"\(url)\",\"uploadHeaders\":{}}")
-      case "/storage/object" where request.httpMethod == "PUT":
-        await storage()
-        let count = state.value.withLock {
-          $0.uploads += 1
-          return $0.uploads
-        }
-        return ChatHTTPResponse(status: failUpload && count == 1 ? 500 : 200, body: "")
-      case "/api/uploads/complete" where request.httpMethod == "POST":
-        guard
-          (try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))) == [
-            "id": file.id
-          ]
-        else { throw URLError(.unsupportedURL) }
-        return ChatHTTPResponse(body: metadata)
+      case "/api/uploads/prepare", "/storage/object", "/api/uploads/complete":
+        return try await Self.uploadResponse(
+          request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
       case "/api/chat-threads":
         if let creationResponse { return try await creationResponse(request) }
         guard await creation() else {
@@ -120,6 +98,47 @@ final class AttachmentFlowFixture: Sendable {
         guard path.hasPrefix("/api/feed/"), let feed else { throw URLError(.unsupportedURL) }
         return try await feed(request)
       }
+    }
+  }
+
+  private static func uploadResponse(
+    _ request: URLRequest, attachment: ChatAttachment?, state: AttachmentFlowState,
+    failUpload: Bool, storage: @Sendable () async -> Void
+  ) async throws -> ChatHTTPResponse {
+    guard let url = request.url, url.query == nil else { throw URLError(.unsupportedURL) }
+    let file =
+      attachment
+      ?? ChatAttachment(
+        id: fileID, filename: "notes.txt", contentType: "text/plain", size: 5,
+        url: "artifact://\(fileID)")
+    switch (request.httpMethod, url.path) {
+    case ("POST", "/api/uploads/prepare"):
+      struct Preparation: Decodable {
+        let filename: String
+        let contentType: String
+        let size: Int
+      }
+      let data = chatRequestBody(request)
+      guard let body = try? JSONDecoder().decode(Preparation.self, from: data),
+        !body.filename.isEmpty, !body.contentType.isEmpty, body.size >= 0, let host = url.host
+      else { throw URLError(.unsupportedURL) }
+      let metadata = try JSONEncoder().encodeString(file)
+      state.value.withLock { $0.preparations.append(data) }
+      return ChatHTTPResponse(
+        body: String(metadata.dropLast())
+          + ",\"uploadUrl\":\"https://\(host)/storage/object\",\"uploadHeaders\":{}}")
+    case ("PUT", "/storage/object"):
+      await storage()
+      let count = state.value.withLock {
+        $0.uploads += 1
+        return $0.uploads
+      }
+      return ChatHTTPResponse(status: failUpload && count == 1 ? 500 : 200, body: "")
+    case ("POST", "/api/uploads/complete"):
+      let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+      guard body == ["id": file.id] else { throw URLError(.unsupportedURL) }
+      return try ChatHTTPResponse(json: file)
+    default: throw URLError(.unsupportedURL)
     }
   }
 
