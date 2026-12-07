@@ -22,7 +22,6 @@ opt_out_notification_methods = [
     "command/exec/outputDelta",
     "process/outputDelta",
     "process/exited",
-    "item/agentMessage/delta",
     "item/plan/delta",
     "item/commandExecution/outputDelta",
     "item/commandExecution/terminalInteraction",

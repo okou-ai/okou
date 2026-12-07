@@ -1221,6 +1221,41 @@ fn delta_and_progress_notifications_are_ignored() {
         .expect("ignored notification should not error");
         assert_eq!(result, None, "method {method}");
     }
+    assert!(!IGNORED_NOTIFICATION_METHODS.contains(&"item/agentMessage/delta"));
+}
+
+#[test]
+fn agent_message_delta_extracts_thread_id_and_payload_best_effort() {
+    let valid = notification(
+        "item/agentMessage/delta",
+        json!({
+            "threadId": "thread-1",
+            "turnId": "turn-1",
+            "itemId": "item-1",
+            "delta": "Hello "
+        }),
+    );
+    assert_eq!(notification_thread_id(&valid), Some("thread-1"));
+    assert_eq!(
+        codex_agent_message_delta(&valid),
+        Some(CodexAgentMessageDelta {
+            thread_id: "thread-1".to_string(),
+            turn_id: "turn-1".to_string(),
+            item_id: "item-1".to_string(),
+            delta: "Hello ".to_string(),
+        })
+    );
+
+    let malformed = notification(
+        "item/agentMessage/delta",
+        json!({
+            "threadId": "thread-1",
+            "turnId": "turn-1",
+            "itemId": "item-1",
+            "delta": ""
+        }),
+    );
+    assert_eq!(codex_agent_message_delta(&malformed), None);
 }
 
 #[test]

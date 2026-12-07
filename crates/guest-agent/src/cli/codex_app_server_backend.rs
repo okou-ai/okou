@@ -1,5 +1,6 @@
 //! Codex app-server execution backend.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -15,9 +16,9 @@ use super::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError, ServerNotification,
 };
 use super::codex_app_server_events::{
-    CodexOutputItemKind, CodexOutputItemStart, CodexTurnUsageTracker, IGNORED_NOTIFICATION_METHODS,
-    codex_output_item_start, codex_token_usage_update, notification_thread_id,
-    notification_to_codex_event,
+    CodexAgentMessageDelta, CodexOutputItemKind, CodexOutputItemStart, CodexTurnUsageTracker,
+    IGNORED_NOTIFICATION_METHODS, codex_agent_message_delta, codex_output_item_start,
+    codex_token_usage_update, notification_thread_id, notification_to_codex_event,
 };
 use super::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use super::heartbeat_monitor::wait_for_native_heartbeat;
@@ -25,10 +26,11 @@ use super::native_execution::{
     CODEX_APP_SERVER_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
     run_with_execution_deadline,
 };
+use super::session_output::{self, AssistantTextStream, SessionOutputSender};
 use super::{
     BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
     CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction,
-    codex_runtime_config,
+    codex_runtime_config, user_env_value,
 };
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use guest_telemetry::{log_info, log_warn};
@@ -40,6 +42,7 @@ const API_TO_CODEX_OUTPUT_ITEM_STARTED: &str = "api_to_codex_output_item_started
 const API_TO_CODEX_AGENT_MESSAGE_ITEM_STARTED: &str = "api_to_codex_agent_message_item_started";
 const INVALID_PARAMS_RPC_CODE: i64 = -32602;
 const INPUT_TOO_LARGE_ERROR_CODE: &str = "input_too_large";
+const MAX_ACTIVE_PREVIEW_STREAMS: usize = 64;
 
 struct NotificationIngestResult {
     emitted_thread_started: bool,
@@ -51,6 +54,7 @@ struct NotificationIngestResult {
 struct PreparedNotificationIngest {
     events: Vec<Value>,
     output_item_start: Option<CodexOutputItemStart>,
+    agent_message_delta: Option<CodexAgentMessageDelta>,
     emitted_thread_started: bool,
     active_input_ready: bool,
     terminal_exit_code: Option<i32>,
@@ -75,9 +79,56 @@ struct ActiveTurnIdentity {
     turn_id: String,
 }
 
+struct CodexMessagePreview {
+    output: Option<SessionOutputSender>,
+    streams: HashMap<(String, String), AssistantTextStream>,
+}
+
+impl CodexMessagePreview {
+    fn new(output: Option<SessionOutputSender>) -> Self {
+        Self {
+            output,
+            streams: HashMap::new(),
+        }
+    }
+
+    fn reset_item(&mut self, turn_id: &str, item_id: &str) {
+        self.streams
+            .remove(&(turn_id.to_string(), item_id.to_string()));
+    }
+
+    fn push(&mut self, turn_id: &str, item_id: &str, delta: &str) {
+        let Some(output) = self.output.as_ref() else {
+            return;
+        };
+        if delta.is_empty() {
+            return;
+        }
+        let key = (turn_id.to_string(), item_id.to_string());
+        if !self.streams.contains_key(&key) {
+            if self.streams.len() >= MAX_ACTIVE_PREVIEW_STREAMS {
+                return;
+            }
+            self.streams
+                .insert(key.clone(), AssistantTextStream::new(output.clone()));
+        }
+        if let Some(stream) = self.streams.get_mut(&key) {
+            stream.push(0, delta);
+        }
+    }
+
+    fn finish_item(&mut self, turn_id: &str, item_id: &str) -> Option<String> {
+        let stream = self
+            .streams
+            .remove(&(turn_id.to_string(), item_id.to_string()))?;
+        Some(format!("{}:0", stream.finish()))
+    }
+}
+
 struct EventIngestSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
     output_timing: &'a mut CodexOutputTiming,
+    message_preview: &'a mut CodexMessagePreview,
     agent_log: &'a mut BestEffortAgentLog,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
@@ -189,10 +240,21 @@ pub(super) async fn execute_codex_app_server_for_runtime(
         },
     )?;
 
+    let session_output = session_output::start(
+        http,
+        runtime.run_id.as_ref(),
+        user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
+        session_output::FirstSessionOutputTiming {
+            api_start_time: runtime.api_start_time.to_string(),
+            ..Default::default()
+        },
+    );
+
     let run_result = run_codex_app_server(
         &mut heartbeat_monitor,
         should_send_events,
         event_delivery.sender(),
+        session_output,
         controls,
         runtime,
     )
@@ -205,6 +267,7 @@ async fn run_codex_app_server(
     heartbeat_monitor: &mut HeartbeatMonitor,
     should_send_events: bool,
     event_tx: &EventDeliverySender,
+    session_output: Option<SessionOutputSender>,
     controls: CliExecutionControls<'_>,
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<CliExecutionResult, AgentError> {
@@ -229,6 +292,7 @@ async fn run_codex_app_server(
         0,
     );
     let mut output_timing = CodexOutputTiming::default();
+    let mut message_preview = CodexMessagePreview::new(session_output);
     let resume_thread_id = resume_thread_id_from_runtime(runtime)?;
     let can_replay_historical_usage = resume_thread_id.is_some();
     let mut notification_state = CodexNotificationState {
@@ -245,6 +309,7 @@ async fn run_codex_app_server(
     let mut sink = EventIngestSink {
         ingestor: &mut ingestor,
         output_timing: &mut output_timing,
+        message_preview: &mut message_preview,
         agent_log: &mut agent_log,
         should_send_events,
         event_tx,
@@ -900,6 +965,16 @@ impl PreparedNotificationIngest {
         notification_state: &mut CodexNotificationState,
     ) -> Result<NotificationIngestResult, AgentError> {
         record_output_item_start(self.output_item_start.as_ref(), sink);
+        if let Some(start) = self.output_item_start.as_ref()
+            && start.kind == CodexOutputItemKind::AgentMessage
+            && let Some(item_id) = start.item_id.as_deref()
+        {
+            sink.message_preview.reset_item(&start.turn_id, item_id);
+        }
+        if let Some(delta) = self.agent_message_delta {
+            sink.message_preview
+                .push(&delta.turn_id, &delta.item_id, &delta.delta);
+        }
         // Close before any ingest await so the control path cannot accept input
         // after this run has already observed a terminal turn event.
         if self.terminal_exit_code.is_some()
@@ -912,7 +987,13 @@ impl PreparedNotificationIngest {
             active_input_ready: self.active_input_ready,
             terminal_exit_code: self.terminal_exit_code,
         };
-        for event in self.events {
+        for mut event in self.events {
+            if let Some((turn_id, item_id)) = codex_completed_agent_message_key(&event)
+                && let Some(run_event_id) = sink.message_preview.finish_item(turn_id, item_id)
+                && let Some(fields) = event.as_object_mut()
+            {
+                fields.insert("runEventId".to_string(), Value::String(run_event_id));
+            }
             ingest_event(event, sink).await?;
         }
         notification_state.thread_started_emitted =
@@ -991,6 +1072,18 @@ fn prepare_notification_ingest(
         return Ok(PreparedNotificationIngest::default());
     }
 
+    if notification.method == "item/agentMessage/delta" {
+        let agent_message_delta = codex_agent_message_delta(&notification).filter(|delta| {
+            !active_turn_id.is_empty()
+                && delta.turn_id == active_turn_id
+                && thread_id_matches_canonical(&delta.thread_id, expected_thread_id)
+        });
+        return Ok(PreparedNotificationIngest {
+            agent_message_delta,
+            ..PreparedNotificationIngest::default()
+        });
+    }
+
     let output_item_start = codex_output_item_start(&notification)
         .map_err(|error| AgentError::Execution(error.to_string()))?;
     if let Some(start) = &output_item_start {
@@ -1036,6 +1129,7 @@ fn prepare_notification_ingest(
     Ok(PreparedNotificationIngest {
         events: vec![event],
         output_item_start,
+        agent_message_delta: None,
         emitted_thread_started,
         active_input_ready,
         terminal_exit_code,
@@ -1130,6 +1224,25 @@ async fn ingest_event(event: Value, sink: &mut EventIngestSink<'_, '_>) -> Resul
         ParsedEventAction::Skip => {}
     }
     Ok(())
+}
+
+fn codex_completed_agent_message_key(event: &Value) -> Option<(&str, &str)> {
+    if event.get("type").and_then(Value::as_str) != Some("item.completed") {
+        return None;
+    }
+    let item = event.get("item")?;
+    if item.get("type").and_then(Value::as_str) != Some("agent_message") {
+        return None;
+    }
+    let turn_id = event
+        .get("turn_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    let item_id = item
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    Some((turn_id, item_id))
 }
 
 fn codex_agent_message_text(event: &Value) -> Option<&str> {

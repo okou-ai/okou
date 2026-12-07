@@ -222,6 +222,41 @@ pub(super) fn agent_message_item_started_notification(
     )
 }
 
+pub(super) fn assistant_item_completed_notification_with_id(
+    thread_id: &str,
+    turn_id: &str,
+    item_id: &str,
+    text: impl Into<String>,
+) -> Value {
+    item_notification(
+        thread_id,
+        turn_id,
+        ItemLifecycle::Completed(2),
+        Value::Object(serde_json::Map::from_iter([
+            ("id".into(), item_id.into()),
+            ("type".into(), "agentMessage".into()),
+            ("text".into(), Value::String(text.into())),
+        ])),
+    )
+}
+
+pub(super) fn agent_message_delta_notification(
+    thread_id: &str,
+    turn_id: &str,
+    item_id: &str,
+    delta: &str,
+) -> Value {
+    json!({
+        "method": "item/agentMessage/delta",
+        "params": {
+            "threadId": thread_id,
+            "turnId": turn_id,
+            "itemId": item_id,
+            "delta": delta,
+        }
+    })
+}
+
 pub(super) fn assistant_item_completed_notification(
     thread_id: &str,
     turn_id: &str,

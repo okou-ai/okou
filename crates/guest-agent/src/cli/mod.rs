@@ -26,6 +26,7 @@ mod child_env;
 mod child_exit_notifier;
 mod claude;
 mod claude_input;
+mod claude_stream_preview;
 #[doc(hidden)]
 pub mod codex_app_server;
 mod codex_app_server_backend;
@@ -1225,6 +1226,21 @@ async fn execute_cli_inner(
     let (pi_rpc_startup_tx, pi_rpc_startup_rx) = tokio::sync::oneshot::channel();
     let mut pi_rpc_startup_tx = pi_execution.then_some(pi_rpc_startup_tx);
     let pi_rpc_cancellation = CancellationToken::new();
+    let claude_session_output = matches!(runtime.framework, env::Framework::ClaudeCode)
+        .then(|| {
+            session_output::start(
+                http.clone(),
+                runtime.run_id.as_ref(),
+                user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
+                session_output::FirstSessionOutputTiming {
+                    api_start_time: runtime.api_start_time.to_string(),
+                    ..Default::default()
+                },
+            )
+        })
+        .flatten();
+    let mut claude_text_preview =
+        claude_session_output.map(claude_stream_preview::ClaudeTextPreview::new);
     let pi_session_output = pi_execution
         .then(|| {
             session_output::start(
@@ -1626,7 +1642,12 @@ async fn execute_cli_inner(
                                 .await;
                             match event_action {
                                 ParsedEventAction::Forward => {}
-                                ParsedEventAction::Skip => continue,
+                                ParsedEventAction::Skip => {
+                                    if let Some(preview) = claude_text_preview.as_mut() {
+                                        preview.observe_stream_event(&event);
+                                    }
+                                    continue;
+                                }
                             }
                             let is_terminal_result_event = event
                                 .get("type")
@@ -1718,6 +1739,9 @@ async fn execute_cli_inner(
                                 post_result_cleanup_was_armed,
                                 termination_deadline.as_mut(),
                             );
+                            if let Some(preview) = claude_text_preview.as_mut() {
+                                preview.attach_run_event_ids(&mut event);
+                            }
                             // Prepare event payload (add seq) and enqueue
                             // for background sending. Network I/O stays off the reading loop.
                             if let Err(error) = event_pipeline.ingestor.enqueue_event(

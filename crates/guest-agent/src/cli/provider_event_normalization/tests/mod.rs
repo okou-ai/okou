@@ -211,3 +211,26 @@ fn pi_singleton_block_lifts_its_native_run_event_id() {
     assert_eq!(events[0]["runEventId"], "sandbox:response:4");
     assert!(events[0].pointer("/message/content/0/runEventId").is_none());
 }
+
+#[test]
+fn claude_code_blocks_lift_block_run_event_ids() {
+    let events = normalize_for_sequencing(
+        Framework::ClaudeCode,
+        json!({
+            "type": "assistant",
+            "message": {
+                "content": [
+                    { "type": "text", "text": "first", "runEventId": "sandbox:a:0" },
+                    { "type": "tool_use", "id": "t1", "name": "Read", "input": {} },
+                    { "type": "text", "text": "second", "runEventId": "sandbox:b:0" }
+                ]
+            }
+        }),
+    );
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["runEventId"], "sandbox:a:0");
+    assert!(events[0].pointer("/message/content/0/runEventId").is_none());
+    assert!(events[1].get("runEventId").is_none());
+    assert_eq!(events[2]["runEventId"], "sandbox:b:0");
+    assert!(events[2].pointer("/message/content/0/runEventId").is_none());
+}
