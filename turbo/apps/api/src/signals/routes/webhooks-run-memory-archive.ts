@@ -11,6 +11,7 @@ import { and, eq, gt, ne } from "drizzle-orm";
 import { env } from "../../lib/env";
 import { verifyFirewallToken } from "../auth/tokens";
 import { authorization$, setResHeader$ } from "../context/hono";
+import { waitUntil } from "../context/wait-until";
 import { db$ } from "../external/db";
 import { generatePresignedGetUrl } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
@@ -18,7 +19,7 @@ import {
   memberMemoryOwnerCondition,
   memberMemoryRevisionCondition,
 } from "../services/member-memory-head.service";
-import { scheduleCommittedMemoryFanout$ } from "../services/runner-memory-warm.service";
+import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
 
 const readPublishedMemoryArchive$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -81,11 +82,14 @@ const readPublishedMemoryArchive$ = command(
     const { runnerGroup, runnerHostname, versionId, archiveSize } = archive;
     const publishedArchive = { versionId, archiveSize, archiveUrl };
     if (runnerGroup && runnerHostname) {
-      set(
-        scheduleCommittedMemoryFanout$,
-        runnerGroup,
-        runnerHostname,
-        publishedArchive,
+      waitUntil(
+        set(
+          warmCommittedMemoryPeers$,
+          runnerGroup,
+          runnerHostname,
+          publishedArchive,
+          signal,
+        ),
       );
     }
     return {

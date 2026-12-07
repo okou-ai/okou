@@ -98,6 +98,7 @@ test(
       ] as const;
       const [peer] = await Promise.all([
         owner.api.registerDirectRunner(group, { hostname: peerHosts[0] }),
+        owner.api.registerDirectRunner(group, { hostname: "10.0.0.1" }),
         owner.api.registerDirectRunner(`${group}-other`, {
           hostname: "other-group.example.com",
         }),
@@ -148,12 +149,25 @@ test(
       await accept(archive.read({ headers: run.headers }), [401]);
       await flushWaitUntilForTest();
       expect(requests).toStrictEqual([]);
+      const cancelWarm = new AbortController();
+      const cancellableArchive = setupApp({
+        context,
+        routes: webhooksRunMemoryArchiveRoutes,
+        signal: cancelWarm.signal,
+      })(webhookMemoryArchiveContract);
       holdNextPeerReply = true;
-      const published = await readPublished(run);
+      const published = await accept(
+        cancellableArchive.read({
+          headers: { authorization: `Bearer ${run.execution.firewallToken}` },
+        }),
+        [200],
+      );
       const peerSignal = await peerRequest.promise;
       const repeated = await readPublished(run);
-      releasePeer.resolve();
       expect(peerSignal.aborted).toBeFalsy();
+      cancelWarm.abort();
+      expect(peerSignal.aborted).toBeTruthy();
+      releasePeer.resolve();
       expect(repeated.body.archive?.versionId).toBe(prepared.versionId);
       expect(published.headers.get("cache-control")).toBe("private, no-store");
       const expectedArchive = memoryArchive(filename, content);
