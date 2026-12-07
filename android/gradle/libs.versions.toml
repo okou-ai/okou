@@ -33,6 +33,8 @@ mermaid-native = "0.1.21"
 ably = "2.2.0"
 sentry-android = "8.67.0"
 sentry-gradle = "6.28.0"
+firebase-messaging = "26.0.2"
+play-services-base = "18.9.0"
 
 [libraries]
 # Spotless reads the version and resolves the formatter. Android Lint reads the Maven coordinate.
@@ -61,6 +63,7 @@ lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-runtime-testing = { module = "androidx.lifecycle:lifecycle-runtime-testing", version.ref = "lifecycle" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
@@ -89,6 +92,8 @@ mermaid-compose = { module = "build.raft.mermaid:mermaid-compose", version.ref =
 mermaid-layout = { module = "build.raft.mermaid:mermaid-layout-simple", version.ref = "mermaid-native" }
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry-android" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
+play-services-base = { module = "com.google.android.gms:play-services-base", version.ref = "play-services-base" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

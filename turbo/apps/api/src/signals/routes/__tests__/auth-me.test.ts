@@ -1,14 +1,34 @@
 import { randomUUID } from "node:crypto";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { expect, test } from "vitest";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { authMeRoutes } from "../auth-me";
+import { createBddApi } from "./helpers/api-bdd";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { mockClerkMembership } from "./helpers/api-bdd-clerk";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { mockClerkUsers } from "./helpers/clerk-users";
 
 const context = testContext();
+const bdd = createBddApi(context);
+const authOrg = createAuthOrgBddApi(context);
 const app = setupApp({ context, routes: authMeRoutes });
+const rawAuthMe = setupRawAppRequest({ context, routes: authMeRoutes });
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+
+function settleRetryDelaysImmediately() {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
+
+function terminatedTransportError() {
+  return new ClerkTransportTestError(undefined, [
+    { code: "unexpected_error", message: "terminated" },
+  ]);
+}
 
 function signIn(userId: string, orgId: string, sessionId?: string) {
   context.mocks.clerk.authenticateRequest.mockResolvedValue({
@@ -68,4 +88,104 @@ test("auth-me-002 returns the verified session on fresh and repeated reads", asy
   expect(first.body).toStrictEqual(expected);
   expect(second.body).toStrictEqual(expected);
   expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(1);
+});
+
+test("auth-me-003 retries terminated Clerk transport reads and maps exhausted post-auth reads to 503", async () => {
+  settleRetryDelaysImmediately();
+
+  const recoveredUserId = `user_${randomUUID()}`;
+  const recoveredOrgId = `org_${randomUUID()}`;
+  signIn(recoveredUserId, recoveredOrgId);
+  mockClerkUsers(context, [
+    profile(recoveredUserId, "recovered@example.com", "alt@example.com"),
+  ]);
+  context.mocks.clerk.users.getUser.mockRejectedValueOnce(
+    terminatedTransportError(),
+  );
+
+  const recovered = await accept(app(authContract).me({ headers }), [200]);
+  expect(recovered.body).toStrictEqual({
+    userId: recoveredUserId,
+    orgId: recoveredOrgId,
+    email: "recovered@example.com",
+  });
+  expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(2);
+  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+
+  const unavailableUserId = `user_${randomUUID()}`;
+  const unavailableOrgId = `org_${randomUUID()}`;
+  signIn(unavailableUserId, unavailableOrgId);
+  context.mocks.clerk.users.getUser.mockReset();
+  context.mocks.clerk.users.getUser.mockRejectedValue(
+    terminatedTransportError(),
+  );
+
+  const unavailable = await rawAuthMe(authContract.me.path, {
+    method: "GET",
+    headers,
+  });
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers.get("cache-control")).toBe("no-store");
+  expect(unavailable.body).toStrictEqual({
+    error: {
+      code: "PROVIDER_UNAVAILABLE",
+      message: "Authentication provider is temporarily unavailable",
+    },
+  });
+  expect(context.mocks.clerk.users.getUser).toHaveBeenCalledTimes(3);
+  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+});
+
+test("auth-me-004 retries terminated Clerk membership reads during PAT auth and returns 503 when exhausted", async () => {
+  settleRetryDelaysImmediately();
+
+  const recoveredActor = bdd.user();
+  const recoveredToken = await authOrg.createCliToken(recoveredActor);
+  mockClerkMembership(context, recoveredActor, "org:admin");
+  context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValueOnce(
+    terminatedTransportError(),
+  );
+  mockClerkUsers(context, [
+    profile(recoveredActor.userId, recoveredActor.email, "other@example.com"),
+  ]);
+
+  const recovered = await accept(
+    app(authContract).me({
+      headers: { authorization: `Bearer ${recoveredToken.token}` },
+    }),
+    [200],
+  );
+  expect(recovered.body).toStrictEqual({
+    userId: recoveredActor.userId,
+    orgId: recoveredActor.orgId ?? null,
+    email: recoveredActor.email,
+  });
+  expect(
+    context.mocks.clerk.users.getOrganizationMembershipList,
+  ).toHaveBeenCalledTimes(2);
+  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+
+  const unavailableActor = bdd.user();
+  const unavailableToken = await authOrg.createCliToken(unavailableActor);
+  context.mocks.clerk.users.getOrganizationMembershipList.mockReset();
+  context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValue(
+    terminatedTransportError(),
+  );
+
+  const unavailable = await rawAuthMe(authContract.me.path, {
+    method: "GET",
+    headers: { authorization: `Bearer ${unavailableToken.token}` },
+  });
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers.get("cache-control")).toBe("no-store");
+  expect(unavailable.body).toStrictEqual({
+    error: {
+      code: "PROVIDER_UNAVAILABLE",
+      message: "Authentication provider is temporarily unavailable",
+    },
+  });
+  expect(
+    context.mocks.clerk.users.getOrganizationMembershipList,
+  ).toHaveBeenCalledTimes(3);
+  expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 });

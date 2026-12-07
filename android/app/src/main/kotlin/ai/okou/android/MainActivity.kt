@@ -90,6 +90,8 @@ class MainActivity : AppCompatActivity() {
                     searchRecents = app.searchRecents,
                     updatesRequired = app.updates.required,
                     incomingShares = app.incomingShares,
+                    pushRegistrar = app.pushRegistrar,
+                    pushForeground = app.pushForeground,
                 )
             }
         }

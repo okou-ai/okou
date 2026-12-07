@@ -116,6 +116,52 @@ test.each(["Home", "Project"] as const)(
   },
 );
 
+function composerLines(composer: HTMLElement): string[] {
+  return [...composer.querySelectorAll("p")].map((line) => {
+    return line.textContent.trim();
+  });
+}
+
+test("Fork places its reference above an existing draft once and marks it landed", async () => {
+  const launch = project("Launch");
+  const source = chatListThread(16, title, { projectId: null });
+  mockChatLifecycle(context);
+  installChatListStream(context, { caseId: 16, snapshot: [source] });
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [launch],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, textContinuityDraft("Existing notes."));
+  });
+  await setupPage({
+    context,
+    auth: auth(staffOrgId),
+    path: "/projects/" + launch.id,
+  });
+  await findFastControl("link", title);
+
+  for (const attempt of ["first", "repeated"]) {
+    openThreadMenu(title);
+    click(await screen.findByText("Fork", { exact: true }));
+    await waitFor(() => {
+      const composer = screen.getByRole("textbox", { name: "Message" });
+      const references = composer.querySelectorAll(
+        `[data-chat-thread-mention="${source.id}"]`,
+      );
+      expect({ attempt, count: references.length }).toStrictEqual({
+        attempt,
+        count: 1,
+      });
+      expect(composerLines(composer)).toStrictEqual([title, "Existing notes."]);
+      expect(references[0]).toHaveAttribute("data-landed");
+    });
+  }
+});
+
 test.each([
   {
     workspace: "staff with the switch disabled",

@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import mitm_addon
-import runner_flush_lifecycle
 import usage
 from tests.pending_helpers import assert_pending
 from tests.thread_helpers import ThreadUnderTest, wait_for_event
@@ -132,10 +131,10 @@ class TestDoneHook:
 
         with (
             patch.object(
-                runner_flush_lifecycle,
-                "drain_and_close",
+                usage,
+                "flush_usage_events",
                 side_effect=failure if failure_point == "initial-flush" else None,
-            ) as drain_and_close,
+            ) as flush_usage_events,
             patch.object(usage.webhook, "usage_executor", mock_executor),
             patch.object(
                 usage,
@@ -157,7 +156,7 @@ class TestDoneHook:
         ):
             mitm_addon.done()
 
-        drain_and_close.assert_called_once_with()
+        flush_usage_events.assert_called_once_with(trigger="shutdown")
         assert exc_info.value is failure
         assert calls == list(expected_calls)
 

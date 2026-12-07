@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.3...runner-executor-v0.29.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
 ## [0.29.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.2...runner-executor-v0.29.3) (2026-12-07)
 
 ## [0.29.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.1...runner-executor-v0.29.2) (2026-12-06)

@@ -11,6 +11,9 @@ SHARED = "com.clerk.api.sharedsession.SharedSessionSyncProvider"
 PROFILE = "androidx.profileinstaller.ProfileInstallReceiver"
 REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
 UPDATES = "androidx.core.content.FileProvider"
+FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
+FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
+FIREBASE_INIT = "com.google.firebase.provider.FirebaseInitProvider"
 
 
 def require(condition, message):
@@ -33,6 +36,7 @@ def audit(path, package):
         ("activity", SHARE),
         ("activity", SSO),
         ("receiver", PROFILE),
+        ("receiver", FCM_RECEIVER),
         ("service", REVOCATION),
     }
     if package.endswith(".debug"):
@@ -41,10 +45,26 @@ def audit(path, package):
     found = set()
     shared_found = False
     updates_found = False
+    fcm_service_found = False
     for component in app:
         if component.tag not in {"activity", "activity-alias", "provider", "service", "receiver"}:
             continue
         name = component.get(A + "name")
+        require(name != FIREBASE_INIT, "FirebaseInitProvider must be removed from the merged manifest")
+        if name == FCM_SERVICE:
+            require(not fcm_service_found, "Duplicate FCM messaging service")
+            fcm_service_found = True
+            filters = component.findall("intent-filter")
+            require(
+                component.tag == "service"
+                and component.get(A + "exported") == "false"
+                and len(filters) == 1
+                and not filters[0].attrib
+                and len(filters[0]) == 1
+                and [e.attrib for e in filters[0].findall("action")]
+                == [{A + "name": "com.google.firebase.MESSAGING_EVENT"}],
+                "FCM messaging service must remain private with only MESSAGING_EVENT",
+            )
         if name == UPDATES:
             require(not updates_found, "Duplicate update file provider")
             updates_found = True
@@ -90,6 +110,19 @@ def audit(path, package):
             require(hosts == {f"{package}.callback", f"{package}.oauth"}, "Callback escaped its package")
         elif name == PROFILE:
             require(component.get(A + "permission") == "android.permission.DUMP", "Profile installer permission changed")
+        elif name == FCM_RECEIVER:
+            require(
+                component.get(A + "permission") == "com.google.android.c2dm.permission.SEND",
+                "FCM receiver permission changed",
+            )
+            filters = component.findall("intent-filter")
+            require(len(filters) == 1 and not filters[0].attrib and len(filters[0]) == 1,
+                    "Unexpected FCM receiver filter shape")
+            require(
+                [e.attrib for e in filters[0].findall("action")]
+                == [{A + "name": "com.google.android.c2dm.intent.RECEIVE"}],
+                "Unexpected FCM receiver action",
+            )
         elif name == REVOCATION:
             require(component.get(A + "permission") == "com.google.android.gms.auth.api.signin.permission.REVOCATION_NOTIFICATION", "Revocation service permission changed")
             require(not component.findall("intent-filter"), "Unexpected revocation intent filters")
@@ -116,6 +149,7 @@ def audit(path, package):
     require(found == expected, f"Merged public entries changed: {found ^ expected}")
     require(shared_found, "Clerk initialization requires its disabled provider to be registered")
     require(updates_found, "Missing private update file provider")
+    require(fcm_service_found, "Missing private FCM messaging service")
 
 
 if __name__ == "__main__":

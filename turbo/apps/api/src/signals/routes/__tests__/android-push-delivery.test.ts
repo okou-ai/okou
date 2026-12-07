@@ -21,6 +21,7 @@ import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import {
   GOOGLE_IMPERSONATION_URL,
   GOOGLE_STS_URL,
@@ -697,6 +698,37 @@ describe("Android FCM background push delivery", () => {
           })
           .sort(),
       ).toStrictEqual([deviceC.fcmToken, deviceD.fcmToken].sort());
+    },
+  );
+
+  it(
+    "android-push-delivery-004 skips Android FCM delivery without disabling the device when Clerk session verification is unavailable",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+        options?.signal?.throwIfAborted();
+        return Promise.resolve();
+      });
+      const fcm = setupGoogleFcmMocks();
+      const { actor, launchRun, completeRun } = await setupActor();
+      const device = await registerAndroidDevice(actor, {
+        fcmToken: "android-fcm-clerk-outage-token",
+      });
+
+      const duringOutage = await launchRun("Run during Clerk outage");
+      context.mocks.clerk.sessions.getSession.mockReset();
+      context.mocks.clerk.sessions.getSession.mockRejectedValue(
+        new ClerkTransportTestError(502, []),
+      );
+      await completeRun(duringOutage, { exitCode: 0 });
+      expect(fcm.fcmRequests).toHaveLength(0);
+      expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
+
+      const afterRecovery = await launchRun("Run after Clerk recovery");
+      authenticateAndroidSession(actor.userId, actor.orgId);
+      await completeRun(afterRecovery, { exitCode: 0 });
+      expect(fcm.fcmRequests).toHaveLength(1);
+      expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },
   );
 });

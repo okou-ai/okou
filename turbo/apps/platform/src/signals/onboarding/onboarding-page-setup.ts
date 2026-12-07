@@ -10,10 +10,7 @@ import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { updatePage$ } from "../react-router.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
-import {
-  forwardOnboardedVisitor$,
-  promptHandoffParams,
-} from "./onboarding-actions.ts";
+import { continueToPromptOrHome$ } from "./onboarding-actions.ts";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
 import { claimSourcesFirstStartEvent$ } from "./onboarding-sources-first-state.ts";
 import {
@@ -37,21 +34,14 @@ export const setupOnboardingPromptPage$ = command(
     // Legacy prompt links provision a workspace. Hash handoffs also preserve
     // an invited member's task while they complete their personal onboarding.
     if (!status.needsOnboarding) {
-      await set(forwardOnboardedVisitor$, status.isAdmin, signal);
+      set(continueToPromptOrHome$, searchParams);
       return;
     }
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
     if (!status.isAdmin && !searchParams.get("handoff")) {
-      const prompt =
-        searchParams.get("handoff") || searchParams.get("prompt")?.trim();
-      set(detachedNavigateTo$, prompt ? ROUTES.prompt : ROUTES.home, {
-        searchParams: prompt
-          ? promptHandoffParams(searchParams)
-          : new URLSearchParams(),
-        replace: true,
-      });
+      set(continueToPromptOrHome$, searchParams);
       return;
     }
 

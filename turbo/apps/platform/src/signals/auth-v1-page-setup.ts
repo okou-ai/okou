@@ -10,7 +10,6 @@ import {
   clerk$,
   ensureClerkUiLoaded$,
   readActiveSessionContinuation,
-  redeemSignUpParams,
   resolveAuthBrandContext,
 } from "./auth.ts";
 import { updateDocumentTitle$ } from "./document-title.ts";
@@ -19,7 +18,6 @@ import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
 import { createAuthV1ClerkSignals } from "./auth-v1-clerk.ts";
-import { historyState$, replaceSearchParams$ } from "./route.ts";
 import { ROUTES } from "./route-paths.ts";
 
 const L = logger("AuthV1");
@@ -27,10 +25,6 @@ const L = logger("AuthV1");
 function setupAuthV1Page(mode: AuthV1PageMode) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     enableViewportZoom(signal);
-    const params = redeemSignUpParams(new URL(location.href));
-    if (params) {
-      set(replaceSearchParams$, params, get(historyState$), location.hash);
-    }
     const authBrand = resolveAuthBrandContext();
     set(
       updateDocumentTitle$,

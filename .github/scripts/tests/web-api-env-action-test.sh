@@ -247,7 +247,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   LINK_STRIPE_PUBLISHABLE_KEY: "pk_live_github_link_fixture",
   POSTHOG_KEY: "github-posthog-key",
   POSTHOG_HOST: "https://posthog.github.test",
-  ATOM_URL: "https://atom.github.test",
   STRIPE_OAUTH_CLIENT_ID: "ca_test_connect_client",
   STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID: "bpc_test_concurrency",
   MICROSOFT_TEAMS_BOT_APP_ID: "github-teams-bot-app-id",
@@ -618,7 +617,6 @@ assert_env_value "$success_env_file" LINK_STRIPE_PUBLISHABLE_KEY "pk_live_link_f
 assert_env_value "$success_env_file" FINICITY_APP_KEY "doppler-finicity-app-key"
 assert_env_value "$success_env_file" FINICITY_APP_SECRET "doppler-finicity-app-secret"
 assert_env_value "$success_env_file" FINICITY_PARTNER_ID ""
-assert_env_value "$success_env_file" ATOM_URL "https://tunnel-yuma-atom-api.vm7.ai"
 assert_machine_secret_canonical "$success_env_file" "github-atom-machine-secret"
 assert_env_value "$success_env_file" VERCEL_AUTOMATION_BYPASS_SECRET "github-vercel-bypass-secret"
 assert_env_value "$success_env_file" OKOU_PREVIEW_JOB_REF "pr-123"
@@ -688,7 +686,6 @@ assert_env_key_absent "$production_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_value "$production_web_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_web_env_file" POSTHOG_HOST "https://posthog.github.test"
 assert_env_value "$production_web_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
-assert_env_absent_value "$production_web_env_file" "ATOM_URL="
 assert_env_key_absent "$production_web_env_file" OKOU_MACHINE_SECRET_KEY
 assert_env_absent_value "$production_web_env_file" "OKOU_BROWSER_USE_API_KEY="
 assert_env_key_absent "$production_web_env_file" OKOU_BROWSER_USE_EXTENSION_ID
@@ -793,7 +790,6 @@ assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_K
 assert_api_backend_url_canonical "$production_api_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
-assert_env_value "$production_api_env_file" ATOM_URL "https://atom.github.test"
 assert_machine_secret_canonical "$production_api_env_file" "github-atom-machine-secret"
 assert_env_key_absent "$production_api_env_file" ANTIGRAVITY_SUBSCRIPTION_WORKERS
 assert_env_value "$production_api_env_file" MICROSOFT_TEAMS_BOT_APP_ID ""

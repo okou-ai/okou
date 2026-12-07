@@ -88,6 +88,53 @@ test.each([
   },
 );
 
+test.each(["reconnect_required", "invalid_credentials"] as const)(
+  "Failed Google AI activities localize reconnect copy and action label for %s",
+  async (failureReason) => {
+    const localizedMessage = "Localized Google AI reconnect required.";
+    const localizedAction = "Localized reconnect Google AI";
+    context.mocks.http.get("*/locales/fr-FR/common.json", () => {
+      return HttpResponse.json({
+        runErrors: {
+          googleAiReconnect: localizedMessage,
+          actions: {
+            reconnectGoogleAi: localizedAction,
+          },
+        },
+      });
+    });
+    context.mocks.http.get(`*/api/logs/${RUN_ID}`, () => {
+      return HttpResponse.json(
+        detail({
+          framework: "antigravity",
+          modelProvider: "antigravity",
+          failureReason,
+        }),
+      );
+    });
+    mockAgentEvents([]);
+
+    await setupPage({
+      context,
+      path: `/activities/${RUN_ID}`,
+      locale: "fr-FR",
+    });
+
+    await expect(
+      screen.findByText(
+        new RegExp(
+          `${localizedMessage}\\s+${localizedAction}: /\\?settings=model`,
+          "u",
+        ),
+      ),
+    ).resolves.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(
+      "Google AI session needs reconnection.",
+    );
+    expect(document.body).not.toHaveTextContent("Reconnect Google AI:");
+  },
+);
+
 function completedActivity(): void {
   context.mocks.http.get(`*/api/logs/${RUN_ID}`, () => {
     return HttpResponse.json(detail({ status: "completed" }));

@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.917.1](https://github.com/okou-ai/okou/compare/core-v8.917.0...core-v8.917.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **platform:** localize google ai errors and fix reset card, framework label, and dialog races ([#54750](https://github.com/okou-ai/okou/issues/54750)) ([72508b9](https://github.com/okou-ai/okou/commit/72508b9712dfdacffa1c83482b53c99a5f8d6e28))
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.1
+
 ## [8.917.0](https://github.com/okou-ai/okou/compare/core-v8.916.3...core-v8.917.0) (2026-12-07)
 
 

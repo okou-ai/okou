@@ -261,6 +261,7 @@ function startupCard(): { label: string; description: string } {
 const CLAUDE_RUN = "d0000000-0000-4000-a000-000000000f71";
 const CODEX_RUN = "d0000000-0000-4000-a000-000000000f72";
 const PI_RUN = "d0000000-0000-4000-a000-000000000f73";
+const ANTIGRAVITY_RUN = "d0000000-0000-4000-a000-000000000f74";
 
 test("Runner diagnostics identify the exact environment used for an activity", async () => {
   mockActivities({
@@ -283,6 +284,11 @@ test("Runner diagnostics identify the exact environment used for an activity", a
       sandboxStartupPath: null,
       runnerHostname: "prod-3.aws.vm3.ai",
     },
+    [ANTIGRAVITY_RUN]: {
+      framework: "antigravity",
+      sandboxStartupPath: null,
+      runnerHostname: "prod-4.aws.vm3.ai",
+    },
   });
   await openRunner(CLAUDE_RUN);
   await findHostname("prod-1.aws.vm3.ai");
@@ -303,6 +309,12 @@ test("Runner diagnostics identify the exact environment used for an activity", a
   await findHostname("prod-3.aws.vm3.ai");
   expect(runnerField("Framework")).toBe("pi");
   expect(screen.queryByText("prod-2.aws.vm3.ai")).not.toBeInTheDocument();
+
+  visitRunner(ANTIGRAVITY_RUN);
+
+  await findHostname("prod-4.aws.vm3.ai");
+  expect(runnerField("Framework")).toBe("Antigravity");
+  expect(screen.queryByText("prod-3.aws.vm3.ai")).not.toBeInTheDocument();
 });
 
 test("Runner diagnostics display each persisted startup path", async () => {

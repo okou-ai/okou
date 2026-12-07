@@ -49,7 +49,7 @@ class ChatHistoryWarming(
     private val worker = Mutex()
     private val history = ConversationHistorySync(service, dispatcher)
     private var foreground = false
-    private var closed = false
+    @Volatile private var closed = false
     private var generation = 0L
     private var job: Job? = null
     private var startedAt: Long? = null
@@ -114,6 +114,45 @@ class ChatHistoryWarming(
 
     fun invalidate() {
         if (!closed && foreground && authorized()) demand.trySend(Unit)
+    }
+
+    /**
+     * Bounded single-thread catch-up usable from background push delivery without changing lease.
+     */
+    internal suspend fun warmThread(threadId: String) {
+        if (closed || !authorized() || selected() == threadId) return
+        val cached = cache.historyCursors(listOf(threadId))
+        currentCoroutineContext().ensureActive()
+        if (closed || !authorized() || selected() == threadId) return
+        val baseline = cached[threadId]
+        val cursors = mapOf(threadId to (baseline ?: HistoryCursor()))
+        val batch = service.historyCatchUp(cursors)
+        withContext(dispatcher) { batch.validate(cursors) }
+        currentCoroutineContext().ensureActive()
+        if (closed || !authorized() || selected() == threadId) return
+        cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
+        if (threadId !in batch.notFoundThreads) return
+        try {
+            val checkpoint = history.synchronize(threadId, null)
+            currentCoroutineContext().ensureActive()
+            if (closed || !authorized() || selected() == threadId) return
+            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (
+                !closed &&
+                    authorized() &&
+                    error is ApiFailure.Http &&
+                    error.status in setOf(403, 404)
+            ) {
+                scope.launch { onUnavailable(threadId) }
+                cache.clearWarmedHistory(threadId, baseline, selected)
+            } else {
+                throw error
+            }
+        }
     }
 
     private suspend fun warm(ids: List<String>, ticket: Long) {

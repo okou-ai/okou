@@ -136,4 +136,6 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Mises à jour des discussions</string>
+    <string name="push_channel_chat_runs_description">Réponses terminées et échouées</string>
 </resources>

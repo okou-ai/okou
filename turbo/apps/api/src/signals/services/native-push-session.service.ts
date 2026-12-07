@@ -1,11 +1,17 @@
 import { command } from "ccstate";
 import {
   clerk$,
+  clerkRateLimit,
+  clerkReadUnavailable,
   createClerkReadContext,
   isClerkResourceNotFound,
 } from "../external/clerk";
 import { now } from "../../lib/time";
 import { settle } from "../utils";
+
+export function isClerkSessionCheckUnavailable(error: unknown): boolean {
+  return clerkReadUnavailable(error) !== null || clerkRateLimit(error) !== null;
+}
 
 export const isActiveNativePushSession$ = command(
   async (

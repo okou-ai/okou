@@ -107,6 +107,5 @@ export function agentRunColumns() {
     firstAssistantEventAcknowledgedAt: timestamp(
       "first_assistant_event_acknowledged_at",
     ),
-    summary: text("summary"),
   };
 }

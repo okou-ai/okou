@@ -336,10 +336,12 @@ function MediaLink({
   if (hoverCard && card?.kind === "artifact") {
     const offset = rest.node?.position?.start?.offset;
     const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
+    const label = rest.node ? markdownNodeText(rest.node).trim() : "";
     return (
       <ArtifactLinkHoverCard
         card={card}
         hoverCardKey={hoverCardKey}
+        label={label === "" ? undefined : label}
         trigger={link}
       />
     );

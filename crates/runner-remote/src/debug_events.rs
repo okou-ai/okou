@@ -5,7 +5,7 @@ mod reduce;
 use std::sync::Arc;
 use std::time::Duration;
 
-use runner_network::axiom_ingest::{AxiomIngest, IngestFailure};
+use runner_network::axiom_ingest::{AxiomIngest, IngestFailure, IngestItem};
 use runner_rpc_proto::debug_events::{MAX_BATCH_BYTES, MAX_BATCH_EVENTS, RPC_TIMEOUT, read_batch};
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::ids::RunId;
@@ -13,24 +13,34 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
-    time::{Instant, MissedTickBehavior, interval},
+    time::Instant,
 };
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::guest_rpc::Scope;
+
+pub use runner_network::axiom_ingest::IngestGuard as Guard;
 
 const QUEUE_BYTES: usize = 8 * MAX_BATCH_BYTES;
 const QUEUE_BATCHES: usize = 128;
 const INGEST_BYTES: usize = 4 * 1024 * 1024;
 const INGEST_EVENTS: usize = 50;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct Batch {
     run_id: RunId,
     user_id: Arc<str>,
     data: Vec<u8>,
     _budget: OwnedSemaphorePermit,
+}
+
+impl IngestItem for Batch {
+    fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
+        let run_id = self.run_id;
+        let user_id = self.user_id.as_ref();
+        self.data
+            .split(|&byte| byte == b'\n')
+            .filter_map(move |event| axiom_event(run_id, user_id, event))
+    }
 }
 
 #[derive(Clone)]
@@ -44,18 +54,6 @@ pub(crate) struct RunSink {
     sink: Sink,
     run_id: RunId,
     user_id: Arc<str>,
-}
-
-pub struct Guard {
-    close: CancellationToken,
-    worker: AbortOnDropHandle<()>,
-}
-
-impl Guard {
-    pub async fn shutdown(mut self) {
-        self.close.cancel();
-        let _ = tokio::time::timeout(SHUTDOWN_TIMEOUT, &mut self.worker).await;
-    }
 }
 
 impl Sink {
@@ -83,16 +81,13 @@ impl Sink {
             INGEST_EVENTS,
             report_ingest_failure,
         )?;
-        let (queue, receiver) = mpsc::channel(QUEUE_BATCHES);
-        let close = CancellationToken::new();
-        let worker =
-            AbortOnDropHandle::new(tokio::spawn(dispatcher(ingest, receiver, close.clone())));
+        let (queue, guard) = ingest.spawn(QUEUE_BATCHES, FLUSH_INTERVAL);
         Ok((
             Self {
                 queue,
                 budget: Arc::new(Semaphore::new(QUEUE_BYTES)),
             },
-            Guard { close, worker },
+            guard,
         ))
     }
 
@@ -257,39 +252,6 @@ fn report_ingest_failure(failure: IngestFailure) {
                 failure_details,
                 "debug event Axiom ingest receipt reported incomplete delivery"
             );
-        }
-    }
-}
-
-async fn dispatcher(
-    mut ingest: AxiomIngest,
-    mut queue: mpsc::Receiver<Batch>,
-    close: CancellationToken,
-) {
-    let mut tick = interval(FLUSH_INTERVAL);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut draining = false;
-    loop {
-        let batch = tokio::select! {
-            () = close.cancelled(), if !draining => {
-                queue.close();
-                draining = true;
-                continue;
-            }
-            _ = tick.tick(), if !draining => {
-                ingest.flush().await;
-                continue;
-            }
-            batch = queue.recv() => batch,
-        };
-        let Some(batch) = batch else {
-            ingest.flush().await;
-            return;
-        };
-        for event in batch.data.split(|&byte| byte == b'\n') {
-            if let Some(event) = axiom_event(batch.run_id, &batch.user_id, event) {
-                ingest.push(event).await;
-            }
         }
     }
 }

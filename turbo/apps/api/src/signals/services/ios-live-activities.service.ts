@@ -27,7 +27,10 @@ import { writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
 import { bestEffort, settle } from "../utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { isActiveNativePushSession$ } from "./native-push-session.service";
+import {
+  isActiveNativePushSession$,
+  isClerkSessionCheckUnavailable,
+} from "./native-push-session.service";
 
 const log = logger("api:live-activity");
 
@@ -113,6 +116,13 @@ function titleParts(title: string): { emoji?: string; text: string } {
   return { emoji: match[0], text: text || match[0] };
 }
 
+/** The activity summary holds a few phrases, one per line. */
+function firstActivityPhrase(activity: string | null): string | undefined {
+  return activity?.split(/\r?\n/u).find((line) => {
+    return line.trim();
+  });
+}
+
 function isEnded(state: TaskState): boolean {
   return state === "finished" || state === "failed" || state === "stopped";
 }
@@ -187,7 +197,6 @@ const loadTasks$ = command(
           createdAt: agentRuns.createdAt,
           startedAt: agentRuns.startedAt,
           completedAt: agentRuns.completedAt,
-          summary: agentRuns.summary,
           activity: activeAgentRuns.summary,
         })
         .from(agentRuns)
@@ -248,12 +257,7 @@ const loadTasks$ = command(
             ...base,
             state: "working",
             startedAt: appleDate((run.startedAt ?? run.createdAt).getTime()),
-            // The activity summary holds a few phrases, one per line.
-            ...detail(
-              run.activity?.split(/\r?\n/u).find((line) => {
-                return line.trim();
-              }),
-            ),
+            ...detail(firstActivityPhrase(run.activity)),
           },
         ];
       }
@@ -272,7 +276,11 @@ const loadTasks$ = command(
           state: endedState(run.status),
           startedAt: appleDate((run.startedAt ?? run.createdAt).getTime()),
           endedAt: appleDate(run.completedAt.getTime()),
-          ...detail(end?.threadId === threadId ? end.detail : run.summary),
+          ...detail(
+            end?.threadId === threadId
+              ? end.detail
+              : firstActivityPhrase(run.activity),
+          ),
         },
       ];
     });
@@ -401,6 +409,27 @@ const claimPush$ = command(
   },
 );
 
+const releaseClaimedPush$ = command(
+  async (
+    { set },
+    activity: Pick<LiveActivity, "installationId" | "activityId">,
+    push: Pick<LivePush, "digest">,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(writeDb$)
+      .update(iosLiveActivities)
+      .set({ contentDigest: null, endedAt: null })
+      .where(
+        and(
+          eq(iosLiveActivities.installationId, activity.installationId),
+          eq(iosLiveActivities.activityId, activity.activityId),
+          eq(iosLiveActivities.contentDigest, push.digest),
+        ),
+      );
+    signal.throwIfAborted();
+  },
+);
+
 /**
  * Applies the provider's answer: a retired token ends the activity, and any
  * other failure releases the content for the next trigger to resend.
@@ -440,17 +469,7 @@ const settlePush$ = command(
       return false;
     }
     log.warn("Live Activity update failed", outcome);
-    await set(writeDb$)
-      .update(iosLiveActivities)
-      .set({ contentDigest: null, endedAt: null })
-      .where(
-        and(
-          eq(iosLiveActivities.installationId, activity.installationId),
-          eq(iosLiveActivities.activityId, activity.activityId),
-          eq(iosLiveActivities.contentDigest, push.digest),
-        ),
-      );
-    signal.throwIfAborted();
+    await set(releaseClaimedPush$, activity, push, signal);
     return false;
   },
 );
@@ -478,8 +497,8 @@ const pushLiveActivity$ = command(
     ) {
       return false;
     }
-    if (
-      !(await set(
+    const activeSession = await settle(
+      set(
         isActiveNativePushSession$,
         {
           userId: activity.userId,
@@ -487,8 +506,24 @@ const pushLiveActivity$ = command(
           orgId: activity.orgId,
         },
         signal,
-      ))
-    ) {
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      await set(releaseClaimedPush$, activity, push, signal);
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping Live Activity push while Clerk session verification is unavailable",
+          {
+            activityId: activity.activityId,
+            error: activeSession.error,
+          },
+        );
+        return false;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
       await set(endLiveActivity$, activity, signal);
       return false;
     }
