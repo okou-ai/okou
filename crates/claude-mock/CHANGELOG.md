@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.173](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.172...claude-mock-v0.22.173) (2026-12-07)
+
+
+### Bug Fixes
+
+* **claude-mock:** wake injected oom fixture on pre-select sigint ([#54690](https://github.com/okou-ai/okou/issues/54690)) ([9b420aa](https://github.com/okou-ai/okou/commit/9b420aa375607924b92a3162e1112527a740fb44))
+
 ## [0.22.172](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.171...claude-mock-v0.22.172) (2026-12-06)
 
 ## [0.22.171](https://github.com/okou-ai/okou/compare/claude-mock-v0.22.170...claude-mock-v0.22.171) (2026-12-06)

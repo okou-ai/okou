@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.2...runner-supervisor-v0.32.3) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-supervisor:** share uncached ingress json responses ([#54709](https://github.com/okou-ai/okou/issues/54709)) ([c64dd5c](https://github.com/okou-ai/okou/commit/c64dd5cf090415abcf0c206a321c325b3ed95ef4)) [#54708](https://github.com/okou-ai/okou/issues/54708)
+
 ## [0.32.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.1...runner-supervisor-v0.32.2) (2026-12-06)
 
 ## [0.32.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.0...runner-supervisor-v0.32.1) (2026-12-06)

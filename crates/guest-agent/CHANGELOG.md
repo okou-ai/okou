@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.5...guest-agent-v0.117.6) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** share native stderr collector ownership ([#54698](https://github.com/okou-ai/okou/issues/54698)) ([bc0c181](https://github.com/okou-ai/okou/commit/bc0c181fb9ce3f3fea6d6ea95df231aa2d6cd6b0)) [#54697](https://github.com/okou-ai/okou/issues/54697)
+
 ## [0.117.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.4...guest-agent-v0.117.5) (2026-12-06)
 
 

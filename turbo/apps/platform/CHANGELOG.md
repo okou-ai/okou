@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1231.0](https://github.com/okou-ai/okou/compare/app-v0.1230.2...app-v0.1231.0) (2026-12-07)
+
+
+### Features
+
+* run codex subscriptions on native codex and retire the codex execution switch ([#54685](https://github.com/okou-ai/okou/issues/54685)) ([6d6f676](https://github.com/okou-ai/okou/commit/6d6f676cab42543ff83a46ae5907cf0637c5bb67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.0
+    * @okouai/core bumped to 8.917.0
+    * @okouai/ui bumped to 1.25.19
+
 ## [0.1230.2](https://github.com/okou-ai/okou/compare/app-v0.1230.1...app-v0.1230.2) (2026-12-06)
 
 

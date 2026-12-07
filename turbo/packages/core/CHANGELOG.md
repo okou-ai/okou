@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.917.0](https://github.com/okou-ai/okou/compare/core-v8.916.3...core-v8.917.0) (2026-12-07)
+
+
+### Features
+
+* run codex subscriptions on native codex and retire the codex execution switch ([#54685](https://github.com/okou-ai/okou/issues/54685)) ([6d6f676](https://github.com/okou-ai/okou/commit/6d6f676cab42543ff83a46ae5907cf0637c5bb67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.0
+
 ## [8.916.3](https://github.com/okou-ai/okou/compare/core-v8.916.2...core-v8.916.3) (2026-12-06)
 
 

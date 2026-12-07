@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.257.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.2...runner-rs-v0.257.3) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** centralize websocket usage state acquisition ([#54706](https://github.com/okou-ai/okou/issues/54706)) ([0ecedb1](https://github.com/okou-ai/okou/commit/0ecedb1130728ee9ba1d959962df2d10813a5635))
+* **python:** share streaming zlib failure finalization ([#54711](https://github.com/okou-ai/okou/issues/54711)) ([2584cc1](https://github.com/okou-ai/okou/commit/2584cc17cd0986ce74973d11201cfb29055fb395))
+* **python:** share usage admission retry timer preparation ([#54702](https://github.com/okou-ai/okou/issues/54702)) ([1443f32](https://github.com/okou-ai/okou/commit/1443f328fb5c98b88eeb4612e0012a6498e7dce4))
+* **runner:** validate native recovery sample timelines once ([#54689](https://github.com/okou-ai/okou/issues/54689)) ([b741a3a](https://github.com/okou-ai/okou/commit/b741a3a014690a1d553742cf5db5894667e542a9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.257.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.1...runner-rs-v0.257.2) (2026-12-06)
 
 
