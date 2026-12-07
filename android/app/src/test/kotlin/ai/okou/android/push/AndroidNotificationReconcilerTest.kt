@@ -8,6 +8,8 @@ import ai.okou.android.TestRealtimeService
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.ProjectSnapshotVariant1
+import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
@@ -440,6 +442,22 @@ class AndroidNotificationReconcilerTest {
                 override suspend fun deleteThread(threadId: String, eventId: String) {
                     appendEvent(eventId, "deleted")
                 }
+
+                override suspend fun projectSnapshot() =
+                    ProjectSnapshotVariant1(
+                        listOf(
+                            ProjectSnapshotVariant1ProjectsItem(
+                                "22222222-2222-4222-8222-222222222222",
+                                "Project A",
+                                "2026-01-01T00:00:00Z",
+                                "2026-01-01T00:00:00Z",
+                            ),
+                        ),
+                        null,
+                        0,
+                    )
+
+                override suspend fun deleteProject(projectId: String, eventId: String) = Unit
             }
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val cache = ChatCacheStore(app, temporary.newFolder(), dispatcher)
@@ -511,6 +529,12 @@ class AndroidNotificationReconcilerTest {
             // Delete triggers immediate reconcile (0L).
             triggers.clear()
             assertTrue(model.performRowAction(threadId, ChatRowAction.Delete))
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Deleting a Project triggers immediate reconcile (0L) for its deleted child chats.
+            triggers.clear()
+            model.deleteProject("22222222-2222-4222-8222-222222222222")
             runCurrent()
             assertEquals(listOf(0L), triggers)
 

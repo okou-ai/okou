@@ -43,6 +43,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -79,6 +80,12 @@ class NotificationTapRoutingTest {
 
     private val app: NotificationTapTestApplication
         get() = ApplicationProvider.getApplicationContext()
+
+    @After
+    fun resetFixture() {
+        app.notificationTaps.clear()
+        app.chatServicesByWorkspace = emptyMap()
+    }
 
     private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
         compose.waitUntil(timeoutMillis) {
@@ -257,6 +264,18 @@ class NotificationTapRoutingTest {
                 putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, "not-a-uuid")
             }
         assertNull(extractNotificationDestination(badUuid))
+
+        // Oversized untrusted userId or workspaceId extras must be rejected.
+        val oversizedUser =
+            Intent(intent1).apply {
+                putExtra(PushNotificationRenderer.EXTRA_USER_ID, "u".repeat(513))
+            }
+        assertNull(extractNotificationDestination(oversizedUser))
+        val oversizedWorkspace =
+            Intent(intent1).apply {
+                putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "w".repeat(513))
+            }
+        assertNull(extractNotificationDestination(oversizedWorkspace))
 
         // Clearing extras strips all notification keys.
         clearNotificationDestinationExtras(intent1)
@@ -673,6 +692,179 @@ class NotificationTapRoutingTest {
                 compose.onAllNodes(hasText(renameLabel)).fetchSemanticsNodes().isEmpty()
             }
             compose.onNodeWithText("Open reply A", substring = true).assertIsDisplayed()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun openingConnectorsAndRecreatingDuringCatchUpCancelsTapAndKeepsConnectorsOpen() {
+        val catchupStarted = CompletableDeferred<Unit>()
+        val allowCatchup = CompletableDeferred<Unit>()
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        threads = emptyList(),
+                        delayedThread =
+                            Triple(THREAD_A, "Delayed Thread A", RUN_A to "Should not hijack"),
+                    ) { read ->
+                        if (read >= 2) {
+                            catchupStarted.complete(Unit)
+                            allowCatchup.await()
+                        }
+                    },
+            )
+        val scenario =
+            ActivityScenario.launch<MainActivity>(
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+            )
+        try {
+            waitUntilIdle { catchupStarted.isCompleted }
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasContentDescription("Connectors"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Connectors").performClick()
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+
+            scenario.recreate()
+            allowCatchup.complete(Unit)
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            // Connectors stays open across recreation and is not hijacked by the cancelled tap.
+            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            compose.onNodeWithText("Should not hijack", substring = true).assertDoesNotExist()
+            assertNull(app.notificationTaps.pending.value)
+        } finally {
+            allowCatchup.complete(Unit)
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun notificationTapFromRemotelyDeletedOpenChatStillRoutesToTargetThread() {
+        var deleteThreadA = false
+        var eventReadCount = 0
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    object : TestChatService() {
+                        override suspend fun chatEvents(since: Long?): ChatEvents {
+                            eventReadCount++
+                            val floor = since ?: 0L
+                            val raw = buildList {
+                                if (1L > floor) {
+                                    add(
+                                        chatEventWire(
+                                            id = "10000000-0000-4000-8000-000000000001",
+                                            seq = 1L,
+                                            thread = THREAD_A,
+                                            kind = "created",
+                                            title = "Soon Deleted A",
+                                        ),
+                                    )
+                                }
+                                if (deleteThreadA) {
+                                    if (2L > floor) {
+                                        add(
+                                            chatEventWire(
+                                                id = "10000000-0000-4000-8000-000000000002",
+                                                seq = 2L,
+                                                thread = THREAD_A,
+                                                kind = "deleted",
+                                            ),
+                                        )
+                                    }
+                                    if (3L > floor) {
+                                        add(
+                                            chatEventWire(
+                                                id = "10000000-0000-4000-8000-000000000003",
+                                                seq = 3L,
+                                                thread = THREAD_B,
+                                                kind = "created",
+                                                title = "Arrived Thread B",
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            return Json.decodeFromString(
+                                """{"events":[${raw.joinToString(",")}],"hasMore":false}""",
+                            )
+                        }
+
+                        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                        override suspend fun markRead(
+                            threadId: String,
+                            throughEventId: String?,
+                        ): ReadState = ReadState("2026-11-13T01:00:00Z")
+
+                        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                        override suspend fun historyRows(
+                            threadId: String,
+                            cursor: HistoryCursor,
+                        ): HistoryPage {
+                            if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
+                            val (runId, text) =
+                                when (threadId) {
+                                    THREAD_A -> RUN_A to "Old reply in A"
+                                    THREAD_B -> RUN_B to "New reply in B"
+                                    else -> return HistoryPage(emptyList(), cursor, false)
+                                }
+                            val event =
+                                HistoryEvent.decode(
+                                    historyEventWire(
+                                        id = "88888888-8888-4888-8888-888888888888",
+                                        seq = 10L,
+                                        thread = threadId,
+                                        run = runId,
+                                        payload = """{"content":"$text"}""",
+                                    ),
+                                )
+                            return HistoryPage(
+                                listOf(event),
+                                HistoryCursor("88888888-8888-4888-8888-888888888888", 10L),
+                                false,
+                            )
+                        }
+                    },
+            )
+        val missingMessage = app.getString(R.string.history_missing)
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+            )
+        try {
+            controller.setup()
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Old reply in A", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            // While viewing THREAD_A, THREAD_A is deleted remotely and a notification for THREAD_B
+            // is tapped. Catch-up must still route into THREAD_B without false missing feedback.
+            deleteThreadA = true
+            controller.newIntent(
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_B, runId = RUN_B),
+            )
+            waitUntilIdle { eventReadCount >= 2 && app.notificationTaps.pending.value == null }
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("New reply in B", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText(missingMessage, substring = true).assertDoesNotExist()
         } finally {
             controller.pause().stop().destroy()
         }

@@ -2439,9 +2439,6 @@ internal class ChatComposerOwner(
                                         )),
                         )
                         connection.accepted(receipt.threadId)
-                        if (observed.disposition == TextDisposition.Accepted) {
-                            connection.onMessageAccepted()
-                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -2587,6 +2584,8 @@ internal class ChatComposerOwner(
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
             op.connection.workflowCatalog?.accepted(pending.send.prompt)
+        }
+        if (disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked) {
             op.connection.onMessageAccepted()
         }
     }
@@ -2628,7 +2627,7 @@ internal class ChatComposerOwner(
             )
         else op.connection.chatList?.acknowledgeOutgoingActivity(pending)
         op.connection.accepted(pending.threadId)
-        if (disposition == TextDisposition.Accepted) {
+        if (disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked) {
             op.connection.onMessageAccepted()
         }
     }

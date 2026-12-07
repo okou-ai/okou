@@ -24,6 +24,7 @@ import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.TextDisposition
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
@@ -48,6 +49,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -330,6 +332,46 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
             assertTrue(observations.isEmpty())
         }
     }
+
+    @Test
+    fun firstSendConfirmedViaObserveInputEmitsMessageAccepted() {
+        val service =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun newChatReady() = true
+
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
+                    Unit
+
+                override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput =
+                    throw ApiFailure.Http(503, null, null, null)
+
+                override suspend fun observeInput(
+                    threadId: String,
+                    eventId: String,
+                ): InputObservation = InputObservation(threadId, eventId, TextDisposition.Consumed)
+            }
+        check(composerService = service) { model, _ ->
+            var acceptedSignals = 0
+            val collector =
+                backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
+                    model.messageAccepted.collect { acceptedSignals++ }
+                }
+            runCurrent()
+            val composer = requireNotNull(model.uiState.value.ready).composer
+            val target = ComposerTarget()
+            composer.open(target)
+            runCurrent()
+            composer.edit(target, "Recovered message")
+            composer.send(target)
+            runCurrent()
+            assertEquals(0, acceptedSignals)
+
+            advanceTimeBy(4_000)
+            runCurrent()
+            assertEquals(1, acceptedSignals)
+            collector.cancel()
+        }
+    }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -368,6 +410,78 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
             assertEquals(current, taps.pending.value)
+        }
+    }
+
+    @Test
+    fun chooseWorkspaceNotificationSwitchSurvivesIntermediateActiveIncompleteSnapshot() {
+        val sdkWorkspace = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        val initial =
+            AuthenticationState(
+                initialized = true,
+                session =
+                    NativeSession(
+                        userId = "user-a",
+                        sessionId = "session-a",
+                        workspaceId = null,
+                        active = false,
+                        choosingWorkspace = true,
+                    ),
+                complete = false,
+            )
+        val auth = TestAuthentication(initial)
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        val taps = NotificationTapInbox()
+        val enteredIntermediate = CompletableDeferred<Unit>()
+        val publishComplete = CompletableDeferred<Unit>()
+        auth.selectAction = { expected, workspaceId ->
+            sdkWorkspace.value = workspaceId
+            // Clerk updates clientFlow (active = true, choosingWorkspace = false) before
+            // isAuthFlowCompleteFlow emits complete = true.
+            auth.state.value =
+                AuthenticationState(
+                    initialized = true,
+                    session =
+                        NativeSession(
+                            userId = expected.userId,
+                            sessionId = expected.sessionId,
+                            workspaceId = workspaceId,
+                            active = true,
+                            choosingWorkspace = false,
+                        ),
+                    complete = false,
+                )
+            enteredIntermediate.complete(Unit)
+            publishComplete.await()
+            auth.state.value = auth.state.value.copy(complete = true)
+            awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
+        }
+        check(auth = auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
+            val destination =
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-b",
+                    threadId = "11111111-1111-4111-8111-111111111111",
+                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    notificationId = "run-completed",
+                )
+            taps.submit(destination)
+            runCurrent()
+            assertTrue(enteredIntermediate.isCompleted)
+            // The intermediate active-yet-incomplete tick must not discard the pending tap.
+            assertEquals(destination, taps.pending.value)
+
+            publishComplete.complete(Unit)
+            runCurrent()
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
+            assertEquals(destination, taps.pending.value)
         }
     }
 

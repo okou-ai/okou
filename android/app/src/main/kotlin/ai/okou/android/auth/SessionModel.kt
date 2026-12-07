@@ -354,6 +354,7 @@ class SessionModel(
         if (!snapshot.initialized || snapshot.failed) return
         val session = snapshot.session
         if (session == null || (!snapshot.complete && !session.choosingWorkspace)) {
+            if (session?.active == true) return
             cancelNotificationSwitch()
             taps.clearIfId(pending.id)
             return
@@ -419,7 +420,9 @@ class SessionModel(
                 currentCoroutineContext().ensureActive()
                 val updated = authentication.state.value
                 if (
-                    updated.session?.userId == pending.userId &&
+                    updated.complete &&
+                        updated.session?.active == true &&
+                        updated.session.userId == pending.userId &&
                         updated.session.workspaceId == pending.workspaceId
                 ) {
                     reconcile(
@@ -561,7 +564,7 @@ class SessionModel(
                 publishSessionState(SessionUiState(generation, SessionStage.SignIn))
             }
             !snapshot.complete && !session.choosingWorkspace -> {
-                notificationTaps?.clear()
+                if (!session.active) notificationTaps?.clear()
                 publishSessionState(SessionUiState(generation, SessionStage.SignIn))
             }
             else ->

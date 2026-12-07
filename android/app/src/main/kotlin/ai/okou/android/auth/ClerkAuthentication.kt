@@ -231,12 +231,14 @@ internal suspend fun awaitClerkWorkspaceSelection(
     selectedWorkspace: Flow<String?>,
     state: StateFlow<AuthenticationState>,
 ) {
-    // setActive can finish before the combined app state publishes the new workspace.
+    // setActive can finish before the combined app state publishes the active, completed workspace.
     selectedWorkspace
         .combine(state) { selected, snapshot ->
             if (selected != workspaceId || snapshot.failed) throw ApiFailure.Unauthenticated()
             val published = snapshot.session
-            published?.sessionId == expected.sessionId &&
+            snapshot.complete &&
+                published?.active == true &&
+                published.sessionId == expected.sessionId &&
                 published.userId == expected.userId &&
                 published.workspaceId == workspaceId
         }

@@ -10,9 +10,12 @@ import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.NativeSession
 import java.io.Closeable
-import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 interface AndroidPushService : Closeable {
@@ -28,6 +31,11 @@ interface AndroidPushService : Closeable {
     override fun close() = Unit
 }
 
+private class PushTargetSession(val userId: String, val sessionId: String) :
+    AbstractCoroutineContextElement(PushTargetSession) {
+    companion object Key : CoroutineContext.Key<PushTargetSession>
+}
+
 /**
  * Session-scoped canonical transport for Android push registration routes. Survives workspace
  * switches and remains usable on entry screens and background token rotations.
@@ -37,9 +45,6 @@ internal class CanonicalAndroidPushService(
     private val authentication: Authentication,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
 ) : AndroidPushService {
-    private val callMutex = Mutex()
-    private val activeTarget = AtomicReference<Pair<String, String>?>(null)
-
     private val clientLazy = lazy {
         ApiClient(
             origin = apiOrigin.toHttpUrl(),
@@ -48,14 +53,14 @@ internal class CanonicalAndroidPushService(
                     private val renewal = Mutex()
 
                     override suspend fun token(): String? {
-                        val (userId, sessionId) = activeTarget.get() ?: return null
-                        return authentication.sessionToken(userId, sessionId)
+                        val target = currentCoroutineContext()[PushTargetSession] ?: return null
+                        return authentication.sessionToken(target.userId, target.sessionId)
                     }
 
                     override suspend fun renew(rejectedToken: String): String? = renewal.withLock {
                         token()?.takeIf { it != rejectedToken }
-                            ?: activeTarget.get()?.let { (userId, sessionId) ->
-                                authentication.renewSessionToken(userId, sessionId)
+                            ?: currentCoroutineContext()[PushTargetSession]?.let { target ->
+                                authentication.renewSessionToken(target.userId, target.sessionId)
                             }
                     }
                 },
@@ -78,15 +83,7 @@ internal class CanonicalAndroidPushService(
         withTargetSession(session) { clientLazy.value.reconcileAndroidNotifications(request) }
 
     private suspend fun <T> withTargetSession(session: NativeSession, block: suspend () -> T): T =
-        callMutex.withLock {
-            val target = session.userId to session.sessionId
-            activeTarget.set(target)
-            try {
-                block()
-            } finally {
-                activeTarget.compareAndSet(target, null)
-            }
-        }
+        withContext(PushTargetSession(session.userId, session.sessionId)) { block() }
 
     override fun close() {
         if (clientLazy.isInitialized()) clientLazy.value.close()

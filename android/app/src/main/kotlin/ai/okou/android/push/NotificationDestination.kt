@@ -72,7 +72,13 @@ internal fun extractNotificationDestination(intent: Intent?): NotificationDestin
     val runId = safeStringExtra(intent, PushNotificationRenderer.EXTRA_RUN_ID) ?: return null
     val notificationId =
         safeStringExtra(intent, PushNotificationRenderer.EXTRA_NOTIFICATION_ID) ?: return null
-    if (notificationId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH) return null
+    if (
+        userId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH ||
+            workspaceId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH ||
+            notificationId.length > MAX_NOTIFICATION_IDENTIFIER_LENGTH
+    ) {
+        return null
+    }
     if (!PushUuidPattern.matches(threadId) || !PushUuidPattern.matches(runId)) return null
     return NotificationDestination(
         userId = userId,

@@ -345,6 +345,11 @@ class NotificationOnboardingAndSettingsTest {
                 compose.onAllNodes(hasText("On")).fetchSemanticsNodes().isNotEmpty()
             }
             waitUntilIdle { registrations >= 1 }
+
+            // Recreating while Settings is open keeps On on the first frame without blinking Off.
+            scenario.recreate()
+            compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("On").assertIsDisplayed()
         } finally {
             scenario.close()
         }

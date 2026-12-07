@@ -502,7 +502,10 @@ class ChatListModel(
             onFailure = onFailure,
             dispatcher = dispatcher,
             wallMillis = wallMillis,
-            syncChatsAfterDelete = { awaitListRead { true } },
+            syncChatsAfterDelete = {
+                onNotificationsMayBeRead?.invoke(0L)
+                awaitListRead { true }
+            },
             hasConfirmedProjectChildren = { id ->
                 mutable.value.source != ChatListSource.Network ||
                     projection.confirmedRows.byRecency.any {

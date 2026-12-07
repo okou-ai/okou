@@ -37,14 +37,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -863,6 +866,96 @@ class AndroidPushRegistrarTest {
             assertEquals("/api/android-notifications/reconcile", second.path)
             assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
         } finally {
+            service.close()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun sharedCanonicalServiceAllowsSignOutUnregisterWhileReconcileIsInFlight() = runBlocking {
+        val reconcileEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseReconcile = java.util.concurrent.CountDownLatch(1)
+        val unregisterAuthHeader = java.util.concurrent.atomic.AtomicReference<String?>()
+        val unregisterReceived = java.util.concurrent.CountDownLatch(1)
+        val server = MockWebServer()
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    when (request.path) {
+                        "/api/android-notifications/reconcile" -> {
+                            reconcileEntered.countDown()
+                            releaseReconcile.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            MockResponse()
+                                .setResponseCode(200)
+                                .setBody("""{"removeIdentifiers":[]}""")
+                        }
+                        "/api/android-push-registrations" -> {
+                            if (request.method == "DELETE") {
+                                unregisterAuthHeader.set(request.getHeader("Authorization"))
+                                unregisterReceived.countDown()
+                            }
+                            MockResponse().setResponseCode(204)
+                        }
+                        else -> MockResponse().setResponseCode(404)
+                    }
+            }
+        server.start()
+        val origin = server.url("/").toString().trimEnd('/')
+        val auth =
+            TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a")).apply {
+                sessionTokenAction = { _, sessionId -> "jwt-$sessionId" }
+            }
+        val service = CanonicalAndroidPushService(origin, auth)
+        val scopeJob = SupervisorJob()
+        val scope = CoroutineScope(Dispatchers.Default + scopeJob)
+        val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
+        val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
+        val registrar =
+            AndroidPushRegistrar(
+                authentication = auth,
+                store = store,
+                service = service,
+                tokenProvider = { PushTokenResult.Available("fcm-shared") },
+                apiOrigin = origin,
+                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                notificationsEnabled = { true },
+                ensureChannel = {},
+                scope = scope,
+            )
+        try {
+            val session = checkNotNull(auth.state.value.session)
+            registrar.syncNow()
+            assertTrue(registrar.state.value is PushRegistrationState.Registered)
+
+            val inFlightReconcile =
+                scope.launch(Dispatchers.IO) {
+                    service.reconcile(
+                        session,
+                        ReconcileAndroidNotificationsRequest(
+                            notifications =
+                                listOf(
+                                    ReconcileAndroidNotificationsRequestNotificationsItem(
+                                        identifier = "run-1:completed",
+                                        threadId = "11111111-1111-4111-8111-111111111111",
+                                        runId = "22222222-2222-4222-8222-222222222222",
+                                    ),
+                                ),
+                        ),
+                    )
+                }
+            assertTrue(reconcileEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Sign-out unregister must not wait behind the slow in-flight reconcile call.
+            registrar.unregisterForSignOut(session)
+            assertTrue(unregisterReceived.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("Bearer jwt-sess-a", unregisterAuthHeader.get())
+            assertNull(store.read().confirmed)
+
+            releaseReconcile.countDown()
+            inFlightReconcile.join()
+        } finally {
+            releaseReconcile.countDown()
+            scopeJob.cancelAndJoin()
             service.close()
             server.shutdown()
         }

@@ -44,7 +44,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -76,12 +78,12 @@ class MainActivity : AppCompatActivity() {
     private val notificationTaps
         get() = (application as OkouApplication).notificationTaps
 
-    private var notificationsEnabled by mutableStateOf(false)
+    private var notificationsRevision by mutableIntStateOf(0)
     private var notificationActionJob: Job? = null
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
-            notificationsEnabled = pushRegistrar.notificationsEnabledNow()
+            notificationsRevision++
             pushRegistrar.onPermissionResult()
         }
 
@@ -262,6 +264,10 @@ class MainActivity : AppCompatActivity() {
                             val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
                             val pushAvailable by
                                 pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
+                            val notificationsEnabled =
+                                remember(notificationsRevision) {
+                                    pushRegistrar.notificationsEnabledNow()
+                                }
                             NotificationsSettings(
                                 status =
                                     resolveNotificationSettingStatus(
@@ -318,7 +324,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        ingestNotificationTap(intent)
+        if (ingestNotificationTap(intent)) {
+            (application as OkouApplication).notificationReconciler.requestReconcile(0L)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -330,13 +338,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        notificationsRevision++
         // A paused activity can remain visible in split-screen or desktop mode.
         updates.windowStarted()
     }
 
     override fun onResume() {
         super.onResume()
-        notificationsEnabled = pushRegistrar.notificationsEnabledNow()
+        notificationsRevision++
         session.foregroundChanged(true)
     }
 
@@ -350,12 +359,14 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun ingestNotificationTap(intent: Intent?) {
+    private fun ingestNotificationTap(intent: Intent?): Boolean {
         val destination = extractNotificationDestination(intent)
         clearNotificationDestinationExtras(intent)
         if (destination != null) {
             notificationTaps.submit(destination)
+            return true
         }
+        return false
     }
 
     private suspend fun maybePromptNotificationPermissionAfterSend() {
