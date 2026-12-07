@@ -659,7 +659,6 @@
     },
     "library": {
       "addToChat": "Tambahkan ke chat",
-      "allArtifacts": "Semua artefak",
       "categories": {
         "all": "Semua",
         "audio": "Audio",
@@ -675,15 +674,12 @@
       "clearSearch": "Hapus pencarian",
       "created": "Dibuat",
       "emptyDescription": "Coba nama atau jenis lain.",
-      "emptyProjectDescription": "Artefak dari percakapan di proyek ini akan muncul di sini.",
-      "emptyProjectTitle": "Belum ada artefak di proyek ini",
       "emptyTitle": "Tidak ada artefak ditemukan",
       "gridView": "Tampilan kisi",
       "listView": "Tampilan daftar",
       "loadMore": "Muat lebih banyak",
       "name": "Nama",
       "openSourceChat": "Buka sumber",
-      "projectFilter": "Proyek",
       "retry": "Coba lagi",
       "search": "Cari artefak",
       "sortAscending": "Urutkan menaik",
