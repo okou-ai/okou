@@ -530,6 +530,7 @@ class FormAndChoiceControlsTest {
     @Test
     fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val activeEmail = "personal.account@example.test"
         val active =
             RecoverySubscriptionsSubscriptionsItem(
                 id = "active",
@@ -538,7 +539,7 @@ class FormAndChoiceControlsTest {
                 framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
-                accountEmail = "active@example.test",
+                accountEmail = activeEmail,
                 needsReconnect = false,
                 lastRefreshErrorCode = null,
             )
@@ -572,7 +573,7 @@ class FormAndChoiceControlsTest {
             }
         }
 
-        val activeRow = compose.onNodeWithText("active@example.test")
+        val activeRow = compose.onNodeWithText(activeEmail)
         val standbyRow = compose.onNodeWithText("other@example.test")
         activeRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
@@ -589,10 +590,9 @@ class FormAndChoiceControlsTest {
         assertFalse(containsColor(activePixels, colors.secondaryContainer))
         assertContainsColor(activePixels, colors.primary)
         assertContainsColor(standbyPixels, colors.onSurfaceVariant)
+        assertEquals(1, textLayout(activeEmail).lineCount)
         val activeEmailBounds =
-            compose
-                .onNodeWithText("active@example.test", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+            compose.onNodeWithText(activeEmail, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val quotaBounds =
             compose
                 .onAllNodesWithText("Quota temporarily unavailable")[0]
@@ -770,13 +770,15 @@ class FormAndChoiceControlsTest {
         assertTrue("Expected $target in $label", containsColor(pixels, target))
     }
 
-    private fun textColor(text: String): Color {
+    private fun textColor(text: String): Color = textLayout(text).layoutInput.style.color
+
+    private fun textLayout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
             assertTrue(it(layouts))
         }
-        return layouts.single().layoutInput.style.color
+        return layouts.single()
     }
 }

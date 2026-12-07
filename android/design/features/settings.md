@@ -163,11 +163,11 @@ and per-provider `No accounts connected` rows limited to ChatGPT and Claude.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
-Place a default Material 3 radio at the end of each header, with the
-localized status alongside it and `Currently in use` in semibold.
-Limit the inline status to 144dp so long labels can wrap beside the name.
-Stack the status below the name and plan in narrow cards or at large font
-sizes. Align the header text and quota details at the same start inset.
+Place a default Material 3 radio at the end of each header. Give the email
+or name the full text column. Put the plan and localized status on a
+supporting line below the name, with `Currently in use` in semibold. Allow
+the supporting line to wrap for longer labels or large text. Align the
+header text and quota details at the same start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
 Tap a different header and show `Switching…` immediately with stable order
 and focus and one write per provider group. Show `Reconnect required` with
@@ -372,7 +372,8 @@ handle the link.
   card surface from header to details. Only the confirmed account has a
   selected radio and `Currently in use`. Verify that the header is the sole
   selection control and that switching and reconnect states remain distinct.
-  At 320dp and 200% font scale, verify the status and one or two quota
+  Check that a typical email fits on one line at standard phone width.
+  At 320dp and 200% font scale, verify supporting text can wrap and quota
   windows stack, with credits and reset controls still readable and reachable.
 - On Model accounts, verify eligible active and standby ChatGPT accounts with
   positive reset credits show remaining resets, future expiration time (omitted

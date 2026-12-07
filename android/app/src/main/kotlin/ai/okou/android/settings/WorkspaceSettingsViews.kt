@@ -34,13 +34,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -626,14 +626,14 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
-                account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                    Text(
-                        it.replaceFirstChar { letter -> letter.titlecase() },
-                        style = selectionStyle,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                if (showStacked) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+                        Text(
+                            it.replaceFirstChar { letter -> letter.titlecase() },
+                            style = selectionStyle,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         selection,
                         color = foreground,
@@ -641,15 +641,6 @@ private fun ModelAccountRow(
                         fontWeight = selectionWeight,
                     )
                 }
-            }
-            if (!showStacked) {
-                Text(
-                    selection,
-                    Modifier.widthIn(max = 144.dp),
-                    color = foreground,
-                    style = selectionStyle,
-                    fontWeight = selectionWeight,
-                )
             }
             RadioButton(
                 selected = isActive,

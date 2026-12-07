@@ -387,8 +387,8 @@ class ModelAccountResetUiTest {
                 compose.onNodeWithText("Expires", substring = true).getUnclippedBoundsInRoot()
             val stackedAction =
                 compose.onNodeWithText("Reset usage").assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertEquals(email.left, status.left)
             assertTrue(email.bottom <= status.top)
+            assertTrue(status.left >= email.left && status.right <= short.right)
             assertEquals(email.left, short.left)
             assertEquals(short.left, weekly.left)
             assertEquals(short.right, weekly.right)
