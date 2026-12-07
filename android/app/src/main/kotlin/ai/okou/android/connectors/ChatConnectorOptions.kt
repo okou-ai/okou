@@ -113,7 +113,7 @@ internal class ChatConnectorOptions(
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
     private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
-    private val onPolicyUncertain: (String) -> Unit = {},
+    private val onPolicyUncertain: (String, String) -> Unit = { _, _ -> },
     private val canReportPolicyFailure: (ConnectorPolicyOrigin) -> Boolean = { true },
     private val onError: (Exception) -> Unit,
 ) {
@@ -912,7 +912,7 @@ internal class ChatConnectorOptions(
             }
             onPolicyAccessLost(slug, connectionId)
         } else {
-            onPolicyUncertain(slug)
+            onPolicyUncertain(slug, connectionId)
         }
         if (refreshOverview) showOverview(opening = false)
         if (interrupted) showPolicies(slug)

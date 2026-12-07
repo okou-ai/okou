@@ -192,7 +192,7 @@ class ConnectorModel(
             onPolicyAccessLost = { slug, id ->
                 replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = null) }
             },
-            onPolicyUncertain = ::markServicePoliciesStale,
+            onPolicyUncertain = ::markServicePolicyStale,
             canReportPolicyFailure = { origin ->
                 when (origin) {
                     is ConnectorPolicyOrigin.Directory ->
@@ -1522,7 +1522,7 @@ class ConnectorModel(
         if (restartAccounts && canLoad()) refreshDetail()
     }
 
-    private fun markServicePoliciesStale(slug: String) {
+    private fun markServicePolicyStale(slug: String, connectionId: String) {
         if (!authorized()) return
         invalidateReceiptAccountRead(slug)
         val restartAccounts = mutableState.value.slug == slug && accountsJob?.isActive == true
@@ -1534,16 +1534,34 @@ class ConnectorModel(
             putRecentService(slug, cached.copy(accounts = cached.accounts.copy(confirmedAt = null)))
         }
         mutableState.update { state ->
-            if (state.slug != slug) state
-            else
-                state.copy(
-                    accounts =
+            val overview = state.connected.data
+            val connectedService = overview?.get(slug)
+            val updatedOverview =
+                if (overview == null || connectedService == null) overview
+                else
+                    overview +
+                        (slug to
+                            connectedService.copy(
+                                accounts =
+                                    connectedService.accounts.map { account ->
+                                        if (account.id == connectionId && account.policy != null)
+                                            account.copy(policy = null)
+                                        else account
+                                    },
+                            ))
+            state.copy(
+                connected = state.connected.copy(data = updatedOverview),
+                accounts =
+                    if (state.slug == slug)
                         state.accounts.copy(
                             startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
                             confirmedAt = null,
-                        ),
-                    cachedAccounts = state.cachedAccounts?.copy(confirmedAt = null),
-                )
+                        )
+                    else state.accounts,
+                cachedAccounts =
+                    if (state.slug == slug) state.cachedAccounts?.copy(confirmedAt = null)
+                    else state.cachedAccounts,
+            )
         }
         if (restartAccounts && canLoad()) refreshDetail()
     }
