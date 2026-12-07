@@ -233,10 +233,11 @@ adding indexes:
 
 ### Respect Serverless Connection Pools
 
-The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`, bounded by
-`DB_POOL_MAX`, with a short `DB_POOL_IDLE_TIMEOUT_MS` and `attachDatabasePool`
-in `turbo/apps/api/src/lib/db.ts`; Cloudflare Workers uses a per-request
-Hyperdrive pool with `min: 0`). A cold instance starts with zero connections,
+The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`, `max`
+bounded by `DB_POOL_MAX` defaulting to `10`, with `DB_POOL_IDLE_TIMEOUT_MS`
+defaulting to `5000` and `attachDatabasePool` in `turbo/apps/api/src/lib/db.ts`;
+Cloudflare Workers uses a per-request Hyperdrive pool with `min: 0` and
+`max: Math.min(4, DB_POOL_MAX)`). A cold instance starts with zero connections,
 and a warm instance retains one idle connection across idle gaps while evicting
 burst connections above `min` before Fluid Compute suspends it.
 
