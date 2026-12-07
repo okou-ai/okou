@@ -37,7 +37,7 @@ projections and [pending sends](../features/composer.md#send-and-queue)
 in memory for the current app process. Persist confirmed results.
 Appearance, drafts and draft attachments intentionally retain their local
 value on failure. Recover confirmed state on process restart and run normal
-sync. For stops, queue withdrawal or skipping a trigger, show the specific
+sync. For stops or skipping a trigger, show the specific
 projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache

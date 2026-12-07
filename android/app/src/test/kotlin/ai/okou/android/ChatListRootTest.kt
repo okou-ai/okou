@@ -2885,7 +2885,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
-    fun findIncludesTheQueuedPromptOnlyAfterHistoryConfirmsDelivery() {
+    fun findIncludesAManualPromptBeforeAndAfterItsRunClaimsIt() {
         val app = compose.activity.application as ChatListApplication
         val prompt = "Add the launch checklist"
         val payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$prompt"}]}}"""
@@ -2922,24 +2922,19 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
         compose.onNodeWithText("Personal chat").performClick()
         val queue = hasTestTag("open_conversation_queue")
-        compose.waitUntilExactlyOneExists(queue, 10_000)
-        compose.onNodeWithText(prompt).assertDoesNotExist()
-        compose.onNode(queue).performClick()
-        val panel = hasTestTag("conversation_queue")
-        compose.waitUntilExactlyOneExists(panel, 10_000)
-        compose.onNode(hasText(prompt) and hasAnyAncestor(panel)).assertIsDisplayed()
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntilExactlyOneExists(hasText(prompt), 10_000)
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.onNode(queue).assertDoesNotExist()
 
         fun findChecklist() {
             compose.onNodeWithContentDescription("Chat actions").performClick()
             compose.onNodeWithText("Find messages").performClick()
             compose.onNodeWithTag("conversation_find_query").performTextInput("launch checklist")
         }
-        val noMatch = hasText("No matching messages")
         val oneMatch = hasText("1 matching message")
         findChecklist()
-        compose.waitUntilExactlyOneExists(noMatch or oneMatch, 10_000)
-        compose.onNode(noMatch).assertIsDisplayed()
+        compose.waitUntilExactlyOneExists(oneMatch, 10_000)
+        compose.onNodeWithText(prompt).assertIsDisplayed()
         compose
             .onNode(
                 hasContentDescription("Back") and hasAnyAncestor(hasTestTag("conversation_find")),

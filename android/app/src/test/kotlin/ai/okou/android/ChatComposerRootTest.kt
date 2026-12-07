@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -31,7 +30,6 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -43,7 +41,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -67,7 +64,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -1133,25 +1129,23 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains(reopenedDraft)
             send.assertIsEnabled()
             assertEquals(newChatDraft, editor?.uiState?.value?.entry(ComposerTarget())?.text)
+            val historyModel = compose.runOnIdle {
+                checkNotNull(
+                        ViewModelProvider(compose.activity)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready,
+                    )
+                    .chats
+                    .history
+            }
             history.countDown()
-            val withdrawalLabel = app.getString(R.string.conversation_revoke)
-            compose.waitUntilExactlyOneExists(hasTestTag("open_conversation_queue"), 10_000)
-            compose.onNodeWithTag("open_conversation_queue").performClick()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("New conversation").fetchSemanticsNodes().isNotEmpty() &&
-                    compose
-                        .onAllNodesWithTag("message_${pending.eventId}")
-                        .fetchSemanticsNodes()
-                        .size == 1 &&
-                    compose
-                        .onAllNodesWithContentDescription(withdrawalLabel, substring = true)
-                        .fetchSemanticsNodes()
-                        .size == 1
+            awaitConversation {
+                pending.eventId in historyModel.uiState.value.transcript?.pendingInputIds.orEmpty()
             }
             messageText(pending.eventId, prompt).assertIsDisplayed()
-            compose
-                .onNodeWithContentDescription(withdrawalLabel, substring = true)
-                .assertIsDisplayed()
+            compose.onAllNodes(hasTestTag("message_${pending.eventId}")).assertCountEquals(1)
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
             create.countDown()
@@ -1320,9 +1314,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             awaitConversation {
                 pending.eventId in chats.history.uiState.value.transcript?.persistedIds.orEmpty()
             }
-            val queue = hasTestTag("open_conversation_queue")
-            compose.waitUntilExactlyOneExists(queue, 10_000)
-            messageText(pending.eventId, prompt).assertDoesNotExist()
+            messageText(pending.eventId, prompt).assertIsDisplayed()
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithText("New conversation").performClick()
@@ -1332,16 +1324,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.entry(ComposerTarget(pending.threadId))?.receipt?.eventId ==
                     pending.eventId
             }
-            compose.onNode(queue).performClick()
-            val row = hasTestTag("message_${pending.eventId}")
-            compose.waitUntilExactlyOneExists(row, 10_000)
             messageText(pending.eventId, prompt).assertIsDisplayed()
-            val panel = hasTestTag("conversation_queue")
-            compose
-                .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(panel)),
-                )
-                .performClick()
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithTag("message_input").assertTextContains("Keep this newer draft")
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
@@ -1430,7 +1414,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(pendingBody.left, confirmedBody.left)
             assertEquals(pendingBody.right, confirmedBody.right)
             messageDelivery(event, "Sending…").assertDoesNotExist()
-            compose.onNodeWithTag("open_conversation_queue").assertIsDisplayed()
+            compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithTag("message_input").assertTextContains("Newer draft 你好")
             compose.onNodeWithContentDescription("Send").assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
@@ -1446,92 +1431,18 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun statusConfirmedFirstInputCanBeWithdrawnWhileTheChatListIsHeld() {
-        val app = compose.activity.application as ComposerRootApplication
-        val listStarted = CountDownLatch(1)
-        val releaseList = CountDownLatch(1)
-        app.fixture.beforeListReturn = { containsCreatedChat ->
-            if (containsCreatedChat) {
-                listStarted.countDown()
-                releaseList.await()
-            }
-        }
-        app.fixture.disconnectSend = true
-        val withdrawal = AtomicReference<JsonObject>()
-        val composerResponse = app.fixture.chats.commandResponse
-        app.fixture.chats.commandResponse = { request ->
-            val body =
-                if (
-                    request.method == "POST" &&
-                        request.requestUrl?.encodedPath == "/api/chat/events"
-                )
-                    Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                else null
-            if (body != null && "revokesEventId" in body) {
-                withdrawal.set(body)
-                MockResponse()
-                    .setResponseCode(201)
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"threadId":${body.getValue("threadId")},"createdAt":"$CHAT_DATE"}""",
-                    )
-            } else composerResponse(request)
-        }
-        app.contextGate.countDown()
-        try {
-            compose.onNodeWithText("New chat").performClick()
-            captureOwners()
-            awaitConversation { editor?.uiState?.value?.journal != null }
-            compose.onNodeWithTag("message_input").performTextInput("Withdraw my first input")
-            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
-            val (eventId, input) = app.fixture.inputs.entries.single()
-            app.sendGate.countDown()
-            awaitConversation {
-                listStarted.count == 0L &&
-                    compose
-                        .onAllNodesWithTag("open_conversation_queue")
-                        .fetchSemanticsNodes()
-                        .size == 1
-            }
-            compose.onNodeWithTag("open_conversation_queue").performClick()
-            compose
-                .onNode(
-                    hasContentDescription(
-                        app.getString(R.string.conversation_revoke),
-                        substring = true,
-                    ) and hasAnyAncestor(hasTestTag("message_$eventId")),
-                )
-                .assertIsDisplayed()
-                .assertIsEnabled()
-                .assertWidthIsEqualTo(48.dp)
-                .assertHeightIsEqualTo(48.dp)
-                .performClick()
-            awaitConversation { withdrawal.get() != null }
-            val request = checkNotNull(withdrawal.get())
-            assertEquals(input.getValue("threadId"), request.getValue("threadId"))
-            assertEquals(eventId, request.getValue("revokesEventId").jsonPrimitive.content)
-            assertEquals(1, app.fixture.inputs.size)
-            compose.onNodeWithTag("message_$eventId").assertDoesNotExist()
-            compose
-                .onNodeWithText(app.getString(R.string.conversation_queue_empty))
-                .assertIsDisplayed()
-        } finally {
-            releaseList.countDown()
-        }
-    }
-
-    @Test
-    fun pendingWithdrawalRemovesOnlyItsCardAndTransfersFocusBeforeHistoryReturns() {
+    fun skippingAutomationTransfersFocusAndLeavesTheManualPromptInTheTranscript() {
         val app = compose.activity.application as ComposerRootApplication
         val api = app.fixture.chats
         val manualId = UUID.randomUUID().toString()
+        val skipId = UUID.randomUUID().toString()
         val automationId = UUID.randomUUID().toString()
         val holdHistory = AtomicBoolean(false)
         val historyRequested = CountDownLatch(1)
         val releaseHistory = CountDownLatch(1)
-        val withdrawals = ConcurrentLinkedQueue<JsonObject>()
-        val manualText = "Withdraw this message"
+        val skips = ConcurrentLinkedQueue<JsonObject>()
+        val manualText = "Keep this manual message"
+        val skipName = "Skip the morning brief"
         val workflowName = "Keep this automation"
         val queuedRows =
             listOf(
@@ -1544,8 +1455,16 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     run = null,
                 ),
                 historyEventWire(
-                    automationId,
+                    skipId,
                     2,
+                    type = "input.automation",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"$skipName"}]}}""",
+                    run = null,
+                ),
+                historyEventWire(
+                    automationId,
+                    3,
                     type = "input.automation",
                     payload =
                         """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"$workflowName"}]}}""",
@@ -1557,16 +1476,15 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val url = checkNotNull(request.requestUrl)
             if (url.pathSegments[2] != CHAT_PERSONAL) otherRows(request)
             else {
-                val withdrawalId =
-                    withdrawals.peek()?.getValue("clientEventId")?.jsonPrimitive?.content
-                val terminalRow = withdrawalId?.let { id ->
+                val skippedBy = skips.peek()?.getValue("clientEventId")?.jsonPrimitive?.content
+                val terminalRow = skippedBy?.let { id ->
                     historyEventWire(
                         id,
-                        3,
+                        4,
                         type = "control.revoke",
                         payload = "null",
                         run = null,
-                        revoke = manualId,
+                        revoke = skipId,
                     )
                 }
                 val events = queuedRows + listOfNotNull(terminalRow)
@@ -1576,7 +1494,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 }
                 val since = url.queryParameter("sinceSeqId")?.toInt() ?: 0
                 val rows = events.drop(since).joinToString(",")
-                val lastId = withdrawalId ?: automationId
+                val lastId = skippedBy ?: automationId
                 jsonResponse(
                     """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":${events.size}},"hasMore":false}""",
                 )
@@ -1592,7 +1510,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
                 else null
             if (body != null && "revokesEventId" in body) {
-                withdrawals += body
+                skips += body
                 MockResponse().setResponseCode(503)
             } else composerResponse(request)
         }
@@ -1613,44 +1531,54 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         .ready,
                 )
             }
-            val withdraw =
-                compose.onNodeWithContentDescription(
-                    app.getString(R.string.conversation_revoke),
-                    substring = true,
-                )
             awaitConversation {
                 ready.chats.history.uiState.value.phase == HistoryPhase.Ready
             }
+            messageText(manualId, manualText).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 2))
+                .assertIsDisplayed()
             compose.onNodeWithTag("open_conversation_queue").performClick()
-            withdraw
+            val skipLabel = app.getString(R.string.conversation_skip_automation)
+            val skip = compose.onNodeWithContentDescription("$skipLabel, $skipName")
+            skip
                 .assertIsEnabled()
                 .performSemanticsAction(SemanticsActions.RequestFocus)
                 .assertIsFocused()
             holdHistory.set(true)
             compose.runOnIdle { ready.chats.history.refresh() }
             awaitConversation { historyRequested.count == 0L }
-            withdraw.performClick()
-            compose.onNodeWithTag("message_$manualId").assertDoesNotExist()
+            skip.performClick()
+            compose.onNodeWithTag("message_$skipId").assertDoesNotExist()
             messageText(automationId, workflowName).assertIsDisplayed()
             compose.onNodeWithTag("message_$automationId").assertIsFocused()
             awaitConversation {
                 ready.controls.uiState.value.pending.isEmpty()
             }
             assertEquals(
-                manualId,
-                withdrawals.single().getValue("revokesEventId").jsonPrimitive.content,
+                skipId,
+                skips.single().getValue("revokesEventId").jsonPrimitive.content,
             )
             assertTrue(
-                manualId in ready.chats.history.uiState.value.transcript?.pendingInputIds.orEmpty(),
+                skipId in ready.chats.history.uiState.value.transcript?.pendingInputIds.orEmpty(),
             )
-            messageText(manualId, manualText).assertDoesNotExist()
             messageText(automationId, workflowName).assertIsDisplayed()
             compose.onNodeWithTag("message_$automationId").assertIsFocused()
             releaseHistory.countDown()
             awaitConversation {
-                ready.chats.history.uiState.value.transcript?.pendingInputIds == setOf(automationId)
+                ready.chats.history.uiState.value.transcript?.pendingInputIds ==
+                    setOf(manualId, automationId)
             }
-            messageText(manualId, manualText).assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasAnyDescendant(hasTestTag("conversation_queue"))),
+                )
+                .performClick()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 1))
+                .assertIsDisplayed()
+            messageText(manualId, manualText).assertIsDisplayed()
         } finally {
             releaseHistory.countDown()
             instrumentation.resetInTouchMode()
@@ -1658,22 +1586,22 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun recoveredWithdrawalTakesPriorityAndMovesWithTheQueueSheet() {
+    fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
         val app = compose.activity.application as ComposerRootApplication
         val api = app.fixture.chats
         val queuedId = UUID.randomUUID().toString()
-        val prompt = "Restore this queued message"
+        val prompt = "Restore this automation trigger"
         val queued =
             historyEventWire(
                 queuedId,
                 1,
-                type = "input.prompt",
+                type = "input.automation",
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$prompt"}]}}""",
                 run = null,
             )
         val readsUnavailable = AtomicBoolean(false)
-        val withdrawals = AtomicInteger()
+        val skips = AtomicInteger()
         val listEvents = api.rowEventTail()
         val otherRows = api.historyRows
         api.historyRows = { request ->
@@ -1699,7 +1627,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 else null
             when {
                 body != null && "revokesEventId" in body -> {
-                    withdrawals.incrementAndGet()
+                    skips.incrementAndGet()
                     readsUnavailable.set(true)
                     jsonResponse("{}").setResponseCode(201)
                 }
@@ -1736,12 +1664,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val undo = hasText("Undo")
         compose.waitUntilExactlyOneExists(undo, 10_000)
         compose.onNodeWithTag("open_conversation_queue").performClick()
-        val withdraw =
+        val skip =
             hasContentDescription(
-                app.getString(R.string.conversation_revoke),
+                app.getString(R.string.conversation_skip_automation),
                 substring = true,
             ) and hasAnyAncestor(hasTestTag("message_$queuedId"))
-        compose.onNode(withdraw).assertIsEnabled().performClick()
+        compose.onNode(skip).assertIsEnabled().performClick()
         awaitConversation {
             history.uiState.value.phase == HistoryPhase.Failed &&
                 ready.controls.uiState.value.phases.values.singleOrNull() == RunControlPhase.Unknown
@@ -1751,7 +1679,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         readsUnavailable.set(false)
         compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-        val failure = hasText(app.getString(R.string.conversation_withdraw_failed))
+        val failure = hasText(app.getString(R.string.conversation_skip_failed))
         compose.waitUntilExactlyOneExists(failure, 10_000)
         compose
             .onNode(
@@ -1759,8 +1687,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             )
             .assertIsDisplayed()
         messageText(queuedId, prompt).assertIsDisplayed()
-        compose.onNode(withdraw).assertIsEnabled()
-        assertEquals(1, withdrawals.get())
+        compose.onNode(skip).assertIsEnabled()
+        assertEquals(1, skips.get())
 
         compose.mainClock.advanceTimeBy(2_500)
         compose

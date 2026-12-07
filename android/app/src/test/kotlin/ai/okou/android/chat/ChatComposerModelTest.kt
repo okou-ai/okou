@@ -1419,7 +1419,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         service.read = { thread, event ->
             assertEquals(request.clientThreadId, thread)
             assertEquals(request.clientEventId, event)
-            InputObservation(thread, event, TextDisposition.Queued, sequence = 1)
+            InputObservation(thread, event, TextDisposition.Queued)
         }
 
         advanceTimeBy(3_000)
@@ -1570,7 +1570,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
 
             service.read = { thread, event ->
                 assertEquals(request.clientThreadId to request.clientEventId, thread to event)
-                InputObservation(thread, event, TextDisposition.Queued, sequence = 1)
+                InputObservation(thread, event, TextDisposition.Queued)
             }
             assertNotNull(model.uiState.value.entry(target).pending)
             val conversation = ComposerTarget(threadId = request.clientThreadId)

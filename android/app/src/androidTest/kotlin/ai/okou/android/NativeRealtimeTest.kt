@@ -306,8 +306,8 @@ class NativeRealtimeTest {
                                 extraId,
                                 41,
                                 thread,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"External input"}]}}""",
+                                "input.automation",
+                                """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"External automation"}]}}""",
                                 run = null,
                             ),
                     )
@@ -325,7 +325,7 @@ class NativeRealtimeTest {
                     device.wait(Until.findObject(By.pkg(app.packageName).desc(queueTitle)), 10_000),
                 )
                 .click()
-            text("External input")
+            text("External automation")
             // The queue can close without the accessibility event awaited by pressBack().
             assertTrue("Could not inject Back", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             condition("System Back closes the queue") { !device.hasObject(label(queueTitle)) }
@@ -581,8 +581,8 @@ class NativeRealtimeTest {
             condition("Only the Stop action leaves the running layout") {
                 !device.hasObject(stopAction)
             }
-            // The queued input has yet to start its own turn.
-            reveal(app.getString(R.string.conversation_replying))
+            reveal("Native follow-up")
+            reveal(app.getString(R.string.conversation_processing))
             assertFalse(device.hasObject(label(app.getString(R.string.controls_stop_failed))))
             assertEquals(
                 activeRun,
@@ -605,6 +605,8 @@ class NativeRealtimeTest {
                 )
             condition { controls?.uiState?.value?.pending?.isEmpty() == true }
             reveal(app.getString(R.string.history_cancelled))
+            reveal("Native follow-up")
+            reveal(app.getString(R.string.conversation_run_queued))
             assertEquals(1, controlPosts.get())
             assertTrue(
                 chats?.history?.uiState?.value?.transcript?.messages?.any {

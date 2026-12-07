@@ -8,7 +8,6 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -145,35 +144,6 @@ class StructuredUserMessageLayoutTest {
                 useUnmergedTree = true,
             )
             .assertIsDisplayed()
-    }
-
-    @Test
-    fun queueModalShowsSuggestionSummaryAndNote() {
-        val context =
-            """{"suggestionId":"$suggestionId","draftId":"$suggestionId","optionId":"custom","titleSnapshot":"Fix save permission","rationaleSnapshot":"Avoid restoring denied access.","contextVersion":"v1","attachmentIds":[]}"""
-        val queued =
-            entry(
-                """{"type":"additional_info","text":${JsonPrimitive("Okou suggestion context v1:\n$context")}}""",
-                """{"type":"feedback","quote":"Raw background","note":[{"type":"text","text":"Use Option A"}]}""",
-            )
-        compose.setContent {
-            OkouTheme {
-                ConversationQueueModal(
-                    entries = listOf(queued),
-                    controls = null,
-                    snackbar = null,
-                    position = rememberLazyListState(),
-                    onDismiss = {},
-                )
-            }
-        }
-
-        compose
-            .onNodeWithText("Fix save permission", substring = true, useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose
-            .onNodeWithText("Raw background", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
     }
 
     @Test

@@ -2050,7 +2050,7 @@ internal class ChatComposerOwner(
                 val disposition = observation?.disposition
                 val canPost = !checking || pending.canReplayDirection(store.wallMillis())
                 if (disposition != null && (disposition == TextDisposition.Rejected || !canPost)) {
-                    settle(op, pending, disposition, sequence = observation.sequence)
+                    settle(op, pending, disposition)
                     return
                 }
                 if (canPost) {
@@ -2078,14 +2078,13 @@ internal class ChatComposerOwner(
                         op,
                         sending,
                         disposition ?: TextDisposition.Accepted,
-                        sequence = observation?.sequence,
                     )
                     return
                 }
             } catch (error: ApiFailure) {
                 requireCurrent(op)
                 observation?.disposition?.let {
-                    settle(op, pending, it, sequence = observation.sequence)
+                    settle(op, pending, it)
                     report(op.connection, error)
                     return
                 }
@@ -2131,7 +2130,7 @@ internal class ChatComposerOwner(
                     val observed =
                         readInput(op, sending.threadId, sending.eventId, firstInput = true)
                     observed?.disposition?.let {
-                        settle(op, sending, it, sequence = observed.sequence)
+                        settle(op, sending, it)
                         return
                     }
                     // The safe replay window can close while the read is in flight.
@@ -2270,7 +2269,7 @@ internal class ChatComposerOwner(
                     )
                         throw ApiFailure.IncompatibleResponse()
                     observed.disposition?.let {
-                        settle(op, pending, it, sequence = observed.sequence)
+                        settle(op, pending, it)
                         return
                     }
                 }
@@ -2329,7 +2328,7 @@ internal class ChatComposerOwner(
             if (observed.threadId != pending.threadId || observed.eventId != pending.eventId)
                 throw ApiFailure.IncompatibleResponse()
             if (observed.disposition != null) {
-                settle(op, pending, observed.disposition, sequence = observed.sequence)
+                settle(op, pending, observed.disposition)
                 return
             }
         }
@@ -2442,10 +2441,7 @@ internal class ChatComposerOwner(
                             else
                                 messages +
                                     (receipt.eventId to
-                                        preview.copy(
-                                            disposition = observed.disposition,
-                                            sequence = observed.sequence ?: preview.sequence,
-                                        )),
+                                        preview.copy(disposition = observed.disposition)),
                         )
                         connection.accepted(receipt.threadId)
                     }
@@ -2464,7 +2460,6 @@ internal class ChatComposerOwner(
         pending: PendingText,
         disposition: TextDisposition,
         transcript: HistoryTranscript? = null,
-        sequence: Long? = null,
         retainRejectedSend: Boolean = false,
     ) {
         if (!current(op)) return
@@ -2472,7 +2467,7 @@ internal class ChatComposerOwner(
         val entry = journal.entries[op.key] ?: return
         if (entry.pending?.eventId != pending.eventId) return
         if (op.key.startsWith(SuggestionDraftPrefix)) {
-            settleSuggestion(op, entry, pending, disposition, sequence)
+            settleSuggestion(op, entry, pending, disposition)
             return
         }
         val destination = "thread:${pending.threadId}"
@@ -2564,7 +2559,7 @@ internal class ChatComposerOwner(
                     receiptMessages +
                         (pending.eventId to
                             pending
-                                .preview(disposition, sequence = sequence)
+                                .preview(disposition)
                                 .copy(
                                     rejectedSend =
                                         pending
@@ -2609,7 +2604,6 @@ internal class ChatComposerOwner(
         entry: ComposerEntry,
         pending: PendingText,
         disposition: TextDisposition,
-        sequence: Long?,
     ) {
         val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         if (disposition == TextDisposition.Rejected) {
@@ -2632,8 +2626,7 @@ internal class ChatComposerOwner(
         put(
             op.key,
             entry.copy(pending = null, receipt = receipt),
-            mutable.value.receiptMessages +
-                (pending.eventId to pending.preview(disposition, sequence = sequence)),
+            mutable.value.receiptMessages + (pending.eventId to pending.preview(disposition)),
         )
         val create = pending.create
         if (create != null)
@@ -2677,7 +2670,7 @@ internal class ChatComposerOwner(
             val pending = entry?.pending
             if (!op.checking && pending != null) {
                 if (entry.suggestionOption == "custom" && !op.inputMayHaveBeenSent) {
-                    settleSuggestion(op, entry, pending, TextDisposition.Rejected, sequence = null)
+                    settleSuggestion(op, entry, pending, TextDisposition.Rejected)
                 } else {
                     val rejected =
                         !op.inputMayHaveBeenSent ||
