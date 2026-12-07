@@ -2622,6 +2622,81 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun returningFromAWorkflowDraftRestoresItsOriginalArtifactBrowse() {
+        val fixture = openWorkflowDraftFromArtifactSource()
+        openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("artifact_preview_title") and hasText(fixture.site.title),
+            10_000,
+        )
+
+        back()
+        back()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForTag("workflow_detail_title")
+        back()
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+
+        waitForTag("artifact_preview_title")
+        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.summary.title)
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        compose.onNodeWithTag("search_type_Artifacts").assertIsSelected()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("launch summary")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun openingAnotherArtifactSourceKeepsItsOwnPreviewReturn() {
+        val fixture = openWorkflowDraftFromArtifactSource()
+        openArtifactFromWorkspaceSearch("launch site", fixture.site.title)
+        waitForTag("artifact_source_conversation")
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+
+        waitForTag("artifact_preview_title")
+        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        compose.onNodeWithTag("search_type_Artifacts").assertIsSelected()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("launch site")
+    }
+
+    private fun openWorkflowDraftFromArtifactSource(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture.chats).apply { install() }
+        val id = "a2251dc3-8888-4888-8888-888888888888"
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist","workflowId":"$WORKFLOW_RELEASE"},{"type":"text","text":"This workflow started on schedule."}]}}"""
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(historyEventWire(id, 1, type = "input.automation", payload = payload)),
+        )
+        app.gate.countDown()
+        openArtifactFromWorkspaceSearch("launch summary", fixture.summary.title)
+        waitForTag("artifact_source_conversation")
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        val trigger = "trigger_source_$id"
+        waitForTag(trigger)
+        compose.onNodeWithTag(trigger).performClick()
+        waitForTag("workflow_use")
+        compose.onNodeWithTag("workflow_use").performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("message_input") and hasText("/release-review", substring = true),
+            10_000,
+        )
+        return fixture
+    }
+
+    private fun openArtifactFromWorkspaceSearch(query: String, title: String) {
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement(query)
+        waitFor(title)
+        compose.onNodeWithText(title).performClick()
+        waitForTag("artifact_preview_title")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
     fun wideMessageSearchOpensAChatIndependentlyOfThePreviousWorkflow() {
         val reply = "Project handoff found by search"
         app.fixture.chats.historyReply = reply

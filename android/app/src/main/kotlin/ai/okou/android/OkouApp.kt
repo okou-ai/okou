@@ -422,7 +422,7 @@ internal fun OkouApp(
                 (!navigation.search.isOpen && !managingChatConnectors))
 
     val showingDirectWorkflow = !showingDirectConnector && opensWorkflowDirectly(workflowRoute)
-    val searchState = rememberChatSearchState()
+    val searchState = artifactVisit.search
     val manageConnectorsSearch =
         rememberChatSearchState(initialType = WorkspaceSearchType.Connectors)
     var focusSearch by remember { mutableStateOf(false) }
@@ -1066,7 +1066,7 @@ internal fun OkouApp(
         if (managingChatConnectors) {
             chatConnectorVisit = null
             manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
-            hubArtifacts.takeSource()?.let { source ->
+            hubArtifacts.takeConnectorSource()?.let { source ->
                 navigation = source
                 artifacts?.finishSourceDetour(restore = true)
             }
@@ -1138,6 +1138,19 @@ internal fun OkouApp(
         )
     }
 
+    fun finishWorkflowArtifactSource(restore: Boolean) {
+        val selectedId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
+        if (hubArtifacts.finishWorkflowDraft(selectedId, restore)) {
+            artifacts?.finishSourceDetour(restore)
+        }
+    }
+
+    fun replaceHubWorkflowOrigin() {
+        finishWorkflowArtifactSource(restore = false)
+        workflowChatReturns = emptyList()
+        workflowOrigin = navigation
+    }
+
     fun closeWorkflows(restoreSource: Boolean = true) {
         handoff?.cancel()
         handoff = null
@@ -1155,20 +1168,18 @@ internal fun OkouApp(
         workflowChatReturns = if (previous == null) emptyList() else workflowChatReturns.dropLast(1)
         if (previous != null) workflowOrigin = previous.origin
         changeWorkflowRoute(previous?.route ?: WorkflowsRoute())
+        if (!restoreSource) finishWorkflowArtifactSource(restore = false)
     }
 
     fun leaveWorkflowChat() {
-        if (!chatFromWorkflows) return
-        val abandonArtifactSource = workflowOrigin.artifacts?.sourceId != null
-        closeWorkflows(restoreSource = false)
-        if (abandonArtifactSource) {
-            resetHubTransientState()
-            clearArtifactSelection()
-        }
+        if (chatFromWorkflows) closeWorkflows(restoreSource = false)
     }
 
     fun returnToWorkflows() {
         clearConversationLinks()
+        if (workflowOrigin.artifacts?.sourceId != null) {
+            finishWorkflowArtifactSource(restore = true)
+        }
         navigation = workflowOrigin
         val draftReturn = workflowRoute.draftReturn
         val showDirectory = draftReturn?.action == WorkflowDraftAction.Create && listWidth == null
@@ -1352,12 +1363,14 @@ internal fun OkouApp(
     }
 
     fun leaveConnectorHubSource(keepCurrentArtifact: Boolean = false) {
-        if (hubArtifacts.source == null) return
-        hubArtifacts.abandonSource(
-            navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
-            keepCurrentVisit = keepCurrentArtifact,
-        )
-        artifacts?.finishSourceDetour(restore = false)
+        if (
+            hubArtifacts.abandonConnectorSource(
+                navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
+                keepCurrentVisit = keepCurrentArtifact,
+            )
+        ) {
+            artifacts?.finishSourceDetour(restore = false)
+        }
     }
 
     fun promoteManageConnectorsToOpenSearch(
@@ -1365,8 +1378,8 @@ internal fun OkouApp(
         keepCurrentArtifact: Boolean = false,
     ): Boolean {
         val visit = chatConnectorVisit?.takeIf { it.slug == null } ?: return false
-        if (adoptSearch) searchState.adoptFrom(manageConnectorsSearch)
         leaveConnectorHubSource(keepCurrentArtifact)
+        if (adoptSearch) hubArtifacts.active.search.adoptFrom(manageConnectorsSearch)
         chatConnectorVisit = null
         manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
         dismissComposerOptionsFor(visit.composerKey)
@@ -1834,6 +1847,19 @@ internal fun OkouApp(
                     ComposerPrefillResult.Ready -> {
                         handoff = null
                         if (promoteManageConnectors) promoteManageConnectorsToOpenSearch()
+                        if (chatFromWorkflows) {
+                            finishWorkflowArtifactSource(restore = false)
+                            workflowChatReturns = emptyList()
+                        }
+                        originNavigation.artifacts
+                            ?.takeIf { it.sourceId != null }
+                            ?.let { source ->
+                                (source.searchResultId ?: artifactPage.selectedId)?.let { id ->
+                                    artifacts?.retainSourcePreview()
+                                    hubArtifacts.suspendForWorkflowDraft(id)
+                                    artifacts?.showArtifactVisit(null)
+                                }
+                            }
                         clearConversationLinks()
                         focus.clearFocus()
                         keyboard?.hide()
@@ -1985,7 +2011,7 @@ internal fun OkouApp(
             if (artifactSource != null) artifacts?.retainSourcePreview()
             resetHubTransientState(preserveArtifactPage = artifactSource != null)
             if (artifactSource != null) {
-                hubArtifacts.suspendSource(navigation)
+                hubArtifacts.suspendForConnectors(navigation)
                 navigation =
                     navigation.copy(
                         target = target,
@@ -3119,7 +3145,7 @@ internal fun OkouApp(
                                             }
                                             clearHubDetails(keepWorkflow = true)
                                             workflowDraftError = null
-                                            workflowOrigin = navigation
+                                            replaceHubWorkflowOrigin()
                                             changeWorkflowRoute(
                                                 workflowRoute.copy(
                                                     mode = WorkflowsMode.Directory,
@@ -3214,7 +3240,7 @@ internal fun OkouApp(
                                                     focus.clearFocus()
                                                 }
                                                 keyboard?.hide()
-                                                workflowOrigin = navigation
+                                                replaceHubWorkflowOrigin()
                                                 if (workflowId != workflowRoute.id) {
                                                     removeSavedWorkflowDetail(workflowRoute.id)
                                                     workflowDraftError = null

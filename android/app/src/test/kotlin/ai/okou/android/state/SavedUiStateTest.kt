@@ -1038,25 +1038,24 @@ class HubArtifactNavigationTest {
             val original = navigation.active
             original.page.filter = ArtifactFilter.Images
             original.page.selectedId = "image"
-            navigation.suspendSource(source)
+            navigation.suspendForConnectors(source)
             assertNotSame(original.previews, navigation.active.previews)
             navigation.active.page.filter = ArtifactFilter.Files
             navigation.active.page.selectedId = "file"
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(source, navigation.source)
-            assertEquals(source, navigation.takeSource())
+            assertEquals(source, navigation.takeConnectorSource())
             assertEquals("image", navigation.active.page.selectedId)
-            navigation.suspendSource(source)
+            navigation.suspendForConnectors(source)
             val current = navigation.active
             assertEquals("file", current.page.selectedId)
-            navigation.abandonSource(currentId = "file", keepCurrentVisit = true)
+            navigation.abandonConnectorSource(currentId = "file", keepCurrentVisit = true)
             assertSame(current, navigation.active)
             assertEquals(ArtifactFilter.Files, current.page.filter)
-            navigation.suspendSource(source)
+            navigation.suspendForConnectors(source)
             assertEquals(null, navigation.active.page.selectedId)
-            assertEquals(source, navigation.takeSource())
+            assertEquals(source, navigation.takeConnectorSource())
             assertSame(current, navigation.active)
         }
     }

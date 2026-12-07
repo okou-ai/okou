@@ -384,6 +384,10 @@ that source even when the hub is open. Returning from a source chat first
 restores the artifact preview. From that chat, `Manage connectors` starts a
 separate browse visit on `Connectors`. Back restores the originating `Chat
 Options` sheet and preserves the original artifact and its directory state.
+Starting a workflow draft from the source chat also preserves that browse
+visit. Opening workspace search from the draft starts a separate visit.
+Returning through the workflow restores the original artifact and query.
+Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 

@@ -1167,6 +1167,7 @@ internal fun rememberArtifactPageState(
 internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
 
 internal class HubArtifactVisit(
+    val search: ChatSearchState,
     val page: ArtifactPageState,
     val position: LazyListState,
     val returnFocus: DirectoryReturnFocus,
@@ -1178,34 +1179,67 @@ internal class HubArtifactVisit(
         position.requestScrollToItem(0)
         page.reset()
     }
+
+    fun retire(selectedId: String?) {
+        reset(selectedId)
+        search.reset()
+    }
+}
+
+internal sealed interface HubArtifactDetour {
+    data class ManageConnectors(val source: WorkspaceNavigation) : HubArtifactDetour
+
+    data class WorkflowDraft(val artifactId: String) : HubArtifactDetour
 }
 
 internal class HubArtifactNavigation(
-    private val origin: MutableState<WorkspaceNavigation>,
+    private val detour: MutableState<HubArtifactDetour?>,
     private val useSecondWorkspaceVisit: MutableState<Boolean>,
     private val first: HubArtifactVisit,
     private val second: HubArtifactVisit,
 ) {
-    val source: WorkspaceNavigation?
-        get() = origin.value.takeIf { it.artifacts?.sourceId != null }
+    private val connectorSource: WorkspaceNavigation?
+        get() = (detour.value as? HubArtifactDetour.ManageConnectors)?.source
 
+    // A detour keeps the source visit in its original slot while the other slot is active.
     val active: HubArtifactVisit
-        get() = if (useSecondWorkspaceVisit.value != (source != null)) second else first
+        get() = if (useSecondWorkspaceVisit.value != (detour.value != null)) second else first
 
-    fun suspendSource(navigation: WorkspaceNavigation) {
-        origin.value = navigation
+    fun suspendForConnectors(navigation: WorkspaceNavigation) {
+        detour.value = HubArtifactDetour.ManageConnectors(navigation)
     }
 
-    fun takeSource(): WorkspaceNavigation? = source?.also { origin.value = WorkspaceNavigation() }
+    fun takeConnectorSource(): WorkspaceNavigation? = connectorSource?.also { detour.value = null }
 
-    fun abandonSource(currentId: String?, keepCurrentVisit: Boolean) {
+    fun abandonConnectorSource(currentId: String?, keepCurrentVisit: Boolean): Boolean {
+        val source = connectorSource ?: return false
+        abandonSource(source.artifacts?.searchResultId, currentId, keepCurrentVisit)
+        return true
+    }
+
+    fun suspendForWorkflowDraft(artifactId: String) {
+        detour.value = HubArtifactDetour.WorkflowDraft(artifactId)
+    }
+
+    fun finishWorkflowDraft(currentId: String?, restore: Boolean): Boolean {
+        val source = detour.value as? HubArtifactDetour.WorkflowDraft ?: return false
+        if (restore) {
+            active.retire(currentId)
+            detour.value = null
+        } else {
+            abandonSource(source.artifactId, currentId, keepCurrentVisit = true)
+        }
+        return true
+    }
+
+    private fun abandonSource(suspendedId: String?, currentId: String?, keepCurrentVisit: Boolean) {
         val current = active
-        val suspended = takeSource() ?: return
-        active.reset(suspended.artifacts?.searchResultId ?: active.page.selectedId)
+        detour.value = null
+        active.retire(suspendedId ?: active.page.selectedId)
         if (keepCurrentVisit) {
             useSecondWorkspaceVisit.value = !useSecondWorkspaceVisit.value
         } else {
-            current.reset(currentId)
+            current.retire(currentId)
         }
     }
 }
@@ -1214,12 +1248,13 @@ internal class HubArtifactNavigation(
 private fun rememberHubArtifactVisit(
     resolvedPreviewKind: (String) -> ArtifactKind?,
 ): HubArtifactVisit {
+    val search = rememberChatSearchState()
     val page = rememberArtifactPageState(resolvedPreviewKind = resolvedPreviewKind)
     val position = rememberLazyListState()
     val returnFocus = rememberDirectoryReturnFocus()
     val previews = rememberArtifactPageHolder()
-    return remember(page, position, returnFocus, previews) {
-        HubArtifactVisit(page, position, returnFocus, previews)
+    return remember(search, page, position, returnFocus, previews) {
+        HubArtifactVisit(search, page, position, returnFocus, previews)
     }
 }
 
@@ -1227,12 +1262,37 @@ private fun rememberHubArtifactVisit(
 internal fun rememberHubArtifactNavigation(
     resolvedPreviewKind: (String) -> ArtifactKind?,
 ): HubArtifactNavigation {
-    val origin = rememberWorkspaceNavigation()
+    val detour =
+        rememberSaveable(
+            stateSaver =
+                listSaver<HubArtifactDetour?, Any>(
+                    save = {
+                        when (it) {
+                            is HubArtifactDetour.ManageConnectors ->
+                                listOf("connectors") + it.source.savedFields()
+                            is HubArtifactDetour.WorkflowDraft -> listOf("workflow", it.artifactId)
+                            null -> emptyList()
+                        }
+                    },
+                    restore = { fields ->
+                        when (fields.firstOrNull()) {
+                            "connectors" ->
+                                HubArtifactDetour.ManageConnectors(
+                                    restoreWorkspaceNavigation(fields.drop(1)),
+                                )
+                            "workflow" -> HubArtifactDetour.WorkflowDraft(fields[1] as String)
+                            else -> null
+                        }
+                    },
+                ),
+        ) {
+            mutableStateOf<HubArtifactDetour?>(null)
+        }
     val workspaceVisit = rememberSaveable { mutableStateOf(false) }
     val first = rememberHubArtifactVisit(resolvedPreviewKind)
     val second = rememberHubArtifactVisit(resolvedPreviewKind)
-    return remember(origin, workspaceVisit, first, second) {
-        HubArtifactNavigation(origin, workspaceVisit, first, second)
+    return remember(detour, workspaceVisit, first, second) {
+        HubArtifactNavigation(detour, workspaceVisit, first, second)
     }
 }
 
