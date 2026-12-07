@@ -257,6 +257,9 @@ export function createElicitationActionSignals(
       signal.throwIfAborted();
       if (receipt.body.status !== "unavailable") {
         set(submittedOutcomeState$, "already_answered");
+        set(receiptRevision$, (revision) => {
+          return revision + 1;
+        });
         return;
       }
 

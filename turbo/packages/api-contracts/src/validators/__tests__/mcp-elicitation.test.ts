@@ -268,6 +268,41 @@ describe("mcp-elicitation validators and URL codec", () => {
         "tags",
       ]);
     }
+
+    expect(
+      validateElicitationContent(
+        {
+          type: "object",
+          properties: {
+            tags: {
+              type: "array",
+              minItems: 2,
+              items: { type: "string", enum: ["a", "b", "c"] },
+            },
+          },
+        },
+        { tags: [] },
+      ),
+    ).toEqual({ valid: true, content: {} });
+
+    expect(
+      validateElicitationContent(
+        {
+          type: "object",
+          properties: {
+            tags: {
+              type: "array",
+              minItems: 2,
+              items: { type: "string", enum: ["a", "b", "c"] },
+            },
+          },
+        },
+        { tags: ["a"] },
+      ),
+    ).toEqual({
+      valid: false,
+      fieldErrors: { tags: "Select at least 2" },
+    });
   });
 
   it("formats human-readable and machine-parseable accept and decline messages", () => {

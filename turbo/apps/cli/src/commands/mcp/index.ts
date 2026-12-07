@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 
 import chalk from "chalk";
 import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
@@ -272,7 +272,8 @@ async function emitPendingElicitation(args: {
   const threadId = resolveCurrentChatThreadId();
   const origin = await getPlatformOrigin();
   const requestId = randomUUID();
-  const source = args.connector.displayName.trim() || args.connector.slug;
+  const rawSource = args.connector.displayName.trim() || args.connector.slug;
+  const source = Array.from(rawSource).slice(0, 80).join("");
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
@@ -339,25 +340,32 @@ async function emitPendingElicitation(args: {
   );
 }
 
+async function readBoundedSchemaFile(filePath: string): Promise<string> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  for await (const chunk of createReadStream(filePath)) {
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    totalBytes += buffer.byteLength;
+    if (totalBytes > MAX_SCHEMA_FILE_BYTES) {
+      throw new Error(
+        `Schema file exceeds the ${MAX_SCHEMA_FILE_BYTES}-byte limit`,
+      );
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
+
 async function readRawSchemaOption(
   options: ElicitationUrlOptions,
 ): Promise<unknown> {
   if (options.schema === undefined && options.schemaFile === undefined) {
     throw new Error("Provide either --schema or --schema-file");
   }
-  let rawText: string;
-  if (options.schema !== undefined) {
-    rawText = options.schema;
-  } else {
-    const filePath = options.schemaFile!;
-    const buffer = await readFile(filePath);
-    if (buffer.byteLength > MAX_SCHEMA_FILE_BYTES) {
-      throw new Error(
-        `Schema file exceeds the ${MAX_SCHEMA_FILE_BYTES}-byte limit`,
-      );
-    }
-    rawText = buffer.toString("utf8");
-  }
+  const rawText =
+    options.schema !== undefined
+      ? options.schema
+      : await readBoundedSchemaFile(options.schemaFile!);
   return parseJsonObjectArg(
     rawText,
     options.schema !== undefined ? "--schema" : "--schema-file",

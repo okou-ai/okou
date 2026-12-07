@@ -100,6 +100,7 @@ export async function savePendingMcpElicitation(
   const dir = resolveStoreDir();
   const filePath = elicitationRecordPath(recordData.requestId);
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700);
   const serialized = JSON.stringify(recordData);
   if (Buffer.byteLength(serialized, "utf8") > MAX_ELICITATION_STATE_BYTES) {
     throw new Error("MCP elicitation state exceeds the 256 KiB limit");

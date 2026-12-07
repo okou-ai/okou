@@ -686,7 +686,20 @@ export async function callMcpTool(
         );
       }
 
-      if (client.getProtocolEra() === "modern") {
+      const actualEra = client.getProtocolEra();
+      if (
+        elicitationReplay !== undefined &&
+        elicitationReplay.protocolEra !== actualEra
+      ) {
+        throw new McpCallFailure(
+          "protocol",
+          "elicitation_protocol_mismatch",
+          `Pending elicitation requires MCP "${elicitationReplay.protocolEra}" protocol, but the server negotiated "${actualEra}"`,
+          false,
+        );
+      }
+
+      if (actualEra === "modern") {
         const modernParams: Record<string, unknown> = {
           name: tool.name,
           arguments: input,

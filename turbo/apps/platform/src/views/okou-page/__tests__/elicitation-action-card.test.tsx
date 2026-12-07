@@ -370,3 +370,58 @@ test("standalone elicitation page renders not found for malformed payload", asyn
     screen.queryByTestId("elicitation-action-card"),
   ).not.toBeInTheDocument();
 });
+
+test("inline elicitation card keeps the same outer frame mounted across loading, ready, and submitted states", async () => {
+  const requestId = crypto.randomUUID();
+  const actionUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: googleApprovalPayload(),
+  });
+
+  const receiptGate = context.mocks.deferred<void>();
+  let answered = false;
+  context.mocks.api(
+    chatInputStatusContract.get,
+    async ({ params, respond }) => {
+      await receiptGate.promise;
+      return respond(200, {
+        threadId: params.threadId,
+        eventId: params.eventId,
+        status: answered ? "queued" : "unavailable",
+        input: answered
+          ? {
+              eventId: requestId,
+              seqId: 3,
+              createdAt: new Date(0).toISOString(),
+            }
+          : null,
+        replacement: null,
+        runId: null,
+        terminal: null,
+      });
+    },
+  );
+
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(actionUrl, (body) => {
+    answered = true;
+    sent.resolve(body);
+  });
+
+  const frame = await screen.findByTestId("elicitation-action-card");
+  const view = within(frame);
+  expect(view.getByText("Confirm Gmail draft send")).toBeVisible();
+  expect(queryButton("Submit", frame)).toBeDisabled();
+
+  receiptGate.resolve();
+  const submitButton = await findEnabledButton("Submit", frame);
+  expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
+
+  click(view.getByText("Allow once"));
+  click(submitButton);
+  await sent.promise;
+  await view.findByText("Response submitted");
+  expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
+});

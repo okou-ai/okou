@@ -23,7 +23,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
-  Loader2,
   XCircle,
 } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -71,6 +70,22 @@ export function ElicitationActionCard({
   );
 }
 
+type ElicitationReceiptViewState =
+  "loading" | "error" | "pending" | "submitted";
+
+function resolveReceiptViewState(
+  receiptLoadable: ReturnType<typeof useLoadable<"pending" | "submitted">>,
+  lastReceipt: ReturnType<typeof useLastLoadable<"pending" | "submitted">>,
+): ElicitationReceiptViewState {
+  if (receiptLoadable.state === "hasData") {
+    return receiptLoadable.data;
+  }
+  if (lastReceipt.state === "hasData") {
+    return lastReceipt.data;
+  }
+  return receiptLoadable.state === "hasError" ? "error" : "loading";
+}
+
 function ElicitationActionCardBody({
   signals,
   variant,
@@ -80,56 +95,14 @@ function ElicitationActionCardBody({
 }) {
   const receiptLoadable = useLoadable(signals.receipt$);
   const lastReceipt = useLastLoadable(signals.receipt$);
-
-  if (receiptLoadable.state === "loading" && lastReceipt.state !== "hasData") {
-    return <ElicitationCardLoading />;
-  }
-  if (receiptLoadable.state === "hasError" && lastReceipt.state !== "hasData") {
-    return <ElicitationCardLoadError />;
-  }
-
-  const receipt =
-    receiptLoadable.state === "hasData"
-      ? receiptLoadable.data
-      : lastReceipt.state === "hasData"
-        ? lastReceipt.data
-        : "pending";
+  const receiptState = resolveReceiptViewState(receiptLoadable, lastReceipt);
 
   return (
     <ElicitationCardContent
       signals={signals}
       variant={variant}
-      receipt={receipt}
+      receiptState={receiptState}
     />
-  );
-}
-
-function ElicitationCardLoading() {
-  return (
-    <div
-      data-testid="elicitation-action-card-loading"
-      className="flex min-h-20 w-full items-center justify-center"
-    >
-      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-    </div>
-  );
-}
-
-function ElicitationCardLoadError() {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-testid="elicitation-action-card-error"
-      className="flex items-center gap-3"
-      role="alert"
-    >
-      <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
-      <div className="min-w-0 text-sm leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.elicitation.loadFailed;
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -280,16 +253,39 @@ function ElicitationFormActions({
   );
 }
 
+function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      data-testid={
+        kind === "load" ? "elicitation-action-card-error" : undefined
+      }
+      className="flex items-center gap-2 text-xs text-destructive"
+      role="alert"
+    >
+      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>
+        {kind === "load"
+          ? t(($) => {
+              return $.chat.elicitation.loadFailed;
+            })
+          : t(($) => {
+              return $.chat.elicitation.submitFailed;
+            })}
+      </span>
+    </div>
+  );
+}
+
 function ElicitationCardContent({
   signals,
   variant,
-  receipt,
+  receiptState,
 }: {
   readonly signals: ElicitationActionSignals;
   readonly variant: ElicitationActionCardVariant;
-  readonly receipt: "pending" | "submitted";
+  readonly receiptState: ElicitationReceiptViewState;
 }) {
-  const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const draft = useGet(signals.draft$);
   const numericText = useGet(signals.numericText$);
@@ -303,9 +299,10 @@ function ElicitationCardContent({
   const [declineOp, decline] = useLoadableSet(signals.decline$);
 
   const busy = submitOp.state === "loading" || declineOp.state === "loading";
+  const controlsDisabled = busy || receiptState !== "pending";
   const failed =
     submitOp.state === "hasError" || declineOp.state === "hasError";
-  const isAnswered = submittedOutcome !== null || receipt === "submitted";
+  const isAnswered = submittedOutcome !== null || receiptState === "submitted";
 
   const { payload } = signals;
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
@@ -314,13 +311,13 @@ function ElicitationCardContent({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!busy && !isAnswered) {
+    if (!controlsDisabled && !isAnswered) {
       detach(submit(pageSignal), Reason.DomCallback);
     }
   };
 
   const handleDecline = () => {
-    if (!busy && !isAnswered) {
+    if (!controlsDisabled && !isAnswered) {
       detach(decline(pageSignal), Reason.DomCallback);
     }
   };
@@ -365,7 +362,7 @@ function ElicitationCardContent({
                     value={draft[key]}
                     numericText={numericText[key] ?? ""}
                     error={fieldErrors[key]}
-                    disabled={busy}
+                    disabled={controlsDisabled}
                     onValueChange={(nextValue) => {
                       setFieldValue(key, nextValue);
                     }}
@@ -381,26 +378,15 @@ function ElicitationCardContent({
             )}
           </div>
 
-          {failed && (
-            <div
-              className="flex items-center gap-2 text-xs text-destructive"
-              role="alert"
-            >
-              <AlertCircle
-                className="h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              <span>
-                {t(($) => {
-                  return $.chat.elicitation.submitFailed;
-                })}
-              </span>
-            </div>
-          )}
+          {receiptState === "error" ? (
+            <ElicitationFormAlert kind="load" />
+          ) : failed ? (
+            <ElicitationFormAlert kind="submit" />
+          ) : null}
 
           <ElicitationFormActions
             submitting={submitOp.state === "loading"}
-            busy={busy}
+            busy={controlsDisabled}
             threadId={signals.threadId}
             variant={variant}
             onDecline={handleDecline}

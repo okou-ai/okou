@@ -888,6 +888,9 @@ function validateArrayField(
   ) {
     return { kind: "error", message: "Contains an invalid option" };
   }
+  if (!isRequired && values.length === 0) {
+    return { kind: "omit" };
+  }
   if (field.minItems !== undefined && values.length < field.minItems) {
     return { kind: "error", message: `Select at least ${field.minItems}` };
   }
@@ -1096,7 +1099,8 @@ function summarizeFieldValue(
 export function formatElicitationIntentMessage(
   args: FormatElicitationIntentMessageArgs,
 ): string {
-  const subject = args.title ?? args.source ?? "form request";
+  const rawSubject = args.title ?? args.source ?? "form request";
+  const subject = rawSubject.replace(/\s+/gu, " ").trim() || "form request";
   if (args.action === "decline") {
     const payload = JSON.stringify({
       elicitationId: args.elicitationId,
