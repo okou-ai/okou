@@ -31,4 +31,30 @@ export const mcpConnectorsContract: ClientDescriptor<
       502: true,
     },
   },
+  createElicitation: {
+    method: "POST",
+    path: "/api/mcp-connectors/elicitations",
+    statuses: {
+      201: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      500: true,
+    },
+  },
+  consumeElicitation: {
+    method: "POST",
+    path: "/api/mcp-connectors/elicitations/consume",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      500: true,
+    },
+  },
 };

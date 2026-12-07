@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -9,6 +9,12 @@ import {
   type Tool,
 } from "@modelcontextprotocol/client";
 import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
+import {
+  mcpElicitationConsumeSchema,
+  mcpElicitationCreateSchema,
+  type mcpElicitationInvocationSchema,
+} from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import type { infer as zInfer } from "zod";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
@@ -101,6 +107,10 @@ describe("okou mcp form elicitation", () => {
   const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   let tempDir: string;
+  const pending = new Map<
+    string,
+    zInfer<typeof mcpElicitationInvocationSchema>
+  >();
 
   beforeAll(async () => {
     tempDir = await mkdtemp(join(process.cwd(), ".mcp-elicit-test-"));
@@ -114,12 +124,49 @@ describe("okou mcp form elicitation", () => {
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
     vi.stubEnv("XDG_CACHE_HOME", tempDir);
+    pending.clear();
     server.use(
       http.get("http://localhost:3000/api/feature-switches/enabled", () => {
         return HttpResponse.json({
           enabled: [FeatureSwitchKey.McpFormElicitation],
         });
       }),
+      http.post(
+        "http://localhost:3000/api/mcp-connectors/elicitations",
+        async ({ request }) => {
+          const { requestId, invocation } = mcpElicitationCreateSchema.parse(
+            await request.json(),
+          );
+          pending.set(requestId, invocation);
+          return HttpResponse.json({ requestId }, { status: 201 });
+        },
+      ),
+      http.post(
+        "http://localhost:3000/api/mcp-connectors/elicitations/consume",
+        async ({ request }) => {
+          const { requestId, binding, answer } =
+            mcpElicitationConsumeSchema.parse(await request.json());
+          const invocation = pending.get(requestId);
+          if (!invocation) {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: "NOT_FOUND",
+                  message: "MCP elicitation is unavailable",
+                },
+              },
+              { status: 404 },
+            );
+          }
+          expect(binding).toMatchObject({
+            connectionId: invocation.connectionId,
+            toolName: invocation.toolName,
+            protocolEra: invocation.protocolEra,
+          });
+          pending.delete(requestId);
+          return HttpResponse.json({ invocation, answer });
+        },
+      ),
     );
   });
 
@@ -259,13 +306,8 @@ describe("okou mcp form elicitation", () => {
     expect(parsedUrl?.threadId).toBe(THREAD_ID);
     expect(parsedUrl?.payload.title).toBe("Use this data?");
 
-    // Stored state directory and file should persist under XDG_CACHE_HOME with owner-only permissions
-    const stateDir = join(tempDir, "okou", "mcp-elicitations");
-    const dirStats = await stat(stateDir);
-    expect(dirStats.mode & 0o777).toBe(0o700);
-    const stateFile = join(stateDir, `${firstOutput.elicitationId}.json`);
-    const fileStats = await stat(stateFile);
-    expect(fileStats.mode & 0o777).toBe(0o600);
+    expect(outputText(consoleLog)).not.toContain("opaque-binding-token");
+    vi.stubEnv("XDG_CACHE_HOME", join(tempDir, "fresh-run"));
 
     // Turn 2: replay using saved arguments, requestState, and user choice
     consoleLog.mockClear();
@@ -306,7 +348,6 @@ describe("okou mcp form elicitation", () => {
         },
       },
     });
-    await expect(stat(stateFile)).rejects.toThrow();
 
     // Verify completed modern tool calls still enforce outputSchema validation
     consoleLog.mockClear();
@@ -346,10 +387,6 @@ describe("okou mcp form elicitation", () => {
       status: "error",
       error: { kind: "protocol" },
     });
-    // Output validation runs after dispatch; the original request may have succeeded.
-    await expect(
-      stat(join(stateDir, `${secondPrompt.elicitationId}.json`)),
-    ).rejects.toThrow();
   });
 
   it("handles legacy 2025-11-25 SSE elicitation/create capture and replay", async () => {
@@ -664,10 +701,9 @@ describe("okou mcp form elicitation", () => {
     }
   });
 
-  it("dispatches a validated answer once, only in the original chat and connector account", async () => {
+  it("does not dispatch a second answer when the API has already consumed the request", async () => {
     const tools: Tool[] = [
       { name: "search_threads", inputSchema: { type: "object" } },
-      { name: "other_tool", inputSchema: { type: "object" } },
     ];
     let callCount = 0;
     const replayStarted = deferred<void>();
@@ -724,59 +760,23 @@ describe("okou mcp form elicitation", () => {
     };
     expect(callCount).toBe(1);
 
-    const resume = (tool = "search_threads", choice = "ALLOW_ONCE") => {
+    const resume = () => {
       return mcpCommand.parseAsync(
         [
           "call",
           "gmail",
-          tool,
+          "search_threads",
           "--elicitation-id",
           elicitationId,
           "--elicitation-action",
           "accept",
           "--elicitation-content",
-          JSON.stringify({ approval_choice: choice }),
+          '{"approval_choice":"ALLOW_ONCE"}',
           "--json",
         ],
         { from: "user" },
       );
     };
-    const expectRejected = async (
-      reason: string,
-      tool?: string,
-      choice?: string,
-    ) => {
-      consoleLog.mockClear();
-      await resume(tool, choice);
-      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
-        status: "error",
-        error: { message: expect.stringContaining(reason) },
-      });
-      expect(callCount).toBe(1);
-    };
-    await expectRejected("belongs to tool", "other_tool");
-    await expectRejected(
-      "Invalid --elicitation-content",
-      "search_threads",
-      "INVALID",
-    );
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", crypto.randomUUID());
-    await expectRejected("different chat thread");
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
-    server.use(
-      stubRunMcpConnectors([
-        { ...connector, connectionId: crypto.randomUUID() },
-      ]),
-    );
-    await expectRejected("different connector account");
-    server.use(
-      stubRunMcpConnectors([
-        { ...connector, endpoint: "https://other.example.test/mcp" },
-      ]),
-    );
-    await expectRejected("endpoint changed");
-    server.use(stubRunMcpConnectors([connector]));
-
     consoleLog.mockClear();
     const first = resume();
     await replayStarted.promise;
@@ -784,6 +784,7 @@ describe("okou mcp form elicitation", () => {
       await resume();
       expect(JSON.parse(outputText(consoleLog))).toMatchObject({
         status: "error",
+        error: { code: "elicitation_unavailable", retryable: false },
       });
     } finally {
       finishReplay.resolve();

@@ -4390,6 +4390,13 @@
       "when": 1796642176848,
       "tag": "1705_admit_run_built_in_image_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 1706,
+      "version": "7",
+      "when": 1796655757965,
+      "tag": "1706_persist_mcp_elicitations",
+      "breakpoints": true
     }
   ]
 }

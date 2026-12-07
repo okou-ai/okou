@@ -7,6 +7,7 @@ import {
 import { and, asc, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import { discordOrgGrants } from "@okouai/db/schema/discord-org-grant";
 import { hostedSiteBrowserSessions } from "@okouai/db/schema/hosted-site-browser-session";
+import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -22,7 +23,8 @@ const cleanupExpiredOAuthRows$ = command(
       | typeof connectorOauthCompletions
       | typeof discordOauthStates
       | typeof discordOrgGrants
-      | typeof hostedSiteBrowserSessions,
+      | typeof hostedSiteBrowserSessions
+      | typeof mcpElicitations,
     args: {
       readonly cutoff: Date;
       readonly batchSize: number;
@@ -101,6 +103,14 @@ export const cleanupConnectorOauthStates$ = command(
       args,
       signal,
     );
-    return states + completions + discord + installationConsents + siteSessions;
+    const mcp = await set(
+      cleanupExpiredOAuthRows$,
+      mcpElicitations,
+      args,
+      signal,
+    );
+    return (
+      states + completions + discord + installationConsents + siteSessions + mcp
+    );
   },
 );
