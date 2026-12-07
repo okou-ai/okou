@@ -3125,42 +3125,38 @@ function createRunTracking({
 }: RunTrackingDeps) {
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
-  const subscribeChatThread$ = command(
-    async ({ set }, signal: AbortSignal) => {
-      L.debug("subscribeChatThread$ start", { threadId });
-      set(messages.sidebar.artifactDetails.restartRequests$, signal);
-      await set(messages.setup$, signal);
-      signal.throwIfAborted();
+  const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
+    L.debug("subscribeChatThread$ start", { threadId });
+    set(messages.sidebar.artifactDetails.restartRequests$, signal);
+    await set(messages.setup$, signal);
+    signal.throwIfAborted();
 
-      set(messages.subscribeBrowserSessions$, signal);
-      set(subscribeSessionOutput$, signal);
-      set(subscribeThinkingSummaries$, signal);
-      set(
-        subscribeChatThreadRealtime$,
-        {
-          threadId,
-          invalidations: {
-            automations: [
-              automationSignals.headerAutomations.reloadAutomations$,
-            ],
-          },
-          handlers: {
-            ...artifactHandlers,
-            onWorkflowsChanged$,
-          },
+    set(messages.subscribeBrowserSessions$, signal);
+    set(subscribeSessionOutput$, signal);
+    set(subscribeThinkingSummaries$, signal);
+    set(
+      subscribeChatThreadRealtime$,
+      {
+        threadId,
+        invalidations: {
+          automations: [automationSignals.headerAutomations.reloadAutomations$],
         },
-        signal,
-      );
+        handlers: {
+          ...artifactHandlers,
+          onWorkflowsChanged$,
+        },
+      },
+      signal,
+    );
 
-      L.debug("subscribeChatThread$ catchup start", { threadId });
-      await Promise.all([
-        set(reloadMountedComposerWorkflows$, signal),
-        set(messages.catchUp$, signal),
-      ]);
-      signal.throwIfAborted();
-      L.debug("subscribeChatThread$ catchup done", { threadId });
-    },
-  );
+    L.debug("subscribeChatThread$ catchup start", { threadId });
+    await Promise.all([
+      set(reloadMountedComposerWorkflows$, signal),
+      set(messages.catchUp$, signal),
+    ]);
+    signal.throwIfAborted();
+    L.debug("subscribeChatThread$ catchup done", { threadId });
+  });
 
   return { subscribeChatThread$ };
 }
