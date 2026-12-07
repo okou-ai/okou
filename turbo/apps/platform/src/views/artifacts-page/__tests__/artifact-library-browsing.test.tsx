@@ -783,7 +783,9 @@ test.each(["Grid view", "List view"] as const)(
     expect(menuItemByName("Delete", menu)).toBeInTheDocument();
     expect(window.location.pathname).toBe("/artifacts");
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-    click(source);
+    fireEvent.pointerDown(source, { button: 0 });
+    const allowNativeNavigation = fireEvent.click(source);
+    expect(allowNativeNavigation).toBeFalsy();
 
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/chats/${SOURCE_THREAD_ID}`);

@@ -10,6 +10,7 @@ import {
   artifactCatalogRowDeletionScope,
 } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactFavoriteButton,
@@ -19,6 +20,7 @@ import {
   ArtifactDeleteDialog,
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
+import { Link } from "../router/link.tsx";
 
 type FavoriteStatus = Computed<Promise<boolean | undefined>>;
 
@@ -132,7 +134,12 @@ export function ArtifactCatalogRowActions({
         {sourceId && (
           <DropdownMenuItem
             nativeButton={false}
-            render={<a href={`/chats/${encodeURIComponent(sourceId)}`} />}
+            render={
+              <Link
+                pathname={ROUTES.chat}
+                options={{ pathParams: { threadId: sourceId } }}
+              />
+            }
             onClick={() => {
               dismiss();
             }}
