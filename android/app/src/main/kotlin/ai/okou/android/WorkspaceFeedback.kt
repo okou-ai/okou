@@ -184,12 +184,9 @@ private fun ConversationRunControls.failureMessage(intent: RunControlIntent): In
         RunControlKind.Interrupt ->
             R.string.controls_stop_failed.takeIf { intent.targetId == currentRunId }
         RunControlKind.Revoke ->
-            presentation.queue
-                .firstOrNull { it.message.id == intent.targetId }
-                ?.let {
-                    if (it.message.queuedWorkflow == null) R.string.conversation_withdraw_failed
-                    else R.string.conversation_skip_failed
-                }
+            R.string.conversation_skip_failed.takeIf {
+                presentation.queue.any { entry -> entry.message.id == intent.targetId }
+            }
     }
 
 @Composable

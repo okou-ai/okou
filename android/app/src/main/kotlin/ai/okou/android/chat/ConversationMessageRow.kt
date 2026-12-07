@@ -109,10 +109,18 @@ internal data class ConversationMessage(
     val failureEventIds: List<String> = emptyList(),
 ) : ConversationTimelineRow {
     override val key: String
-        get() = failureEventIds.firstOrNull() ?: earlier.firstOrNull()?.id ?: message.id
+        get() =
+            failureEventIds.firstOrNull()
+                ?: earlier.firstOrNull()?.id
+                ?: message.inputOriginId
+                ?: message.id
 
     fun includes(id: String?) =
-        message.id == id || id in failureEventIds || earlier.any { it.id == id }
+        id != null &&
+            (message.id == id ||
+                message.inputOriginId == id ||
+                id in failureEventIds ||
+                earlier.any { it.id == id })
 }
 
 @Composable
@@ -257,9 +265,9 @@ private fun OutgoingMessageBubble(
             }
         val returnKey = artifactActions?.restoreKey
         val missingAttachment =
-            attachmentFocusMessage(returnKey) == message.id &&
+            attachmentFocusMessage(returnKey) == entry.key &&
                 attachments.withIndex().none { (index, attachment) ->
-                    attachment.matchesAttachmentFocus(returnKey, message.id, index)
+                    attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
         val messageFocus = remember { FocusRequester() }
         Surface(
@@ -293,7 +301,7 @@ private fun OutgoingMessageBubble(
                     )
                 if (attachments.isNotEmpty())
                     ChatMessageAttachments(
-                        message.id,
+                        entry.key,
                         attachments,
                         artifactActions,
                         entry.preview?.attachmentFiles.orEmpty(),

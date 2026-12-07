@@ -697,7 +697,7 @@ class ConversationTurnFeedbackTest {
                     confirmed = null,
                     displayedRunId = HISTORY_RUN,
                     pending = emptyList(),
-                    presentation = ConversationContent(emptyList(), emptyList(), null),
+                    presentation = ConversationContent(emptyList(), emptyList(), null, false),
                 )
             val placement = ConversationStopPlacement()
             val dark = mutableStateOf(false)

@@ -259,8 +259,9 @@ automatic-read failure.
 
 ## Run activity and turn summaries
 
-Each delivered user message starts a turn, including a follow-up delivered
-to a running task. Keep each turn's most recent reply in the transcript
+Each manual message starts a visible turn on send, including a follow-up
+to a running task. Keep the same bubble when a run claims it. An automation
+trigger starts a turn when delivered. Keep each turn's most recent reply in the transcript
 and attach activity, Stop, results and recovery to the
 appropriate turn and task identity. Distinct earlier replies can expand
 into a timeline. Count a streaming reply once and count only independent
@@ -285,7 +286,15 @@ usable replies. Historical terminal turns keep their matching expression.
 
 ### Activity and Stop
 
-Use `Waiting to start` while queued. For an active visible chat, update the
+Use `Waiting to start` below an accepted manual message when it is
+waiting for a run. During an active run, show the running activity and
+Stop below the latest steer while it awaits delivery. Keep the preceding
+reply and work summary above the steer. If the run stops before claiming
+it, keep the message in place and use `Waiting to start` until it is
+claimed. Count work in a new run from the start of execution and use the
+steer's send time as the boundary between turns within a run.
+
+For an active visible chat, update the
 current-task activity summary about every 15 seconds and fall back to
 `Working…` or `Replying…` if unknown or unavailable. End activity polling
 on departure and keep summaries scoped to the current task. Before
@@ -415,7 +424,7 @@ empty or unavailable. At the end of the transcript, keep a late suggestion
 visible as the footer grows. While reading above the end, preserve the visible
 message and its viewport offset. Keep the draft, input focus, and expanded work
 summary when the chip appears. Remove the footer on the next in-progress send,
-queued message or new turn. Stop and failure use their own feedback.
+waiting automation or new turn. Stop and failure use their own feedback.
 
 Keep the latest usable result per chat in the current account and workspace's
 [process-memory cache](../shared/state-and-feedback.md#data-patterns). On reentry,
@@ -797,6 +806,11 @@ are reached through Find.
   completed, stopped and failed. Scroll Stop
   partially offscreen and then back. Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
+- Send a steer while an automation is waiting. Verify the prompt appears
+  below the previous reply and summary, and only the trigger appears in
+  Queue. Search for the prompt before it is claimed and verify Find
+  returns to the same bubble after claim. Repeat with Stop before claim
+  and verify the bubble stays visible through waiting and the next run.
 - Verify the 24dp clearance before the composer at the end of a full
   transcript in all available activity and terminal states, at default
   and large text. Compare a short queued-only transcript with a short

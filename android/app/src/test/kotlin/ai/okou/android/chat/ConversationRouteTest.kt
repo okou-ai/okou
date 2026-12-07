@@ -770,7 +770,7 @@ class ConversationRouteTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun mixedQueueScrollsInServerOrderWithoutMovingTheTranscript() {
+    fun queueScrollsThroughAutomationsInServerOrderWithoutMovingTheTranscript() {
         val events =
             listOf(
                 historyEventWire(
@@ -802,8 +802,8 @@ class ConversationRouteTest {
                         scrollEventId(seq),
                         seq.toLong(),
                         CHAT_IN_PROJECT,
-                        "input.prompt",
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Waiting message $seq"}]}}""",
+                        "input.automation",
+                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Waiting automation $seq"}]}}""",
                         run = null,
                     )
                 }
@@ -836,11 +836,12 @@ class ConversationRouteTest {
         }
         compose.waitUntilExactlyOneExists(hasText("Keep reading this reply"), 10_000)
         val reply = compose.onNodeWithText("Keep reading this reply").assertIsDisplayed()
+        compose.onNodeWithText("First waiting message").assertIsDisplayed()
         val beforeScroll = reply.getUnclippedBoundsInRoot()
         compose.runOnIdle { queueOpen.value = true }
-        compose.waitUntilExactlyOneExists(hasText("First waiting message"), 10_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_queue"), 10_000)
         val queue = compose.onNodeWithTag("conversation_queue").assertIsDisplayed()
-        queue.performScrollToIndex(1)
+        compose.onNodeWithText("Queue (5)").assertIsDisplayed()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose
             .onNodeWithText(compose.activity.getString(R.string.conversation_queue_automation))
@@ -848,10 +849,11 @@ class ConversationRouteTest {
         compose
             .onNode(hasContentDescription("Skip this automation, Morning brief"))
             .assertIsDisplayed()
-        queue.performScrollToIndex(4)
-        compose.onNodeWithText("Waiting message 44").assertIsDisplayed()
+        queue.performScrollToIndex(3)
+        compose.onNodeWithText("Waiting automation 44").assertIsDisplayed()
         compose.runOnIdle { queueOpen.value = false }
         assertEquals(beforeScroll, reply.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("First waiting message").assertIsDisplayed()
     }
 
     @Test

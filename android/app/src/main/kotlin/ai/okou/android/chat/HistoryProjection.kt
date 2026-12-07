@@ -94,19 +94,24 @@ data class HistoryMessage(
     val rejected: Boolean = false,
     val status: String? = null,
     val failureReason: String? = null,
-    val queueSequence: Long? = null,
     val queuedWorkflow: QueuedWorkflow? = null,
     val sourceSeqId: Long? = null,
     val occurredAtMillis: Long? = null,
     val trigger: HistoryTrigger? = null,
     val runModel: HistoryModelSelection? = null,
     val modelChange: HistoryModelChange? = null,
+    internal val inputOriginId: String? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
 
 internal fun HistoryMessage.isDeliveredInput() =
     role == HistoryRole.User && runId != null && !rejected
+
+internal fun HistoryMessage.isUnclaimedPrompt() =
+    role == HistoryRole.User && runId == null && !rejected && !queued
+
+internal fun HistoryMessage.startsDisplayTurn() = isUnclaimedPrompt() || isDeliveredInput()
 
 internal fun HistoryMessage.continuesDisplayTurn(previousRunId: String?) =
     runId != null && runId == previousRunId && !isDeliveredInput()
@@ -137,14 +142,14 @@ internal constructor(
     val liveRunIds: List<String> = listOfNotNull(activeRunId),
     val terminatedRunIds: Set<String> = emptySet(),
     val pendingInputIds: Set<String> = emptySet(),
-    val revocableInputIds: Set<String> = emptySet(),
+    val skippableAutomationIds: Set<String> = emptySet(),
     internal val resources: ChatResourceReferences? = null,
     internal val readBoundary: HistoryReadBoundary? = null,
     /** The latest completed user input, which keys the thread's recommended follow-up. */
     internal val followupKey: String? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
-        it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
+        it.sourceSeqId == sequence && it.visibleInConversation() && !it.queued
     }
 }
 
@@ -158,7 +163,7 @@ internal data class HistoryControlFacts(
     val liveRunIds: List<String>,
     val terminatedRunIds: Set<String>,
     val pendingInputIds: Set<String>,
-    val revocableInputIds: Set<String>,
+    val skippableAutomationIds: Set<String>,
 )
 
 /** Control readback uses event identities without re-decoding user documents on Main. */
@@ -168,8 +173,8 @@ internal fun historyControlFacts(checkpoint: HistoryCheckpoint): HistoryControlF
     val pending = rows.filter {
         it.runId == null && (it.type == "input.prompt" || it.type == "input.automation")
     }
-    // The recall endpoint requires an original queue entry.
-    val revocable = pending.filter { it.revokesId == null }
+    // Skip applies to the original automation trigger in the server queue.
+    val skippable = pending.filter { it.type == "input.automation" && it.revokesId == null }
     val ended =
         checkpoint.rows
             .filter { it.terminal || it.type == "control.interrupt" }
@@ -185,7 +190,7 @@ internal fun historyControlFacts(checkpoint: HistoryCheckpoint): HistoryControlF
             .toList(),
         ended,
         pending.mapTo(mutableSetOf()) { it.id },
-        revocable.mapTo(mutableSetOf()) { it.id },
+        skippable.mapTo(mutableSetOf()) { it.id },
     )
 }
 
@@ -195,6 +200,13 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val controls = historyControlFacts(checkpoint)
     val automationInputs =
         checkpoint.rows.filter { it.type == "input.automation" }.mapTo(hashSetOf()) { it.id }
+    // Capture the optimistic row's identity and timing before filtering replaced inputs.
+    val promptOrigins = mutableMapOf<String, HistoryEvent>()
+    for (row in checkpoint.rows) {
+        if (row.type == "input.prompt" || row.type == "input.rejected") {
+            promptOrigins[row.id] = row.revokesId?.let(promptOrigins::get) ?: row
+        }
+    }
     val rows = controls.rows
     val terminals = rows.filter { it.terminal }.mapNotNullTo(hashSetOf()) { it.runId }
     val interrupted =
@@ -225,12 +237,15 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
             visible.filter { it.id in queued }
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
+    var runStartedAt: Long? = null
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
         var runModel: HistoryModelSelection? = null
         var modelChange: HistoryModelChange? = null
         var queuedWorkflow: QueuedWorkflow? = null
+        val origin = promptOrigins[row.id]?.takeUnless { it === row }
+        var occurredAtMillis: Long? = null
         val legacyReason =
             if (row.type == "output.error") row.outputError?.let(::legacyFailureReason) else null
         val role =
@@ -240,12 +255,20 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.automation" -> {
                     val document = row.userMessage
                     val parts = document.messageParts()
+                    occurredAtMillis = row.timeMillis()
                     if (row.runId != null && row.type != "input.rejected") {
                         runModel = historyModelSelection(parts)
                         if (row.runId != previousModelRun) {
                             modelChange = historyModelChange(previousModel, runModel)
                             previousModelRun = row.runId
                             previousModel = runModel
+                            runStartedAt = occurredAtMillis
+                        } else if (row.type == "input.prompt" && origin != null) {
+                            // A steer splits work at submission time, within its Run.
+                            val runStart = runStartedAt
+                            val submittedAt = origin.timeMillis()
+                            if (runStart != null && submittedAt != null)
+                                occurredAtMillis = maxOf(runStart, submittedAt)
                         }
                     }
                     val automation = row.type == "input.automation"
@@ -319,20 +342,15 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
             if (row.type == "control.interrupt") "run.cancelled"
             else row.type.takeIf { row.terminal || it == "output.error" },
             if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
-            queueSequence = row.seqId.takeIf { row.id in pending },
             queuedWorkflow = queuedWorkflow,
             sourceSeqId = row.seqId,
             occurredAtMillis =
-                if (
-                    role == HistoryRole.User && row.runId != null ||
-                        row.terminal ||
-                        row.type == "control.interrupt"
-                )
-                    row.timeMillis()
-                else null,
+                if (row.terminal || row.type == "control.interrupt") row.timeMillis()
+                else occurredAtMillis,
             trigger = trigger,
             runModel = runModel,
             modelChange = modelChange,
+            inputOriginId = origin?.id ?: row.revokesId.takeIf { row.type == "input.prompt" },
         )
     }
     val endedRuns = terminals + interrupted
@@ -369,7 +387,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         liveRunIds,
         controls.terminatedRunIds,
         pending,
-        controls.revocableInputIds,
+        controls.skippableAutomationIds,
         chatResourceReferences(checkpoint.rows),
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),

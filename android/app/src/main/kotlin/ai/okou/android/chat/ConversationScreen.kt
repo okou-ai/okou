@@ -174,16 +174,24 @@ internal fun ConversationRoute(
                     visible && historyAvailable,
                 ))
             .value
-    val activeRun = controls?.currentRunId ?: transcript?.activeRunId
-    val execution = transcript?.execution
+    val activeRun = if (controls == null) transcript?.activeRunId else controls.currentRunId
+    val execution =
+        when {
+            transcript?.execution == HistoryExecution.Running && activeRun != null ->
+                HistoryExecution.Running
+            presentation.waitingToStart -> HistoryExecution.Queued
+            else -> null
+        }
     val activeMessage =
-        remember(content, activeRun) {
-            activeRun?.let { runId ->
+        remember(content, activeRun, execution) {
+            if (execution == null) null
+            else
                 content.lastOrNull {
-                    it.message.runId == runId &&
-                        (it.message.isOutputReply() || it.message.role == HistoryRole.User)
+                    it.message.isUnclaimedPrompt() ||
+                        (execution == HistoryExecution.Running &&
+                            it.message.runId == activeRun &&
+                            (it.message.isOutputReply() || it.message.role == HistoryRole.User))
                 }
-            }
         }
     val replying = activeMessage?.message?.isOutputReply() == true
     val animateCurrentTurn =
@@ -236,7 +244,15 @@ internal fun ConversationRoute(
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
             ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
-        remember(content, activity, activeMessage, completion, activeRun, nextModelNotice) {
+        remember(
+            content,
+            activity,
+            activeMessage,
+            completion,
+            activeRun,
+            execution,
+            nextModelNotice,
+        ) {
             val messages = content.asReversed()
             buildList<ConversationTimelineRow> {
                 addAll(messages)
@@ -248,7 +264,7 @@ internal fun ConversationRoute(
                     // Reverse layout places the status below its owning message.
                     val anchorIndex = messages.indexOfFirst {
                         it.key == activeMessage?.key ||
-                            (activeRun != null &&
+                            (execution == HistoryExecution.Running &&
                                 it.message.runId == activeRun &&
                                 it.message.isTurnFeedback())
                     }

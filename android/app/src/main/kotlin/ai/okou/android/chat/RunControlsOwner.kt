@@ -126,15 +126,10 @@ internal class RunControlsOwner {
         )
     }
 
-    fun skip(
-        connection: Connection,
-        threadId: String,
-        eventId: String,
-        preview: ComposerMessagePreview?,
-    ) {
+    fun skip(connection: Connection, threadId: String, eventId: String) {
         if (!current(connection)) return
         if (eventId in mutable.value.settledQueueInputs[threadId].orEmpty()) return
-        if (!connection.history.uiState.value.canWithdrawInput(threadId, eventId, preview)) return
+        if (!connection.history.uiState.value.canSkipAutomation(threadId, eventId)) return
         append(
             connection,
             listOf(

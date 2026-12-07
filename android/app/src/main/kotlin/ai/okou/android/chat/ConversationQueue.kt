@@ -44,7 +44,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -53,12 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-
-internal data class ConversationContent(
-    val messages: List<ConversationMessage>,
-    val queue: List<ConversationMessage>,
-    val completion: ConversationCompletion?,
-)
 
 private data class QueueFocus(
     val id: String,
@@ -73,94 +66,6 @@ private data class QueueFocus(
             ?: (index - 1 downTo 0).firstNotNullOfOrNull { indexById[entries[it].message.id] }
             ?: index.coerceAtMost(remaining.lastIndex)
     }
-}
-
-internal fun conversationContent(
-    transcript: HistoryTranscript?,
-    output: RunOutputState,
-    threadId: String,
-    previews: List<ComposerMessagePreview>,
-    hiddenQueueInputs: Set<String>,
-): ConversationContent {
-    val confirmed = transcript?.withOutput(output, threadId).orEmpty()
-    val retainedRunIds =
-        if (output.threadId == threadId) output.messages.mapNotNull { it.runId } else emptyList()
-    val liveRuns = transcript?.liveRunsIncluding(retainedRunIds).orEmpty().toSet()
-    val pending = transcript?.pendingInputIds.orEmpty()
-    if (pending.isEmpty() && previews.isEmpty()) {
-        val turns = conversationTurns(confirmed, liveRuns)
-        return ConversationContent(
-            turns.messages,
-            emptyList(),
-            turns.completion?.copy(followupKey = transcript?.followupKey),
-        )
-    }
-    val observed = previews.associateBy { it.eventId }
-    val messages = mutableListOf<HistoryMessage>()
-    val queue = mutableListOf<ConversationMessage>()
-    for (message in confirmed) {
-        if (message.id !in pending) {
-            messages += message
-            continue
-        }
-        val disposition = observed[message.id]?.disposition
-        when {
-            disposition == TextDisposition.Revoked -> Unit
-            disposition?.hasLeftQueue == true ->
-                messages +=
-                    message.copy(
-                        queued = false,
-                        rejected = disposition == TextDisposition.Rejected,
-                        queueSequence = null,
-                        queuedWorkflow = null,
-                    )
-            message.id in hiddenQueueInputs -> Unit
-            else -> queue += ConversationMessage(message.copy(queued = true))
-        }
-    }
-    val local = mutableListOf<ConversationMessage>()
-    for (preview in previews) {
-        if (
-            preview.eventId in transcript?.persistedIds.orEmpty() ||
-                preview.disposition == TextDisposition.Revoked ||
-                preview.disposition == TextDisposition.Queued &&
-                    preview.eventId in hiddenQueueInputs
-        )
-            continue
-        val message =
-            HistoryMessage(
-                preview.eventId,
-                null,
-                HistoryRole.User,
-                preview.blocks
-                    ?: buildList {
-                        if (preview.text.isNotEmpty())
-                            add(HistoryBlock(HistoryBlockKind.Text, preview.text))
-                        preview.attachments.forEach { add(it.historyBlock()) }
-                    },
-                queued = preview.disposition == TextDisposition.Queued,
-                rejected = preview.disposition == TextDisposition.Rejected,
-                queueSequence = preview.sequence,
-            )
-        val entry = ConversationMessage(message, preview = preview)
-        if (message.queued) {
-            queue += entry
-            // Input status can update the queue before history can replace the accepted bubble.
-            local += entry.copy(message = message.copy(queued = false, queueSequence = null))
-        } else local += entry
-    }
-    val turns = conversationTurns(messages, liveRuns)
-    // A local input is newer than any confirmed key and has no completed turn yet.
-    val followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }
-    return ConversationContent(
-        turns.messages + local,
-        queue.sortedBy { it.message.queueSequence ?: Long.MAX_VALUE },
-        turns.completion
-            ?.takeIf {
-                pending.isEmpty() && queue.isEmpty() && local.none { !it.message.rejected }
-            }
-            ?.copy(followupKey = followupKey),
-    )
 }
 
 @Composable
@@ -319,36 +224,17 @@ private fun QueueRow(
     beforeAction: () -> Unit,
 ) {
     val message = entry.message
-    val workflow = message.queuedWorkflow
-    val revoke = controls?.revoke(message.id, entry.preview)
-    val summary = remember(message) { workflow?.name ?: message.blocks.userSummaryText() }
-    val attachments = remember(message.blocks) { message.blocks.count { it.isAttachmentBlock() } }
-    val metadata =
-        when {
-            workflow != null -> stringResource(R.string.conversation_queue_automation)
-            attachments > 0 ->
-                pluralStringResource(
-                    R.plurals.conversation_queue_attachments,
-                    attachments,
-                    attachments,
-                )
-            else -> stringResource(R.string.conversation_queue_message)
+    val skip = controls?.skip(message.id)
+    val summary =
+        remember(message) {
+            message.queuedWorkflow?.name ?: message.blocks.userSummaryText()
         }
-    val action =
-        stringResource(
-            if (workflow == null) R.string.conversation_revoke
-            else R.string.conversation_skip_automation,
-        )
+    val metadata = stringResource(R.string.conversation_queue_automation)
+    val action = stringResource(R.string.conversation_skip_automation)
     ListItem(
         modifier = modifier.fillMaxWidth().testTag("message_${message.id}"),
         leadingContent = {
-            Icon(
-                painterResource(
-                    if (workflow == null) R.drawable.ic_chat_bubble else R.drawable.ic_schedule,
-                ),
-                null,
-                Modifier.size(24.dp),
-            )
+            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
         },
         supportingContent =
             if (summary.isNotBlank()) {
@@ -358,9 +244,9 @@ private fun QueueRow(
             IconButton(
                 onClick = {
                     beforeAction()
-                    revoke?.invoke()
+                    skip?.invoke()
                 },
-                enabled = revoke != null,
+                enabled = skip != null,
                 modifier =
                     Modifier.size(48.dp).semantics {
                         contentDescription = "$action, ${summary.ifBlank { metadata }}"
