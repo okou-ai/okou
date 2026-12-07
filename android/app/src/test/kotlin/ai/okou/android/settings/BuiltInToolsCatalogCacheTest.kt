@@ -252,15 +252,18 @@ class BuiltInToolsCatalogCacheTest {
         workspaceTools.refresh()
         runCurrent()
         assertFalse(isAuthorized)
+        assertNull(workspaceTools.state.value.catalog.value)
 
+        // Recovering while the page remains open performs a cold first read rather than retaining
+        // evicted catalog content as an expired-while-open refresh.
         failDisabledTools = false
         isAuthorized = true
         val reloaded = CompletableDeferred<List<DataToolFamily>>()
         holdCatalog = reloaded
-        workspaceTools.hidePage()
         workspaceTools.show()
         runCurrent()
         assertNull(workspaceTools.state.value.catalog.value)
+        assertFalse(workspaceTools.state.value.catalog.refreshing)
         assertNotNull(workspaceTools.state.value.catalog.initialReadStartedAt)
         reloaded.complete(families)
         runCurrent()
@@ -339,20 +342,35 @@ class BuiltInToolsCatalogCacheTest {
                         backgroundScope,
                     )
                 val fixedWallMillis = 1_700_000_000_789L
+                val families = listOf(DataToolFamily("finance", emptyMap()))
+                var rejectEmail = false
+                var isAuthorized = true
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override val builtInTools: BuiltInToolsService =
+                            object : FixtureService() {
+                                override suspend fun catalog(): List<DataToolFamily> = families
+                            }
+
+                        override suspend fun emailSubscription() =
+                            if (rejectEmail) throw ApiFailure.Http(401, null, null, null)
+                            else api.service.emailSubscription()
+                    }
                 val workspaceSettings =
                     ViewModelProvider(
                         viewModels,
                         viewModelFactory {
                             initializer {
                                 WorkspaceSettingsModel(
-                                    api.service,
+                                    service,
                                     api.identity,
                                     defaultStore,
                                     initialWorkspaceAdmin = false,
                                     readWorkspaceAdmin = { false },
-                                    authorized = { true },
-                                    onSessionFailure = {},
+                                    authorized = { isAuthorized },
+                                    onSessionFailure = { isAuthorized = false },
                                     nowMillis = { fixedWallMillis },
+                                    monotonicMillis = { testScheduler.currentTime },
                                 )
                             }
                         },
@@ -364,13 +382,28 @@ class BuiltInToolsCatalogCacheTest {
                         lastRefreshMillis = null,
                     ),
                 )
-                workspaceSettings.defaultModel.showSettings(null)
+                workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
                 workspaceSettings.defaultModel.foreground(true)
+                workspaceSettings.defaultModel.state.first { it.options != null }
+                workspaceSettings.defaultModel.showSettings(null)
                 val refreshed =
                     workspaceSettings.defaultModel.state.first {
                         it.record?.lastRefreshMillis != null
                     }
                 assertEquals(fixedWallMillis, refreshed.record?.lastRefreshMillis)
+
+                val tools = checkNotNull(workspaceSettings.builtInTools)
+                tools.show()
+                tools.state.first { it.catalog.value == families }
+
+                // A 401 on a sibling settings resource evicts both defaultModel.options and
+                // builtInTools.catalog in memory before retiring the session.
+                rejectEmail = true
+                workspaceSettings.emailSubscription.visible(true)
+                runCurrent()
+                assertFalse(isAuthorized)
+                assertNull(workspaceSettings.defaultModel.state.value.options)
+                assertNull(tools.state.value.catalog.value)
             }
         } finally {
             viewModels.clear()

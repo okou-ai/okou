@@ -203,26 +203,32 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             runCurrent()
             assertNull(model.state.value.detail)
 
-            // 401 during an active catalog read clears catalogStartedAt even when onFailure flips
-            // authorized to false.
+            // 401 during an active catalog read clears catalogStartedAt and cancels concurrent
+            // pre-401 sibling reads even when onFailure flips authorized to false.
             heldCatalog.completeExceptionally(ApiFailure.Http(401, null, null, null))
             runCurrent()
             assertNull(model.state.value.catalogStartedAt)
+            assertNull(model.state.value.detailReadStart)
             assertEquals(2, failures.size)
 
-            val reloadedCatalog = CompletableDeferred<List<WorkflowSummary>>()
-            service.catalogRead = { reloadedCatalog.await() }
-            model.searchVisibilityChanged(false)
-            model.visibilityChanged(false)
+            // Re-authorizing while visible does not allow cancelled pre-401 in-flight sibling
+            // reads to publish stale results.
             isAuthorized = true
-            model.visibilityChanged(true)
-            runCurrent()
-            reloadedCatalog.complete(listOf(service.summary))
             heldRules.complete(
                 listOf(
                     WorkspaceWorkflowAutomationsItem(workflow = service.summary, automation = rule),
                 ),
             )
+            runCurrent()
+            assertNull(model.state.value.rules)
+
+            val reloadedCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            service.catalogRead = { reloadedCatalog.await() }
+            model.searchVisibilityChanged(false)
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+            runCurrent()
+            reloadedCatalog.complete(listOf(service.summary))
             heldConnections.complete(setOf("gmail"))
             heldDetail.complete(service.detail)
             model.select(null)

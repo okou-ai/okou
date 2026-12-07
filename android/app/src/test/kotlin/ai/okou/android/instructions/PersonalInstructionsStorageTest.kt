@@ -220,6 +220,49 @@ class PersonalInstructionsStorageTest {
             assertFalse(active)
             assertNull(store.freshConfirmed(reauthenticatedIdentity))
             assertNull(store.load(reauthenticatedIdentity).draft)
+
+            // When a kept draft survives 401 on a shared owner and a subsequent read fails
+            // transiently, the open draft editor stays editable using the draft's base without
+            // dropping edits or collapsing when matching the unconfirmed base text.
+            active = true
+            readBehavior = { base }
+            val third = createModel("third", reauthenticatedIdentity)
+            val keptWindow =
+                ViewModelProvider(
+                    secondaryStore,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(
+                                service,
+                                store,
+                                reauthenticatedIdentity,
+                                { true },
+                                {},
+                            )
+                        }
+                    },
+                )["kept", PersonalInstructionsModel::class.java]
+            third.open()
+            keptWindow.open()
+            runCurrent()
+            keptWindow.edit("Updated instructions")
+            readBehavior = { throw ApiFailure.Http(401, null, null, null) }
+            third.refresh()
+            runCurrent()
+            assertNull(keptWindow.uiState.value.saved)
+            assertEquals("Updated instructions", keptWindow.uiState.value.draft?.content)
+
+            readBehavior = { throw ApiFailure.Http(503, null, null, 0) }
+            keptWindow.refresh()
+            runCurrent()
+            // Advance past the 2 bounded retry delays (3s + 3s) if retryAfterSeconds = 0.
+            assertNull(keptWindow.uiState.value.saved)
+            assertEquals("Updated instructions", keptWindow.uiState.value.draft?.content)
+            assertTrue(keptWindow.uiState.value.canEdit)
+            keptWindow.edit("Saved")
+            assertEquals("Saved", keptWindow.uiState.value.draft?.content)
+            keptWindow.edit("Edited while offline")
+            assertEquals("Edited while offline", keptWindow.uiState.value.draft?.content)
         } finally {
             secondaryStore.clear()
             owners.clear()

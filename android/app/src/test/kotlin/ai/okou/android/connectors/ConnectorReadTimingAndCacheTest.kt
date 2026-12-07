@@ -415,23 +415,37 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                 }
                             }
 
-                            // 401 on overview evicts ConnectorModel caches and picker policies.
+                            // 401 on overview immediately evicts open ConnectorModel and picker
+                            // snapshots and clears startedAt marks without requiring page close.
                             fixture.rejectOverviewStatus = 401
                             model.pause()
                             model.resume()
                             val observedFailure =
                                 withTimeout(10.seconds) { firstSessionFailure.await() }
                             assertEquals(401, (observedFailure as? ApiFailure.Http)?.status)
+                            withTimeout(10.seconds) {
+                                model.uiState.first {
+                                    it.connected.startedAt == null && it.browse.startedAt == null
+                                }
+                            }
+                            assertNull(model.uiState.value.browse.data)
+                            assertNull(model.uiState.value.connected.data)
+                            assertNull(model.uiState.value.detail.data)
+                            assertNull(model.uiState.value.accounts.data)
+                            assertNull(model.uiState.value.cachedAccounts)
+                            assertNull(model.uiState.value.matches?.entries?.data)
+                            assertNull(picker.state.value.overview.data)
+                            assertNull(
+                                picker.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
+                            )
+                            assertNull(
+                                picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
+                            )
 
                             model.pause()
                             model.setOpen(false)
                             isAuthorized = true
                             model.setOpen(true)
-                            assertNull(model.uiState.value.browse.data)
-                            assertNull(model.uiState.value.connected.data)
-                            assertNull(model.uiState.value.detail.data)
-                            assertNull(model.uiState.value.cachedAccounts)
-                            assertNull(model.uiState.value.matches?.entries?.data)
                             model.select(CONNECTOR_CALENDAR)
                             assertNull(model.uiState.value.detail.data)
 
@@ -472,6 +486,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                 }
                             }
                             assertEquals(1, standaloneFailures.size)
+                            assertNull(standalone.state.value.overview.data)
+                            assertNull(
+                                standalone.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
+                            )
+                            assertNull(
+                                standalone.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
+                            )
 
                             fixture.rejectPolicyReadStatus = null
                             standalone.showOverview(opening = true)
@@ -507,6 +528,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                 }
                             }
                             assertTrue(standaloneFailures.last() is ApiFailure.Unauthenticated)
+                            assertNull(standalone.state.value.overview.data)
+                            assertNull(
+                                standalone.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
+                            )
+                            assertNull(
+                                standalone.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
+                            )
 
                             // Recovering while staying on the open accounts subpage refreshes
                             // evicted accounts and policies via showAccounts(opening = false).

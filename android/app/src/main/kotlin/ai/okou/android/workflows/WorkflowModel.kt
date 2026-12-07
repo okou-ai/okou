@@ -732,7 +732,7 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (authorized()) reportSessionFailure(error)
+                if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
                 if (authorized() && selected == detail.id) {
                     val status = (error as? ApiFailure.Http)?.status
                     val current = mutable.value
@@ -875,17 +875,20 @@ internal constructor(
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (authorized()) reportSessionFailure(error)
+            if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
             Result.failure(error)
         }
 
-    private fun reportSessionFailure(error: Exception) {
+    private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (
             error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
         ) {
-            catalogRead.receipt = null
-            rulesRead.receipt = null
-            connectionsRead.receipt = null
+            if (catalogRead.job !== callerJob) catalogRead.invalidate()
+            else catalogRead.receipt = null
+            if (rulesRead.job !== callerJob) rulesRead.invalidate() else rulesRead.receipt = null
+            if (connectionsRead.job !== callerJob) connectionsRead.invalidate()
+            else connectionsRead.receipt = null
+            if (detailLoad !== callerJob) cancelDetailRead()
             details.clear()
             mutable.value =
                 mutable.value.copy(

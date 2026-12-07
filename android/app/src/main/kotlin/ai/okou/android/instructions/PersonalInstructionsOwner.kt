@@ -62,6 +62,7 @@ internal class PersonalInstructionsOwner(
     fun attach(connection: Connection) {
         identity = connection.identity
         if (savedIdentity?.sameConfirmedScope(connection.identity) == false) {
+            store.forgetConfirmed(connection.identity)
             evictConfirmed()
         }
         connections += connection
@@ -162,14 +163,14 @@ internal class PersonalInstructionsOwner(
     fun edit(connection: Connection, content: String) {
         val state = mutable.value
         if (!connection.current() || !state.canEdit || content == state.content) return
-        val base = state.saved ?: return
+        val base = state.saved ?: state.draft?.base ?: return
         val next =
             state.copy(
                 draftRevision = state.draftRevision + 1,
                 saveRejected = false,
                 saveConfirmed = false,
             )
-        if (content == base.content && state.read != InstructionsRead.Failed)
+        if (state.saved != null && content == base.content && state.read != InstructionsRead.Failed)
             replaceDraft(null, next)
         else if (state.draft?.attempted == true)
             replaceDraft(InstructionsDraft(content, base), next)

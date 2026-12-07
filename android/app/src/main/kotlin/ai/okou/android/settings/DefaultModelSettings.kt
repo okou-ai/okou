@@ -569,7 +569,7 @@ internal class DefaultModelSettings(
         if (updated != state.record) store.save(identity, updated)
     }
 
-    private fun evictCatalogOptions(unavailable: Boolean = false) {
+    internal fun evictCatalogOptions(unavailable: Boolean = false) {
         val current = mutable.value
         if (
             current.options == null &&

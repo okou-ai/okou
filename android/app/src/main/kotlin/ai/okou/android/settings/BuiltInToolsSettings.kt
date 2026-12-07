@@ -161,7 +161,7 @@ internal class BuiltInToolsSettings(
                     try {
                         service.catalog()
                     } catch (error: Exception) {
-                        if (error.isCatalogAccessDenied()) catalogSnapshot = null
+                        if (error.isCatalogAccessDenied()) evictCatalog(unavailable = true)
                         throw error
                     }
                 }
@@ -169,12 +169,14 @@ internal class BuiltInToolsSettings(
             if (!authorized()) return
             if (families == null) {
                 val denied = terminalError.isCatalogAccessDenied()
-                if (denied) catalogSnapshot = null
+                if (denied) {
+                    evictCatalog(unavailable = true)
+                    return
+                }
                 val failure =
-                    if (!denied && state.value.catalog.value != null) SettingsRefreshFailure()
-                    else null
+                    if (state.value.catalog.value != null) SettingsRefreshFailure() else null
                 mutable.update {
-                    val retainedValue = if (denied) null else it.catalog.value
+                    val retainedValue = it.catalog.value
                     it.copy(
                         catalog =
                             it.catalog.copy(
@@ -443,9 +445,20 @@ internal class BuiltInToolsSettings(
         return value
     }
 
+    internal fun evictCatalog(unavailable: Boolean = false) {
+        catalogSnapshot = null
+        mutable.update {
+            val next =
+                SettingsRead<List<DataToolFamily>>(
+                    unavailable = unavailable || it.catalog.unavailable && it.catalog.value == null,
+                )
+            if (it.catalog == next) it else it.copy(catalog = next)
+        }
+    }
+
     private fun reportSessionFailure(error: Exception) {
         if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
-            catalogSnapshot = null
+            evictCatalog()
         onSessionFailure(error)
     }
 

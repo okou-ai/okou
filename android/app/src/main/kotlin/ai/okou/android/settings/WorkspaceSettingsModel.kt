@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -13,6 +14,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
@@ -121,6 +123,7 @@ internal constructor(
     private val onSessionFailure: (Exception) -> Unit,
     private val cache: WorkspaceSettingsCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
@@ -157,6 +160,7 @@ internal constructor(
             defaultModelStore,
             authorized,
             nowMillis = nowMillis,
+            monotonicMillis = monotonicMillis,
         ) {
             reportSessionFailure(it)
         }
@@ -170,6 +174,7 @@ internal constructor(
                 authorized,
                 ::reportSessionFailure,
                 nowMillis = nowMillis,
+                catalogClock = monotonicTimeSource(monotonicMillis),
                 notice = ::reportActionFailure,
             )
         }
@@ -647,6 +652,12 @@ internal constructor(
     }
 
     private fun reportSessionFailure(error: Exception) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            defaultModel.evictCatalogOptions()
+            builtInTools?.evictCatalog()
+        }
         if (
             error is ApiFailure.Unauthenticated ||
                 error is ApiFailure.UpdateRequired ||
