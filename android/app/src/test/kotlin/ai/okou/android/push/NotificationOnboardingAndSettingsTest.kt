@@ -478,6 +478,7 @@ class NotificationOnboardingAndSettingsTest {
     @Test
     fun settingsRowUpdatesToUnavailableWhenPushTargetBecomesUnavailableOnNonGmsDevice() {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val explanation = app.getString(R.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
             installPushRegistrar(
@@ -499,6 +500,7 @@ class NotificationOnboardingAndSettingsTest {
             compose.onNodeWithText("Settings").performClick()
             compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Off").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText(explanation).assertDoesNotExist()
 
             // Play Services becomes unavailable before the next click: tapping updates row to
             // disabled Unavailable without launching permission or system settings.
@@ -509,6 +511,7 @@ class NotificationOnboardingAndSettingsTest {
                 compose.onAllNodes(hasText("Unavailable")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Unavailable").assertIsNotEnabled()
+            compose.onNodeWithText(explanation).assertIsDisplayed()
             scenario.onActivity { activity ->
                 assertNull(shadowOf(activity).lastRequestedPermission)
                 assertNull(shadowOf(activity).nextStartedActivity)
@@ -550,6 +553,9 @@ class NotificationSettingsRowLayoutAndLocaleTest {
         compose.onNodeWithText("On").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, clicks)
         compose.onNodeWithText("Unavailable").assertIsDisplayed().assertIsNotEnabled()
+        compose
+            .onNodeWithText("Push notifications require Google Play services.")
+            .assertIsDisplayed()
         assertEquals(1, clicks)
     }
 
@@ -617,10 +623,12 @@ class NotificationSettingsRowLayoutAndLocaleTest {
             val on = res.getString(R.string.settings_notifications_on)
             val off = res.getString(R.string.settings_notifications_off)
             val unavailable = res.getString(R.string.settings_notifications_unavailable)
+            val explanation = res.getString(R.string.settings_notifications_unavailable_detail)
             assertTrue(tag, title.isNotBlank())
             assertTrue(tag, on.isNotBlank())
             assertTrue(tag, off.isNotBlank())
             assertTrue(tag, unavailable.isNotBlank())
+            assertTrue(tag, explanation.isNotBlank())
             assertEquals(tag, 3, setOf(on, off, unavailable).size)
         }
     }

@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">Ein</string>
     <string name="settings_notifications_off">Aus</string>
     <string name="settings_notifications_unavailable">Nicht verfügbar</string>
+    <string name="settings_notifications_unavailable_detail">Push-Benachrichtigungen benötigen Google Play-Dienste.</string>
     <string name="settings_developer_options">Entwickleroptionen</string>
     <string name="settings_developer_build_commit">Build-Commit</string>
 </resources>

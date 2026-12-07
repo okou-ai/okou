@@ -316,11 +316,13 @@ push target. Stack the value below the title at narrow widths and large text
 sizes. Do not add bespoke inline error banners or custom toggle controls in
 Settings.
 
-When `Unavailable`, disable the row and omit the trailing chevron. When
-available, tapping the row on Android 13+ requests the `POST_NOTIFICATIONS`
-runtime permission if it has not yet been prompted or the system allows showing
-a rationale; otherwise tapping opens Android's app notification settings
-(`ACTION_APP_NOTIFICATION_SETTINGS`, falling back to app details settings).
+When `Unavailable`, disable the row, omit the trailing chevron, and show the
+localized supporting text `Push notifications require Google Play services.`
+below the title. When available, tapping the row on Android 13+ requests the
+`POST_NOTIFICATIONS` runtime permission if it has not yet been prompted or the
+system allows showing a rationale. Otherwise, tapping opens Android's app
+notification settings (`ACTION_APP_NOTIFICATION_SETTINGS`, falling back to app
+details settings).
 Returning to the foreground refreshes the displayed status and reconciles push
 registration automatically.
 
@@ -412,14 +414,14 @@ handle the link.
   the first accepted send, and is skipped when push is unavailable. Open
   `Settings -> This device -> Notifications` across `On`, `Off`, and
   `Unavailable` states, narrow width, 200% font scale, light/dark themes, and
-  all 12 locales; verify clicking triggers the runtime permission sheet or
-  Android app notification settings as appropriate and refreshes status on
-  foreground return. Verify cold and warm notification taps switch workspaces
-  when needed, open the target thread and highlight the run, ignore mismatched
-  user or Recents-replayed intents, and reconcile/clear active status-bar
-  notifications on resume, local read/mute/archive/delete, realtime updates,
-  and sign-out.
-
+  all 12 locales. Verify the Google Play services explanation appears below the
+  title only in the disabled `Unavailable` row. Verify clicking an available
+  row triggers the runtime permission sheet or Android app notification settings
+  as appropriate and refreshes status on foreground return. Verify cold and warm
+  notification taps switch workspaces when needed, open the target thread and
+  highlight the run, ignore mismatched user or Recents-replayed intents, and
+  reconcile/clear active status-bar notifications on resume, local
+  read/mute/archive/delete, realtime updates, and sign-out.
 - With `_debug` disabled, verify `Developer options` is hidden in Settings and
   cold start or direct Model Accounts entry performs zero feature-switch reads.
   With `_debug` enabled, verify `Developer options` appears under `This device`,

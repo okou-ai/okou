@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">Activées</string>
     <string name="settings_notifications_off">Désactivées</string>
     <string name="settings_notifications_unavailable">Indisponible</string>
+    <string name="settings_notifications_unavailable_detail">Les notifications push nécessitent les services Google Play.</string>
     <string name="settings_developer_options">Options pour les développeurs</string>
     <string name="settings_developer_build_commit">Commit de build</string>
 </resources>

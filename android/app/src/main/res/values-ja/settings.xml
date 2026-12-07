@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">オン</string>
     <string name="settings_notifications_off">オフ</string>
     <string name="settings_notifications_unavailable">利用できません</string>
+    <string name="settings_notifications_unavailable_detail">プッシュ通知には Google Play 開発者サービスが必要です。</string>
     <string name="settings_developer_options">開発者向けオプション</string>
     <string name="settings_developer_build_commit">ビルドコミット</string>
 </resources>

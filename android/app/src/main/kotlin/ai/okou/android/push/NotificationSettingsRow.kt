@@ -42,6 +42,9 @@ internal fun NotificationsSettings(
         onClick = if (available) onClick else ({}),
         enabled = available,
         showChevron = available,
+        supportingText =
+            if (available) null
+            else stringResource(R.string.settings_notifications_unavailable_detail),
         valueMaxLines = 1,
         reserveValueSpace = true,
     )

@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">켜짐</string>
     <string name="settings_notifications_off">꺼짐</string>
     <string name="settings_notifications_unavailable">사용할 수 없음</string>
+    <string name="settings_notifications_unavailable_detail">푸시 알림을 받으려면 Google Play 서비스가 필요합니다.</string>
     <string name="settings_developer_options">개발자 옵션</string>
     <string name="settings_developer_build_commit">빌드 커밋</string>
 </resources>

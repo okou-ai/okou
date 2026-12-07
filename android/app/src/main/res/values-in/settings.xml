@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">Aktif</string>
     <string name="settings_notifications_off">Nonaktif</string>
     <string name="settings_notifications_unavailable">Tidak tersedia</string>
+    <string name="settings_notifications_unavailable_detail">Notifikasi push memerlukan layanan Google Play.</string>
     <string name="settings_developer_options">Opsi pengembang</string>
     <string name="settings_developer_build_commit">Commit build</string>
 </resources>

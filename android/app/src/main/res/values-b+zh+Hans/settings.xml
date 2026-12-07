@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">已开启</string>
     <string name="settings_notifications_off">已关闭</string>
     <string name="settings_notifications_unavailable">不可用</string>
+    <string name="settings_notifications_unavailable_detail">推送通知需要 Google Play 服务。</string>
     <string name="settings_developer_options">开发者选项</string>
     <string name="settings_developer_build_commit">构建提交</string>
 </resources>

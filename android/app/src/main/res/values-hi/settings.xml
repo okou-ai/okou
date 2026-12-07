@@ -121,6 +121,7 @@
     <string name="settings_notifications_on">चालू</string>
     <string name="settings_notifications_off">बंद</string>
     <string name="settings_notifications_unavailable">उपलब्ध नहीं</string>
+    <string name="settings_notifications_unavailable_detail">पुश सूचनाओं के लिए Google Play सेवाएँ ज़रूरी हैं।</string>
     <string name="settings_developer_options">डेवलपर विकल्प</string>
     <string name="settings_developer_build_commit">बिल्ड कमिट</string>
 </resources>
