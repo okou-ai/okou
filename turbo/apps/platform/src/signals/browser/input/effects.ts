@@ -22,10 +22,9 @@ export type InputReceipt<T = unknown> =
 type EffectPhase = "input" | "cleanup";
 type CompletionPhase = "completion" | "suspension" | "retirement";
 
-function isDetachedHover(
+export function isNeutralHover(
   operation: InputOperation,
-  phase: EffectPhase,
-  error: unknown,
+  phase: EffectPhase = "input",
 ): boolean {
   return (
     phase === "input" &&
@@ -33,9 +32,19 @@ function isDetachedHover(
     operation.params.type === "mouseMoved" &&
     operation.params.button === "none" &&
     operation.params.buttons === 0 &&
-    operation.params.modifiers === 0 &&
+    operation.params.modifiers === 0
+  );
+}
+
+function isUnconfirmedNeutralHover(
+  operation: InputOperation,
+  phase: EffectPhase,
+  error: unknown,
+): boolean {
+  return (
+    isNeutralHover(operation, phase) &&
     error instanceof CdpFault &&
-    error.kind === "target-unavailable"
+    (error.kind === "target-unavailable" || error.kind === "connection")
   );
 }
 
@@ -62,11 +71,16 @@ function receiptFault(
   );
 }
 
+interface PendingEffect {
+  readonly promise: Promise<InputReceipt>;
+  readonly neutralHover: boolean;
+}
+
 function createEffectState(client: CdpClient, sessionId: string) {
   return {
     client,
     sessionId,
-    receipts$: state<ReadonlyMap<object, Promise<InputReceipt>>>(new Map()),
+    receipts$: state<ReadonlyMap<object, PendingEffect>>(new Map()),
     failed$: state<CdpFault | null>(null),
     imeSupported$: state(false),
     imeUnsupported$: state<CdpFault | null>(null),
@@ -130,12 +144,13 @@ function createEffectReceipts(graph: EffectState) {
           result.reason instanceof CdpFault &&
           result.reason.code !== undefined;
         // A native navigation error response settles that command, not the
-        // document's outcome. A detached neutral hover creates no held-input
-        // cleanup obligation, but its request still rejects below. Independent
-        // release failures and every earlier failed receipt remain sticky.
+        // document's outcome. An unconfirmed neutral hover whose target
+        // detached or connection closed creates no held-input cleanup
+        // obligation, but its request still rejects below. Independent release
+        // failures and every earlier failed receipt remain sticky.
         if (
           !rejectedNavigation &&
-          !isDetachedHover(operation, phase, result.reason)
+          !isUnconfirmedNeutralHover(operation, phase, result.reason)
         ) {
           set(
             failed$,
@@ -180,7 +195,13 @@ function createEffectReceipts(graph: EffectState) {
         phase,
         graph.client.signal,
       );
-      set(receipts$, new Map(get(receipts$)).set(token, receipt));
+      set(
+        receipts$,
+        new Map(get(receipts$)).set(token, {
+          promise: receipt,
+          neutralHover: isNeutralHover(operation, phase),
+        }),
+      );
       return receipt;
     },
   );
@@ -226,7 +247,11 @@ function createEffectRequests(
       signal: AbortSignal,
     ): Promise<void> => {
       while (get(receipts$).size) {
-        await Promise.all(get(receipts$).values());
+        await Promise.all(
+          [...get(receipts$).values()].map((receipt) => {
+            return receipt.promise;
+          }),
+        );
         signal.throwIfAborted();
       }
       signal.throwIfAborted();
@@ -253,7 +278,29 @@ function createEffectRequests(
       return set(awaitCompletion$, phase, graph.client.signal);
     },
   );
-  return { request$, notify$, completion$ };
+  const awaitDrain$ = command(
+    async ({ get }, signal: AbortSignal): Promise<void> => {
+      while (true) {
+        const required = [...get(receipts$).values()]
+          .filter((receipt) => {
+            return !receipt.neutralHover;
+          })
+          .map((receipt) => {
+            return receipt.promise;
+          });
+        if (!required.length) {
+          break;
+        }
+        await Promise.all(required);
+        signal.throwIfAborted();
+      }
+      signal.throwIfAborted();
+    },
+  );
+  const drain$ = command(({ set }): Promise<void> => {
+    return set(awaitDrain$, graph.client.signal);
+  });
+  return { request$, notify$, completion$, drain$ };
 }
 
 /** Native receipts retain their original session, independently of input admission. */

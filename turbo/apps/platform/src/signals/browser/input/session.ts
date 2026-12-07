@@ -438,6 +438,14 @@ function createSessionCleanup(graph: SessionActions) {
     set(navigationGate$, null);
     set(transitionInput$, "blur");
   });
+  const drainInput$ = command(
+    async ({ set }, signal: AbortSignal): Promise<void> => {
+      await set(queue.drain$);
+      signal.throwIfAborted();
+      await set(effects.drain$);
+      signal.throwIfAborted();
+    },
+  );
   const settleInput$ = command(
     async ({ set }, signal: AbortSignal): Promise<void> => {
       await set(queue.settle$);
@@ -505,7 +513,14 @@ function createSessionCleanup(graph: SessionActions) {
     },
   );
 
-  return { revoke$, suspend$, settle$: settleInput$, dispose$, retire$ };
+  return {
+    revoke$,
+    suspend$,
+    drain$: drainInput$,
+    settle$: settleInput$,
+    dispose$,
+    retire$,
+  };
 }
 
 function createSessionReadiness(
