@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -662,10 +663,9 @@ private fun WorkspaceMenuItems(
     val requesters = remember { HashMap<Pair<Any, Int>, FocusRequester>() }
     val itemFocus =
         remember(itemKeys) {
-            val active = itemKeys.toHashSet()
-            requesters.keys.retainAll(active)
             itemKeys.map { key -> requesters.getOrPut(key) { FocusRequester() } }
         }
+    SideEffect { requesters.keys.retainAll(itemKeys.toHashSet()) }
     val enabled = items.indices.filter { items[it].enabled }
     var focusedKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
     val focusedIndex = focusedKey?.let(itemKeys::indexOf) ?: -1
@@ -679,8 +679,9 @@ private fun WorkspaceMenuItems(
     val scroll = rememberScrollState()
     var selectedTop by remember { mutableIntStateOf(-1) }
     var selectionPositioned by remember { mutableStateOf(openingKey == null) }
+    val waitingForOpeningPlacement = !selectionPositioned && openingIndex >= 0
     val containerFocusable =
-        inputMode == InputMode.Touch || enabled.isEmpty() || !selectionPositioned
+        inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement
     LaunchedEffect(selectedTop) {
         if (selectedTop >= 0) {
             // Position a long menu before asking its selected item to take keyboard focus.
@@ -693,9 +694,9 @@ private fun WorkspaceMenuItems(
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
         } else if (!appliedOpeningFocus && openingIndex in enabled) {
-            appliedOpeningFocus = true
             // The selected option may start outside the popup's viewport.
             withFrameNanos {}
+            appliedOpeningFocus = true
             itemFocus[openingIndex].requestFocus()
         } else if (focusedIndex !in enabled) {
             appliedOpeningFocus = true

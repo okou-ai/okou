@@ -363,6 +363,55 @@ class ChatListMenuStabilityTest {
     }
 
     @Test
+    fun workspaceMenuFocusesSelectedItemEvenWhenSiblingEnabledChangesBeforeFrame() = keyboard {
+        val firstEnabled = mutableStateOf(true)
+        val includeSelected = mutableStateOf(true)
+        val currentMode = mutableStateOf(InputMode.Touch)
+        val mode =
+            object : InputModeManager {
+                override val inputMode: InputMode
+                    get() = currentMode.value
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == currentMode.value
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides mode) {
+                OkouTheme {
+                    WorkspaceMenu(
+                        items =
+                            buildList {
+                                add(WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {})
+                                add(WorkspaceMenuItem("Item 1") {})
+                                if (includeSelected.value) {
+                                    add(WorkspaceMenuItem("Item 2", selected = true) {})
+                                }
+                            },
+                        close = {},
+                        showSelectedOnOpen = true,
+                    )
+                }
+            }
+        }
+
+        // Switching to Keyboard while another item updates on the same turn still focuses Item 2.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread { currentMode.value = InputMode.Keyboard }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnUiThread { firstEnabled.value = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText("Item 2").assertIsFocused()
+
+        // Removing the selected item cleanly falls back to the first enabled item.
+        compose.runOnIdle { includeSelected.value = false }
+        compose.onNodeWithText("Item 1").assertIsFocused()
+    }
+
+    @Test
     fun workflowTimePickerClosesWithoutReopeningWhenEditorBecomesDisabled() {
         val store = ViewModelStore()
         try {
