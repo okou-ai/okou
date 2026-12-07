@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">사용량을 초기화할까요?</string>
     <string name="settings_account_reset_action">사용량 초기화</string>
     <string name="settings_account_resetting">초기화 중…</string>
-    <string name="settings_account_reset_available">사용 가능한 초기화 횟수 · %1$s</string>
+    <string name="settings_account_reset_available">사용 가능한 초기화 횟수</string>
     <string name="settings_account_reset_expires_today">오늘 %1$s에 만료</string>
     <string name="settings_account_reset_expires">%1$s %2$s에 만료</string>
     <string name="settings_account_reset_confirm">초기화 크레딧 1개를 사용하여 %1$s의 현재 사용량 기간을 초기화합니다(남은 횟수 %2$s회). 이 작업은 취소할 수 없습니다.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">할당량을 일시적으로 볼 수 없음</string>
     <string name="settings_quota_resets_today">오늘 %1$s에 초기화</string>
     <string name="settings_quota_resets">%1$s %2$s에 초기화</string>
-    <string name="settings_provider_credit_balance">%1$s 크레딧 · %2$s</string>
+    <string name="settings_provider_credit_balance">%1$s 크레딧</string>
     <string name="settings_credits_unlimited">무제한</string>
     <string name="settings_credits_unavailable_value">사용할 수 없음</string>
     <string name="settings_credits_less_than">%1$s 미만</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">개발자 옵션</string>
     <string name="settings_developer_build_commit">빌드 커밋</string>
     <string name="settings_push_diagnostics">푸시 진단</string>
-    <string name="settings_push_diagnostics_device">기기 알림 상태</string>
-    <string name="settings_push_diagnostics_registration">푸시 등록</string>
-    <string name="settings_push_diagnostics_receipt">최근 수신한 푸시</string>
+    <string name="settings_push_diagnostics_registration">등록 결과</string>
+    <string name="settings_push_diagnostics_receipt">푸시 처리</string>
     <string name="settings_push_diagnostics_checking">확인 중…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play 서비스: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">앱 알림: %1$s</string>
-    <string name="settings_push_diagnostics_channel">채팅 실행 알림 채널: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 서비스</string>
+    <string name="settings_push_diagnostics_app_permission">앱 알림</string>
+    <string name="settings_push_diagnostics_channel">채팅 실행 알림 채널</string>
     <string name="settings_push_diagnostics_not_applicable">해당 없음</string>
     <string name="settings_push_diagnostics_channel_missing">생성되지 않음</string>
-    <string name="settings_push_diagnostics_no_event">이 세션에 기록이 없음</string>
+    <string name="settings_push_diagnostics_no_event">기록 없음</string>
     <string name="settings_push_diagnostics_registered">등록됨</string>
     <string name="settings_push_diagnostics_not_registered">등록되지 않음</string>
     <string name="settings_push_diagnostics_sync_failed">등록 동기화 실패</string>
@@ -143,4 +142,6 @@
     <string name="settings_push_diagnostics_session_rejected">현재 세션에서 건너뜀</string>
     <string name="settings_push_diagnostics_foreground">워크스페이스가 포그라운드에 있어 건너뜀</string>
     <string name="settings_push_diagnostics_available">사용 가능</string>
+    <string name="settings_push_diagnostics_recent">최근 푸시 기록</string>
+    <string name="settings_push_diagnostics_scope">이번 앱 실행 및 현재 로그인 세션의 최근 기록만 보관됩니다. 기록이 없다고 푸시가 실패한 것은 아닙니다.</string>
 </resources>

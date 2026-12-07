@@ -110,7 +110,7 @@ class UpdateRootTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w340dp-h700dp")
+    @Config(qualifiers = "en-rUS-w360dp-h700dp")
     fun settingsUpdateStatusStaysInlineAboveTheGroupWidthThreshold() {
         app.fixture.heldCheck!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.available }

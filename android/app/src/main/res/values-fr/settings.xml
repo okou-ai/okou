@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">Réinitialiser l’utilisation ?</string>
     <string name="settings_account_reset_action">Réinitialiser l’utilisation</string>
     <string name="settings_account_resetting">Réinitialisation…</string>
-    <string name="settings_account_reset_available">Réinitialisations disponibles · %1$s</string>
+    <string name="settings_account_reset_available">Réinitialisations disponibles</string>
     <string name="settings_account_reset_expires_today">Expire aujourd’hui à %1$s</string>
     <string name="settings_account_reset_expires">Expire le %1$s à %2$s</string>
     <string name="settings_account_reset_confirm">Utilise 1 crédit de réinitialisation pour réinitialiser les fenêtres d’utilisation actuelles de %1$s (%2$s restant(s)). Cette action est irréversible.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Quota temporairement indisponible</string>
     <string name="settings_quota_resets_today">Réinitialisation aujourd’hui à %1$s</string>
     <string name="settings_quota_resets">Réinitialisation le %1$s à %2$s</string>
-    <string name="settings_provider_credit_balance">Crédits %1$s · %2$s</string>
+    <string name="settings_provider_credit_balance">Crédits %1$s</string>
     <string name="settings_credits_unlimited">Illimités</string>
     <string name="settings_credits_unavailable_value">Indisponible</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Options pour les développeurs</string>
     <string name="settings_developer_build_commit">Commit de build</string>
     <string name="settings_push_diagnostics">Diagnostic des notifications push</string>
-    <string name="settings_push_diagnostics_device">État des notifications de l’appareil</string>
-    <string name="settings_push_diagnostics_registration">Inscription aux notifications push</string>
-    <string name="settings_push_diagnostics_receipt">Dernière notification push reçue</string>
+    <string name="settings_push_diagnostics_registration">Résultat de l’inscription</string>
+    <string name="settings_push_diagnostics_receipt">Traitement du push</string>
     <string name="settings_push_diagnostics_checking">Vérification…</string>
-    <string name="settings_push_diagnostics_play_services">Services Google Play : %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">Notifications de l’application : %1$s</string>
-    <string name="settings_push_diagnostics_channel">Canal des exécutions de chat : %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Services Google Play</string>
+    <string name="settings_push_diagnostics_app_permission">Notifications de l’application</string>
+    <string name="settings_push_diagnostics_channel">Canal des exécutions de chat</string>
     <string name="settings_push_diagnostics_not_applicable">Non applicable</string>
     <string name="settings_push_diagnostics_channel_missing">Non créé</string>
-    <string name="settings_push_diagnostics_no_event">Aucun événement dans cette session</string>
+    <string name="settings_push_diagnostics_no_event">Aucun enregistrement</string>
     <string name="settings_push_diagnostics_registered">Inscrit</string>
     <string name="settings_push_diagnostics_not_registered">Non inscrit</string>
     <string name="settings_push_diagnostics_sync_failed">Échec de la synchronisation de l’inscription</string>
@@ -143,4 +142,6 @@
     <string name="settings_push_diagnostics_session_rejected">Ignorée pour la session actuelle</string>
     <string name="settings_push_diagnostics_foreground">Ignorée car l’espace de travail était au premier plan</string>
     <string name="settings_push_diagnostics_available">Disponible</string>
+    <string name="settings_push_diagnostics_recent">Derniers enregistrements push</string>
+    <string name="settings_push_diagnostics_scope">Seuls les derniers enregistrements de ce lancement et de cette session sont conservés. Leur absence ne signifie pas un échec du push.</string>
 </resources>

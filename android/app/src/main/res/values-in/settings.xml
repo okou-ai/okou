@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">Reset penggunaan?</string>
     <string name="settings_account_reset_action">Reset penggunaan</string>
     <string name="settings_account_resetting">Mereset…</string>
-    <string name="settings_account_reset_available">Reset tersedia · %1$s</string>
+    <string name="settings_account_reset_available">Reset tersedia</string>
     <string name="settings_account_reset_expires_today">Kedaluwarsa hari ini pukul %1$s</string>
     <string name="settings_account_reset_expires">Kedaluwarsa %1$s pukul %2$s</string>
     <string name="settings_account_reset_confirm">Gunakan 1 kredit reset untuk mereset jendela penggunaan saat ini untuk %1$s (%2$s tersisa). Tindakan ini tidak dapat dibatalkan.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Kuota untuk sementara tidak tersedia</string>
     <string name="settings_quota_resets_today">Direset hari ini pukul %1$s</string>
     <string name="settings_quota_resets">Direset %1$s pukul %2$s</string>
-    <string name="settings_provider_credit_balance">Kredit %1$s · %2$s</string>
+    <string name="settings_provider_credit_balance">Kredit %1$s</string>
     <string name="settings_credits_unlimited">Tidak terbatas</string>
     <string name="settings_credits_unavailable_value">Tidak tersedia</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Opsi pengembang</string>
     <string name="settings_developer_build_commit">Commit build</string>
     <string name="settings_push_diagnostics">Diagnostik push</string>
-    <string name="settings_push_diagnostics_device">Status notifikasi perangkat</string>
-    <string name="settings_push_diagnostics_registration">Pendaftaran push</string>
-    <string name="settings_push_diagnostics_receipt">Push terakhir yang diterima</string>
+    <string name="settings_push_diagnostics_registration">Hasil pendaftaran</string>
+    <string name="settings_push_diagnostics_receipt">Pemrosesan push</string>
     <string name="settings_push_diagnostics_checking">Memeriksa…</string>
-    <string name="settings_push_diagnostics_play_services">Layanan Google Play: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">Notifikasi aplikasi: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Saluran proses chat: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Layanan Google Play</string>
+    <string name="settings_push_diagnostics_app_permission">Notifikasi aplikasi</string>
+    <string name="settings_push_diagnostics_channel">Saluran proses chat</string>
     <string name="settings_push_diagnostics_not_applicable">Tidak berlaku</string>
     <string name="settings_push_diagnostics_channel_missing">Belum dibuat</string>
-    <string name="settings_push_diagnostics_no_event">Tidak ada peristiwa dalam sesi ini</string>
+    <string name="settings_push_diagnostics_no_event">Belum ada catatan</string>
     <string name="settings_push_diagnostics_registered">Terdaftar</string>
     <string name="settings_push_diagnostics_not_registered">Belum terdaftar</string>
     <string name="settings_push_diagnostics_sync_failed">Sinkronisasi pendaftaran gagal</string>
@@ -143,4 +142,6 @@
     <string name="settings_push_diagnostics_session_rejected">Dilewati untuk sesi saat ini</string>
     <string name="settings_push_diagnostics_foreground">Dilewati karena ruang kerja berada di latar depan</string>
     <string name="settings_push_diagnostics_available">Tersedia</string>
+    <string name="settings_push_diagnostics_recent">Catatan push terbaru</string>
+    <string name="settings_push_diagnostics_scope">Hanya catatan terbaru dari peluncuran aplikasi dan sesi masuk ini yang disimpan. Tidak adanya catatan bukan berarti push gagal.</string>
 </resources>
