@@ -17,6 +17,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
 @Serializable
+data class CreateThreadRequestWorkspace(
+    val `connectionId`: String,
+    val `path`: String,
+)
+
+@Serializable
 enum class CreateThreadRequestInitialRemoteAccessOverridesItemProtocol {
     @SerialName("ssh") SSH,
     @SerialName("vnc") VNC,
@@ -74,6 +80,7 @@ data class CreateThreadRequest(
     val `projectId`: String? = null,
     val `clientThreadId`: String? = null,
     val `eventId`: String? = null,
+    val `workspace`: CreateThreadRequestWorkspace? = null,
     val `initialRemoteAccessOverrides`: List<CreateThreadRequestInitialRemoteAccessOverridesItem>? =
         null,
     val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,

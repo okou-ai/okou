@@ -16,10 +16,10 @@ function renderThreadWorkspaceContext(workspace: ThreadWorkspaceFacts): string {
     "- This run executes in a cloud sandbox with its own file system. The folder is not copied into it, and nothing syncs in either direction on its own.",
     "- The computer accepts no inbound connections. Desktop dials out, so every channel is opened from the sandbox through Okou.",
     `- \`okou computer-use shell cmd --connection-id ${workspace.connectionId} --new --cwd <folder>\` runs commands on the computer as the user, starting in the folder. The shell reaches whatever that user account can; the folder marks the user's intent, not a sandbox boundary.`,
-    `- \`okou pipe forward <port> --connection-id ${workspace.connectionId}\` makes a loopback port on the computer reachable at 127.0.0.1:<port> in the sandbox. It is a plain TCP tunnel: whatever serves that port (an rsync daemon, \`git daemon\`, a dev server) is started on the computer first, for example through Desktop Shell. macOS ships openrsync, which supports \`--daemon\`.`,
-    "- Throughput is bounded by the computer's upload link and any proxy on it, and can be far below the sandbox's own bandwidth.",
-    "- When the folder is a git repository with a remote the sandbox can reach, that remote is a second path: it carries history and does not depend on the computer staying online.",
-    "- Writes into the folder change the user's working copy immediately. Files deleted or overwritten through the shell skip the Trash.",
+    `- \`okou pipe forward <port> --connection-id ${workspace.connectionId}\` forwards a loopback port on the computer to 127.0.0.1:<port> in the sandbox. It is a plain TCP tunnel: start the server on the computer first (e.g. an rsync daemon or dev server via Desktop Shell) and wait for 127.0.0.1:<port> to listen before connecting.`,
+    "- File sync with rsync: macOS openrsync supports `rsync --daemon --no-detach --address=127.0.0.1 --port=<port> --config=<file>` with `use chroot = no` and `read only = yes|no`. Detach the daemon from the Shell process group (e.g. `perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'`), sync with `rsync -a` against `rsync://127.0.0.1:<port>/<module>/`, and stop the daemon when done (unauthenticated loopback; stopping `okou pipe forward` does not stop the daemon).",
+    "- Throughput is bounded by the computer's upload link and any proxy on it. For git repos with a reachable remote, cloning from the remote avoids the computer's uplink and leaves rsync for uncommitted changes.",
+    "- Writes into the folder change the user's working copy immediately: rsync does not detect conflicts (exclude machine-local dependencies, build outputs, and secrets like `node_modules` or `.env*`), and shell deletes/overwrites skip the Trash.",
   ];
   return lines.join("\n");
 }

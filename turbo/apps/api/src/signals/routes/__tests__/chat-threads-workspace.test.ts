@@ -259,6 +259,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(prompt).toContain(
         `okou pipe forward <port> --connection-id ${host.hostId}`,
       );
+      expect(prompt).toContain("use chroot = no");
       expect(prompt).toContain("cloud sandbox with its own file system");
     },
   );

@@ -473,6 +473,9 @@ check_required_executable "/usr/bin/mkdir" "mkdir"
 # Media workflows rely on ffmpeg being available in fresh agent runtimes.
 check_required_executable "/usr/bin/ffmpeg" "ffmpeg"
 
+# Thread workspace file sync over okou pipe relies on rsync in fresh agent runtimes.
+check_required_executable "/usr/bin/rsync" "rsync"
+
 # Presentation screenshot workflows must not install these large dependencies
 # inside every fresh agent runtime.
 check_required_executable "/usr/bin/soffice" "LibreOffice"
