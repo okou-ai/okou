@@ -792,6 +792,12 @@ test.each(["Grid view", "List view"] as const)(
       expect(menu).not.toBeInTheDocument();
     });
     expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
+
+    window.history.back();
+    await expect(
+      findArtifactAction("sourced-report.txt"),
+    ).resolves.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/artifacts");
   },
 );
 
