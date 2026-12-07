@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.183.1](https://github.com/okou-ai/okou/compare/api-v2.183.0...api-v2.183.1) (2026-12-07)
+
+
+### Refactoring
+
+* **api:** retire the email availability response field ([#54767](https://github.com/okou-ai/okou/issues/54767)) ([4522be3](https://github.com/okou-ai/okou/commit/4522be32bac4152bc2934ebdef355757e148f4af))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.84.7
+
 ## [2.183.0](https://github.com/okou-ai/okou/compare/api-v2.182.3...api-v2.183.0) (2026-12-07)
 
 

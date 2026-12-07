@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.95.0](https://github.com/okou-ai/okou/compare/android-v0.94.1...android-v0.95.0) (2026-12-07)
+
+
+### Features
+
+* **android:** add debug-gated developer options with build commit link ([#54821](https://github.com/okou-ai/okou/issues/54821)) ([61f74ed](https://github.com/okou-ai/okou/commit/61f74ed3d4040e346e5b53d2e471561823c6f865))
+
 ## [0.94.1](https://github.com/okou-ai/okou/compare/android-v0.94.0...android-v0.94.1) (2026-12-07)
 
 
