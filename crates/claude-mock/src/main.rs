@@ -61,7 +61,8 @@
 //!   @runtime-only-oom         - Exhaust the managed runtime with no eligible tools
 //!   @ECHO@                    - First-line marker. Validate remaining non-empty
 //!                               lines as JSONL and emit them unchanged.
-//!   @ECHO-HANG@               - Same as @ECHO@, then remain alive until reaped.
+//!   @ECHO-HANG@               - Same as @ECHO@, then emit a stdout fence and
+//!                               remain alive until reaped.
 //!   @active-input-smoke:<n>   - Stream-json stdin marker. Emit a first result,
 //!                               then read n later user frames from the same
 //!                               stdin stream and emit a deterministic final result.
@@ -70,6 +71,11 @@
 //!                               first follow-up before emitting the readiness
 //!                               result, then consume the remaining frames.
 //! ```
+//!
+//! Scenarios that hand control to a test emit a padded `stream_event` fence.
+//! Its write completes only after the reader has consumed every earlier stdout
+//! record; the mock then appends the fence type to
+//! `$HOME/.claude-mock-stdout-fences`.
 
 mod args;
 mod process;

@@ -22,7 +22,6 @@ fn canonical_paths_are_not_under_tmp() {
         final_session_history_identity_file(&run_dir),
         failure_diagnostic_file(&run_dir),
         system_log_file(&run_dir),
-        agent_log_file(&run_dir),
         metrics_log_file(&run_dir),
         sandbox_ops_log_file(&run_dir),
         telemetry_system_log_pos_file(&run_dir),
@@ -503,10 +502,10 @@ fn create_private_rejects_symlink_parent_without_touching_target() {
     {
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        let error = create_private(link.join("agent.jsonl")).unwrap_err();
+        let error = create_private(link.join("private.jsonl")).unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        assert!(!target.join("agent.jsonl").exists());
+        assert!(!target.join("private.jsonl").exists());
     }
 }
 

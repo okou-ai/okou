@@ -8,10 +8,12 @@
 //! required data on a supported notification returns an error so the backend
 //! fails the execution instead of emitting a partial event.
 //!
-//! Item and command delta/progress notifications do not emit events because
-//! completed-item snapshots provide the canonical output and emitting both would
-//! duplicate partial content. Other configured opt-out methods likewise do not
-//! emit, and unknown methods are ignored for forward compatibility.
+//! Item and command delta/progress notifications do not emit durable JSONL
+//! events because completed-item snapshots provide the canonical output and
+//! emitting both would duplicate partial content. `item/agentMessage/delta` is
+//! kept subscribed for transient session-output previews and ignored by durable
+//! JSONL mapping. Other configured opt-out methods likewise do not emit, and
+//! unknown methods are ignored for forward compatibility.
 //!
 //! Item starts are deliberately asymmetric. Command execution, collaboration,
 //! and context-compaction starts become JSONL `item.started` events, while
@@ -41,7 +43,6 @@ pub(super) const IGNORED_NOTIFICATION_METHODS: &[&str] = &[
     "command/exec/outputDelta",
     "process/outputDelta",
     "process/exited",
-    "item/agentMessage/delta",
     "item/plan/delta",
     "item/commandExecution/outputDelta",
     "item/commandExecution/terminalInteraction",
@@ -71,6 +72,15 @@ pub(super) struct CodexOutputItemStart {
     pub(super) turn_id: String,
     pub(super) started_at_ms: u64,
     pub(super) kind: CodexOutputItemKind,
+    pub(super) item_id: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CodexAgentMessageDelta {
+    pub(super) thread_id: String,
+    pub(super) turn_id: String,
+    pub(super) item_id: String,
+    pub(super) delta: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -355,6 +365,7 @@ pub(super) fn notification_thread_id(notification: &ServerNotification) -> Optio
         | "turn/plan/updated"
         | "item/started"
         | "item/completed"
+        | "item/agentMessage/delta"
         | "thread/tokenUsage/updated"
         | "error"
         | "warning" => params.get("threadId"),
@@ -394,12 +405,56 @@ pub(super) fn codex_output_item_start(
         .filter(|value| is_plausible_epoch_milliseconds(*value))
         .ok_or_else(|| invalid_field_for_method(&notification.method, "startedAtMs"))?;
 
+    let item_id = item
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string);
+
     Ok(Some(CodexOutputItemStart {
         thread_id: thread_id.to_string(),
         turn_id: turn_id.to_string(),
         started_at_ms,
         kind,
+        item_id,
     }))
+}
+
+/// Extract a best-effort agent-message text delta for transient session-output preview.
+///
+/// Preview delivery is fire-and-forget and must never fail the run, so missing
+/// or malformed fields simply return `None`.
+pub(super) fn codex_agent_message_delta(
+    notification: &ServerNotification,
+) -> Option<CodexAgentMessageDelta> {
+    if notification.method != "item/agentMessage/delta" {
+        return None;
+    }
+
+    let params = notification.params.as_ref()?.as_object()?;
+    let thread_id = params
+        .get("threadId")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    let turn_id = params
+        .get("turnId")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    let item_id = params
+        .get("itemId")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    let delta = params
+        .get("delta")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+
+    Some(CodexAgentMessageDelta {
+        thread_id: thread_id.to_string(),
+        turn_id: turn_id.to_string(),
+        item_id: item_id.to_string(),
+        delta: delta.to_string(),
+    })
 }
 
 /// Convert a Codex app-server notification into the existing Codex JSONL event shape.
