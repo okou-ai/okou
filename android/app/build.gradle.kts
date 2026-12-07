@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Locale
 
 plugins {
     alias(libs.plugins.android.application)
@@ -67,6 +68,22 @@ val appVersionCode =
         .standardOutput
         .asText
         .map { it.trim().toInt() }
+
+val gitCommitSha =
+    providers
+        .exec {
+            workingDir(rootProject.projectDir)
+            commandLine("git", "rev-parse", "HEAD")
+        }
+        .standardOutput
+        .asText
+        .map { raw ->
+            val sha = raw.trim().lowercase(Locale.ROOT)
+            require(Regex("[0-9a-f]{40}").matches(sha)) {
+                "git rev-parse HEAD must return a 40-character hexadecimal commit SHA, got '$sha'"
+            }
+            sha
+        }
 
 android {
     namespace = "ai.okou.android"
@@ -200,6 +217,12 @@ val generateLicenseAssets =
 
 androidComponents.onVariants { variant ->
     variant.outputs.forEach { it.versionCode.set(appVersionCode) }
+    variant.buildConfigFields?.put(
+        "GIT_COMMIT_SHA",
+        gitCommitSha.map {
+            com.android.build.api.variant.BuildConfigField("String", "\"$it\"", null)
+        },
+    )
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")

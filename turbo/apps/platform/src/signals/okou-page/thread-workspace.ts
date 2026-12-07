@@ -32,7 +32,11 @@ export interface ComposerWorkspaceSignals {
 }
 
 export const threadWorkspaceEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.ThreadWorkspace];
+  const features = await get(featureSwitches$);
+  return (
+    features[FeatureSwitchKey.ThreadWorkspace] &&
+    features[FeatureSwitchKey.RemoteDevices]
+  );
 });
 
 const recentRevision$ = state(0);

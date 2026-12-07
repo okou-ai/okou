@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -55,6 +57,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
@@ -66,6 +69,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -74,15 +78,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.nio.file.Files
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -875,8 +882,15 @@ class ConversationTurnFeedbackTest {
                             recovery,
                             composer,
                             target,
-                            failureId = renderedFailureId.value,
-                            reason = renderedReason.value,
+                            failure =
+                                HistoryMessage(
+                                    id = renderedFailureId.value,
+                                    runId = HISTORY_RUN,
+                                    role = HistoryRole.System,
+                                    blocks = emptyList(),
+                                    status = "run.failed",
+                                    failureReason = renderedReason.value,
+                                ),
                             onOpenModelAccounts = { restore -> opens += restore },
                         )
                     }
@@ -909,6 +923,432 @@ class ConversationTurnFeedbackTest {
                 }
                 compose.onNodeWithText("Reconnect your model account").assertIsDisplayed()
                 compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
+            }
+        } catch (error: Throwable) {
+            testError = error
+            throw error
+        } finally {
+            var cleanupError: Throwable? = null
+            fun cleanup(step: () -> Unit) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    if (cleanupError == null) cleanupError = error
+                    else cleanupError.addSuppressed(error)
+                }
+            }
+            cleanup { history?.close() }
+            cleanup { owners.clear() }
+            cleanup { scope.cancel() }
+            cleanup { lease?.close() }
+            cleanup { runBlocking { journalStore.close() } }
+            cleanup { runBlocking { cacheStore.close() } }
+            cleanup { cacheDir.deleteRecursively() }
+            cleanup { journalDir.deleteRecursively() }
+            val primary = testError
+            if (primary != null) {
+                cleanupError?.let(primary::addSuppressed)
+            } else {
+                cleanupError?.let { throw it }
+            }
+        }
+    }
+
+    @Test
+    fun standaloneOutputErrorShowsSubscriptionContinueIdenticallyAcrossProviders() {
+        class ProviderHarness(
+            val history: ConversationHistoryModel,
+            val recovery: AssistantRecoveryModel,
+            val composer: ChatComposerModel,
+            val target: ComposerTarget,
+        )
+        val activeHarness = mutableStateOf<ProviderHarness?>(null)
+        compose.setContent {
+            OkouTheme {
+                val current = activeHarness.value
+                if (current != null) {
+                    val historyState = current.history.uiState.collectAsStateWithLifecycle().value
+                    val turns =
+                        historyState.transcript
+                            ?.let { conversationTurns(it.messages, emptySet()).messages }
+                            .orEmpty()
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        for (entry in turns) {
+                            key(entry.key) {
+                                ConversationMessageRow(entry) { failure ->
+                                    AssistantRecoveryPanel(
+                                        current.recovery,
+                                        current.composer,
+                                        current.target,
+                                        failure = failure,
+                                        onOpenModelAccounts = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (providerName in
+            listOf("antigravity", "codex-oauth-token", "claude-code-oauth-token")) {
+            val cacheDir = Files.createTempDirectory("output-error-sub-cache").toFile()
+            val journalDir = Files.createTempDirectory("output-error-sub-journal").toFile()
+            val cacheStore = ChatCacheStore(compose.activity, cacheDir)
+            val journalStore = ComposerJournalStore(compose.activity, journalDir)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            val owners = ViewModelStore()
+            var lease: ChatCacheStore.Lease? = null
+            var history: ConversationHistoryModel? = null
+            var testError: Throwable? = null
+            try {
+                ChatListApiFixture().use { api ->
+                    val remote = RecoveryApiFixture(api)
+                    remote.provider = providerName
+                    val outputFailureId = UUID.randomUUID().toString()
+                    val errorText = "Subscription failure on $providerName"
+                    remote.set(
+                        RecoveryApiFixture.input(1),
+                        historyEventWire(
+                            outputFailureId,
+                            2,
+                            type = "output.error",
+                            payload = """{"error":"$errorText"}""",
+                        ),
+                    )
+                    val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
+                    val activeHistory =
+                        ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
+                            .also { history = it }
+                    var controlsRef: RunControlsModel? = null
+                    var recoveryRef: AssistantRecoveryModel? = null
+                    val provider =
+                        ViewModelProvider(
+                            owners,
+                            viewModelFactory {
+                                initializer {
+                                    RunControlsModel(
+                                        api.service,
+                                        RunControlOwners(),
+                                        api.identity,
+                                        activeHistory,
+                                        { true },
+                                        {},
+                                    )
+                                }
+                                initializer {
+                                    AssistantRecoveryModel(
+                                        api.service,
+                                        activeHistory,
+                                        checkNotNull(controlsRef),
+                                        { true },
+                                        {},
+                                    )
+                                }
+                                initializer {
+                                    ChatComposerModel(
+                                        api.service,
+                                        journalStore,
+                                        api.identity,
+                                        { true },
+                                        {},
+                                        {},
+                                        checkNotNull(recoveryRef),
+                                    )
+                                }
+                            },
+                        )
+                    controlsRef = provider[RunControlsModel::class.java]
+                    val recovery =
+                        provider[AssistantRecoveryModel::class.java].also { recoveryRef = it }
+                    val composer = provider[ChatComposerModel::class.java]
+                    val thread =
+                        Json.decodeFromString<ChatArchive>(
+                                """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":null}]}""",
+                            )
+                            .chatThreads
+                            .single()
+                    val target = ComposerTarget(threadId = CHAT_PERSONAL)
+                    compose.runOnIdle {
+                        activeHistory.open(thread)
+                        composer.open(target)
+                        activeHarness.value =
+                            ProviderHarness(activeHistory, recovery, composer, target)
+                    }
+                    compose.waitUntil("Subscription recovery ready for $providerName", 10_000) {
+                        compose.runOnIdle {
+                            recovery.uiState.value.phase == ChatReadPhase.Ready &&
+                                recovery.uiState.value.data?.selection?.failureId ==
+                                    outputFailureId &&
+                                composer.uiState.value.persistence != ComposerPersistence.Loading
+                        }
+                    }
+                    compose.runOnIdle { composer.edit(target, "Preserve draft") }
+                    compose.onNodeWithText(errorText).performScrollTo().assertIsDisplayed()
+                    val continueButton =
+                        compose
+                            .onNodeWithText("Continue")
+                            .performScrollTo()
+                            .assertIsDisplayed()
+                            .assertIsEnabled()
+                    compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
+                    compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
+                    compose.onNodeWithText("Retry").assertDoesNotExist()
+
+                    continueButton.performClick()
+                    compose.waitUntil("Continuation sent for $providerName", 10_000) {
+                        compose.runOnIdle { remote.inputs.size == 1 }
+                    }
+                    assertEquals(
+                        "continue",
+                        remote.inputs.single().getValue("prompt").jsonPrimitive.content,
+                    )
+                    compose.runOnIdle {
+                        assertEquals("Preserve draft", composer.uiState.value.entry(target).text)
+                    }
+                }
+            } catch (error: Throwable) {
+                testError = error
+                throw error
+            } finally {
+                var cleanupError: Throwable? = null
+                fun cleanup(step: () -> Unit) {
+                    try {
+                        step()
+                    } catch (error: Throwable) {
+                        if (cleanupError == null) cleanupError = error
+                        else cleanupError.addSuppressed(error)
+                    }
+                }
+                cleanup { compose.runOnIdle { activeHarness.value = null } }
+                cleanup { history?.close() }
+                cleanup { owners.clear() }
+                cleanup { scope.cancel() }
+                cleanup { lease?.close() }
+                cleanup { runBlocking { journalStore.close() } }
+                cleanup { runBlocking { cacheStore.close() } }
+                cleanup { cacheDir.deleteRecursively() }
+                cleanup { journalDir.deleteRecursively() }
+                val primary = testError
+                if (primary != null) {
+                    cleanupError?.let(primary::addSuppressed)
+                } else {
+                    cleanupError?.let { throw it }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun standaloneOutputErrorPreservesNonRecoverableCardsAndSupportsSettingsRecovery() {
+        val cacheDir = Files.createTempDirectory("output-error-nonrec-cache").toFile()
+        val journalDir = Files.createTempDirectory("output-error-nonrec-journal").toFile()
+        val cacheStore = ChatCacheStore(compose.activity, cacheDir)
+        val journalStore = ComposerJournalStore(compose.activity, journalDir)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val owners = ViewModelStore()
+        var lease: ChatCacheStore.Lease? = null
+        var history: ConversationHistoryModel? = null
+        var testError: Throwable? = null
+        try {
+            ChatListApiFixture().use { api ->
+                val remote = RecoveryApiFixture(api)
+                remote.provider = "built-in"
+                val builtInFailureId = UUID.randomUUID().toString()
+                remote.set(
+                    RecoveryApiFixture.input(1),
+                    historyEventWire(
+                        builtInFailureId,
+                        2,
+                        type = "output.error",
+                        payload = """{"error":"Built-in legacy error"}""",
+                    ),
+                )
+                val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
+                val activeHistory =
+                    ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
+                        .also { history = it }
+                var controlsRef: RunControlsModel? = null
+                var recoveryRef: AssistantRecoveryModel? = null
+                val provider =
+                    ViewModelProvider(
+                        owners,
+                        viewModelFactory {
+                            initializer {
+                                RunControlsModel(
+                                    api.service,
+                                    RunControlOwners(),
+                                    api.identity,
+                                    activeHistory,
+                                    { true },
+                                    {},
+                                )
+                            }
+                            initializer {
+                                AssistantRecoveryModel(
+                                    api.service,
+                                    activeHistory,
+                                    checkNotNull(controlsRef),
+                                    { true },
+                                    {},
+                                )
+                            }
+                            initializer {
+                                ChatComposerModel(
+                                    api.service,
+                                    journalStore,
+                                    api.identity,
+                                    { true },
+                                    {},
+                                    {},
+                                    checkNotNull(recoveryRef),
+                                )
+                            }
+                        },
+                    )
+                controlsRef = provider[RunControlsModel::class.java]
+                val recovery =
+                    provider[AssistantRecoveryModel::class.java].also { recoveryRef = it }
+                val composer = provider[ChatComposerModel::class.java]
+                val thread =
+                    Json.decodeFromString<ChatArchive>(
+                            """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":null}]}""",
+                        )
+                        .chatThreads
+                        .single()
+                val target = ComposerTarget(threadId = CHAT_PERSONAL)
+                val modelAccountsOpens = mutableListOf<Boolean>()
+                compose.runOnIdle {
+                    activeHistory.open(thread)
+                    composer.open(target)
+                }
+                compose.setContent {
+                    val historyState = activeHistory.uiState.collectAsStateWithLifecycle().value
+                    val turns =
+                        historyState.transcript
+                            ?.let { conversationTurns(it.messages, emptySet()).messages }
+                            .orEmpty()
+                    OkouTheme {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            for (entry in turns) {
+                                key(entry.key) {
+                                    ConversationMessageRow(entry) { failure ->
+                                        AssistantRecoveryPanel(
+                                            recovery,
+                                            composer,
+                                            target,
+                                            failure = failure,
+                                            onOpenModelAccounts = { restore ->
+                                                modelAccountsOpens += restore
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                compose.waitUntil("Built-in output.error settled", 10_000) {
+                    compose.runOnIdle {
+                        recovery.uiState.value.phase == ChatReadPhase.Ready &&
+                            recovery.uiState.value.data?.selection?.failureId == builtInFailureId
+                    }
+                }
+                compose.onNodeWithText("Built-in legacy error").assertIsDisplayed()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Retry").assertDoesNotExist()
+                compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
+                compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
+
+                // Historical standalone output.error remains plain LegacyFailureCard while a
+                // newer run.failed turn keeps its Retry recovery action unchanged.
+                val secondRunId = UUID.randomUUID().toString()
+                val runFailedId = UUID.randomUUID().toString()
+                remote.set(
+                    RecoveryApiFixture.input(1),
+                    historyEventWire(
+                        builtInFailureId,
+                        2,
+                        type = "output.error",
+                        payload = """{"error":"Built-in legacy error"}""",
+                    ),
+                    RecoveryApiFixture.input(3, run = secondRunId),
+                    RecoveryApiFixture.failure(
+                        "provider_request_timeout",
+                        seq = 4,
+                        id = runFailedId,
+                        run = secondRunId,
+                    ),
+                )
+                compose.runOnIdle { activeHistory.invalidate(CHAT_PERSONAL) }
+                compose.waitUntil("Newer run.failed settled", 10_000) {
+                    compose.runOnIdle {
+                        recovery.uiState.value.phase == ChatReadPhase.Ready &&
+                            recovery.uiState.value.data?.selection?.failureId == runFailedId
+                    }
+                }
+                compose
+                    .onNodeWithText("Built-in legacy error")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                compose
+                    .onNodeWithText("The model response timed out")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                compose
+                    .onNodeWithText("Retry")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .assertIsEnabled()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+
+                // Latest standalone output.error classified as FailureKind.Settings surfaces
+                // Open Model accounts alongside the legacy error text.
+                val thirdRunId = UUID.randomUUID().toString()
+                val settingsErrorId = UUID.randomUUID().toString()
+                remote.set(
+                    RecoveryApiFixture.input(1),
+                    historyEventWire(
+                        builtInFailureId,
+                        2,
+                        type = "output.error",
+                        payload = """{"error":"Built-in legacy error"}""",
+                    ),
+                    RecoveryApiFixture.input(3, run = secondRunId),
+                    RecoveryApiFixture.failure(
+                        "provider_request_timeout",
+                        seq = 4,
+                        id = runFailedId,
+                        run = secondRunId,
+                    ),
+                    RecoveryApiFixture.input(5, run = thirdRunId),
+                    historyEventWire(
+                        settingsErrorId,
+                        6,
+                        type = "output.error",
+                        payload = """{"error":"No model provider is available for this run"}""",
+                        run = thirdRunId,
+                    ),
+                )
+                compose.runOnIdle { activeHistory.invalidate(CHAT_PERSONAL) }
+                compose.waitUntil("Settings output.error settled", 10_000) {
+                    compose.runOnIdle {
+                        recovery.uiState.value.phase == ChatReadPhase.Ready &&
+                            recovery.uiState.value.data?.selection?.failureId == settingsErrorId
+                    }
+                }
+                compose
+                    .onNodeWithText("No model provider is available for this run")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
+                compose.onNodeWithText("Retry").assertDoesNotExist()
+                compose
+                    .onNodeWithText("Open Model accounts")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                    .performClick()
+                compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
             }
         } catch (error: Throwable) {
             testError = error

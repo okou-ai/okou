@@ -5696,10 +5696,7 @@ async fn wait_for_balloon_rejects_insufficient_fresh_guest_memory_without_retry(
         Some("fresh_guest_available_reserve_insufficient")
     );
     assert!(diagnostics.guest_memory_snapshot_attempted);
-    assert_eq!(
-        diagnostics.guest_memory_snapshot,
-        Some(guest_memory_snapshot(snapshot))
-    );
+    assert_eq!(diagnostics.guest_memory_snapshot, Some(snapshot));
     let event = captured_event(
         &events,
         "balloon inflate incomplete after 5s, pausing anyway",
@@ -6224,10 +6221,10 @@ fn fresh_guest_memory_reserve_uses_unrounded_bytes() {
     let mut snapshot = test_guest_memory_snapshot();
 
     snapshot.mem_available_bytes = required_bytes - 1;
-    assert!(!summary.fresh_guest_memory_has_reserve(guest_memory_snapshot(snapshot)));
+    assert!(!summary.fresh_guest_memory_has_reserve(snapshot));
 
     snapshot.mem_available_bytes = required_bytes;
-    assert!(summary.fresh_guest_memory_has_reserve(guest_memory_snapshot(snapshot)));
+    assert!(summary.fresh_guest_memory_has_reserve(snapshot));
 }
 
 #[test]
@@ -7775,10 +7772,7 @@ async fn severe_park_retries_terminal_snapshot_after_failed_progress_probe() {
     drop(guard);
     let diagnostics = expect_severe_memory_retention(result.unwrap());
     assert!(diagnostics.guest_memory_snapshot_attempted);
-    assert_eq!(
-        diagnostics.guest_memory_snapshot,
-        Some(guest_memory_snapshot(snapshot))
-    );
+    assert_eq!(diagnostics.guest_memory_snapshot, Some(snapshot));
     assert!(is_parked);
 
     let requests = api.drain_requests();
@@ -7847,10 +7841,7 @@ async fn severe_park_collects_terminal_guest_memory_before_pause() {
 
     let (result, is_parked) = park_task.await.unwrap();
     let diagnostics = expect_severe_memory_retention(result.unwrap());
-    assert_eq!(
-        diagnostics.guest_memory_snapshot,
-        Some(guest_memory_snapshot(snapshot))
-    );
+    assert_eq!(diagnostics.guest_memory_snapshot, Some(snapshot));
     assert!(is_parked);
     assert!(retained_guest.lock().await.is_some());
 

@@ -11,7 +11,7 @@ private func claimedCommand(
 ) -> ComputerUseCommandClaim.Command {
   ComputerUseCommandClaim.Command(
     id: "command", kind: .init(rawValue: kind), status: .running, hostId: nil, hostName: nil,
-    payload: payload, result: nil, error: nil, timeoutMs: timeoutMs, createdAt: createdAt,
+    payload: payload, timeoutMs: timeoutMs, createdAt: createdAt,
     claimedAt: claimedAt, completedAt: nil)
 }
 

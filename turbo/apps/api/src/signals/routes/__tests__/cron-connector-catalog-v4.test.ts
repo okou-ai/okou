@@ -27,6 +27,7 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { createBddApi } from "./helpers/api-bdd";
+import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -628,6 +629,229 @@ describe("connector catalog v4 preparation", () => {
             }),
           }),
         ]),
+      );
+    },
+  );
+
+  it(
+    "cron-connector-catalog-v4-012 resolves custom permission-bundle metadata dependencies and delisted connectors across folded bootstrap reads",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronConnectorCatalogRoutes,
+          isolatePg: true,
+        })
+      )(cronConnectorCatalogContract);
+      const manualGrant = setupApp({
+        context,
+        routes: builtinConnectorsRoutes,
+      })(builtinConnectorManualGrantContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+
+      const fixture = createChatEventsFixture(context);
+      const bdd = createBddApi(context);
+      const actor = bdd.user();
+      const owner = publicRunOwner(context, actor);
+      fixture.chatCallbacks.acceptChatObjectStorage();
+      fixture.api.acceptStorageDownloads();
+      fixture.api.acceptTelemetryIngest();
+      mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+      fixture.chatCallbacks.disableVapid();
+      const catalogStorage = useCatalogR2Http();
+
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      const [customConnector] = await Promise.all([
+        owner.run(() => {
+          return fixture.connectors.createCustomConnector(
+            actor,
+            manualHttpCustomConnectorCreateBody({
+              displayName: "Folded Slack Metadata Overlay",
+              prefixTemplates: ["https://folded-slack.example.test/api"],
+              permissionBundleRef: "builtin:slack@1",
+            }),
+          );
+        }),
+        accept(
+          manualGrant.connect({
+            headers,
+            params: { connectorSlug: "reap" },
+            body: {
+              authMethod: "api-token",
+              values: {
+                apiKey: "folded-reap-token",
+                apiBaseUrl: "https://folded-reap.example.org",
+              },
+              account: { intent: "add" },
+            },
+          }),
+          [200],
+        ),
+        fixture.api.configureRunnerGroup(),
+        owner.run(() => {
+          return bdd.bootstrapLimitedFreeOnboarding(actor);
+        }),
+      ]);
+      await owner.run(() => {
+        return fixture.connectors.setCustomConnectorSecret(
+          actor,
+          customConnector.id,
+          "folded-custom-slack-secret",
+        );
+      });
+
+      async function launchAndComplete(prompt: string) {
+        const launched = await owner.run(() => {
+          return fixture.sendChatRun(actor, { prompt, model: null });
+        });
+        const execution = await owner.executionInput(launched.runId);
+        await createWebhookCallbackApi(context).requestAgentComplete(
+          {
+            runId: launched.runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType:
+                execution.cliAgentType === "pi"
+                  ? "pi"
+                  : execution.cliAgentType === "codex"
+                    ? "codex"
+                    : "claude-code",
+              cliAgentSessionId: execution.piSessionId ?? launched.threadId,
+              cliAgentSessionHistoryDisposition: "native_only",
+              storageOutputs: [],
+            },
+          },
+          { authorization: `Bearer ${execution.sandboxToken}` },
+          [200],
+        );
+        return execution;
+      }
+
+      const firstExecution = await launchAndComplete(
+        "Run 1 with custom Slack bundle dependency and builtin Reap",
+      );
+      expect(firstExecution.connectorRuntimeTargets).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "builtin", connectorSlug: "reap" }),
+          expect.objectContaining({
+            kind: "custom",
+            customConnectorId: customConnector.id,
+          }),
+        ]),
+      );
+      expect(firstExecution.connectorRuntimeTargets).not.toContainEqual(
+        expect.objectContaining({ kind: "builtin", connectorSlug: "slack" }),
+      );
+      const firstCustomFirewall = firstExecution.firewalls?.find((entry) => {
+        return (
+          entry.kind === "inline" &&
+          entry.customConnectorId === customConnector.id
+        );
+      });
+      if (!firstCustomFirewall || firstCustomFirewall.kind !== "inline") {
+        throw new Error("Expected inline custom firewall on Run 1");
+      }
+      expect(
+        firstExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
+          ?.deny,
+      ).toContain("chat:write");
+
+      // Rotate catalog to delist Reap while retaining Slack metadata dependency.
+      const rotatedVersion = `20261207-${randomUUID().slice(0, 8)}`;
+      const rotatedArtifact = {
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion: rotatedVersion,
+        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(
+          (connector) => {
+            return connector.slug !== "reap";
+          },
+        ),
+      };
+      const rotatedCatalogBytes = Buffer.from(
+        JSON.stringify(rotatedArtifact),
+        "utf8",
+      );
+      const rotatedDigest = `sha256:${createHash("sha256").update(rotatedCatalogBytes).digest("hex")}`;
+      const rotatedCatalogKey = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/releases/${rotatedVersion}/catalog.json`;
+      const rotatedPointerBytes = Buffer.from(
+        JSON.stringify({
+          catalogVersion: rotatedVersion,
+          catalogKey: rotatedCatalogKey,
+          catalogDigest: rotatedDigest,
+        }),
+        "utf8",
+      );
+      const rotatedReceiptKey = connectorSkillBundleReceiptKey(rotatedDigest);
+      const rotatedReceiptBytes = Buffer.from(
+        JSON.stringify({
+          version: 1,
+          catalogDigest: rotatedDigest,
+          skills: rotatedArtifact.connectors.flatMap((connector) => {
+            if (connector.skill.kind !== "bundled") {
+              return [];
+            }
+            return [
+              {
+                slug: connector.slug,
+                sourceVersionId: connector.skill.versionId,
+                bundle: {
+                  sha256: createHash("sha256")
+                    .update(`bundle-${connector.slug}-${rotatedVersion}`)
+                    .digest("hex"),
+                  archiveBytes: connector.skill.archiveSize,
+                },
+              },
+            ];
+          }),
+        }),
+        "utf8",
+      );
+
+      catalogStorage.registerObject(
+        CONNECTOR_CATALOG_ACTIVE_KEY,
+        rotatedPointerBytes,
+      );
+      catalogStorage.registerObject(rotatedCatalogKey, rotatedCatalogBytes);
+      catalogStorage.registerObject(rotatedReceiptKey, rotatedReceiptBytes);
+
+      const rotatedSync = await accept(
+        cron.sync({ headers: cronHeaders }),
+        [200],
+      );
+      expect(rotatedSync.body).toStrictEqual({
+        outcome: "accepted",
+        failureCode: null,
+      });
+
+      const secondExecution = await launchAndComplete(
+        "Run 2 after delisting Reap on rotated generation",
+      );
+      expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
+        expect.objectContaining({
+          kind: "custom",
+          customConnectorId: customConnector.id,
+        }),
+      ]);
+      expect(
+        secondExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
+          ?.deny,
+      ).toContain("chat:write");
+
+      const thirdExecution = await launchAndComplete(
+        "Run 3 warm reuse with delisted Reap cached as absent",
+      );
+      expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
+        secondExecution.connectorRuntimeTargets,
+      );
+      expect(
+        thirdExecution.networkPolicies?.[firstCustomFirewall.firewall.name],
+      ).toStrictEqual(
+        secondExecution.networkPolicies?.[firstCustomFirewall.firewall.name],
       );
     },
   );

@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1233.2](https://github.com/okou-ai/okou/compare/app-v0.1233.1...app-v0.1233.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **app:** remove project filtering from the artifact library ([#54795](https://github.com/okou-ai/okou/issues/54795)) ([6d73731](https://github.com/okou-ai/okou/commit/6d73731b771a4b4eb7bea9346c1a91950d20dd12))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+    * @okouai/core bumped to 8.918.0
+    * @okouai/ui bumped to 1.26.2
+
 ## [0.1233.1](https://github.com/okou-ai/okou/compare/app-v0.1233.0...app-v0.1233.1) (2026-12-07)
 
 

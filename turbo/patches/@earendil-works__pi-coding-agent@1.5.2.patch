@@ -29,7 +29,7 @@ index 8b6a58430eea2cbb463e2b51773a8bc6e4914505..834a80a90e8d0be7fe9bf2727d71ddcb
       * Queue a steering message while the agent is running.
       * Delivered after the current assistant turn finishes executing its tool calls,
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index d67feeb70a00ff60a93583bf4ffb79a3d780fa9b..fc8661da8e62ee6259eca5b9e37013aa9b11ca88 100644
+index d67feeb70a00ff60a93583bf4ffb79a3d780fa9b..a0662c5aa8dbe9606c41b667d7bf1724f0be5a7d 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -112,6 +112,8 @@ export class AgentSession {
@@ -286,14 +286,18 @@ index d67feeb70a00ff60a93583bf4ffb79a3d780fa9b..fc8661da8e62ee6259eca5b9e37013aa
      }
      // =========================================================================
      // Model Management
-@@ -2488,6 +2559,11 @@ export class AgentSession {
+@@ -2488,6 +2559,15 @@ export class AgentSession {
          const settings = this.settingsManager.getCompactionSettings(this.model);
          if (!settings.enabled)
              return false;
-+        // A diagnosed safety refusal is terminal, not input for overflow recovery
-+        // or threshold summarization. Incidental link text cannot authorize replay.
-+        if (assistantMessage.stopReason === "error" &&
-+            assistantMessage.diagnostics?.findLast((diagnostic) => diagnostic.type === "okou_model_request")?.details?.failureReason === "safety_policy_refusal")
++        // A diagnosed safety refusal or oversized image is terminal, not input for
++        // overflow recovery or threshold summarization. Neither incidental link text
++        // nor pi-ai's rule that every HTTP 413 is a context overflow can authorize
++        // compaction or replay.
++        const failureReason = assistantMessage.stopReason === "error"
++            ? assistantMessage.diagnostics?.findLast((diagnostic) => diagnostic.type === "okou_model_request")?.details?.failureReason
++            : undefined;
++        if (failureReason === "safety_policy_refusal" || failureReason === "provider_image_too_large")
 +            return false;
          // Skip if message was aborted (user cancelled) - unless skipAbortedCheck is false
          if (skipAbortedCheck && assistantMessage.stopReason === "aborted")

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.20](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.19...guest-control-proto-v0.23.20) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
 ## [0.23.19](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.18...guest-control-proto-v0.23.19) (2026-12-07)
 
 ## [0.23.18](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.17...guest-control-proto-v0.23.18) (2026-12-07)

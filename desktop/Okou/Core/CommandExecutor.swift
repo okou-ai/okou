@@ -113,7 +113,7 @@ public actor CommandExecutor {
           command.payload.shellPermissionId == shellPermissionId
         else {
           throw DesktopFailure(
-            "permission_denied", "Shell Access is disabled or its permission changed")
+            "permission_denied", "Shell is unavailable or its permission changed")
         }
         return await shells.execute(
           kind: command.kind, payload: command.payload, budget: budget.remaining)

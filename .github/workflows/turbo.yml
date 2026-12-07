@@ -1218,9 +1218,11 @@ jobs:
       - name: Test Other Packages
         working-directory: turbo
         run: pnpm vitest run --project=@okouai/core --project=@okouai/ui --project=@okouai/api-contracts --project=@okouai/db --project=@okouai/browser-extension-client --coverage.enabled --coverage.reporter=json
-      - name: Test Pi image history
+      # Every Pi runtime suite runs here; the RPC settlement and cancellation
+      # suites keep their own single-worker step below.
+      - name: Test Pi agent runtime
         working-directory: turbo
-        run: pnpm -F @okouai/pi-agent-runtime exec vitest run src/image-history.test.ts --maxWorkers=2
+        run: pnpm -F @okouai/pi-agent-runtime exec vitest run --maxWorkers=2 --exclude src/rpc-cancellation.test.ts --exclude src/prompt-settlement-failure.test.ts
       - name: Test Pi RPC settlement and cancellation
         working-directory: turbo
         run: pnpm -F @okouai/pi-agent-runtime exec vitest run src/rpc-cancellation.test.ts src/prompt-settlement-failure.test.ts --maxWorkers=1

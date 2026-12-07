@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.918.0](https://github.com/okou-ai/okou/compare/core-v8.917.3...core-v8.918.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+
 ## [8.917.3](https://github.com/okou-ai/okou/compare/core-v8.917.2...core-v8.917.3) (2026-12-07)
 
 

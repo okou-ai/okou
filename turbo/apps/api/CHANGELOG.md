@@ -11,6 +11,48 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.183.1](https://github.com/okou-ai/okou/compare/api-v2.183.0...api-v2.183.1) (2026-12-07)
+
+
+### Refactoring
+
+* **api:** retire the email availability response field ([#54767](https://github.com/okou-ai/okou/issues/54767)) ([4522be3](https://github.com/okou-ai/okou/commit/4522be32bac4152bc2934ebdef355757e148f4af))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 2.84.7
+
+## [2.183.0](https://github.com/okou-ai/okou/compare/api-v2.182.3...api-v2.183.0) (2026-12-07)
+
+
+### Features
+
+* **api:** force app.vm0.ai clients to upgrade to v0.1225.0 ([#54765](https://github.com/okou-ai/okou/issues/54765)) ([b41281d](https://github.com/okou-ai/okou/commit/b41281d50fc24bce16073df606c3b081ab3871ca))
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Bug Fixes
+
+* **api:** preserve lark history rejection reasons after fallback ([#54768](https://github.com/okou-ai/okou/issues/54768)) ([0a0b078](https://github.com/okou-ai/okou/commit/0a0b078ab8f8266f808f3a029ba9ddf008f12e17))
+
+
+### Performance Improvements
+
+* **api:** fold missing connector catalog entries into environment snapshot ([#54794](https://github.com/okou-ai/okou/issues/54794)) ([58fd953](https://github.com/okou-ai/okou/commit/58fd95361567fbdbfcc73fc2fe328d204e89fd8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+    * @okouai/core bumped to 8.918.0
+    * @okouai/db bumped to 2.84.6
+    * @okouai/pi-agent-runtime bumped to 1.53.4
+
 ## [2.182.3](https://github.com/okou-ai/okou/compare/api-v2.182.2...api-v2.182.3) (2026-12-07)
 
 

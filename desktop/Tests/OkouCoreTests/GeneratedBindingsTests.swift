@@ -116,7 +116,9 @@ final class GeneratedBindingsTests: XCTestCase {
   func testShellCompletionPreservesTheInstalledWireShapeAndRequiredNulls() throws {
     let session =
       #"{"id":"00000000-0000-4000-8000-000000000001","state":"open","initialCwd":"/tmp","cwd":"/tmp","commandState":"running","exitCode":null,"shellExitCode":null,"shellExitSignal":null,"closeReason":null,"oldestCursor":0,"endCursor":5,"idleRemainingSeconds":900,"cols":120,"rows":40}"#
+    let current = session.replacingOccurrences(of: "\"idleRemainingSeconds\":900,", with: "")
     for json in [
+      "{\"session\":\(current)}",
       "{\"session\":\(session),\"outputBase64\":\"aGVsbG8=\",\"nextCursor\":5,\"lostBytes\":0,\"moreAvailable\":false,\"reason\":\"wait_elapsed\"}",
       "{\"sessions\":[\(session)]}", "{\"session\":\(session)}", "{\"closed\":true}",
     ] {

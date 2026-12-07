@@ -123,6 +123,12 @@ impl UsageTotals {
     }
 }
 
+pub(super) struct LatchedOrphanedNotice {
+    pub(super) events: Vec<Value>,
+    pub(super) reason: Option<FailureReason>,
+    pub(super) message: &'static str,
+}
+
 pub(super) struct ProjectedNotification {
     pub(super) events: Vec<Value>,
     /// True when the notification carries active non-error turn progress for
@@ -131,6 +137,9 @@ pub(super) struct ProjectedNotification {
     /// a tool call started in the current prompt). Async session metadata and
     /// updates for tool calls inherited from already-settled prompts stay false.
     pub(super) turn_progress: bool,
+    /// True when a non-empty `agent_message_chunk` delta leaves a complete,
+    /// recognized terminal prompt notice buffered in the projector.
+    pub(super) notice_text_appended: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -157,6 +166,7 @@ impl ToolState {
 struct ActiveText {
     text: String,
     preview: Option<AssistantTextStream>,
+    standalone_notice_disarmed: bool,
 }
 
 pub(super) struct EventProjector<'a> {
@@ -222,12 +232,14 @@ impl<'a> EventProjector<'a> {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         }
         let Some(params) = notification.params.as_ref().and_then(Value::as_object) else {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
         if let Some(expected) = self.session_id.as_deref()
@@ -242,27 +254,34 @@ impl<'a> EventProjector<'a> {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
         let Some(kind) = update.get("sessionUpdate").and_then(Value::as_str) else {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
 
         let projected = match kind {
             "agent_message_chunk" => {
                 let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
+                let mut non_empty_delta = false;
                 if let Some(delta) = extract_text_chunk(update) {
+                    non_empty_delta = !delta.is_empty();
                     self.project_text_delta(delta)?;
                 }
                 let turn_progress = self.active_text.as_ref().is_some_and(|active| {
                     active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
                 });
+                let notice_text_appended =
+                    non_empty_delta && self.pending_terminal_notice_failure().is_some();
                 ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
+                    notice_text_appended,
                 }
             }
             "agent_thought_chunk" => {
@@ -274,6 +293,7 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             "tool_call" => {
@@ -281,6 +301,7 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events,
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             "tool_call_update" => {
@@ -288,11 +309,13 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events,
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             _ => ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             },
         };
         if projected.turn_progress {
@@ -337,8 +360,70 @@ impl<'a> EventProjector<'a> {
         self.settled_prompt_failure.is_some()
     }
 
+    pub(super) fn has_pending_notice_candidate(&self) -> bool {
+        self.pending_notice.starts_with("\n⚠") || self.pending_terminal_notice_failure().is_some()
+    }
+
+    /// Return the classified failure when the projector currently holds a
+    /// complete recognized terminal notice awaiting a prompt response (either a
+    /// `\n`-terminated `"\n⚠ ..."` prompt error in `pending_notice`, or a
+    /// standalone `"⚠ ..."` quota/credit notice in `active_text`).
+    pub(super) fn pending_terminal_notice_failure(
+        &self,
+    ) -> Option<(Option<FailureReason>, &'static str)> {
+        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
+            return Some(classify_executor_error(detail));
+        }
+        self.pending_standalone_quota_or_credit_failure()
+    }
+
+    fn pending_standalone_quota_or_credit_failure(
+        &self,
+    ) -> Option<(Option<FailureReason>, &'static str)> {
+        if !self.pending_notice.is_empty() && self.pending_notice != "\n" {
+            return None;
+        }
+        self.active_text
+            .as_ref()
+            .filter(|active| !active.standalone_notice_disarmed)
+            .and_then(|active| standalone_quota_or_credit_failure(&active.text))
+    }
+
+    /// Latch a buffered complete terminal notice when an orphaned steered
+    /// `session/prompt` did not receive its JSON-RPC response, dropping raw
+    /// `"\n⚠ ..."` notice text while flushing any safe preceding prose (or a
+    /// standalone quota/credit notice) and preserving any earlier unrecovered
+    /// prompt failure.
+    pub(super) fn latch_orphaned_terminal_notice(&mut self) -> Option<LatchedOrphanedNotice> {
+        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
+            let classified = classify_executor_error(detail);
+            let (reason, message) = *self.settled_prompt_failure.get_or_insert(classified);
+            self.pending_notice.clear();
+            let events = self.flush_active_text().into_iter().collect();
+            return Some(LatchedOrphanedNotice {
+                events,
+                reason,
+                message,
+            });
+        }
+        if self.pending_standalone_quota_or_credit_failure().is_some() {
+            self.release_pending_notice();
+            let events = self.flush_active_text().into_iter().collect();
+            let (reason, message) = self.settled_prompt_failure?;
+            return Some(LatchedOrphanedNotice {
+                events,
+                reason,
+                message,
+            });
+        }
+        None
+    }
+
     fn clear_terminal_prompt_failure(&mut self) {
         self.settled_prompt_failure = None;
+        if let Some(active) = self.active_text.as_mut() {
+            active.standalone_notice_disarmed = true;
+        }
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -381,15 +466,23 @@ impl<'a> EventProjector<'a> {
         self.flush_active_text().into_iter().collect()
     }
 
+    pub(super) fn finish_failure(
+        &mut self,
+        reason: Option<FailureReason>,
+        safe_message: &'static str,
+    ) -> (Vec<Value>, CliFailureDiagnostic) {
+        let mut events = self.flush_after_rpc_error();
+        let (result, diagnostic) = self.error_result(reason, safe_message);
+        events.push(result);
+        (events, diagnostic)
+    }
+
     pub(super) fn finish_rpc_error(
         &mut self,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        let mut events = self.flush_after_rpc_error();
         let (reason, safe_message) = classify_rpc_error(error);
-        let (result, diagnostic) = self.error_result(reason, safe_message);
-        events.push(result);
-        (events, diagnostic)
+        self.finish_failure(reason, safe_message)
     }
 
     fn error_result(
@@ -430,13 +523,14 @@ impl<'a> EventProjector<'a> {
         if active.text.is_empty() {
             return None;
         }
-        let non_error_prose =
-            if let Some(failure) = standalone_quota_or_credit_failure(&active.text) {
-                self.settled_prompt_failure.get_or_insert(failure);
-                false
-            } else {
-                !active.text.trim().is_empty()
-            };
+        let non_error_prose = if !active.standalone_notice_disarmed
+            && let Some(failure) = standalone_quota_or_credit_failure(&active.text)
+        {
+            self.settled_prompt_failure.get_or_insert(failure);
+            false
+        } else {
+            !active.text.trim().is_empty()
+        };
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -492,6 +586,7 @@ impl<'a> EventProjector<'a> {
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
             preview: self.output.clone().map(AssistantTextStream::new),
+            standalone_notice_disarmed: false,
         });
         active.text.push_str(delta);
         if let Some(preview) = active.preview.as_mut() {
@@ -517,11 +612,15 @@ impl<'a> EventProjector<'a> {
             .and_then(ToolState::started_at_prompt)
             .unwrap_or(self.completed_prompts);
         let inherited = started_at_prompt < self.completed_prompts;
-        if (!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none() {
+        let hold_standalone_notice =
+            (duplicate || inherited) && self.pending_standalone_quota_or_credit_failure().is_some();
+        if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
+        if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
         if duplicate {
@@ -560,18 +659,25 @@ impl<'a> EventProjector<'a> {
         let inherited = started_at_prompt < self.completed_prompts;
         let status = update.get("status").and_then(Value::as_str);
         if !is_terminal_tool_status(status) {
+            if !inherited {
+                self.release_pending_notice();
+            }
             if existing.is_none() {
                 self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
             }
             return Ok((Vec::new(), !inherited));
         }
 
-        if !inherited || terminal_notice_detail(&self.pending_notice).is_none() {
+        let hold_standalone_notice =
+            inherited && self.pending_standalone_quota_or_credit_failure().is_some();
+        if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
         if !matches!(existing, Some(ToolState::Active { .. })) {
-            if let Some(text_event) = self.flush_active_text() {
+            if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
                 events.push(text_event);
             }
             events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
@@ -710,8 +816,9 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
 /// Match a standalone `⚠ <quota or credit notice>` emitted without a leading
 /// newline.
 fn standalone_quota_or_credit_failure(text: &str) -> Option<(Option<FailureReason>, &'static str)> {
-    text.trim()
+    text.trim_start()
         .strip_prefix(STANDALONE_WARNING_PREFIX)
+        .map(str::trim_end)
         .and_then(classify_quota_or_credit_detail)
 }
 

@@ -47,9 +47,7 @@ import {
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
-const DESKTOP_ONLINE_WINDOW_MS = 90 * 1000;
-
-type WorkspaceStatus = "online" | "needs-access" | "offline";
+type WorkspaceStatus = "allowed" | "needs-access" | "unavailable";
 
 interface DesktopDeviceOption {
   readonly device: RemoteDeviceDirectoryItem;
@@ -69,16 +67,9 @@ function desktopDeviceOptions(
     if (!connection) {
       continue;
     }
-    const lastSeen = connection.lastSeenAt
-      ? Date.parse(connection.lastSeenAt)
-      : Number.NaN;
-    const online =
-      Number.isFinite(lastSeen) && time - lastSeen <= DESKTOP_ONLINE_WINDOW_MS;
-    const status: WorkspaceStatus = !online
-      ? "offline"
-      : deviceAccessAllowed(device, time)
-        ? "online"
-        : "needs-access";
+    const status: WorkspaceStatus = deviceAccessAllowed(device, time)
+      ? "allowed"
+      : "needs-access";
     options.push({ device, connection, status });
   }
   return options;
@@ -116,7 +107,7 @@ function findDeviceOption(
 
 function StatusDot({ status }: { readonly status: WorkspaceStatus }) {
   const tone =
-    status === "online"
+    status === "allowed"
       ? "bg-emerald-600"
       : status === "needs-access"
         ? "bg-amber-500"
@@ -497,15 +488,11 @@ function WorkspaceTrigger({
     );
   }
   const statusNote =
-    boundStatus === "offline"
+    boundStatus === "needs-access"
       ? t(($) => {
-          return $.chat.workspace.offline;
+          return $.chat.workspace.needsAccess;
         })
-      : boundStatus === "needs-access"
-        ? t(($) => {
-            return $.chat.workspace.needsAccess;
-          })
-        : null;
+      : null;
   const tooltipText = [deviceName, current.path, statusNote]
     .filter(Boolean)
     .join(" · ");
@@ -694,7 +681,7 @@ function ComposerWorkspacePopover({
       options[0]?.connection.id ??
       null,
   );
-  const boundStatus: WorkspaceStatus = currentOption?.status ?? "offline";
+  const boundStatus: WorkspaceStatus = currentOption?.status ?? "unavailable";
 
   function applyWorkspace(next: ChatThreadWorkspace | null) {
     setOpen(false, next);

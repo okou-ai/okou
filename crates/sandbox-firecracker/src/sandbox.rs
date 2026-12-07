@@ -91,7 +91,7 @@ use balloon_settle::{
     BALLOON_SETTLE_FAST_POLL_INTERVALS, BALLOON_SETTLE_INITIAL_TIMEOUT, BALLOON_SETTLE_MAX_TIMEOUT,
     BALLOON_SETTLE_PROGRESS_GRACE, BYTES_PER_MIB, BalloonProgressExtensionDecision,
     BalloonSettleSummary, FreshGuestMemorySnapshotResult, GUEST_MEMORY_SNAPSHOT_TIMEOUT,
-    balloon_settle_tolerance_mib, fresh_guest_memory_snapshot_for_progress, guest_memory_snapshot,
+    balloon_settle_tolerance_mib, fresh_guest_memory_snapshot_for_progress,
     wait_for_balloon_with_outcome,
 };
 use balloon_settle::{

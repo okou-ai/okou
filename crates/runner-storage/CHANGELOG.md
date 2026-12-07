@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.7](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.6...runner-storage-v0.13.7) (2026-12-07)
+
+
+### Performance Improvements
+
+* **runner:** warm decoded cache during committed memory background fill ([#54825](https://github.com/okou-ai/okou/issues/54825)) ([c447c60](https://github.com/okou-ai/okou/commit/c447c60cee1d64a408ce70357068b94c55557feb))
+
+## [0.13.6](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.5...runner-storage-v0.13.6) (2026-12-07)
+
 ## [0.13.5](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.4...runner-storage-v0.13.5) (2026-12-07)
 
 ## [0.13.4](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.3...runner-storage-v0.13.4) (2026-12-07)

@@ -27,11 +27,11 @@ import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   FeishuApiError,
+  FeishuHistoryRejection,
   feishuMessageHistoryUrl,
-  parseFeishuMessageHistoryResponse,
   type FeishuHistoryMessage,
   feishuTokenUpdateValues,
-  readFeishuResponseJson,
+  readFeishuIngressHistory,
   replyWithFeishuMessage$,
   resolveFeishuRequestCredentials$,
 } from "../external/feishu-client";
@@ -39,7 +39,7 @@ import {
   publishThreadListChangedSafely,
   publishUserSignal,
 } from "../external/realtime";
-import { settle, tapError } from "../utils";
+import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
 import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
@@ -717,8 +717,11 @@ const loadFeishuHistory$ = command(
       readonly containerId: string;
     },
     signal: AbortSignal,
-  ): Promise<readonly FeishuHistoryMessage[]> => {
-    const history = await tapError(
+  ): Promise<{
+    readonly messages: readonly FeishuHistoryMessage[];
+    readonly notice?: string;
+  }> => {
+    const history = await settle(
       (async () => {
         const db = set(writeDb$);
         const historyContextArgs = args;
@@ -770,28 +773,37 @@ const loadFeishuHistory$ = command(
           return credentials.context;
         })();
         const url = feishuMessageHistoryUrl(apiOrigin, args);
-        const response = fetch(url, {
+        const response = await fetch(url, {
           headers: {
             authorization: `Bearer ${token}`,
             "content-type": "application/json; charset=utf-8",
           },
+          signal,
         });
-        return parseFeishuMessageHistoryResponse(
-          await readFeishuResponseJson(response, providerName),
-          providerName,
-        );
+        return readFeishuIngressHistory(response, providerName, signal);
       })(),
-      (error) => {
-        feishuDispatchL.warn("Failed to load Feishu conversation history", {
-          error,
-          installationId: args.installationId,
-          containerType: args.containerType,
-          containerId: args.containerId,
-        });
-      },
+      signal,
     );
-    signal.throwIfAborted();
-    return history ?? [];
+    if (history.ok) {
+      return { messages: history.value };
+    }
+    const rejection =
+      history.error instanceof FeishuHistoryRejection
+        ? history.error
+        : undefined;
+    feishuDispatchL.warn("Failed to load Feishu conversation history", {
+      ...(rejection?.details ?? { error: history.error }),
+      installationId: args.installationId,
+      containerType: args.containerType,
+      containerId: args.containerId,
+    });
+    const source = args.containerType === "chat" ? "Chat" : "Thread";
+    return {
+      messages: [],
+      notice: [`${source} history could not be loaded.`, rejection?.message]
+        .filter(Boolean)
+        .join(" "),
+    };
   },
 );
 
@@ -822,10 +834,20 @@ const loadFeishuConversationHistory$ = command(
             },
             signal,
           )
-        : Promise.resolve([]),
+        : undefined,
     ]);
     signal.throwIfAborted();
-    return formatFeishuConversationHistory(history, message, threadHistory);
+    const context = formatFeishuConversationHistory(
+      history.messages,
+      message,
+      threadHistory?.messages ?? [],
+    );
+    return {
+      text: [history.notice, threadHistory?.notice, context.text]
+        .filter(Boolean)
+        .join("\n\n"),
+      files: context.files,
+    };
   },
 );
 
@@ -902,7 +924,7 @@ const processClaimedIngress$ = command(
       const read = set(loadFeishuConversationHistory$, { message }, signal);
       const result = await settle(read, signal);
       return resolveOptionalChatEnrichment("feishu", result, () => {
-        return { text: "", files: [] };
+        return { text: "Conversation history could not be loaded.", files: [] };
       });
     })();
     signal.throwIfAborted();

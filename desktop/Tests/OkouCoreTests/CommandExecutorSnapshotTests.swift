@@ -148,7 +148,7 @@ final class CommandExecutorSnapshotTests: XCTestCase {
     let command = ComputerUseCommandClaim.Command(
       id: commandId, kind: .init(rawValue: kind), status: .running,
       hostId: nil, hostName: nil, payload: .init(additionalFields: payload),
-      result: nil, error: nil, timeoutMs: 60_000, createdAt: time, claimedAt: time, completedAt: nil, appStateUpload: target)
+      timeoutMs: 60_000, createdAt: time, claimedAt: time, completedAt: nil, appStateUpload: target)
     return await executor.execute(command, claimStarted: .now)
   }
 }

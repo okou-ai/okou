@@ -8,7 +8,6 @@ import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.chatAttachment
-import ai.okou.android.chat.AssistantFailureCard
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
@@ -30,6 +29,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationContentMaxWidth
+import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
@@ -1426,7 +1426,8 @@ internal fun OkouApp(
             SettingsDestination.CreditBalance,
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
-            SettingsDestination.Account ->
+            SettingsDestination.Account,
+            SettingsDestination.DeveloperOptions ->
                 navigation =
                     navigation.copy(
                         settings =
@@ -1561,6 +1562,10 @@ internal fun OkouApp(
     DisposableEffect(defaultModel, visibleConversationId != null) {
         defaultModel?.showConversation(visibleConversationId != null)
         onDispose { defaultModel?.showConversation(false) }
+    }
+    DisposableEffect(recovery, visibleConversationId != null) {
+        recovery?.showConversation(visibleConversationId != null)
+        onDispose { recovery?.showConversation(false) }
     }
     // The original draft owns feedback even while its provisional transcript is displayed.
     val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
@@ -1902,6 +1907,8 @@ internal fun OkouApp(
                 stringResource(R.string.settings_proactive_services)
             SettingsDestination.BuiltInTools -> stringResource(R.string.settings_built_in_tools)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
+            SettingsDestination.DeveloperOptions ->
+                stringResource(R.string.settings_developer_options)
             null ->
                 when (target) {
                     WorkspaceTarget.List ->
@@ -2673,8 +2680,7 @@ internal fun OkouApp(
                                                         recovery,
                                                         composer,
                                                         confirmedTarget,
-                                                        failureId = failure.id,
-                                                        reason = failure.failureReason,
+                                                        failure = failure,
                                                         restoreOpenModelAccountsFocus =
                                                             if (
                                                                 restoreModelAccountsFailureId ==
@@ -2699,7 +2705,7 @@ internal fun OkouApp(
                                                                 )
                                                         },
                                                     )
-                                                else AssistantFailureCard(failure.failureReason)
+                                                else ConversationFailureCard(failure)
                                             }
                                         }
                                     is WorkspaceTarget.NewChat,

@@ -44,26 +44,41 @@ fun AssistantRecoveryPanel(
     model: AssistantRecoveryModel,
     composer: ChatComposerModel,
     target: ComposerTarget,
-    failureId: String,
-    reason: String?,
+    failure: HistoryMessage,
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
     onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
 ) {
-    val classification = classifyRunFailure(reason)
+    val outputError =
+        if (failure.status == "output.error") {
+            failure.blocks
+                .firstOrNull { it.kind == HistoryBlockKind.Error }
+                ?.text
+                ?.takeIf { it.isNotEmpty() }
+        } else null
+    val initialClassification =
+        if (outputError != null) classifyOutputFailure(outputError, null)
+        else classifyRunFailure(failure.failureReason)
+    val canClassifyFromModel =
+        outputError != null && initialClassification.kind == FailureKind.Unknown
     val openModelAccounts = onOpenModelAccounts.takeIf {
-        classification.kind == FailureKind.Settings
+        initialClassification.kind == FailureKind.Settings
     }
     if (
-        !classification.canContinue &&
-            classification.kind != FailureKind.Billing &&
+        !canClassifyFromModel &&
+            !initialClassification.canContinue &&
+            initialClassification.kind != FailureKind.Billing &&
             openModelAccounts == null
     ) {
-        AssistantFailureCard(reason)
+        ConversationFailureCard(failure)
         return
     }
     val read by model.uiState.collectAsStateWithLifecycle()
-    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failureId) {
-        AssistantFailureCard(reason)
+    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
+        ConversationFailureCard(failure)
+        return
+    }
+    if (canClassifyFromModel && read.selection?.model == null) {
+        ConversationFailureCard(failure)
         return
     }
     if (openModelAccounts != null) {
@@ -75,7 +90,7 @@ fun AssistantRecoveryPanel(
                 Modifier.onGloballyPositioned {
                     if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
                 }
-        AssistantFailureCard(reason) {
+        ConversationFailureCard(failure) {
             FlowRow(
                 Modifier.padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -92,6 +107,15 @@ fun AssistantRecoveryPanel(
                 }
             }
         }
+        return
+    }
+    val resolvedData = read.data
+    if (
+        resolvedData != null &&
+            !resolvedData.classification.canContinue &&
+            resolvedData.classification.kind != FailureKind.Billing
+    ) {
+        ConversationFailureCard(failure)
         return
     }
     val input by composer.uiState.collectAsStateWithLifecycle()
@@ -114,7 +138,7 @@ fun AssistantRecoveryPanel(
             onDismiss = { confirmReset = false },
             onConfirm = {
                 confirmReset = false
-                composer.confirmRecoveryReset(target, failureId, account.id)
+                composer.confirmRecoveryReset(target, failure.id, account.id)
             },
             confirmEnabled = !busy && entry.pending == null,
         ) {
@@ -126,10 +150,10 @@ fun AssistantRecoveryPanel(
             )
         }
     }
-    AssistantFailureCard(reason) {
-        if (read.phase == ChatReadPhase.Loading)
+    ConversationFailureCard(failure) {
+        if (read.phase == ChatReadPhase.Loading && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_loading), announced = true)
-        if (read.phase == ChatReadPhase.Failed)
+        if (read.phase == ChatReadPhase.Failed && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
         val data = read.data
         if (data != null) {
@@ -197,7 +221,7 @@ fun AssistantRecoveryPanel(
                                 if (unknownReset)
                                     composer.checkRecoveryReset(
                                         target,
-                                        failureId,
+                                        failure.id,
                                         attempt.reset.idempotencyKey,
                                     )
                                 else confirmReset = true

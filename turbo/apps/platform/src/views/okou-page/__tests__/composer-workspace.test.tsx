@@ -48,9 +48,9 @@ function mockDesktopDirectory() {
   });
 }
 
-test("hides the composer workspace entry when ThreadWorkspace feature switch is off", async () => {
+test("hides the composer workspace entry when ThreadWorkspace or RemoteDevices switch is off", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [] });
+    return respond(200, { enabled: [FeatureSwitchKey.ThreadWorkspace] });
   });
   let recentCalled = false;
   context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
@@ -67,7 +67,12 @@ test("hides the composer workspace entry when ThreadWorkspace feature switch is 
 
 test("lets staff attach a workspace on a new chat and sends it when creating the thread", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.ThreadWorkspace] });
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.ThreadWorkspace,
+      ],
+    });
   });
   mockDesktopDirectory();
   context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
@@ -119,7 +124,12 @@ test("lets staff attach a workspace on a new chat and sends it when creating the
 
 test("loads, updates via entered path, and removes workspace on an existing chat", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.ThreadWorkspace] });
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.ThreadWorkspace,
+      ],
+    });
   });
   mockDesktopDirectory();
   context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {

@@ -174,7 +174,7 @@ describe("okou pipe command", () => {
     ).rejects.toThrow("Expected a UUID for the Desktop connection");
   });
 
-  it("wakes the host via Desktop Shell, releases the shell session, forwards TCP, and cleans up signal listeners", async () => {
+  it("wakes the host via a self-exiting Desktop Shell session, forwards TCP, and cleans up signal listeners", async () => {
     const echo = createServer((socket) => {
       socket.on("data", (chunk: Buffer) => {
         socket.end(chunk);
@@ -221,17 +221,16 @@ describe("okou pipe command", () => {
             ),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 0,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 0,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 24,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },
@@ -280,16 +279,13 @@ describe("okou pipe command", () => {
     });
 
     expect(echoed).toBe("hello through okou pipe");
+    expect(shellRequests).toHaveLength(1);
     expect(shellRequests[0]).toMatchObject({
       kind: "shell.cmd",
       hostId: DESKTOP_CONNECTION_ID,
       newSession: true,
     });
-    expect(shellRequests[1]).toMatchObject({
-      kind: "shell.close",
-      hostId: DESKTOP_CONNECTION_ID,
-      sessionId: SHELL_SESSION_ID,
-    });
+    expect(String(shellRequests[0]?.command)).toMatch(/; exit$/);
 
     expect(hostState.pipeUrl).toBeDefined();
     const terminator = new WebSocket(`${hostState.pipeUrl}?role=host`);
@@ -307,7 +303,7 @@ describe("okou pipe command", () => {
     echo.close();
   });
 
-  it("fails and closes the shell session when the computer does not print the ready marker", async () => {
+  it("fails without another Shell request when the computer does not print the ready marker", async () => {
     const shellKinds: string[] = [];
     server.use(
       http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
@@ -328,17 +324,16 @@ describe("okou pipe command", () => {
             ).toString("base64"),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 3,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 3,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 60,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },
@@ -362,7 +357,7 @@ describe("okou pipe command", () => {
       ]),
     ).rejects.toThrow("process.exit called");
 
-    expect(shellKinds).toEqual(["shell.cmd", "shell.close"]);
+    expect(shellKinds).toEqual(["shell.cmd"]);
     expect(errorSpy.mock.calls.flat().join("\n")).toContain(
       "Could not start the pipe host on the computer.",
     );
@@ -403,17 +398,16 @@ describe("okou pipe command", () => {
             ),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 0,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 0,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 24,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },

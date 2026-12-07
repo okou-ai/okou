@@ -1,6 +1,6 @@
 import type { EmailSubscriptionResponse } from "@okouai/api-contracts/contracts/email-subscription";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
-import { users } from "@okouai/db/schema/user";
+import { users } from "@okouai/db/runtime/user";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
 

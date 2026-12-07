@@ -529,6 +529,7 @@ async fn warm_committed_memory(
             &archive.version_id,
             &archive.archive_url,
             archive.archive_size,
+            config.decoded_cache.clone(),
             reporter,
         );
     }

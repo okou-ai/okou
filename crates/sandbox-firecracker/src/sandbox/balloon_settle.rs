@@ -448,9 +448,7 @@ pub(super) async fn fresh_guest_memory_snapshot_for_progress(
             return FreshGuestMemorySnapshotResult::Deadline;
         }
         match guest.memory_snapshot(request_timeout).await {
-            Ok(snapshot) => {
-                FreshGuestMemorySnapshotResult::Snapshot(guest_memory_snapshot(snapshot))
-            }
+            Ok(snapshot) => FreshGuestMemorySnapshotResult::Snapshot(snapshot),
             Err(error) => {
                 info!(
                     id = %log_id,
@@ -833,31 +831,6 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
     }
 }
 
-pub(super) fn guest_memory_snapshot(
-    snapshot: guest_control_proto::MemorySnapshot,
-) -> GuestMemorySnapshot {
-    GuestMemorySnapshot {
-        mem_total_bytes: snapshot.mem_total_bytes,
-        mem_free_bytes: snapshot.mem_free_bytes,
-        mem_available_bytes: snapshot.mem_available_bytes,
-        buffers_bytes: snapshot.buffers_bytes,
-        cached_bytes: snapshot.cached_bytes,
-        anon_pages_bytes: snapshot.anon_pages_bytes,
-        mapped_bytes: snapshot.mapped_bytes,
-        dirty_bytes: snapshot.dirty_bytes,
-        writeback_bytes: snapshot.writeback_bytes,
-        shmem_bytes: snapshot.shmem_bytes,
-        slab_bytes: snapshot.slab_bytes,
-        slab_reclaimable_bytes: snapshot.slab_reclaimable_bytes,
-        slab_unreclaimable_bytes: snapshot.slab_unreclaimable_bytes,
-        unevictable_bytes: snapshot.unevictable_bytes,
-        kernel_stack_bytes: snapshot.kernel_stack_bytes,
-        page_tables_bytes: snapshot.page_tables_bytes,
-        swap_total_bytes: snapshot.swap_total_bytes,
-        swap_free_bytes: snapshot.swap_free_bytes,
-    }
-}
-
 pub(super) async fn terminal_guest_memory_snapshot(
     guest: &Arc<tokio::sync::Mutex<Option<Arc<GuestControlClient>>>>,
     log_id: &str,
@@ -871,7 +844,7 @@ pub(super) async fn terminal_guest_memory_snapshot(
         return None;
     };
     match guest.memory_snapshot(GUEST_MEMORY_SNAPSHOT_TIMEOUT).await {
-        Ok(snapshot) => Some(guest_memory_snapshot(snapshot)),
+        Ok(snapshot) => Some(snapshot),
         Err(error) => {
             warn!(
                 id = %log_id,

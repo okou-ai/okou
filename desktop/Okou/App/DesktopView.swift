@@ -48,7 +48,7 @@ struct DesktopView: View {
                       in: RoundedRectangle(cornerRadius: 7))
                 }
                 if model.developerToolsAvailable && model.developerToolsEnabled {
-                  if model.shellAvailable { shellPanel }
+                  shellPanel
                   runtimePanel
                   commandPanel
                 }
@@ -273,20 +273,13 @@ struct DesktopView: View {
   }
   private var shellPanel: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Toggle(
-        "Shell Access",
-        isOn: Binding(
-          get: { model.shellEnabled }, set: { model.setShellAccess($0) })
-      )
-      .fontWeight(.semibold).disabled(model.busy)
+      Label("Shell", systemImage: "terminal").fontWeight(.semibold)
       Text(
-        "Allow Okou to run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and close after 15 minutes of inactivity."
+        "Okou can run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and stay open until closed."
       )
       .font(.system(size: 13)).foregroundStyle(muted)
       HStack {
-        Text(
-          "\(model.shellSessionCount) active sessions · \(model.shellEnabled ? "Enabled" : "Disabled")"
-        )
+        Text("\(model.shellSessionCount) active sessions")
         Spacer()
         Button("Stop all sessions", role: .destructive) { model.stopShellSessions() }
           .disabled(model.busy || !model.shellEnabled)

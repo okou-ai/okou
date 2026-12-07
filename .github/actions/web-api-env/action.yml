@@ -516,7 +516,14 @@ runs:
         add_var STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID
         add_secret STRIPE_WEBHOOK_SECRET STRIPE_WEBHOOK_SECRET
         add_doppler_config STRIPE_AUTOMATION_WEBHOOK_SECRET
-        add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        # Staging verifies Clerk's own deliveries; without the key every webhook
+        # fails with 401 and only surfaces later as an E2E timeout. PR previews
+        # replace this value with a run-scoped key, so it stays optional there.
+        if [[ "$INPUT_JOB_REF" == "staging" ]]; then
+          add_required_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        else
+          add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        fi
         okou_price_var_suffixes=(
           PRICE_PRO
           PRICE_TEAM

@@ -27,7 +27,7 @@ public actor ShellSessions {
     var output = Data()
     var endCursor = 0
     var events = Data()
-    var activity: ContinuousClock.Instant
+    var closedAt: ContinuousClock.Instant?
     var lastOutput: ContinuousClock.Instant
     var finished: ContinuousClock.Instant?
     var observing = false
@@ -46,7 +46,6 @@ public actor ShellSessions {
       self.directory = directory
       initialCwd = cwd
       self.cwd = cwd
-      activity = now
       lastOutput = now
     }
     var live: Bool { closeReason == nil }
@@ -63,7 +62,6 @@ public actor ShellSessions {
   private var permissionId: String?
   private var configurationRevision = -1
   private var reaper: Task<Void, Never>?
-  private let idleTimeout: Duration
   private let now: @Sendable () -> ContinuousClock.Instant
   private let home: URL
   private let maximumOutput = 1024 * 1024
@@ -71,11 +69,9 @@ public actor ShellSessions {
 
   public init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
-    idleTimeout: Duration = .seconds(900),
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
   ) {
     self.home = home
-    self.idleTimeout = idleTimeout
     self.now = now
   }
 
@@ -104,7 +100,7 @@ public actor ShellSessions {
     do {
       guard enabled, let permissionId, payload.shellPermissionId == permissionId else {
         throw DesktopFailure(
-          "permission_denied", "Shell Access is disabled or its permission changed")
+          "permission_denied", "Shell is unavailable or its permission changed")
       }
       reap()
       switch kind {
@@ -187,11 +183,7 @@ public actor ShellSessions {
         "shell_busy", "A command is active; send --input/--key or observe without a new command")
     }
     session.observing = true
-    session.activity = now()
-    defer {
-      session.observing = false
-      session.activity = now()
-    }
+    defer { session.observing = false }
     let wait = min(
       30, max(0, payload.waitMs.map { Double($0) / 1000 } ?? 10), max(0, budget - 0.25))
     let deadline = started.advanced(by: .seconds(wait))
@@ -419,9 +411,9 @@ public actor ShellSessions {
     }
     return (result, false)
   }
-  private func drain(_ session: Session) {
-    guard session.live else { return }
-    let output = session.terminalOpen ? read(session.terminal) : (data: Data(), ended: false)
+  private func drainTerminal(_ session: Session) {
+    guard session.terminalOpen else { return }
+    let output = read(session.terminal)
     if !output.data.isEmpty {
       session.output.append(output.data)
       session.endCursor += output.data.count
@@ -435,6 +427,10 @@ public actor ShellSessions {
       session.terminalEndedAt = now()
       session.sources.removeValue(forKey: session.terminal)?.cancel()
     }
+  }
+  private func drain(_ session: Session) {
+    guard session.live else { return }
+    drainTerminal(session)
     if session.metadataOpen {
       let metadata = read(session.metadata)
       session.events.append(metadata.data)
@@ -497,6 +493,8 @@ public actor ShellSessions {
     var signal: Int32 = 0
     let exited = okou_shell_exit(session.pid, &code, &signal)
     if exited != 0 {
+      // The shell can write and exit after the read above; keep that output.
+      drainTerminal(session)
       session.reaped = true
       session.shellExitSignal = signal == 0 ? nil : Int(signal)
       session.shellExitCode = exited < 0 || code < 0 ? nil : Int(code)
@@ -505,22 +503,18 @@ public actor ShellSessions {
       close(session, reason: "terminal_closed")
     }
   }
+  /// Live sessions stay open until closed, the shell exits, or the host retires
+  /// them. Closed sessions keep their final output briefly for observation.
   private func reap() {
     let instant = now()
-    for session in sessions.values where session.live {
-      drain(session)
-      if !session.observing, session.activity.duration(to: instant) >= idleTimeout {
-        close(session, reason: "idle_timeout")
-      }
+    for session in sessions.values where session.live { drain(session) }
+    let closed = sessions.values.compactMap { session in
+      session.closedAt.map { (id: session.id, at: $0) }
     }
     let retained = Set(
-      sessions.values.filter { !$0.live }
-        .sorted { $0.activity > $1.activity }.prefix(16).map(\.id))
-    sessions = sessions.filter { id, session in
-      session.live
-        || (retained.contains(id)
-          && session.activity.duration(to: instant) < idleTimeout + .seconds(300))
-    }
+      closed.filter { $0.at.duration(to: instant) < .seconds(1200) }
+        .sorted { $0.at > $1.at }.prefix(16).map(\.id))
+    sessions = sessions.filter { id, session in session.live || retained.contains(id) }
     if sessions.isEmpty {
       reaper?.cancel()
       reaper = nil
@@ -532,6 +526,7 @@ public actor ShellSessions {
   private func close(_ session: Session, reason: String) {
     guard session.live else { return }
     session.closeReason = reason
+    session.closedAt = now()
     session.phase = "closed"
     if session.commandState == "running" { session.commandState = "unknown" }
     okou_shell_stop(
@@ -548,10 +543,7 @@ public actor ShellSessions {
       commandState: .init(rawValue: session.commandState), exitCode: session.exitCode,
       shellExitCode: session.shellExitCode, shellExitSignal: session.shellExitSignal,
       closeReason: session.closeReason, oldestCursor: session.endCursor - session.output.count,
-      endCursor: session.endCursor,
-      idleRemainingSeconds: session.live
-        ? max(0, (idleTimeout - session.activity.duration(to: now())).seconds) : 0,
-      cols: 120, rows: 40)
+      endCursor: session.endCursor, cols: 120, rows: 40)
   }
   private func reply(_ session: Session, cursor requested: Int?, reason: String) throws -> JSONValue
   {

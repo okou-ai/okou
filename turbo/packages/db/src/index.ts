@@ -27,7 +27,7 @@ import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
 import * as feedPreferenceSchema from "./schema/feed-preference";
 import * as artifactShareSchema from "./schema/artifact-share";
-import * as userSchema from "./schema/user";
+import * as userSchema from "./runtime/user";
 import * as featureGuideSchema from "./schema/feature-guide";
 import * as deviceCodesSchema from "./schema/device-codes";
 import * as cliTokensSchema from "./schema/cli-tokens";

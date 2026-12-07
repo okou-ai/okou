@@ -38,9 +38,7 @@ const deviceAccessHelp =
 
 async function shellCapabilityError(): Promise<Error> {
   const deviceAccess = await readRemoteDevicesEnabled();
-  const guidance = [
-    "Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
-  ];
+  const guidance: string[] = [];
   if (deviceAccess === true) {
     guidance.push(deviceAccessHelp);
   }
@@ -225,9 +223,10 @@ export function createShellCommand(
 Sessions belong to this computer, account and workspace; later authorized runs can reuse them.
 No session + a command creates one. One live session is reused; multiple require --session.
 An observation returning running is not command completion. Never replay uncertain input.
-Use the returned nextCursor to observe more output. list/status do not renew the 15-minute idle timer.
-Output and background jobs do not prevent idle closure. Desktop Stop, logout and Shell Access off close sessions.
-Expiry or revocation blocks new operations without closing PTYs; existing idle cleanup still applies.
+Use the returned nextCursor to observe more output.
+Sessions and background jobs stay open until shell close, shell exit, Desktop Stop or logout.
+Close sessions you no longer need; a computer allows 8 live sessions.
+Expiry or revocation blocks new operations without closing PTYs.
 ${
   remoteDevicesEnabled === true
     ? "\n" + deviceAccessHelp + "\n"
@@ -335,7 +334,7 @@ Examples:
     )
     .addCommand(
       target("status")
-        .description("Inspect a session without renewing its idle timer")
+        .description("Inspect a session")
         .argument("<session-id>", "Session ID")
         .option("--json", "Compact JSON")
         .action(

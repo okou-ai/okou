@@ -96,6 +96,17 @@ def _log_response_inspection_interruption(
         )
 
 
+def _record_model_inspection_interruption(
+    flow: http.HTTPFlow,
+    message: str,
+    error: str,
+    *,
+    usage_protocol: str,
+) -> None:
+    run_usage.mark_inspection_interrupted(flow)
+    _log_response_inspection_interruption(flow, message, error, usage_protocol=usage_protocol)
+
+
 class _ConnectorResponseFinalizer:
     """Own connector completion and its one-shot interruption opt-in."""
 
@@ -316,8 +327,7 @@ def _configure_model_sse_inspection(
         nonlocal inspection_failed
         inspection_failed = True
         run_usage.observe(flow, usage_dict)
-        run_usage.mark_inspection_interrupted(flow)
-        _log_response_inspection_interruption(
+        _record_model_inspection_interruption(
             flow,
             "Deferred model SSE response inspection was interrupted",
             error,
@@ -414,8 +424,7 @@ def _configure_model_json_inspection(
         # Do not finish it after closing the pending decoder/parser iterator.
         decode_error = error
         finished = True
-        run_usage.mark_inspection_interrupted(flow)
-        _log_response_inspection_interruption(
+        _record_model_inspection_interruption(
             flow,
             "Deferred model JSON response inspection was interrupted",
             error,

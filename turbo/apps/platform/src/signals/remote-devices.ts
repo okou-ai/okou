@@ -205,10 +205,7 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     return [];
   }
   const features = await get(featureSwitches$);
-  if (
-    !features[FeatureSwitchKey.RemoteDevices] &&
-    !features[FeatureSwitchKey.ThreadWorkspace]
-  ) {
+  if (!features[FeatureSwitchKey.RemoteDevices]) {
     return [];
   }
   const { body } = await accept(
