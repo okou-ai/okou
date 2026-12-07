@@ -343,6 +343,30 @@ fn validate_systemd_path_rejects_line_breaks() {
     assert!(validate_systemd_path("config path", Path::new("/tmp/runner\0config.yaml")).is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn launch_paths_validate_the_canonical_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("runner.yaml");
+    let alias = dir.path().join("alias.yaml");
+    std::fs::write(&config, "").unwrap();
+    std::os::unix::fs::symlink(&config, &alias).unwrap();
+
+    let paths = ServiceLaunchPaths::resolve(&alias).unwrap();
+    assert_eq!(paths.config_path, config.canonicalize().unwrap());
+    assert_eq!(paths.exe_path, std::env::current_exe().unwrap());
+
+    let invalid_config = dir.path().join("invalid\nconfig.yaml");
+    let invalid_alias = dir.path().join("invalid-alias.yaml");
+    std::fs::write(&invalid_config, "").unwrap();
+    std::os::unix::fs::symlink(&invalid_config, &invalid_alias).unwrap();
+    assert!(matches!(
+        ServiceLaunchPaths::resolve(&invalid_alias),
+        Err(RunnerError::Config(message))
+            if message == "config path cannot contain newline or NUL characters"
+    ));
+}
+
 #[test]
 fn write_unit_file_creates_target() {
     let dir = tempfile::tempdir().unwrap();
