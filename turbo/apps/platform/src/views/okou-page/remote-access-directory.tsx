@@ -144,7 +144,7 @@ function ResourceControls({ network }: { readonly network: boolean }) {
   return (
     <div
       ref={devices && !network ? mountCreation : undefined}
-      className="flex flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-1 basis-72 items-center gap-2"
     >
       <div className="min-w-0 flex-1">
         <ConnectorDirectorySearch
@@ -205,7 +205,7 @@ export function RemoteAccessDirectory({
 
 /**
  * Devices, private networks and saved logins, styled like the Artifacts
- * library's plain tabs and placed under the toolbar the same way. Each tab is a
+ * library's plain tabs, alongside the search and add controls. Each tab is a
  * link because it changes the addressable scope; its look mirrors
  * `TabsTrigger` in the `plain` variant.
  */
@@ -268,13 +268,13 @@ function OwnerDirectory({
       <h2 id="remote-resource-heading" className="sr-only">
         {current?.label}
       </h2>
-      <div className="grid min-w-0 gap-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <RemoteAccessTabs scope={scope} />
         {scope === "credentials" ? (
           <RemoteCredentialsToolbar />
         ) : (
           <ResourceControls network={scope === "private-network"} />
         )}
-        <RemoteAccessTabs scope={scope} />
       </div>
       {scope === "credentials" ? (
         <RemoteCredentialsPanel />

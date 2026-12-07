@@ -271,7 +271,7 @@ function useFirstAvailableCredential(
 
 /**
  * The saved-login toolbar. It is rendered by the Remote access directory in the
- * same slot as the other resources' toolbars, so the section tabs below it keep
+ * same slot as the other resources' toolbars, so the section tabs beside it keep
  * one place in the tree while the resource changes.
  */
 export function RemoteCredentialsToolbar() {
@@ -284,7 +284,7 @@ export function RemoteCredentialsToolbar() {
   const open = useSet(openDirectoryCredential$);
   const signal = useGet(pageSignal$);
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
       <div className="min-w-0 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"

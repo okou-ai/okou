@@ -17,15 +17,21 @@ function TailscaleCredentials() {
   const mount = useSet(mountTailscaleSecrets$);
   return (
     <fieldset ref={mount} className="grid min-w-0 gap-4">
-      <RemoteNetworkCredentialHelp provider="tailscale" />
       <div className="grid gap-2">
-        <label htmlFor="tailscale-tailscaleClientId">
-          {t(($) => {
-            return $.remoteNetworkGuide.clientId;
-          })}
-        </label>
+        <div className="flex items-center gap-1">
+          <label
+            htmlFor="tailscale-tailscaleClientId"
+            className="text-sm font-medium text-foreground"
+          >
+            {t(($) => {
+              return $.remoteNetworkGuide.clientId;
+            })}
+          </label>
+          <RemoteNetworkCredentialHelp provider="tailscale" />
+        </div>
         <RemoteSecretInput
           id="tailscale-tailscaleClientId"
+          aria-describedby="tailscale-tailscaleClientId-help"
           name="tailscaleClientId"
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
@@ -33,15 +39,30 @@ function TailscaleCredentials() {
           autoComplete="new-password"
           spellCheck={false}
         />
+        <p
+          id="tailscale-tailscaleClientId-help"
+          className="text-xs text-muted-foreground"
+        >
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientIdHelp;
+            },
+            { provider: "Tailscale" },
+          )}
+        </p>
       </div>
       <div className="grid gap-2">
-        <label htmlFor="tailscale-tailscaleClientSecret">
+        <label
+          htmlFor="tailscale-tailscaleClientSecret"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.remoteNetworkGuide.clientSecret;
           })}
         </label>
         <RemoteSecretInput
           id="tailscale-tailscaleClientSecret"
+          aria-describedby="tailscale-tailscaleClientSecret-help"
           name="tailscaleClientSecret"
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
@@ -49,6 +70,17 @@ function TailscaleCredentials() {
           autoComplete="new-password"
           spellCheck={false}
         />
+        <p
+          id="tailscale-tailscaleClientSecret-help"
+          className="text-xs text-muted-foreground"
+        >
+          {t(
+            ($) => {
+              return $.remoteNetworkGuide.clientSecretHelp;
+            },
+            { provider: "Tailscale" },
+          )}
+        </p>
       </div>
     </fieldset>
   );
@@ -63,9 +95,11 @@ function TailscaleTags({
   return (
     <div className="grid gap-2">
       <label className="grid gap-2">
-        {t(($) => {
-          return $.remoteControlSetup.allowedTags;
-        })}
+        <span className="text-sm font-medium text-foreground">
+          {t(($) => {
+            return $.remoteControlSetup.allowedTags;
+          })}
+        </span>
         <Input
           name="tailscaleTags"
           required
@@ -74,7 +108,7 @@ function TailscaleTags({
           aria-describedby="tailscale-tags-help"
         />
       </label>
-      <span id="tailscale-tags-help" className="text-sm text-muted-foreground">
+      <span id="tailscale-tags-help" className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteControlSetup.allowedTagsHelp;
         })}
@@ -100,9 +134,11 @@ export function TailscaleFields({
       <div className="contents">
         <div className="grid gap-2">
           <label className="grid gap-2">
-            {t(($) => {
-              return $.remoteNetworkScope.networkName;
-            })}
+            <span className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.remoteNetworkScope.networkName;
+              })}
+            </span>
             <Input
               name="tailscaleName"
               placeholder={t(($) => {
@@ -115,7 +151,7 @@ export function TailscaleFields({
               defaultValue={config?.name}
             />
           </label>
-          <p id="tailscale-name-help" className="text-sm text-muted-foreground">
+          <p id="tailscale-name-help" className="text-xs text-muted-foreground">
             {t(($) => {
               return $.remoteNetworkScope.networkNameHelp;
             })}

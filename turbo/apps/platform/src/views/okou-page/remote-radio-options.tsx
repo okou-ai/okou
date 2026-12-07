@@ -46,9 +46,13 @@ export function RemoteRadioOptions<Value extends string>({
         return (
           <label
             key={option.value}
-            className="flex cursor-default items-center gap-2 text-sm has-data-disabled:text-muted-foreground"
+            className="flex cursor-default items-center gap-2 text-sm font-medium text-foreground has-data-disabled:text-muted-foreground"
           >
-            <Radio value={option.value} disabled={option.disabled} />
+            <Radio
+              value={option.value}
+              disabled={option.disabled}
+              className="border-[hsl(var(--gray-400))]"
+            />
             <span>{option.label}</span>
           </label>
         );

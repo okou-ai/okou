@@ -167,7 +167,10 @@ function VncNetworkConfigSelection({
     }) ?? [];
   return (
     <div className="grid min-w-0 gap-2 text-sm">
-      <label htmlFor={`vnc-${role}-network-config`}>
+      <label
+        htmlFor={`vnc-${role}-network-config`}
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.remoteControlSetup.network;
         })}
@@ -279,7 +282,10 @@ export function VncNetworkFields({
     <div className="grid min-w-0 gap-4">
       <div className="grid gap-2 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor={`vnc-${role}-route`}>
+          <label
+            htmlFor={`vnc-${role}-route`}
+            className="text-sm font-medium text-foreground"
+          >
             {role === "rfb"
               ? t(($) => {
                   return $.remoteControlSetup.connectionMethod;
@@ -401,8 +407,8 @@ function VncOriginTlsFields({
       </p>
       {enabled && (
         <>
-          <label className="grid gap-2 text-sm">
-            <span>
+          <label className="grid gap-2">
+            <span className="text-sm font-medium text-foreground">
               {t(($) => {
                 return $.vnc.native.originServerName;
               })}
@@ -417,7 +423,10 @@ function VncOriginTlsFields({
             />
           </label>
           <div className="grid gap-2 text-sm">
-            <label htmlFor="vnc-origin-tls-trust">
+            <label
+              htmlFor="vnc-origin-tls-trust"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.vnc.native.originTrust;
               })}
@@ -447,8 +456,8 @@ function VncOriginTlsFields({
             </Select>
           </div>
           {trust === "custom_ca" && (
-            <label className="grid gap-2 text-sm">
-              <span>
+            <label className="grid gap-2">
+              <span className="text-sm font-medium text-foreground">
                 {t(($) => {
                   return $.vnc.native.originCaBundle;
                 })}

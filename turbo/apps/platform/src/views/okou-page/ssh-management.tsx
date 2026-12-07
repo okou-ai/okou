@@ -135,7 +135,10 @@ function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
   ] satisfies { value: SshConnectionMode; label: string }[];
   return (
     <div className="grid gap-2">
-      <span id="ssh-connection-mode">
+      <span
+        id="ssh-connection-mode"
+        className="text-sm font-medium text-foreground"
+      >
         {t(($) => {
           return $.ssh.cloudflare.mode;
         })}
@@ -177,9 +180,11 @@ function SshConnectionName({
   const { t } = useTranslation();
   return (
     <label className="grid gap-2">
-      {t(($) => {
-        return $.remoteControlSetup.name;
-      })}
+      <span className="text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.remoteControlSetup.name;
+        })}
+      </span>
       <Input
         name="displayName"
         placeholder={t(($) => {
@@ -190,7 +195,7 @@ function SshConnectionName({
         maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
         defaultValue={connection?.displayName}
       />
-      <span className="text-sm text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteControlSetup.nameHelp;
         })}
@@ -212,7 +217,10 @@ function GuidedSshEndpointFields({
     <div className="grid gap-3">
       <div className="grid gap-2">
         <div className="flex items-center gap-1">
-          <label htmlFor="guided-ssh-host">
+          <label
+            htmlFor="guided-ssh-host"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.remoteControlSetup.address;
             })}
@@ -221,6 +229,9 @@ function GuidedSshEndpointFields({
         </div>
         <Input
           id="guided-ssh-host"
+          aria-describedby={
+            editor.mode === "direct" ? "guided-ssh-host-help" : undefined
+          }
           name="host"
           value={setup?.address ?? initialHost ?? ""}
           onChange={(event) => {
@@ -232,7 +243,7 @@ function GuidedSshEndpointFields({
         />
       </div>
       {editor.mode === "direct" && (
-        <p className="text-sm text-muted-foreground">
+        <p id="guided-ssh-host-help" className="text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteControlSetup.directHelp;
           })}
@@ -269,7 +280,10 @@ function GuidedSshConnectionName() {
           pattern=".*\S.*"
           maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
         />
-        <p id="ssh-connection-name-help" className="text-muted-foreground">
+        <p
+          id="ssh-connection-name-help"
+          className="text-xs text-muted-foreground"
+        >
           {t(($) => {
             return $.remoteControlSetup.automaticNameHelp;
           })}
@@ -299,9 +313,11 @@ function GuidedSshAdvancedFields({
       </summary>
       <div className="mt-4 grid gap-4">
         <label className="grid gap-2">
-          {t(($) => {
-            return $.ssh.port;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.port;
+            })}
+          </span>
           <Input
             name="port"
             type="number"
@@ -338,13 +354,15 @@ function EndpointFields({
         }
       >
         <label className="grid gap-2">
-          {t(($) => {
-            return protectedHost
-              ? $.ssh.cloudflare.publishedHost
-              : editor.mode === "tailscale" || editor.mode === "tailscale_ssh"
-                ? $.tailscale.peer
-                : $.ssh.host;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return protectedHost
+                ? $.ssh.cloudflare.publishedHost
+                : editor.mode === "tailscale" || editor.mode === "tailscale_ssh"
+                  ? $.tailscale.peer
+                  : $.ssh.host;
+            })}
+          </span>
           <Input
             name="host"
             placeholder={t(($) => {
@@ -364,9 +382,11 @@ function EndpointFields({
               : "grid gap-2"
           }
         >
-          {t(($) => {
-            return $.ssh.port;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.port;
+            })}
+          </span>
           <Input
             name="port"
             disabled={protectedHost || editor.mode === "tailscale_ssh"}
@@ -386,9 +406,11 @@ function EndpointFields({
         </label>
         {editor.mode === "tailscale_ssh" && (
           <label className="grid gap-2">
-            {t(($) => {
-              return $.ssh.port;
-            })}
+            <span className="text-sm font-medium text-foreground">
+              {t(($) => {
+                return $.ssh.port;
+              })}
+            </span>
             <Input value="22" disabled />
           </label>
         )}
@@ -409,7 +431,10 @@ function PrivateKeyFields({
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
-            <label htmlFor="ssh-private-key">
+            <label
+              htmlFor="ssh-private-key"
+              className="text-sm font-medium text-foreground"
+            >
               {t(($) => {
                 return $.ssh.privateKey;
               })}
@@ -457,7 +482,7 @@ function PrivateKeyFields({
             detach(importFile(null, signal), Reason.DomCallback);
           }}
         />
-        <p id="ssh-private-key-help" className="text-sm text-muted-foreground">
+        <p id="ssh-private-key-help" className="text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteControlSetup.sshPrivateKeyHelp;
           })}
@@ -483,7 +508,10 @@ function PrivateKeyFields({
         )}
       </div>
       <div className="grid gap-2">
-        <label htmlFor="ssh-passphrase">
+        <label
+          htmlFor="ssh-passphrase"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.ssh.passphrase;
           })}
@@ -554,7 +582,10 @@ function SshAuthenticationFields({
     <>
       {!guided && (
         <div className="grid gap-2">
-          <span id="ssh-auth-method-label">
+          <span
+            id="ssh-auth-method-label"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.credential.authentication;
             })}
@@ -585,7 +616,10 @@ function SshAuthenticationFields({
         <div key="password" className="grid gap-2">
           <label
             htmlFor="ssh-password"
-            className={guided ? "flex min-h-7 items-center" : undefined}
+            className={cn(
+              "text-sm font-medium text-foreground",
+              guided && "flex min-h-7 items-center",
+            )}
           >
             {t(($) => {
               return $.ssh.credential.password;
@@ -619,7 +653,7 @@ function SshAuthenticationFields({
           {guided && (
             <p
               id="ssh-password-help"
-              className="text-sm leading-relaxed text-muted-foreground"
+              className="text-xs leading-relaxed text-muted-foreground"
             >
               {t(($) => {
                 return $.remoteControlSetup.passwordHelp;
@@ -680,9 +714,11 @@ export function SshCredentialFields({
         />
       ) : (
         <label className="grid gap-2">
-          {t(($) => {
-            return $.ssh.credential.name;
-          })}
+          <span className="text-sm font-medium text-foreground">
+            {t(($) => {
+              return $.ssh.credential.name;
+            })}
+          </span>
           <Input
             name="credentialName"
             placeholder={t(($) => {
@@ -700,7 +736,10 @@ export function SshCredentialFields({
       )}
       <div className="grid gap-2">
         <div className="flex min-h-7 items-center gap-1">
-          <label htmlFor="ssh-login-username">
+          <label
+            htmlFor="ssh-login-username"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.username;
             })}
@@ -1194,7 +1233,10 @@ function TailscaleSshLogin({
     >
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor="tailscale-ssh-login-username">
+          <label
+            htmlFor="tailscale-ssh-login-username"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.ssh.tailscale.username;
             })}
