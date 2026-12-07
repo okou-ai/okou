@@ -2484,30 +2484,25 @@ function formatVoiceRecordingDuration(elapsedTime: number): string {
 
 const VOICE_MESSAGE_MAX_DURATION_MS =
   (MAX_VOICE_MESSAGE_SAMPLES / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000;
-/** The remaining time appears only for the last minute of a voice message. */
+/** A voice message's last minute counts down in place of its clock. */
 const VOICE_MESSAGE_TIME_LEFT_NOTICE_MS = 60_000;
 const VOICE_MESSAGE_TIME_LEFT_WARNING_MS = 10_000;
 
-function voiceMessageTimeLeft(elapsedTime: number): ReactNode {
+function formatVoiceMessageClock(elapsedTime: number): ReactNode {
   const remaining = VOICE_MESSAGE_MAX_DURATION_MS - elapsedTime;
   if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
-    return null;
+    return formatVoiceRecordingDuration(elapsedTime);
   }
-  return (
-    <span
-      className={
-        remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS
-          ? "text-destructive"
-          : "text-muted-foreground"
-      }
-    >
-      {i18n.t(
-        ($) => {
-          return $.chat.voice.timeLeft;
-        },
-        { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
-      )}
-    </span>
+  const timeLeft = i18n.t(
+    ($) => {
+      return $.chat.voice.timeLeft;
+    },
+    { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
+  );
+  return remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS ? (
+    <span className="text-destructive">{timeLeft}</span>
+  ) : (
+    timeLeft
   );
 }
 
@@ -2738,7 +2733,7 @@ function VoiceDraftLiveTray({
   const recording = phase === "recording";
   const handling = phase !== "starting" && !recording;
   const clockClassName = cn(
-    "w-10 shrink-0 text-sm tabular-nums transition-colors duration-300",
+    "min-w-10 shrink-0 whitespace-nowrap text-sm tabular-nums transition-colors duration-300",
     recording ? "text-foreground" : "text-muted-foreground",
   );
   const discardLabel = t(($) => {
@@ -2793,7 +2788,9 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {formatVoiceRecordingDuration}
+          {voiceMessagesEnabled
+            ? formatVoiceMessageClock
+            : formatVoiceRecordingDuration}
         </ElapsedTime>
       ) : (
         <time
@@ -2803,14 +2800,6 @@ function VoiceDraftLiveTray({
           {formatVoiceRecordingDuration(recordedDurationMs)}
         </time>
       )}
-      {recording && startedAt !== null && voiceMessagesEnabled ? (
-        <ElapsedTime
-          startTime={startedAt}
-          className="shrink-0 text-xs tabular-nums empty:hidden"
-        >
-          {voiceMessageTimeLeft}
-        </ElapsedTime>
-      ) : null}
       <VoiceLevelWaveform
         samples={samples}
         live={recording}
@@ -4279,7 +4268,9 @@ function ComposerFooter({
         // instead of pressing on the one beside it, so the footer has no width
         // at which it has to be told to squeeze its gaps and padding shut.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        activeVoiceDraftStatus ? "px-2 pb-3 pt-3" : "px-4 pb-4 pt-1",
+        // The tray sits 12px from the card on three sides: the card's 24px
+        // radius minus the tray's 12px keeps both corners concentric.
+        activeVoiceDraftStatus ? "p-3" : "px-4 pb-4 pt-1",
       )}
     >
       <VoiceDraftFooter
