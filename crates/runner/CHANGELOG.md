@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.2...runner-rs-v0.259.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.258.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.1...runner-rs-v0.258.2) (2026-12-07)
 
 ## [0.258.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.0...runner-rs-v0.258.1) (2026-12-07)
