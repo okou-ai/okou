@@ -84,7 +84,7 @@ export function ConnectorEntryCard({
         </span>
         <span
           data-testid="connector-card-label"
-          className="min-w-0 flex-auto truncate text-sm font-medium text-foreground"
+          className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
         >
           {label}
         </span>
