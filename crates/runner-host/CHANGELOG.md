@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.63](https://github.com/okou-ai/okou/compare/runner-host-v0.12.62...runner-host-v0.12.63) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-host:** share procfs stat line parsing ([#54843](https://github.com/okou-ai/okou/issues/54843)) ([8079c37](https://github.com/okou-ai/okou/commit/8079c37d6799c523bd612e05c724b7dd90ce0953)) [#54838](https://github.com/okou-ai/okou/issues/54838)
+
 ## [0.12.62](https://github.com/okou-ai/okou/compare/runner-host-v0.12.61...runner-host-v0.12.62) (2026-12-07)
 
 ## [0.12.61](https://github.com/okou-ai/okou/compare/runner-host-v0.12.60...runner-host-v0.12.61) (2026-12-07)

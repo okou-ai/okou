@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.920.0](https://github.com/okou-ai/okou/compare/core-v8.919.0...core-v8.920.0) (2026-12-07)
+
+
+### Features
+
+* **app:** show create shortcuts in slash search ([#54839](https://github.com/okou-ai/okou/issues/54839)) ([26fef48](https://github.com/okou-ai/okou/commit/26fef487d839b9eb3f855e18cdf51bbf7d46f450))
+* **core:** enable daily check-ins for all users ([#54842](https://github.com/okou-ai/okou/issues/54842)) ([16c38fd](https://github.com/okou-ai/okou/commit/16c38fdedd3eb6d7f500a3b27c4ee07329742bb9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.1
+
 ## [8.919.0](https://github.com/okou-ai/okou/compare/core-v8.918.0...core-v8.919.0) (2026-12-07)
 
 

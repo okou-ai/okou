@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.87.10](https://github.com/okou-ai/okou/compare/ios-v0.87.9...ios-v0.87.10) (2026-12-07)
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
 ## [0.87.9](https://github.com/okou-ai/okou/compare/ios-v0.87.8...ios-v0.87.9) (2026-12-06)
 
 
