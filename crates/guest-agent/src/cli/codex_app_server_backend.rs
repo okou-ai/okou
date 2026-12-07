@@ -776,10 +776,13 @@ async fn steer_active_input(
                 frame.uuid
             );
             Ok(CodexSteerOutcome::RejectedInactiveTurn(
-                AgentError::Execution(format!(
-                    "codex app-server active input steer failed for input {}: {error}",
-                    frame.uuid
-                )),
+                AgentError::NativeCliFailure {
+                    message: format!(
+                        "codex app-server active input steer failed for input {}: {error}",
+                        frame.uuid
+                    ),
+                    probe_disk: false,
+                },
             ))
         }
         Err(error) => {
@@ -800,10 +803,12 @@ async fn steer_active_input(
                         AgentError::CliProcessExited { status, .. } => {
                             AgentError::CliProcessExited { message, status }
                         }
-                        AgentError::CliTransport { probe_disk, .. } => AgentError::CliTransport {
-                            message,
-                            probe_disk,
-                        },
+                        AgentError::NativeCliFailure { probe_disk, .. } => {
+                            AgentError::NativeCliFailure {
+                                message,
+                                probe_disk,
+                            }
+                        }
                         _ => AgentError::Execution(message),
                     };
                     Err(NativeRunError::Execution(error))

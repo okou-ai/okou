@@ -1,9 +1,7 @@
 //! Resolve terminal disk-exhaustion failures without writing a diagnostic file.
 
 use crate::filesystem::{self, FilesystemObservation};
-use guest_contracts::diagnostics::{
-    CliTerminationReason, FailureDetailSource, FailureDiagnostic, FailureReason,
-};
+use guest_contracts::diagnostics::{CliTerminationReason, FailureDiagnostic, FailureReason};
 
 // Match Runner's available-byte diagnostic threshold. Cache admission reserves
 // are deliberately larger and do not prove that a failed write exhausted space.
@@ -17,17 +15,12 @@ const FULL_AVAILABLE_BYTES: u64 = 1024 * 1024;
 /// even when neither diagnostic file can be written.
 pub fn refine_disk_full_failure(
     exit_code: i32,
-    selected_failure_message: Option<&str>,
-    probe_disk_without_message: bool,
+    probe_disk: bool,
     diagnostic: &mut FailureDiagnostic,
 ) {
-    let Some(reason) = resolve_disk_full_failure_reason(
-        exit_code,
-        selected_failure_message,
-        probe_disk_without_message,
-        diagnostic,
-        filesystem::observe,
-    ) else {
+    let Some(reason) =
+        resolve_disk_full_failure_reason(exit_code, probe_disk, diagnostic, filesystem::observe)
+    else {
         return;
     };
 
@@ -36,24 +29,15 @@ pub fn refine_disk_full_failure(
 
 fn resolve_disk_full_failure_reason(
     exit_code: i32,
-    selected_failure_message: Option<&str>,
-    probe_disk_without_message: bool,
+    probe_disk: bool,
     diagnostic: &FailureDiagnostic,
     observe: impl FnOnce() -> (Option<FilesystemObservation>, Option<FilesystemObservation>),
 ) -> Option<FailureReason> {
-    if exit_code == 0
+    if !probe_disk
+        || exit_code == 0
         || diagnostic.failure_reason.is_some()
         || diagnostic.heartbeat.is_some()
         || is_guest_control_termination(diagnostic)
-    {
-        return None;
-    }
-
-    // CliExecutionError also covers startup configuration and rejected RPCs.
-    // Disk pressure alone cannot identify what caused either of those errors.
-    if !(probe_disk_without_message
-        || diagnostic.failure_detail_source == Some(FailureDetailSource::FallbackExitCode)
-        || selected_failure_message.is_some_and(is_explicit_disk_full_message))
     {
         return None;
     }

@@ -135,6 +135,32 @@ async fn initialize_eof_while_alive_does_not_report_cleanup_signal() -> TestResu
 }
 
 #[tokio::test]
+async fn request_rejection_retains_unrelated_stderr_without_disk_attribution() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'SQLITE_FULL while flushing diagnostic logs' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Invalid params"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let runtime = backend_runtime(root.path(), &binary)?;
+    let error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&runtime, None),
+    )
+    .await?
+    .expect_err("initialize rejected the request");
+    let message = error.to_string();
+    assert!(message.contains("Invalid params"), "{message}");
+    assert!(
+        message.contains("SQLITE_FULL while flushing diagnostic logs"),
+        "{message}"
+    );
+    assert!(!error.warrants_disk_probe());
+    Ok(())
+}
+
+#[tokio::test]
 async fn backend_retains_bounded_initialize_stderr() -> TestResult {
     for (action, observed) in [
         ("exit 23", CliObservedExitDiagnostic::from_exit_code(23)),

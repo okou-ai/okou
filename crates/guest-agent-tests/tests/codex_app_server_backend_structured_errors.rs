@@ -385,7 +385,16 @@ async fn assert_exact_oversized_turn_start_classification() -> Result<(), Box<dy
                 assert!(!message.contains(PROMPT_SENTINEL));
                 assert!(!message.contains(UPSTREAM_ERROR_SENTINEL));
             }
-            (AgentError::Execution(_), false) => {}
+            (
+                AgentError::NativeCliFailure {
+                    message,
+                    probe_disk,
+                },
+                false,
+            ) => {
+                assert!(message.contains("RPC error"), "{message}");
+                assert!(!probe_disk, "{}", case.scenario);
+            }
             _ => {
                 return Err(std::io::Error::other(format!(
                     "unexpected classification for scenario {}: {error:?}",

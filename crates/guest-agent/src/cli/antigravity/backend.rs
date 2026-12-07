@@ -1086,7 +1086,7 @@ fn apply_stderr_disk_evidence(
         {
             cli.disk_full_signal = projector.settled_disk_full_signal(stderr);
         }
-        Err(NativeRunError::Execution(AgentError::CliTransport { probe_disk, .. }))
+        Err(NativeRunError::Execution(AgentError::NativeCliFailure { probe_disk, .. }))
             if !*probe_disk =>
         {
             *probe_disk = stderr

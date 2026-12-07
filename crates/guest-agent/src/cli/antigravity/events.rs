@@ -1597,9 +1597,7 @@ fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
         PromptFailure::from_pair(classify_http_error(429, tail))
     } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
         PromptFailure::from_pair(classified)
-    } else if matches!(error.code, -32700 | -32602..=-32600)
-        || extract_http_error(&error.message).is_some()
-    {
+    } else if error.is_request_rejection() || extract_http_error(&error.message).is_some() {
         // Parse, request, method and parameter rejections are explained by the peer.
         PromptFailure::Reported(None, EXECUTION_ERROR_MESSAGE)
     } else {

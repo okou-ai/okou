@@ -36,11 +36,11 @@ pub enum AgentError {
         status: std::process::ExitStatus,
     },
 
-    /// A native CLI transport failure, separate from a valid RPC rejection.
+    /// A native CLI failure whose protocol or I/O cause determines disk-probe eligibility.
     #[error("execution: {message}")]
-    CliTransport {
+    NativeCliFailure {
         message: String,
-        /// An unexpected close or private disk-full signal warrants measuring disk space.
+        /// Decided before request parameters or unrelated stderr can enter the display message.
         probe_disk: bool,
     },
 
@@ -104,21 +104,25 @@ pub enum AgentError {
 }
 
 impl AgentError {
-    /// Whether evidence beyond the display message warrants checking disk space.
+    /// Whether the selected execution error warrants checking disk space.
     pub fn warrants_disk_probe(&self) -> bool {
-        matches!(
-            self,
-            Self::CliProcessExited { .. }
-                | Self::CliTransport {
-                    probe_disk: true,
-                    ..
-                }
-        )
+        use crate::failure_diagnostics::is_explicit_disk_full_message;
+        match self {
+            Self::CliProcessExited { .. } => true,
+            Self::NativeCliFailure { probe_disk, .. } => *probe_disk,
+            Self::Io(error) | Self::SessionHistoryRead(error) => {
+                error.kind() == std::io::ErrorKind::StorageFull
+            }
+            Self::Execution(message) | Self::Finalization(message) => {
+                is_explicit_disk_full_message(message)
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn from_cli_io(message: String, error: &std::io::Error) -> Self {
         use std::io::ErrorKind;
-        Self::CliTransport {
+        Self::NativeCliFailure {
             message,
             probe_disk: matches!(
                 error.kind(),
@@ -126,6 +130,7 @@ impl AgentError {
                     | ErrorKind::ConnectionReset
                     | ErrorKind::ConnectionAborted
                     | ErrorKind::UnexpectedEof
+                    | ErrorKind::StorageFull
             ),
         }
     }

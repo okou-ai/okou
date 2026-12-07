@@ -150,7 +150,7 @@ async fn assert_full_home_completions() -> TestResult {
             exit_code: 1,
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some(ENOSPC_MESSAGE),
-            explicit_disk_full_signal: false,
+            explicit_disk_full_signal: true,
             reason: None,
             termination: None,
             expected_reason: Some("guest_home_filesystem_full"),
@@ -182,7 +182,18 @@ async fn assert_full_home_completions() -> TestResult {
             framework: env::Framework::Pi,
             exit_code: 1,
             detail_source: FailureDetailSource::PiResult,
-            failure_message: Some("provider stream interrupted"),
+            failure_message: Some("error"),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "pi-partial-answer-mentions-disk",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some("SQLITE_FULL"),
             explicit_disk_full_signal: false,
             reason: None,
             termination: None,
@@ -193,7 +204,7 @@ async fn assert_full_home_completions() -> TestResult {
             framework: env::Framework::Pi,
             exit_code: 1,
             detail_source: FailureDetailSource::PiResult,
-            failure_message: Some(ENOSPC_MESSAGE),
+            failure_message: Some("error"),
             explicit_disk_full_signal: false,
             reason: Some(FailureReason::ProviderRateLimited),
             termination: None,
@@ -243,29 +254,48 @@ async fn assert_full_home_completions() -> TestResult {
             env::Framework::Antigravity => &antigravity_metadata,
             _ => &metadata,
         };
-        let mut diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
-            &config,
-            FailureClass::CliNonzero,
-        )
-        .with_cli_exit_code(case.exit_code)
-        .with_failure_detail_source(case.detail_source);
-        if let Some(reason) = case.reason {
-            diagnostic = diagnostic.with_failure_reason(reason);
-        }
-        if let Some(termination) = case.termination {
-            diagnostic =
-                diagnostic.with_cli_termination(CliTerminationDiagnostic::new(termination));
-        }
+        let cli_result = cli::CliExecutionResult {
+            exit_code: case.exit_code,
+            cli_observed_exit: None,
+            stderr_lines: if case.framework == env::Framework::Pi {
+                vec![r#"{"type":"pi_preparation_timing","phase":"model_runtime","durationMs":1,"outcome":"success"}"#.into()]
+            } else {
+                Vec::new()
+            },
+            last_event_sequence: Some(23),
+            event_delivery: None,
+            heartbeat: None,
+            jsonl_result: None,
+            post_result_cleanup_jsonl_result: None,
+            failure_diagnostic: case
+                .failure_message
+                .map(|message| cli::CliFailureDiagnostic {
+                    message: message.into(),
+                    source: case.detail_source,
+                    failure_reason: case.reason,
+                    codex_failure: None,
+                }),
+            control_error: None,
+            cli_termination: case.termination.map(CliTerminationDiagnostic::new),
+            disk_full_signal: case.explicit_disk_full_signal,
+        };
+        let failure = (case.exit_code != 0).then(|| {
+            failure_diagnostics::cli_nonzero_failure_for_config(
+                &config,
+                Some(case_metadata),
+                &cli_result,
+            )
+        });
         let request = record_first_completion(
             server,
             &guest_paths,
             config,
             case.exit_code,
             CompletionState {
-                last_event_sequence: Some(23),
-                failure_message: case.failure_message,
-                probe_disk_without_message: case.explicit_disk_full_signal,
-                failure_diagnostic: (case.exit_code != 0).then_some(diagnostic),
+                last_event_sequence: cli_result.last_event_sequence,
+                failure_message: failure.as_ref().map(|failure| failure.message.as_str()),
+                probe_disk: failure.as_ref().is_some_and(|failure| failure.probe_disk),
+                failure_diagnostic: failure.as_ref().map(|failure| failure.diagnostic.clone()),
                 session_metadata: Some(case_metadata),
             },
         )
@@ -298,8 +328,8 @@ async fn assert_full_home_completions() -> TestResult {
         );
     }
 
-    // Both errors cross the same CLI execution boundary after a thread starts.
-    // Only the lost transport warrants attributing its failure to this full mount.
+    // A rejected request can quote arbitrary input. A storage error reported by
+    // the server or a lost transport can corroborate this exhausted mount.
     config.framework = env::Framework::Codex;
     config.cli_agent_type = "codex".into();
     let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
@@ -310,11 +340,23 @@ async fn assert_full_home_completions() -> TestResult {
                 id: JsonRpcId::Number(3),
                 error: Box::new(JsonRpcError {
                     code: -32602,
-                    message: "Invalid params".into(),
+                    message: "Invalid params: unrecognized model 'SQLITE_FULL'".into(),
                     data: None,
                 }),
             },
             "unknown",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Persisting turn failed: SQLITE_FULL".into(),
+                    data: None,
+                }),
+            },
+            "guest_home_filesystem_full",
         ),
         (
             CodexAppServerError::Disconnected {
@@ -334,7 +376,7 @@ async fn assert_full_home_completions() -> TestResult {
             CompletionState {
                 last_event_sequence: None,
                 failure_message: Some(&message),
-                probe_disk_without_message: error.warrants_disk_probe(),
+                probe_disk: error.warrants_disk_probe(),
                 failure_diagnostic: Some(diagnostic),
                 session_metadata: Some(&codex_metadata),
             },

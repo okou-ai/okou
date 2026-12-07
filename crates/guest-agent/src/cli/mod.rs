@@ -244,8 +244,8 @@ pub struct CliExecutionResult {
     /// attempted.
     pub cli_termination: Option<CliTerminationDiagnostic>,
 
-    /// Whether a framework that keeps raw error text or stderr private observed
-    /// explicit disk-exhaustion text on its terminal failure path.
+    /// Disk evidence from the selected Pi or Antigravity error, independent of
+    /// the public result text (which can be assistant prose or sanitized).
     pub disk_full_signal: bool,
 }
 
@@ -2065,7 +2065,8 @@ async fn execute_cli_inner(
         failure_diagnostic,
         control_error,
         cli_termination,
-        disk_full_signal: false,
+        disk_full_signal: pi_rpc_projection
+            .is_some_and(|projection| projection.settled_disk_full_signal),
     })
 }
 

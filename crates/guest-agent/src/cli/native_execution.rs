@@ -229,7 +229,7 @@ pub(super) fn with_stderr_tail(mut error: AgentError, stderr: &[String]) -> Agen
 
     let message = match &mut error {
         AgentError::Execution(message)
-        | AgentError::CliTransport { message, .. }
+        | AgentError::NativeCliFailure { message, .. }
         | AgentError::CliProcessExited { message, .. } => message,
         _ => return error,
     };

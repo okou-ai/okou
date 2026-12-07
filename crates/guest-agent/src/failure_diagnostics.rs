@@ -47,6 +47,8 @@ pub struct CliNonzeroFailure {
     pub message: String,
     /// Structured diagnostic containing the selected source and reason.
     pub diagnostic: FailureDiagnostic,
+    /// Whether the selected failure warrants a fresh filesystem observation.
+    pub probe_disk: bool,
 }
 
 /// Build a base diagnostic from explicit run configuration.
@@ -135,6 +137,8 @@ pub fn cli_nonzero_failure_for_config(
     }
 
     CliNonzeroFailure {
+        probe_disk: diagnostic.failure_reason.is_none()
+            && failure_message.warrants_disk_probe(cli_result.disk_full_signal),
         // The provider appends a personalized verification link. Keep it out of
         // failure artifacts and downstream terminal records.
         message: if diagnostic.failure_reason == Some(FailureReason::AccountVerificationRequired) {
@@ -827,12 +831,45 @@ struct CliFailureMessage {
     failure_reason: Option<FailureReason>,
 }
 
+impl CliFailureMessage {
+    fn warrants_disk_probe(&self, framework_disk_signal: bool) -> bool {
+        match self.source {
+            FailureDetailSource::FallbackExitCode => true,
+            // Pi can display a partial answer and Antigravity sanitizes its errors.
+            // Their adapters retain evidence from the selected error itself.
+            FailureDetailSource::PiResult | FailureDetailSource::AntigravityResult => {
+                framework_disk_signal
+            }
+            FailureDetailSource::ClaudeResult
+            | FailureDetailSource::CodexJsonl
+            | FailureDetailSource::Stderr => is_explicit_disk_full_message(&self.message),
+        }
+    }
+}
+
 fn cli_failure_message(
     code: i32,
     stderr_lines: &[String],
     failure_diagnostic: Option<&cli::CliFailureDiagnostic>,
 ) -> CliFailureMessage {
     let stdout_failure_reason = failure_diagnostic.and_then(|diagnostic| diagnostic.failure_reason);
+    // Only real failure output can take precedence over a generic structured
+    // result. Startup telemetry stays in the guest log.
+    let mut reported_lines = stderr_lines
+        .iter()
+        .filter(|line| {
+            if is_structured_agent_diagnostic_line(line) {
+                log_info!(
+                    LOG_TAG,
+                    "CLI stderr diagnostic: {}",
+                    truncate_cli_stderr_line(line)
+                );
+                false
+            } else {
+                true
+            }
+        })
+        .peekable();
     if let Some((message, source, failure_reason)) = failure_diagnostic.and_then(|diagnostic| {
         let message = diagnostic.message.trim();
         if message.is_empty() {
@@ -840,7 +877,8 @@ fn cli_failure_message(
         } else {
             Some((message, diagnostic.source, diagnostic.failure_reason))
         }
-    }) && (!is_generic_stdout_failure_diagnostic(source, message) || stderr_lines.is_empty())
+    }) && (!is_generic_stdout_failure_diagnostic(source, message)
+        || reported_lines.peek().is_none())
     {
         return CliFailureMessage {
             message: message.to_string(),
@@ -849,27 +887,12 @@ fn cli_failure_message(
         };
     }
 
-    // Structured agent telemetry shares stderr with real failure output. It
-    // stays in the guest log below, but must never become the user-visible
-    // reason a run failed.
-    let mut reported_lines = Vec::with_capacity(stderr_lines.len());
-    for line in stderr_lines {
-        if is_structured_agent_diagnostic_line(line) {
-            log_info!(
-                LOG_TAG,
-                "CLI stderr diagnostic: {}",
-                truncate_cli_stderr_line(line)
-            );
-        } else {
-            reported_lines.push(line);
-        }
-    }
-
+    let reported_lines: Vec<_> = reported_lines.collect();
     if reported_lines.is_empty() {
         return CliFailureMessage {
             message: format!("Agent exited with code {code}"),
             source: FailureDetailSource::FallbackExitCode,
-            failure_reason: None,
+            failure_reason: stdout_failure_reason,
         };
     }
 

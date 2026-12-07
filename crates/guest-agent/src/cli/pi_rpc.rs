@@ -327,6 +327,7 @@ fn boundary_error(code: &str, message: &str) -> AgentError {
 struct PiAssistantTerminal {
     failed: bool,
     result: String,
+    has_error_message: bool,
     model_request: Option<ModelRequestDiagnostic>,
     failure_reason: Option<FailureReason>,
 }
@@ -339,13 +340,11 @@ impl PiAssistantTerminal {
         // public result, the delivered event and the failure diagnostic on the
         // same actionable value; assistant text stays untouched because it is
         // the run's own answer.
+        let error_message = message.get("errorMessage").and_then(Value::as_str);
         let result = if stop_reason == Some("length") {
             assistant_text(message)
         } else {
-            message
-                .get("errorMessage")
-                .and_then(Value::as_str)
-                .map_or_else(|| assistant_text(message), project_model_error_text)
+            error_message.map_or_else(|| assistant_text(message), project_model_error_text)
         };
         let result = if stop_reason != Some("length") && result.is_empty() {
             stop_reason.map_or_else(String::new, |reason| format!("Pi model turn {reason}"))
@@ -363,8 +362,7 @@ impl PiAssistantTerminal {
                     // The Chat Completions adapter emits this exact fallback for an
                     // upstream stream error with no specific error detail.
                     (message.get("api").and_then(Value::as_str) == Some("openai-completions")
-                        && message.get("errorMessage").and_then(Value::as_str)
-                            == Some("Provider finish_reason: error")
+                        && error_message == Some("Provider finish_reason: error")
                         && request.http_status == Some(200)
                         && request.transport_failure.is_none())
                     .then_some(FailureReason::ProviderStreamError)
@@ -373,6 +371,7 @@ impl PiAssistantTerminal {
         Self {
             failed,
             result,
+            has_error_message: error_message.is_some(),
             model_request,
             failure_reason,
         }
@@ -440,6 +439,7 @@ pub(super) struct PiRpcProjection {
     started_at: Instant,
     emitted_session_init: bool,
     assistant_terminal: Option<PiAssistantTerminal>,
+    pub(super) settled_disk_full_signal: bool,
     session_output: Option<SessionOutputSender>,
     assistant_stream: Option<AssistantTextStream>,
     pending_retry: Option<PiRetryAttempt>,
@@ -455,6 +455,7 @@ impl PiRpcProjection {
             started_at: Instant::now(),
             emitted_session_init: false,
             assistant_terminal: None,
+            settled_disk_full_signal: false,
             session_output: None,
             assistant_stream: None,
             pending_retry: None,
@@ -767,6 +768,9 @@ impl PiRpcProjection {
 
     fn project_agent_settled(&mut self) -> Value {
         let assistant = self.assistant_terminal.take().unwrap_or_default();
+        self.settled_disk_full_signal = assistant.failed
+            && assistant.has_error_message
+            && crate::failure_diagnostics::is_explicit_disk_full_message(&assistant.result);
         self.pending_retry = None;
         let mut result = serde_json::Map::from_iter([
             ("type".to_owned(), json!("result")),

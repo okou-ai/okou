@@ -246,11 +246,16 @@ impl From<CodexAppServerError> for AgentError {
             CodexAppServerError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
-            CodexAppServerError::Disconnected { .. } => AgentError::CliTransport {
+            CodexAppServerError::Disconnected { .. } => AgentError::NativeCliFailure {
                 message,
                 probe_disk: true,
             },
             CodexAppServerError::Io(error) => AgentError::from_cli_io(message, &error),
+            CodexAppServerError::Rpc { error, .. } => AgentError::NativeCliFailure {
+                message,
+                probe_disk: !error.is_request_rejection()
+                    && crate::failure_diagnostics::is_explicit_disk_full_message(&error.message),
+            },
             _ => AgentError::Execution(message),
         }
     }

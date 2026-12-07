@@ -2650,6 +2650,45 @@ const PI_PREPARATION_DIAGNOSTIC_LINE: &str = concat!(
 );
 
 #[test]
+fn disk_probe_uses_evidence_from_the_selected_failure_source() {
+    use FailureDetailSource::*;
+    for (source, message, private_signal, expected) in [
+        (FallbackExitCode, "Agent exited with code 2", false, true),
+        (Stderr, "write failed: ENOSPC", false, true),
+        (Stderr, "network error", true, false),
+        (ClaudeResult, "database or disk is full", false, true),
+        (ClaudeResult, "unknown upstream failure", false, false),
+        (CodexJsonl, "persist turn: SQLITE_FULL", false, true),
+        (CodexJsonl, "stream disconnected", false, false),
+        (PiResult, "SQLITE_FULL", false, false),
+        (PiResult, "SQLITE_FULL", true, true),
+        (
+            AntigravityResult,
+            "Antigravity reported an execution error",
+            true,
+            true,
+        ),
+        (
+            AntigravityResult,
+            "Antigravity reported an execution error",
+            false,
+            false,
+        ),
+    ] {
+        let failure = CliFailureMessage {
+            message: message.into(),
+            source,
+            failure_reason: None,
+        };
+        assert_eq!(
+            failure.warrants_disk_probe(private_signal),
+            expected,
+            "{source:?}: {message}"
+        );
+    }
+}
+
+#[test]
 fn cli_failure_message_reports_the_termination_line_without_preparation_diagnostics() {
     let _system_log_state_guard = crate::lock_system_log_test_state();
     let tmp = tempfile::tempdir().unwrap();

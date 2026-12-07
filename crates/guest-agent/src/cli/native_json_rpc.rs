@@ -26,6 +26,13 @@ pub struct JsonRpcError {
     pub data: Option<Value>,
 }
 
+impl JsonRpcError {
+    /// Standard JSON-RPC rejections for a malformed request, unknown method or invalid params.
+    pub(super) fn is_request_rejection(&self) -> bool {
+        matches!(self.code, -32700 | -32602..=-32600)
+    }
+}
+
 impl std::fmt::Display for JsonRpcError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(

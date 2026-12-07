@@ -417,10 +417,7 @@ async fn execute(
     if let Some(pi_startup) = pi_startup.as_ref() {
         pi_startup.record_failure();
     }
-    let probe_disk_without_message = match &cli_result {
-        Ok(result) => result.disk_full_signal,
-        Err(error) => error.warrants_disk_probe(),
-    };
+    let mut probe_disk = false;
     let (
         cli_exit_code,
         exit_code,
@@ -458,6 +455,7 @@ async fn execute(
                     session_metadata.captured(),
                     &cli_result,
                 );
+                probe_disk = failure.probe_disk;
                 (
                     cli_exit_code,
                     cli_exit_code,
@@ -470,6 +468,7 @@ async fn execute(
             }
         }
         Err(e) => {
+            probe_disk = e.warrants_disk_probe();
             let msg = e.to_string();
             log_error!(LOG_TAG, "CLI execution failed: {msg}");
             (
@@ -569,7 +568,7 @@ async fn execute(
         CompletionState {
             last_event_sequence,
             failure_message: (exit_code != 0).then_some(error_message.as_str()),
-            probe_disk_without_message,
+            probe_disk,
             failure_diagnostic,
             session_metadata: session_metadata.captured(),
         },
@@ -732,7 +731,7 @@ fn record_persistence_failure(
 struct CompletionState<'a> {
     last_event_sequence: Option<u32>,
     failure_message: Option<&'a str>,
-    probe_disk_without_message: bool,
+    probe_disk: bool,
     failure_diagnostic: Option<FailureDiagnostic>,
     session_metadata: Option<&'a session_metadata::CapturedSessionMetadata>,
 }
@@ -750,12 +749,7 @@ async fn complete_execution(
     let http = &runtime.http;
     let failure_message = state.failure_message;
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
-        failure_diagnostics::refine_disk_full_failure(
-            exit_code,
-            failure_message,
-            state.probe_disk_without_message,
-            diagnostic,
-        );
+        failure_diagnostics::refine_disk_full_failure(exit_code, state.probe_disk, diagnostic);
     }
     if let Some(message) = failure_message {
         failure_diagnostics::write_guest_error_file(
