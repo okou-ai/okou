@@ -73,78 +73,100 @@ interface ImageModelConfig {
   readonly alias: string;
   /** Human-facing name for pickers. */
   readonly label: string;
+  /** The model developer. */
+  readonly vendor: string;
 }
 
 export const IMAGE_MODEL_CONFIGS = {
   "recraft/recraft-v4.1-vector": {
     alias: "recraft-v4.1-vector",
     label: "Recraft V4.1 Vector",
+    vendor: "Recraft",
   },
   "bytedance-seed/seedream-5-5": {
     alias: "seedream-5.5",
     label: "Seedream 5.5",
+    vendor: "ByteDance",
   },
-  "krea/krea-2-large": { alias: "krea-2-large", label: "Krea 2 Large" },
+  "krea/krea-2-large": {
+    alias: "krea-2-large",
+    label: "Krea 2 Large",
+    vendor: "Krea",
+  },
   "google/gemini-nano-banana-2.1": {
     alias: "nano-banana-2.1",
     label: "Nano Banana 2.1",
+    vendor: "Google",
   },
   "black-forest-labs/flux-3-1-image": {
     alias: "flux-3.1-image",
     label: "FLUX 3.1 Image",
+    vendor: "Black Forest Labs",
   },
   "openai/gpt-image-2.6-sunburst": {
     alias: "gpt-image-2.6-sunburst",
     label: "GPT Image 2.6 Sunburst",
+    vendor: "OpenAI",
   },
   "gpt-image-2": {
     alias: "gpt-image-2",
     label: "GPT Image 2",
+    vendor: "OpenAI",
   },
   "gpt-image-2.5-flare": {
     alias: "gpt-image-2.5-flare",
     label: "GPT Image 2.5 Flare",
+    vendor: "OpenAI",
   },
   "gpt-image-2.5-sunburst": {
     alias: "gpt-image-2.5-sunburst",
     label: "GPT Image 2.5 Sunburst",
+    vendor: "OpenAI",
   },
   "fal-ai/flux-pro/v1.1": {
     alias: "flux-pro-1.1",
     label: "Flux Pro v1.1",
+    vendor: "Black Forest Labs",
   },
   "fal-ai/flux-pro/v1.1-ultra": {
     alias: "flux-pro-1.1-ultra",
     label: "Flux Pro v1.1 Ultra",
+    vendor: "Black Forest Labs",
   },
   "fal-ai/flux-2-pro": {
     alias: "flux-2-pro",
     label: "FLUX.2 Pro",
+    vendor: "Black Forest Labs",
   },
   "alibaba/qwen-image-3/text-to-image": {
     alias: "qwen-image-3",
     label: "Qwen Image 3",
+    vendor: "Alibaba",
   },
   "ideogram/v4": {
     alias: "ideogram-4",
     label: "Ideogram 4",
+    vendor: "Ideogram",
   },
   "fal-ai/bytedance/seedream/v4/text-to-image": {
     alias: "seedream4",
     label: "Seedream 4",
+    vendor: "ByteDance",
   },
   "fal-ai/nano-banana-2": {
     alias: "nano-banana-2",
     label: "Nano Banana 2",
+    vendor: "Google",
   },
   "google/nano-banana-2-lite": {
     alias: "nano-banana-2-lite",
     label: "Nano Banana 2 Lite",
+    vendor: "Google",
   },
 } as const satisfies Record<ImageModelId, ImageModelConfig>;
 
 /**
- * Catalog models offered by the user-facing picker, in display order. The
+ * Catalog models offered by the user-facing picker, in base display order. The
  * picker presents the current entry for each family rather than every catalog
  * entry: Seedream 4 and both Flux 1.1 variants are deliberately absent.
  * Stored member settings that name them remain supported.
