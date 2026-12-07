@@ -209,7 +209,14 @@ private val artifactHintRegex =
 
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
 internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
+private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
 private const val TrailingMarkdownMarks = "*_~`"
+
+internal fun isBareUrlTokenTerminator(ch: Char?): Boolean =
+    ch == null ||
+        ch.isWhitespace() ||
+        ch in TrailingSentencePunctuation ||
+        ch in BareUrlExcludedDelimiters
 
 internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
 

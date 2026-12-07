@@ -495,7 +495,22 @@ internal constructor(
         val mediaKey = access.version ?: imageVersion("url", url)
         val poster = file.cover?.takeUnless { isOriginal(it, file.url, url) }
         return when {
-            type.startsWith("image/") && type != "image/svg+xml" ->
+            type == "image/svg+xml" -> {
+                val coverImage = poster?.let {
+                    try {
+                        resolveCover(it, url, access.version)?.let { cover ->
+                            readImage(cover, 1440)
+                        }
+                    } catch (error: ApiFailure.Http) {
+                        if (!error.forbiddenOrMissing) throw error
+                        null
+                    }
+                }
+                coverImage
+                    ?: readImage(ImageDelivery(url, access.version), 1440)
+                    ?: ArtifactContent.Unsupported
+            }
+            type.startsWith("image/") ->
                 readImage(ImageDelivery(url, access.version), 1440) ?: ArtifactContent.Unsupported
             type.startsWith("video/") ->
                 ArtifactContent.Media(url, video = true, cacheKey = mediaKey, posterUrl = poster)
@@ -636,8 +651,13 @@ internal constructor(
                 )
                 return null
             }
+            val resized = url.inlineThumbnail(width, info.resolvedAccess.type)
+            val deliveryVersion =
+                info.resolvedAccess.version?.let {
+                    if (resized != null) "$it/thumb/$width" else it
+                }
             val bitmap =
-                images.bitmap(url, info.resolvedAccess.version, width, onCached)
+                images.bitmap(resized ?: url, deliveryVersion, width, onCached)
                     ?: throw ApiFailure.IncompatibleResponse()
             onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
             return bitmap
@@ -786,23 +806,26 @@ internal constructor(
     }
 
     // These are the policy-checked delivery and signed R2 transform paths used by Web.
-    private fun HttpUrl.inlineThumbnail(width: Int, contentType: String): HttpUrl? {
+    internal fun HttpUrl.inlineThumbnail(width: Int, contentType: String): HttpUrl? {
         if (
             port != 443 ||
                 contentType.substringBefore(';').trim().lowercase(Locale.ROOT) !in
                     thumbnailImageTypes
         )
             return null
-        val height = (width * 9 / 10).coerceAtLeast(1)
         if (host in artifactDeliveryHosts && artifactDeliveryPath.matches(encodedPath)) {
+            if (queryParameter("thumbnail") != null) return this
+            val clampedWidth = width.coerceIn(1, 2048)
+            val clampedHeight = (width * 9 / 10).coerceIn(1, 2048)
             return newBuilder()
                 .setQueryParameter("thumbnail", "1")
-                .setQueryParameter("width", width.toString())
-                .setQueryParameter("height", height.toString())
+                .setQueryParameter("width", clampedWidth.toString())
+                .setQueryParameter("height", clampedHeight.toString())
                 .setQueryParameter("fit", "scale-down")
                 .setQueryParameter("quality", "85")
                 .build()
         }
+        val height = (width * 9 / 10).coerceAtLeast(1)
         val transform =
             "/cdn-cgi/image/width=$width,height=$height,fit=scale-down,format=auto,quality=85,metadata=none"
         if (

@@ -299,7 +299,7 @@ class BareUrlMarkdownLayoutTest {
             """
             Check $crossMemberWithStars please.
 
-            See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and https://a.okou.io/cccccccccc.png**Tag**
+            See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and 【https://a.okou.io/cccccccccc.png**Tag**】
 
             Code link: $dunderUrl
 
@@ -362,7 +362,7 @@ class BareUrlMarkdownLayoutTest {
             .onNodeWithText(".Summary and", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithText("Tag").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Tag】", substring = true).performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
         compose
             .onNodeWithText(dunderUrl, substring = true)

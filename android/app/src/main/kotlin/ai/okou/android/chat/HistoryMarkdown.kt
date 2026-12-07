@@ -1815,11 +1815,7 @@ private fun renderHistoryMarkdownNode(
                     return false
                 }
                 val prevChar = rawSource[runEnd - 1]
-                val nextChar = rawSource.getOrNull(probeRange.last + 1)
-                val atTokenTail =
-                    nextChar == null ||
-                        nextChar.isWhitespace() ||
-                        nextChar in TrailingSentencePunctuation
+                val atTokenTail = isBareUrlTokenTerminator(rawSource.getOrNull(probeRange.last + 1))
                 if (
                     rawSource[probeRange.first] == '*' &&
                         atTokenTail &&

@@ -325,4 +325,97 @@ class MessageArtifactResolutionTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun svgArtifactsDecodeInPreviewWithoutCoverAndPublishedInlineThumbnailsUseResizeTransforms() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val svgBody =
+                        """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 48 36"><rect width="48" height="36" fill="#2563eb"/></svg>"""
+                    val svgEndpoint = api.server.url("/artifacts/j0cekeay38.v1.svg").toString()
+                    api.commandResponse = { request ->
+                        when (request.requestUrl?.encodedPath) {
+                            "/artifacts/j0cekeay38.v1.svg" ->
+                                MockResponse()
+                                    .setHeader("Content-Type", "image/svg+xml")
+                                    .setBody(svgBody)
+                            "/api/artifact-references/denied-cover.png" ->
+                                MockResponse().setResponseCode(403)
+                            else -> null
+                        }
+                    }
+
+                    val service = api.service.artifacts
+                    val model = ArtifactCatalogModel(service) { throw it }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    model.select(svgEndpoint)
+                    val previewedSvg =
+                        model.state.first {
+                            it.preview?.id == svgEndpoint &&
+                                (it.preview.content != null || it.preview.problem != null)
+                        }
+                    val resolvedPreview = checkNotNull(previewedSvg.preview)
+                    assertNull(resolvedPreview.problem)
+                    assertEquals(false, resolvedPreview.access?.isRasterImage)
+                    assertNotNull(resolvedPreview.access?.save)
+                    assertTrue(resolvedPreview.content is ArtifactContent.Image)
+                    val svgBitmap = (resolvedPreview.content as ArtifactContent.Image).bitmap
+                    assertTrue(svgBitmap.width > 0 && svgBitmap.height > 0)
+
+                    // An inaccessible separate cover falls back to the authorized original SVG.
+                    val svgWithDeniedCover =
+                        service.fileContent(
+                            ArtifactResource.File(
+                                svgEndpoint,
+                                "j0cekeay38.v1.svg",
+                                "image/svg+xml",
+                                "/artifacts/denied-cover.png",
+                            ),
+                            checkNotNull(resolvedPreview.access),
+                        )
+                    assertTrue(svgWithDeniedCover is ArtifactContent.Image)
+
+                    with(service) {
+                        val shortUrl =
+                            checkNotNull(artifactHttpsUrl("https://a.okou.io/j0cekeay38.png"))
+                        assertEquals(
+                            "https://a.okou.io/j0cekeay38.png?thumbnail=1&width=400&height=360&fit=scale-down&quality=85",
+                            shortUrl.inlineThumbnail(400, "image/png")?.toString(),
+                        )
+                        assertEquals(
+                            "https://a.okou.io/j0cekeay38.png?thumbnail=1&width=2048&height=2048&fit=scale-down&quality=85",
+                            shortUrl.inlineThumbnail(3000, "image/png")?.toString(),
+                        )
+                        val alreadyThumbnailed =
+                            checkNotNull(
+                                artifactHttpsUrl(
+                                    "https://a.okou.io/j0cekeay38.png?thumbnail=1&width=200",
+                                ),
+                            )
+                        assertEquals(
+                            alreadyThumbnailed,
+                            alreadyThumbnailed.inlineThumbnail(400, "image/png"),
+                        )
+                        val cdnUrl =
+                            checkNotNull(
+                                artifactHttpsUrl(
+                                    "https://cdn.vm0.io/artifacts/user_1/dir/photo.png",
+                                ),
+                            )
+                        assertEquals(
+                            "https://cdn.vm0.io/cdn-cgi/image/width=400,height=360,fit=scale-down,format=auto,quality=85,metadata=none/artifacts/user_1/dir/photo.png",
+                            cdnUrl.inlineThumbnail(400, "image/png")?.toString(),
+                        )
+                    }
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
 }
