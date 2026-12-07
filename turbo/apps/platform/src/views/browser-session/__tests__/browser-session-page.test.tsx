@@ -252,6 +252,7 @@ test.each(["denied", "allowed"] as const)(
         await pending.arrival.promise;
         await expectStreamingAt(address);
       }
+      expect(screen.getByTestId("browser-session-page")).toBeInTheDocument();
     } finally {
       pending.reply.resolve(session.viewer.browser);
     }
