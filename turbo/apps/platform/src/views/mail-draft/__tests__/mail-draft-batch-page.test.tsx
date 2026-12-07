@@ -97,7 +97,7 @@ test.each([1, 20])(
   },
 );
 
-test("A scrolling review appends drafts and confirms the ready selection across the entire batch", async () => {
+async function openScrollableBatch() {
   const ids = Array.from({ length: 25 }, (_, i) => {
     return batchMailId(i + 1);
   });
@@ -114,6 +114,11 @@ test("A scrolling review appends drafts and confirms the ready selection across 
     }),
   );
   const panel = await openPage(batchMailPath([...ids, ids[0]!]));
+  return { ids, mailbox, panel };
+}
+
+test("A scrolling review preserves earlier rows, filters and selections as drafts append", async () => {
+  const { ids, mailbox, panel } = await openScrollableBatch();
   await findBatchSendButton(panel, "Send 23 emails");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   const firstRow = batchRow(panel, ids[0]!);
@@ -148,7 +153,20 @@ test("A scrolling review appends drafts and confirms the ready selection across 
   click(await findMailButton("Drafts", panel));
   await within(panel).findByText("Proposal 2");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(1, 21));
+  await findBatchSendButton(panel, "Send 22 emails");
+  expect(mailbox.sends).toStrictEqual([]);
+  expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("One confirmation sends more than twenty selected drafts, including unrendered rows, in order", async () => {
+  const { ids, mailbox, panel } = await openScrollableBatch();
+  await findBatchSendButton(panel, "Send 23 emails");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  // Deselect two visible drafts. The final four ready drafts have never been rendered.
+  click(within(batchRow(panel, ids[2]!)).getByRole("checkbox"));
   click(within(batchRow(panel, ids[1]!)).getByRole("checkbox"));
+  click(await findMailButton("Sent", panel));
+  await within(panel).findByText("Proposal 1");
   click(await findBatchSendButton(panel, "Send 21 emails"));
   const dialog = await screen.findByRole("dialog", { name: "Send 21 emails?" });
   expect(mailbox.sends).toStrictEqual([]);
@@ -158,7 +176,7 @@ test("A scrolling review appends drafts and confirms the ready selection across 
   });
   expect(mailbox.sends).toStrictEqual(
     ids.filter((_, i) => {
-      return i !== 0 && i !== 1 && i !== 20 && i !== 24;
+      return i !== 0 && i !== 1 && i !== 2 && i !== 24;
     }),
   );
   await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent("3");
