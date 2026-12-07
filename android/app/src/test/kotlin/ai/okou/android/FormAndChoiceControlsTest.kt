@@ -36,6 +36,7 @@ import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorsPage
+import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
@@ -527,7 +528,7 @@ class FormAndChoiceControlsTest {
     }
 
     @Test
-    fun modelAccountRowsHighlightActiveAccountWithSecondaryContainerAndKeepQuotaDistinct() {
+    fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
         val active =
             RecoverySubscriptionsSubscriptionsItem(
@@ -543,11 +544,30 @@ class FormAndChoiceControlsTest {
             )
         val standby =
             active.copy(id = "standby", isActive = false, accountEmail = "other@example.test")
-        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby)))
+        val reconnect =
+            standby.copy(
+                id = "expired",
+                accountEmail = "expired@example.test",
+                needsReconnect = true,
+            )
+        val state =
+            mutableStateOf(
+                WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby, reconnect))),
+            )
         compose.setContent {
             OkouTheme(dark = false) {
                 Column(Modifier.width(360.dp)) {
-                    ModelAccounts("Workspace", state, 600.dp, activateAccount = {})
+                    ModelAccounts(
+                        "Workspace",
+                        state.value,
+                        600.dp,
+                        activateAccount = {
+                            state.value =
+                                state.value.copy(
+                                    switching = mapOf(ModelAccountProvider.ChatGPT to it),
+                                )
+                        },
+                    )
                 }
             }
         }
@@ -557,13 +577,18 @@ class FormAndChoiceControlsTest {
         activeRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsSelected()
+            .assertTextContains("Currently in use")
         standbyRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsNotSelected()
-        assertContainsColor(activeRow.captureToImage().toPixelMap(), colors.secondaryContainer)
-        assertFalse(
-            containsColor(standbyRow.captureToImage().toPixelMap(), colors.secondaryContainer),
-        )
+            .assertTextContains("Select")
+        val activePixels = activeRow.captureToImage().toPixelMap()
+        val standbyPixels = standbyRow.captureToImage().toPixelMap()
+        assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
+        assertTrue(sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow))
+        assertFalse(containsColor(activePixels, colors.secondaryContainer))
+        assertContainsColor(activePixels, colors.primary)
+        assertContainsColor(standbyPixels, colors.onSurfaceVariant)
         val activeEmailBounds =
             compose
                 .onNodeWithText("active@example.test", useUnmergedTree = true)
@@ -574,6 +599,15 @@ class FormAndChoiceControlsTest {
                 .getUnclippedBoundsInRoot()
         assertEquals(activeEmailBounds.left, quotaBounds.left)
         assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
+
+        compose
+            .onNodeWithText("expired@example.test")
+            .assertIsNotEnabled()
+            .assertTextContains("Reconnect required")
+        compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
+
+        standbyRow.performClick().assertIsNotEnabled().assertTextContains("Switching…")
+        activeRow.assertIsNotEnabled().assertIsSelected()
     }
 
     @Test
