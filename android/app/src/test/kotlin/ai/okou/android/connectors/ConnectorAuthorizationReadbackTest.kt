@@ -236,13 +236,21 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             // Hold slack detail and account reads in flight while a picker policy write returns
             // 403: the detail read must complete uninterrupted and the account read must restart.
             val detailGate = CountDownLatch(1)
-            val accountsGate = CountDownLatch(1)
+            val firstAccountsStarted = CompletableDeferred<Unit>()
+            val firstAccountsGate = CountDownLatch(1)
+            val restartedPolicyGate = CountDownLatch(1)
             fixture.detailReplyGate = detailGate
-            fixture.accountsReplyGate = accountsGate
+            fixture.onAccountListReply = {
+                firstAccountsStarted.complete(Unit)
+                firstAccountsGate.await()
+            }
             try {
                 model.select("slack")
+                withTimeout(10.seconds) { firstAccountsStarted.await() }
                 model.await { it.detail.startedAt != null && it.accounts.startedAt != null }
+                fixture.onAccountListReply = null
                 fixture.denyPolicyReads = true
+                fixture.policyReadReplyGate = restartedPolicyGate
                 picker.savePolicy(
                     ComposerTarget(),
                     "slack",
@@ -256,9 +264,11 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 }
             } finally {
                 fixture.detailReplyGate = null
-                fixture.accountsReplyGate = null
+                fixture.onAccountListReply = null
+                fixture.policyReadReplyGate = null
+                restartedPolicyGate.countDown()
                 detailGate.countDown()
-                accountsGate.countDown()
+                firstAccountsGate.countDown()
             }
             val loaded = model.await {
                 it.detail.data?.entry?.slug == "slack" && it.accounts.data != null
