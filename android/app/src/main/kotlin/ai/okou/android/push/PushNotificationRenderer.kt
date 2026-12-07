@@ -9,8 +9,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.app.LocaleManagerCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -29,16 +33,29 @@ object PushNotificationRenderer {
     fun ensureChatRunsChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val localized = localizedContext(context)
         val channel =
             NotificationChannel(
                     CHANNEL_ID_CHAT_RUNS,
-                    context.getString(R.string.push_channel_chat_runs_name),
+                    localized.getString(R.string.push_channel_chat_runs_name),
                     NotificationManager.IMPORTANCE_HIGH,
                 )
                 .apply {
-                    description = context.getString(R.string.push_channel_chat_runs_description)
+                    description = localized.getString(R.string.push_channel_chat_runs_description)
                 }
         manager.createNotificationChannel(channel)
+    }
+
+    private fun localizedContext(context: Context): Context {
+        val appLocales =
+            AppCompatDelegate.getApplicationLocales().takeUnless { it.isEmpty }
+                ?: LocaleManagerCompat.getApplicationLocales(context)
+        if (appLocales.isEmpty) return context
+        val config =
+            Configuration(context.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags(appLocales.toLanguageTags()))
+            }
+        return context.createConfigurationContext(config)
     }
 
     fun canPostNotifications(context: Context): Boolean {

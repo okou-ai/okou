@@ -18,6 +18,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +43,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35], application = TestOkouApplication::class)
+@Config(sdk = [24, 28, 35], application = TestOkouApplication::class)
 class PushManifestAndChannelTest {
     @Test
     fun firebaseInitProviderIsRemovedAndMessagingServiceRemainsPrivate() {
@@ -77,6 +79,30 @@ class PushManifestAndChannelTest {
             assertNotNull(channel)
             assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
             assertEquals("Chat updates", channel.name.toString())
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context
+                        .getSystemService(android.app.LocaleManager::class.java)
+                        .applicationLocales = LocaleList.forLanguageTags("zh-Hans")
+                } else {
+                    AppCompatDelegate.setApplicationLocales(
+                        LocaleListCompat.forLanguageTags("zh-Hans"),
+                    )
+                }
+                PushNotificationRenderer.ensureChatRunsChannel(context)
+                val localizedChannel =
+                    manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+                assertEquals("对话更新", localizedChannel.name.toString())
+            } finally {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context
+                        .getSystemService(android.app.LocaleManager::class.java)
+                        .applicationLocales = LocaleList.getEmptyLocaleList()
+                } else {
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+                }
+            }
         }
 
         val locales =

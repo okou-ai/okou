@@ -482,18 +482,43 @@ class AndroidPushRegistrarTest {
             runCurrent()
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertTrue(foreground.shouldSuppress("user-a", "org-a"))
+            assertNotNull(foreground.warmerFor("user-a", "org-a"))
 
+            // Hold Clerk sign-out open after DELETE completes: while signingOut is true,
+            // foreground suppression and warmers are detached, and concurrent onForeground /
+            // onNewToken calls must not re-register over the sign-out DELETE tombstone.
+            val signOutEntered = CompletableDeferred<Unit>()
+            val releaseSignOut = CompletableDeferred<Unit>()
+            auth.signOutAction = {
+                events += "auth-signout"
+                signOutEntered.complete(Unit)
+                releaseSignOut.await()
+                auth.state.value = AuthenticationState(initialized = true)
+            }
             model.signOut(model.uiState.value.generation)
+            runCurrent()
+            assertTrue(signOutEntered.isCompleted)
+            assertTrue(model.uiState.value.signingOut)
+            assertFalse(foreground.shouldSuppress("user-a", "org-a"))
+            assertNull(foreground.warmerFor("user-a", "org-a"))
+
+            model.foregroundChanged(true)
+            registrar.onNewToken("tok-during-signout")
+            runCurrent()
+            assertEquals(1, service.registered.size)
+
+            releaseSignOut.complete(Unit)
             runCurrent()
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
             assertEquals(listOf("delete:2", "auth-signout"), events)
             assertNull(store.read().confirmed)
 
-            // Re-sign in and test rejected Clerk sign-out: registration recovers when session stays
-            // active.
+            // Re-sign in and test rejected Clerk sign-out: registration and foreground
+            // suppression recover when the session stays active.
             auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
             runCurrent()
             assertEquals("user-b", model.uiState.value.ready?.identity?.userId)
+            assertTrue(foreground.shouldSuppress("user-b", "org-b"))
             registrar.syncNow()
             assertEquals(3L, service.registered.last().second.revision)
             service.registerAction = { _, _ -> }
@@ -503,11 +528,31 @@ class AndroidPushRegistrarTest {
             runCurrent()
             assertFalse(model.uiState.value.signingOut)
             assertNotNull(model.uiState.value.entryFailure)
+            assertTrue(foreground.shouldSuppress("user-b", "org-b"))
+            assertNotNull(foreground.warmerFor("user-b", "org-b"))
             assertEquals(
                 PushRegistrationState.Registered("install-signout", 5L),
                 registrar.state.value,
             )
             assertEquals(5L, service.registered.last().second.revision)
+
+            // An in-flight onNewToken POST is cancelled immediately when Sign Out starts so it
+            // cannot hold operationMutex past signOutTimeoutMillis.
+            val rotatePostEntered = CompletableDeferred<Unit>()
+            service.registerAction = { _, _ ->
+                rotatePostEntered.complete(Unit)
+                delay(10_000L)
+            }
+            val rotateInFlight = launch { registrar.onNewToken("tok-hanging-rotate") }
+            runCurrent()
+            assertTrue(rotatePostEntered.isCompleted)
+            val signOutDeleteRevisions = mutableListOf<Long>()
+            service.unregisterAction = { _, req -> signOutDeleteRevisions += req.revision }
+            auth.signOutAction = { throw IllegalStateException("keep session for offline check") }
+            model.signOut(model.uiState.value.generation)
+            runCurrent()
+            assertTrue(rotateInFlight.isCompleted)
+            assertEquals(listOf(7L), signOutDeleteRevisions)
 
             // Offline/hanging DELETE times out cleanly without trapping Sign Out.
             service.registerAction = { _, _ -> }
@@ -525,6 +570,13 @@ class AndroidPushRegistrarTest {
             advanceTimeBy(1_500L)
             runCurrent()
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+
+            // A workspace stuck in SessionStage.Unavailable must not suppress foreground banners.
+            auth.refreshAction = { throw ApiFailure.IncompatibleResponse() }
+            auth.state.value = testAuthenticationState("user-c", "sess-c", "org-a")
+            runCurrent()
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertFalse(foreground.shouldSuppress("user-c", "org-a"))
         } finally {
             viewModelStore.clear()
             cache.close()

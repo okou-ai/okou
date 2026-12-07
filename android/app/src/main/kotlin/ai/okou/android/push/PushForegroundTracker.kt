@@ -9,6 +9,7 @@ class PushForegroundTracker {
         val owner: Any,
         val userId: String,
         val workspaceId: String,
+        val suppressInForeground: Boolean,
         val warmThread: (suspend (String) -> Unit)?,
     )
 
@@ -26,10 +27,18 @@ class PushForegroundTracker {
         owner: Any,
         userId: String,
         workspaceId: String,
+        suppressInForeground: Boolean = true,
         warmThread: (suspend (String) -> Unit)? = null,
     ) {
         synchronized(lock) {
-            activeWorkspace = ActiveWorkspace(owner, userId, workspaceId, warmThread)
+            activeWorkspace =
+                ActiveWorkspace(
+                    owner = owner,
+                    userId = userId,
+                    workspaceId = workspaceId,
+                    suppressInForeground = suppressInForeground,
+                    warmThread = warmThread,
+                )
         }
     }
 
@@ -51,6 +60,7 @@ class PushForegroundTracker {
             val workspace = activeWorkspace
             foregroundOwners.isNotEmpty() &&
                 workspace != null &&
+                workspace.suppressInForeground &&
                 workspace.userId == userId &&
                 workspace.workspaceId == workspaceId
         }

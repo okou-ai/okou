@@ -78,6 +78,7 @@ internal constructor(
     private val jobLock = Any()
     private var syncJob: Job? = null
     private var resyncRequested = false
+    private var signingOutSession: Pair<String, String>? = null
     @Volatile private var latestToken: String? = null
 
     private val mutableState = MutableStateFlow<PushRegistrationState>(PushRegistrationState.Idle)
@@ -99,12 +100,11 @@ internal constructor(
     suspend fun onNewToken(token: String) {
         if (token.isBlank()) return
         latestToken = token
-        cancelScheduledSync()
         authentication.initialize()
         withTimeoutOrNull(authWaitTimeoutMillis) {
             authentication.state.first { it.initialized || it.failed }
         }
-        syncNow()
+        requestSync(cancelInFlight = true).join()
     }
 
     /**
@@ -113,7 +113,14 @@ internal constructor(
      * POST, while never trapping offline users from signing out.
      */
     suspend fun unregisterForSignOut(session: NativeSession) {
-        cancelScheduledSync()
+        val target = session.userId to session.sessionId
+        val previous =
+            synchronized(jobLock) {
+                signingOutSession = target
+                resyncRequested = false
+                syncJob.also { syncJob = null }
+            }
+        previous?.cancel()
         withTimeoutOrNull(signOutTimeoutMillis) {
             operationMutex.withLock {
                 val record = store.read()
@@ -159,22 +166,39 @@ internal constructor(
         }
     }
 
-    private fun requestSync(cancelInFlight: Boolean) {
-        val previous =
+    fun onSignOutAborted(session: NativeSession) {
+        val cleared =
             synchronized(jobLock) {
-                if (!cancelInFlight && syncJob?.isActive == true) {
-                    resyncRequested = true
-                    return
+                if (signingOutSession == (session.userId to session.sessionId)) {
+                    signingOutSession = null
+                    true
+                } else {
+                    false
                 }
-                resyncRequested = false
-                val old = syncJob
-                syncJob = launchSyncLoop()
-                old
             }
-        previous?.cancel()
+        if (cleared) requestSync(cancelInFlight = false)
     }
 
-    private fun launchSyncLoop(): Job {
+    private fun requestSync(cancelInFlight: Boolean): Job {
+        val previous: Job?
+        val active: Job
+        synchronized(jobLock) {
+            val current = syncJob
+            if (!cancelInFlight && current?.isActive == true) {
+                resyncRequested = true
+                return current
+            }
+            resyncRequested = false
+            previous = current
+            active = createSyncLoop()
+            syncJob = active
+            active.start()
+        }
+        previous?.cancel()
+        return active
+    }
+
+    private fun createSyncLoop(): Job {
         lateinit var launched: Job
         launched =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -204,17 +228,7 @@ internal constructor(
                     }
                 }
             }
-        launched.start()
         return launched
-    }
-
-    private fun cancelScheduledSync() {
-        val previous =
-            synchronized(jobLock) {
-                resyncRequested = false
-                syncJob.also { syncJob = null }
-            }
-        previous?.cancel()
     }
 
     internal suspend fun syncNow() {
@@ -225,6 +239,15 @@ internal constructor(
             val snapshotKey = snapshot.pushKey()
             if (!snapshot.initialized || snapshot.failed) return
             val session = snapshot.session
+            val activeTarget = session?.let { it.userId to it.sessionId }
+            val fencedForSignOut =
+                synchronized(jobLock) {
+                    if (signingOutSession != null && signingOutSession != activeTarget) {
+                        signingOutSession = null
+                    }
+                    activeTarget != null && signingOutSession == activeTarget
+                }
+            if (fencedForSignOut) return
             if (session == null || !snapshot.complete || !session.active) {
                 store.clearBindingsOutsideSession(apiOrigin, session?.userId, session?.sessionId)
                 mutableState.value = PushRegistrationState.Idle
