@@ -38,7 +38,10 @@ internal sealed interface MessageArtifact {
         override val identityKey: String,
         override val kind: ArtifactKind,
         override val defaultTitle: String,
-    ) : MessageArtifact
+    ) : MessageArtifact {
+        val filenameWithExtension: String?
+            get() = filename?.takeIf { it.substringAfterLast('.', "").isNotEmpty() }
+    }
 
     data class PublishedFile(
         val url: HttpUrl,
@@ -81,8 +84,7 @@ internal sealed interface MessageArtifact {
                 is AuthenticatedFile ->
                     kind == ArtifactKind.Image ||
                         kind == ArtifactKind.Video ||
-                        filename == null ||
-                        '.' !in filename
+                        filenameWithExtension == null
                 is PublishedFile -> kind == ArtifactKind.Image || kind == ArtifactKind.Video
                 is PublishedSite,
                 is HostedSite -> false

@@ -241,7 +241,7 @@ internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
 
 internal class BareUrlSource(val text: String) {
-    private val firstAngleBracket = text.indexOf('<')
+    val htmlAttributes = text.indexOf('<').takeIf { it >= 0 }?.let { HtmlAttributeCursor(text, it) }
 
     inner class Token(val start: Int, val end: Int, private val pairedBracketEnd: Int) {
         val raw: String
@@ -317,12 +317,7 @@ internal class BareUrlSource(val text: String) {
 
     fun hasTokenBoundary(index: Int): Boolean {
         if (index <= 0) return true
-        if (
-            firstAngleBracket >= 0 &&
-                firstAngleBracket < index &&
-                isInsideUnclosedHtmlAttribute(text, index, firstAngleBracket)
-        )
-            return false
+        if (htmlAttributes?.contains(index) == true) return false
         if (endsWithEmojiKeycapOrFlag(text, index)) return true
         var cursor = index
         var baseCodePoint = -1
@@ -391,70 +386,75 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
     return false
 }
 
-private fun isInsideUnclosedHtmlAttribute(
-    source: String,
-    end: Int,
-    firstAngleBracket: Int,
-): Boolean {
-    val lineStart = source.lastIndexOf('\n', end - 1) + 1
-    val firstLt =
-        if (firstAngleBracket >= lineStart) firstAngleBracket else source.indexOf('<', lineStart)
-    if (firstLt < 0 || firstLt >= end) return false
-    var index = firstLt
-    var inOpenTag = false
-    var afterEquals = false
-    var quote = '\u0000'
-    while (index < end) {
-        val ch = source[index]
-        if (inOpenTag) {
-            if (quote != '\u0000') {
-                if (ch == quote) {
-                    quote = '\u0000'
-                    afterEquals = false
+/** CommonMark keeps an unfinished HTML tag in prose until its closing bracket arrives. */
+internal class HtmlAttributeCursor(private val text: String, private val firstAngle: Int) {
+    private enum class State {
+        Text,
+        Tag,
+        AfterEquals,
+        SingleQuoted,
+        DoubleQuoted,
+    }
+
+    private var scopeStart = 0
+    private var position = firstAngle
+    private var state = State.Text
+
+    fun startAt(start: Int) {
+        scopeStart = start
+        position = maxOf(start, firstAngle)
+        state = State.Text
+    }
+
+    fun skipMarkup(range: IntRange?) {
+        if (range == null || range.last < firstAngle) return
+        advanceTo(range.first)
+        val end = range.last + 1
+        if (state == State.Text) position = end else advanceTo(end, allowNewTag = false)
+    }
+
+    fun contains(end: Int): Boolean {
+        if (end <= firstAngle) return false
+        if (end < position) startAt(scopeStart)
+        advanceTo(end)
+        return state == State.SingleQuoted || state == State.DoubleQuoted
+    }
+
+    private fun advanceTo(end: Int, allowNewTag: Boolean = true) {
+        while (position < end) {
+            val ch = text[position++]
+            when {
+                state == State.SingleQuoted -> if (ch == '\'') state = State.Tag
+                state == State.DoubleQuoted -> if (ch == '"') state = State.Tag
+                ch == '<' && allowNewTag -> {
+                    val nameEnd = htmlOpenTagNameEnd(text, position - 1)
+                    state = if (nameEnd < 0) State.Text else State.Tag
+                    if (nameEnd >= 0) position = minOf(nameEnd, end)
                 }
-            } else {
-                when {
-                    ch == '>' -> {
-                        inOpenTag = false
-                        afterEquals = false
-                    }
-                    ch == '=' -> afterEquals = true
-                    (ch == '"' || ch == '\'') && afterEquals -> {
-                        quote = ch
-                        afterEquals = false
-                    }
-                    ch == '<' -> {
-                        val tagEnd = htmlOpenTagNameEnd(source, index, end)
-                        if (tagEnd > 0) {
-                            afterEquals = false
-                            index = tagEnd
-                            continue
+                state != State.Text -> {
+                    state =
+                        when {
+                            ch == '>' -> State.Text
+                            ch == '=' -> State.AfterEquals
+                            ch == '\'' && state == State.AfterEquals -> State.SingleQuoted
+                            ch == '"' && state == State.AfterEquals -> State.DoubleQuoted
+                            ch.isWhitespace() -> state
+                            else -> State.Tag
                         }
-                        inOpenTag = false
-                        afterEquals = false
-                    }
-                    !ch.isWhitespace() -> afterEquals = false
                 }
-            }
-        } else if (ch == '<') {
-            val tagEnd = htmlOpenTagNameEnd(source, index, end)
-            if (tagEnd > 0) {
-                inOpenTag = true
-                afterEquals = false
-                index = tagEnd
-                continue
             }
         }
-        index++
     }
-    return inOpenTag && quote != '\u0000'
 }
 
-private fun htmlOpenTagNameEnd(source: String, ltIndex: Int, limit: Int): Int {
+private fun htmlOpenTagNameEnd(source: String, ltIndex: Int): Int {
     var cursor = ltIndex + 1
-    if (cursor >= limit || !source[cursor].isAsciiLetter()) return -1
+    if (cursor >= source.length || !source[cursor].isAsciiLetter()) return -1
+    var escapeStart = ltIndex
+    while (escapeStart > 0 && source[escapeStart - 1] == '\\') escapeStart--
+    if ((ltIndex - escapeStart) % 2 != 0) return -1
     cursor++
-    while (cursor < limit) {
+    while (cursor < source.length) {
         val ch = source[cursor]
         if (ch.isAsciiLetter() || ch in '0'..'9' || ch == '-') {
             cursor++
@@ -462,7 +462,7 @@ private fun htmlOpenTagNameEnd(source: String, ltIndex: Int, limit: Int): Int {
             break
         }
     }
-    return if (cursor < limit && (source[cursor] == ' ' || source[cursor] == '\t')) cursor else -1
+    return if (cursor < source.length && source[cursor] in " \t\r\n") cursor else -1
 }
 
 private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'

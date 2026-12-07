@@ -45,10 +45,12 @@ public artifact origins (`a.okou.io` and `files.sites.vm7.io`
 and `sites.vm0.io` published static sites from API-previewed hosted sites), and
 the exact official template and welcome-thread preview URL allowlist (never a
 static-host prefix). Resolve authenticated uploads through the existing file-URL
-grant endpoint, public published files through credential-free direct transfer
-and save, and published static HTML sites through cover-plus-browser preview
-without introducing a `WebView`. See [sequence scope](#continuous-browsing) for
-full-screen rules.
+grant endpoint. If the link omits a filename extension, use the granted file's
+name to select its viewer and preserve any supplied display name. Use
+credential-free transfer for previewing and saving published files. Show a
+cover and a browser action for published static HTML sites without embedding a
+`WebView`. See
+[sequence scope](#continuous-browsing) for full-screen rules.
 
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

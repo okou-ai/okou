@@ -98,6 +98,30 @@ class MessageArtifactResolutionTest {
             assertNotNull(bitmap)
             assertEquals("architecture-diagram.png", grantedFilename)
 
+            val labeledImage = "/api/web/file-url?file_id=file-bare-img&filename=Blueprint"
+            val labeledInfo = api.service.artifacts.info(labeledImage)
+            assertEquals("Blueprint", labeledInfo.item.title)
+            assertEquals(ArtifactKind.Image, labeledInfo.item.kind)
+            assertNotNull(
+                api.service.artifacts.readInlineImage(
+                    labeledImage,
+                    120,
+                    onAuthorized = { grantedFilename = it.filename },
+                    onCached = {},
+                ),
+            )
+            assertEquals("Blueprint", grantedFilename)
+
+            val labeledText =
+                api.service.artifacts.info("/api/web/file-url?file_id=file-42&filename=Quarterly")
+            val content =
+                api.service.artifacts.fileContent(
+                    labeledText.resource as ArtifactResource.File,
+                    checkNotNull(labeledText.resolvedAccess),
+                )
+            assertEquals("Quarterly", labeledText.item.title)
+            assertEquals(payload.decodeToString(), (content as ArtifactContent.Text).rendered.text)
+
             assertTrue(seenPaths.any { it == "/api/web/file-url?file_id=file-42" })
             assertTrue(seenPaths.none { it.startsWith("/api/artifact-references") })
             assertTrue(seenPaths.none { it.startsWith("/api/host/sites") })

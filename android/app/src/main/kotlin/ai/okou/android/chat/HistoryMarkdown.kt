@@ -1849,11 +1849,17 @@ private fun renderHistoryMarkdownNode(
                     return
                 }
                 val rawSource = source.text
+                if (!closedEmphasis) source.htmlAttributes?.startAt(parent.spanRange()?.first ?: 0)
                 val parentStart = if (closedEmphasis) parent.outerEmphasisStart() else null
                 var child = parent.firstChild
                 while (child != null) {
                     if (child !is MarkdownText) {
                         child.accept(this)
+                        // Emphasis can split one prose run. Code, links, images and raw HTML
+                        // cannot introduce a tag into the surrounding prose.
+                        if (child !is Emphasis && child !is StrongEmphasis) {
+                            source.htmlAttributes?.skipMarkup(child.spanRange())
+                        }
                         child = child.next
                         continue
                     }

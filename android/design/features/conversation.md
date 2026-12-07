@@ -559,7 +559,9 @@ relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
 `/?settings=billing&billingView=`) outside fenced code blocks,
 indented code blocks, and inline code spans, and keep bare URLs inside Markdown
-tables out of artifact and action block-card promotion. Match trusted
+tables out of artifact and action block-card promotion. Keep URLs inside quoted
+HTML attributes literal across line breaks in a paragraph. Links in surrounding
+prose stay clickable after code spans or escaped HTML examples. Match trusted
 platform origins across the configured web and API origins (including `app`,
 `api`, `platform`, and `www` host variants), `app.okou.ai`, and preview
 `.vm6.ai`/`.vm7.ai` service hosts. Respect CJK and Unicode typographic

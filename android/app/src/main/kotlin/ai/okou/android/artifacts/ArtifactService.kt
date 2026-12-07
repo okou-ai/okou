@@ -382,37 +382,29 @@ internal constructor(
                     }
                 }
                 is MessageArtifact.AuthenticatedFile -> {
-                    val requestedName = artifact.filename?.takeIf { it.isNotBlank() }
-                    val requestedType =
-                        artifactFileType(
-                                "application/octet-stream",
-                                requestedName?.fileExtension().orEmpty(),
-                            )
-                            .ifEmpty { "application/octet-stream" }
                     val grant =
                         resolveChatUpload(
                             ChatAttachmentReference(
                                 artifact.fileId,
-                                requestedName ?: "File",
-                                requestedType,
+                                artifact.defaultTitle,
+                                "application/octet-stream",
                             ),
                         )
-                    val inferredName =
-                        requestedName
-                            ?: artifactHttpsUrl(grant.publicUrl ?: grant.url)
-                                ?.pathSegments
-                                ?.lastOrNull()
-                                ?.takeIf { it.isNotBlank() && '.' in it }
-                    val displayName = inferredName ?: "File"
+                    val previewUrl = artifactHttpsUrl(grant.url)
+                    val filename =
+                        artifact.filenameWithExtension
+                            ?: grant.publicUrl?.let(::artifactHttpsUrl)?.filenameWithExtension()
+                            ?: previewUrl?.filenameWithExtension()
+                            ?: artifact.defaultTitle
+                    val displayName = artifact.filename ?: filename
                     val contentType =
-                        artifactFileType("application/octet-stream", displayName.fileExtension())
-                            .ifEmpty { "application/octet-stream" }
-                    val kind = fileArtifactKind(contentType, displayName)
+                        artifactFileType("application/octet-stream", filename.fileExtension())
+                    val kind = fileArtifactKind(contentType, filename)
                     val access =
                         ArtifactAccess(
-                            artifactHttpsUrl(grant.url),
+                            previewUrl,
                             contentType,
-                            displayName,
+                            filename,
                             save = ArtifactSave(artifact.canonicalLink, displayName, contentType),
                             fileId = artifact.fileId,
                         )
@@ -421,7 +413,7 @@ internal constructor(
                         null,
                         ArtifactResource.File(
                             artifact.canonicalLink,
-                            displayName,
+                            filename,
                             contentType,
                             grant.previewImageUrl,
                             artifact.fileId,
@@ -686,11 +678,8 @@ internal constructor(
                     source
                 }
                 authenticatedFile != null -> {
-                    if (authenticatedFile.filename != null) {
-                        val kind = authenticatedFile.kind
-                        if (kind != ArtifactKind.Image && kind != ArtifactKind.Video)
-                            throw ApiFailure.IncompatibleResponse()
-                    }
+                    if (!authenticatedFile.mayRenderInlineMedia)
+                        throw ApiFailure.IncompatibleResponse()
                     authenticatedFile.canonicalLink
                 }
                 else -> {
@@ -707,7 +696,8 @@ internal constructor(
         if (!isImage && !isVideo) throw ApiFailure.IncompatibleResponse()
         val original = access.url ?: throw ApiFailure.IncompatibleResponse()
         val version = checkNotNull(access.version)
-        val originalGrant = InlineImageGrant(source, access.name, version, isVideo = isVideo)
+        val displayName = authenticatedFile?.filename ?: access.name
+        val originalGrant = InlineImageGrant(source, displayName, version, isVideo = isVideo)
         val cover =
             try {
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }
@@ -1019,6 +1009,9 @@ internal fun isExternalVideoSource(source: String): Boolean {
 }
 
 private fun String.fileExtension(): String = substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+private fun HttpUrl.filenameWithExtension(): String? =
+    pathSegments.lastOrNull()?.takeIf { it.fileExtension().isNotEmpty() }
 
 internal fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)

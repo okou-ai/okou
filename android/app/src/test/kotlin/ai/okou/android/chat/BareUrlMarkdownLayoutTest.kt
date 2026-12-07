@@ -127,9 +127,16 @@ class BareUrlMarkdownLayoutTest {
         val badAction =
             "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val artifact = "https://a.okou.io/j0cekeay38.png"
+        val afterCode = "https://a.okou.io/abcd123456.pdf"
+        val opened = mutableListOf<String>()
         val source =
             """
+            Type `<img src="` and open $afterCode
+
             Inline code `$artifact` and `$badAction`.
+
+            Incomplete tag: <img alt="see *this image* and `this example`
+            $artifact
 
             ```
             $artifact
@@ -151,7 +158,7 @@ class BareUrlMarkdownLayoutTest {
                     style = MaterialTheme.typography.bodyLarge,
                     artifacts =
                         ChatArtifactActions(
-                            open = { _, _ -> },
+                            open = { link, _ -> opened += link },
                             restoreKey = null,
                             restored = {},
                         ),
@@ -167,6 +174,8 @@ class BareUrlMarkdownLayoutTest {
                 )
             }
         }
+        compose.onNodeWithText("abcd123456.pdf").performClick()
+        assertEquals(listOf(afterCode), opened)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
         // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
         // check click action absent for j0cekeay38.png card
@@ -602,7 +611,7 @@ class BareUrlMarkdownLayoutTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 HistoryMarkdown(
-                    source = "Q&amp;A \\*note\\*: $url &amp; done.",
+                    source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $url &amp; done.",
                     style = MaterialTheme.typography.bodyLarge,
                     artifacts =
                         ChatArtifactActions(
