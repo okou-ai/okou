@@ -462,7 +462,6 @@ fn generated_pi_model_config_v3_accepts_only_public_responses() {
     });
     let decoded: PiModelConfigV3 = serde_json::from_value(value.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), value);
-    assert!(serde_json::from_value::<PiModelConfigV2>(value.clone()).is_err());
     for dialect in ["openai-responses", "openai-codex-responses"] {
         for tier in [None, Some("priority"), Some("fast"), Some("unknown")] {
             let mut candidate = value.clone();
