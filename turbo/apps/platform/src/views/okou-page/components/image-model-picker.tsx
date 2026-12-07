@@ -43,6 +43,15 @@ import { detach, Reason } from "../../../signals/utils.ts";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
+const IMAGE_MODEL_PICKER_VENDORS = [
+  "OpenAI",
+  "Google",
+  "ByteDance",
+  "Recraft",
+  "Alibaba",
+  "Black Forest Labs",
+] as const satisfies readonly (typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"][];
+
 const IMAGE_MODELS_HIDDEN_WHEN_EXPANDED: ReadonlySet<ImageModel> = new Set([
   "fal-ai/nano-banana-2",
   "fal-ai/flux-2-pro",
@@ -67,11 +76,10 @@ function imageModelOptions(
         return !IMAGE_MODELS_HIDDEN_WHEN_EXPANDED.has(model);
       })
     : withCurrent;
-  const sorted = [...options].sort((left, right) => {
-    return IMAGE_MODEL_CONFIGS[left].vendor.localeCompare(
-      IMAGE_MODEL_CONFIGS[right].vendor,
-      "en",
-    );
+  const sorted = IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
+    return options.filter((model) => {
+      return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
+    });
   });
   return sorted.map((value) => {
     return { value, label: imageModelLabel(value) };
