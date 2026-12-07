@@ -558,10 +558,12 @@ relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/browser/authorize/`, `/browsers/`, `/banking/access`, `/computer-use/`,
 `/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
 `/?settings=billing&billingView=`) outside fenced code blocks,
-indented code blocks, and inline code spans, and keep bare URLs inside Markdown
-tables out of artifact and action block-card promotion. Keep URLs inside quoted
-HTML attributes literal across line breaks in a paragraph. Links in surrounding
-prose stay clickable after code spans or escaped HTML examples. Match trusted
+indented code blocks, and inline code spans. In Markdown tables, keep bare
+artifact links and valid action links inline. Show an invalid action's URL or
+custom label as plain text in its cell. If the action wraps an image, tapping the
+image opens its own preview. Keep URLs inside quoted HTML attributes literal
+across line breaks in a paragraph. Links in surrounding prose stay clickable
+after code spans or escaped HTML examples. Match trusted
 platform origins across the configured web and API origins (including `app`,
 `api`, `platform`, and `www` host variants), `app.okou.ai`, and preview
 `.vm6.ai`/`.vm7.ai` service hosts. Respect CJK and Unicode typographic
@@ -590,9 +592,9 @@ an interactive native card to Android, preferring Custom Tabs. The browser owns
 loading and its errors. Show `Couldn’t open a browser.` in the origin Snackbar
 if Android cannot open it.
 
-Render malformed, retired (`/connectors/accounts/<id>/select`), cross-chat
-(`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch) recognized
-action URLs as a read-only `Action unavailable` card using the shared 12dp
+Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
+cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
+recognized action URLs as a read-only `Action unavailable` card using the shared 12dp
 failure-card container (`Surface`, 1dp `OutlineVariant`, 16dp horizontal and
 12dp vertical padding, `titleMedium` title and `bodyMedium` `OnSurfaceVariant`
 description). Preserve surrounding prose when a card link shares a line, omit

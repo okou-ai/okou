@@ -1349,6 +1349,7 @@ private fun Node.historyMarkdownBlock(
                     seenArtifacts = seenArtifacts,
                     source = source,
                     requireUrlTerminator = requireUrlTerminator,
+                    actionContext = actionContext,
                 ),
             )
         is ListBlock -> {
@@ -1513,6 +1514,7 @@ private fun historyMarkdownRows(
     seenArtifacts: MutableSet<String>? = null,
     source: BareUrlSource? = null,
     requireUrlTerminator: Boolean = false,
+    actionContext: ConversationActionContext? = null,
 ): List<List<HistoryMarkdownCell>> =
     table
         .markdownRows()
@@ -1531,6 +1533,7 @@ private fun historyMarkdownRows(
                                 replyCopy = replyCopy,
                                 source = source,
                                 requireUrlTerminator = requireUrlTerminator,
+                                actionContext = actionContext,
                                 inTable = true,
                             ),
                             images.orEmpty(),
@@ -1768,9 +1771,7 @@ private fun renderHistoryMarkdownNode(
     val bareUrlsEnabled =
         replyCopy == null &&
             source != null &&
-            (seenArtifacts != null ||
-                interactiveLinks ||
-                (actions != null && actionContext != null))
+            (seenArtifacts != null || interactiveLinks || actionContext != null)
     node.accept(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
@@ -1960,10 +1961,7 @@ private fun renderHistoryMarkdownNode(
                         val candidate = token.destination()
                         if (candidate.isEmpty()) continue
                         val absTrimmedEnd = absStart + candidate.length
-                        val action =
-                            if (!inTable && actions != null && actionContext != null) {
-                                classifyConversationActionUrl(candidate, actionContext)
-                            } else null
+                        val action = classifyConversationActionUrl(candidate, actionContext)
                         val artifact =
                             if (action == null && !inTable && seenArtifacts != null) {
                                 parseMessageArtifact(candidate)
@@ -1982,7 +1980,7 @@ private fun renderHistoryMarkdownNode(
                         when {
                             action != null -> {
                                 builder.append(candidate)
-                                actions!!.add(MarkdownAction(start, builder.length, action))
+                                actions?.add(MarkdownAction(start, builder.length, action))
                             }
                             artifact != null -> {
                                 if (seenArtifacts!!.add(artifact.identityKey)) {
@@ -2053,6 +2051,7 @@ private fun renderHistoryMarkdownNode(
                             replyCopy = replyCopy,
                             source = source,
                             requireUrlTerminator = requireUrlTerminator,
+                            actionContext = actionContext,
                         )
                     for ((rowIndex, row) in rows.withIndex()) {
                         if (rowIndex > 0) append('\n')
@@ -2159,7 +2158,13 @@ private fun renderHistoryMarkdownNode(
                     node.firstChild != null &&
                         node.firstChild === node.lastChild &&
                         (node.firstChild as? MarkdownText)?.literal == node.destination
-                if (literalOnlyDestination && replyCopy == null && seenArtifacts != null) {
+                val action = classifyConversationActionUrl(node.destination, actionContext)
+                if (
+                    action == null &&
+                        literalOnlyDestination &&
+                        replyCopy == null &&
+                        seenArtifacts != null
+                ) {
                     val artifact =
                         parseMessageArtifact(node.destination)?.takeIf {
                             !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
@@ -2185,15 +2190,11 @@ private fun renderHistoryMarkdownNode(
                 }
                 if (copiedImages > copyCount) return
                 if (images != null && images.size > imageCount) {
-                    val action =
-                        if (!inTable && actions != null && actionContext != null) {
-                            classifyConversationActionUrl(node.destination, actionContext)
-                        } else null
                     if (action != null) {
                         for (index in imageCount until images.size) {
                             images[index] = images[index].copy(outerLink = null)
                         }
-                        actions!!.add(MarkdownAction(length, length, action))
+                        actions?.add(MarkdownAction(length, length, action))
                         return
                     }
                     if (interactiveLinks && conversationLink(node.destination) != null) {
@@ -2218,16 +2219,13 @@ private fun renderHistoryMarkdownNode(
                     }
                     return
                 }
-                if (!inTable && actions != null && actionContext != null) {
-                    val action = classifyConversationActionUrl(node.destination, actionContext)
-                    if (action != null) {
-                        val hasCustomLabel = !literalOnlyDestination && length > start
-                        if (length == start) append(node.destination)
-                        actions.add(
-                            MarkdownAction(start, length, action, retainsLabel = hasCustomLabel),
-                        )
-                        return
-                    }
+                if (action != null) {
+                    val hasCustomLabel = !literalOnlyDestination && length > start
+                    if (length == start) append(node.destination)
+                    actions?.add(
+                        MarkdownAction(start, length, action, retainsLabel = hasCustomLabel),
+                    )
+                    return
                 }
                 val artifact =
                     if (seenArtifacts != null)

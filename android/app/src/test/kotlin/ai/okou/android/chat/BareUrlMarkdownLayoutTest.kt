@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -37,6 +38,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -126,9 +129,12 @@ class BareUrlMarkdownLayoutTest {
     fun urlsInsideCodeFencesIndentedCodeInlineCodeAndTablesDoNotPromoteToCards() {
         val badAction =
             "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val rejectedLink = "/connectors/github/connect?threadId=$otherThreadId"
+        val allowedLink = "https://app.okou.ai/connectors/github/connect?threadId=$threadId"
         val artifact = "https://a.okou.io/j0cekeay38.png"
         val afterCode = "https://a.okou.io/abcd123456.pdf"
         val opened = mutableListOf<String>()
+        val openedLinks = mutableListOf<ConversationLink>()
         val source =
             """
             Type `<img src="` and open $afterCode
@@ -148,7 +154,9 @@ class BareUrlMarkdownLayoutTest {
             | Item | Link |
             | --- | --- |
             | Image | $artifact |
-            | Action | $badAction |
+            | Retired | Retired: $badAction |
+            | Other chat | [Connect from the other chat]($rejectedLink) |
+            | This chat | [Connect from this chat]($allowedLink) |
             """
                 .trimIndent()
         compose.setContent {
@@ -166,7 +174,7 @@ class BareUrlMarkdownLayoutTest {
                     artifactTurnKey = "reply-code",
                     links =
                         ConversationLinkActions(
-                            open = { _, _ -> },
+                            open = { link, _ -> openedLinks += link },
                             restoreKey = null,
                             restored = {},
                         ),
@@ -180,6 +188,18 @@ class BareUrlMarkdownLayoutTest {
         // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
         // check click action absent for j0cekeay38.png card
         compose.onAllNodes(hasText("j0cekeay38.png") and hasClickAction()).assertCountEquals(0)
+        for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            val text = layouts.single().layoutInput.text
+            assertTrue(text.getLinkAnnotations(0, text.length).isEmpty())
+        }
+        compose.onNodeWithText("Connect from this chat").performFirstLinkClick()
+        assertEquals(allowedLink, (openedLinks.single() as ConversationLink.Web).url.toString())
     }
 
     @Test
@@ -1205,13 +1225,21 @@ class BareUrlMarkdownLayoutTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val openedLinks = mutableListOf<ConversationLink>()
         val openedImages = mutableListOf<String>()
-        val source =
+        val paragraph =
             """
             [Approve ![Banner]($imageRef) now](/connectors/github/connect?threadId=$otherThreadId)
 
             [![First]($imageRef)](/connectors/accounts/11111111-1111-4111-8111-111111111111/select)[![Second]($imageRef)](/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1)
             """
                 .trimIndent()
+        val table =
+            """
+            | Preview |
+            | --- |
+            | [![Table banner]($imageRef)](/connectors/github/connect?threadId=$otherThreadId) |
+            """
+                .trimIndent()
+        var source by mutableStateOf(paragraph)
         try {
             ChatListApiFixture().use { api ->
                 val imgUrl = api.server.url("/files/banner.png").toString()
@@ -1271,12 +1299,19 @@ class BareUrlMarkdownLayoutTest {
                     hasContentDescription("Banner", substring = true) and hasClickAction()
                 compose.waitUntilExactlyOneExists(bannerImage, 5_000)
                 compose.onNode(bannerImage).performScrollTo().performClick()
+                compose.runOnIdle { source = table }
+                val tableImage = hasContentDescription("Table banner") and hasClickAction()
+                compose.waitUntilExactlyOneExists(tableImage, 5_000)
+                compose
+                    .onAllNodesWithTag("conversation_unavailable_action_card")
+                    .assertCountEquals(0)
+                compose.onNode(tableImage).performClick()
                 assertTrue(openedLinks.isEmpty())
-                assertEquals(listOf(imageRef), openedImages)
+                assertEquals(listOf(imageRef, imageRef), openedImages)
 
                 val passages =
                     conversationMarkdownFindPassages(
-                        source = source,
+                        source = paragraph,
                         artifactCards = true,
                         imageNames = mapOf(imageRef to "banner.png"),
                         actionContext = actionContext,
