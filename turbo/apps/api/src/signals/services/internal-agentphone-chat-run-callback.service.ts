@@ -20,7 +20,7 @@ import {
   loadWhatsappCompletedTask$,
 } from "./whatsapp-task-notification.service";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
-import { now, nowDate } from "../../lib/time";
+import { now } from "../../lib/time";
 import { isClerkResourceNotFound, clerk$ } from "../external/clerk";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
@@ -118,16 +118,16 @@ const markDelivered$ = command(
   async ({ set }, callbackId: string): Promise<void> => {
     await set(writeDb$)
       .update(agentRunCallbacks)
-      .set({ status: "delivered", deliveredAt: nowDate() })
+      .set({ status: "delivered" })
       .where(eq(agentRunCallbacks.id, callbackId));
   },
 );
 
 const markFailed$ = command(
-  async ({ set }, callbackId: string, error: string): Promise<void> => {
+  async ({ set }, callbackId: string): Promise<void> => {
     await set(writeDb$)
       .update(agentRunCallbacks)
-      .set({ status: "failed", lastError: error.slice(0, 4000) })
+      .set({ status: "failed" })
       .where(eq(agentRunCallbacks.id, callbackId));
   },
 );
@@ -157,7 +157,7 @@ const claimAgentPhoneChatDelivery$ = command(
     signal.throwIfAborted();
     return await set(writeDb$)
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -548,11 +548,7 @@ const finalizeAgentPhoneChatDelivery$ = command(
     },
   ): Promise<void> => {
     if (!args.delivery.ok) {
-      const message =
-        args.delivery.error instanceof Error
-          ? args.delivery.error.message
-          : "Unknown error";
-      await set(markFailed$, args.callbackId, message);
+      await set(markFailed$, args.callbackId);
       recordDelivery({
         runId: args.runId,
         startedAt: args.startedAt,

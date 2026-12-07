@@ -3,7 +3,6 @@ import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { command } from "ccstate";
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { handleChatInternalCallback$ } from "./internal-chat-run-callback.service";
@@ -68,9 +67,7 @@ const dispatchInternalCallback$ = command(
   },
 );
 
-type InternalCallbackDeliveryStage =
-  | { readonly stage: "delivered" }
-  | { readonly stage: "failed"; readonly error: string };
+type InternalCallbackDeliveryStage = "delivered" | "failed";
 
 /** Each callback gets one attempt; a lost or failed attempt is never retried. */
 const claimInternalCallbackAttempt$ = command(
@@ -81,7 +78,7 @@ const claimInternalCallbackAttempt$ = command(
   ): Promise<boolean> => {
     const claimed = await set(writeDb$)
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -99,28 +96,14 @@ const recordInternalCallbackDelivery$ = command(
   async (
     { set },
     callbackId: string,
-    delivery: InternalCallbackDeliveryStage,
+    status: InternalCallbackDeliveryStage,
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
-    switch (delivery.stage) {
-      case "delivered": {
-        await db
-          .update(agentRunCallbacks)
-          .set({ status: "delivered", deliveredAt: nowDate() })
-          .where(eq(agentRunCallbacks.id, callbackId));
-        signal.throwIfAborted();
-        break;
-      }
-      case "failed": {
-        await db
-          .update(agentRunCallbacks)
-          .set({ status: "failed", lastError: delivery.error })
-          .where(eq(agentRunCallbacks.id, callbackId));
-        signal.throwIfAborted();
-        break;
-      }
-    }
+    await set(writeDb$)
+      .update(agentRunCallbacks)
+      .set({ status })
+      .where(eq(agentRunCallbacks.id, callbackId));
+    signal.throwIfAborted();
   },
 );
 
@@ -151,12 +134,7 @@ const dispatchSingleInternalCallback$ = command(
         responseResult.error instanceof Error
           ? responseResult.error.message
           : "Unknown error";
-      await set(
-        recordInternalCallbackDelivery$,
-        callbackId,
-        { stage: "failed", error: errorMessage },
-        signal,
-      );
+      await set(recordInternalCallbackDelivery$, callbackId, "failed", signal);
       signal.throwIfAborted();
       L.error("Internal callback dispatch threw", {
         callbackId,
@@ -167,12 +145,7 @@ const dispatchSingleInternalCallback$ = command(
     }
 
     if (!responseResult.value.success) {
-      await set(
-        recordInternalCallbackDelivery$,
-        callbackId,
-        { stage: "failed", error: responseResult.value.error },
-        signal,
-      );
+      await set(recordInternalCallbackDelivery$, callbackId, "failed", signal);
       signal.throwIfAborted();
       L.warn("Internal callback dispatch failed", {
         callbackId,
@@ -186,12 +159,7 @@ const dispatchSingleInternalCallback$ = command(
       };
     }
 
-    await set(
-      recordInternalCallbackDelivery$,
-      callbackId,
-      { stage: "delivered" },
-      signal,
-    );
+    await set(recordInternalCallbackDelivery$, callbackId, "delivered", signal);
     signal.throwIfAborted();
     return { callbackId, success: true };
   },
@@ -202,10 +170,7 @@ export const failPendingInlineOnlyDeliveryCallbacksForDeletedThread$ = command(
     const db = set(writeDb$);
     await db
       .update(agentRunCallbacks)
-      .set({
-        status: "failed",
-        lastError: "Chat thread was deleted before inline callback delivery",
-      })
+      .set({ status: "failed" })
       .where(
         and(
           eq(agentRunCallbacks.runId, runId),
@@ -228,10 +193,7 @@ export const failInterruptedCallbackAttempts$ = command(
   async ({ set }, runId: string, signal: AbortSignal): Promise<void> => {
     const interrupted = await set(writeDb$)
       .update(agentRunCallbacks)
-      .set({
-        status: "failed",
-        lastError: "Callback delivery attempt was interrupted",
-      })
+      .set({ status: "failed" })
       .where(
         and(
           eq(agentRunCallbacks.runId, runId),

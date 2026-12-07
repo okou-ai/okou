@@ -1,5 +1,5 @@
 import { dataRouterHistoryContract } from "@okouai/api-contracts/contracts/data-router";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { dataRouterRequests } from "@okouai/db/schema/data-router-request";
 import { command } from "ccstate";
 import { and, desc, eq } from "drizzle-orm";

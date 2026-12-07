@@ -9,7 +9,6 @@ import {
   emailChatThreadRoutes,
   emailUserLinks,
 } from "@okouai/db/schema/email-integration";
-import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
@@ -215,7 +214,7 @@ export const dispatchEmailChatDeliveryOnce$ = command(
     signal.throwIfAborted();
     await db
       .update(agentRunCallbacks)
-      .set({ status: "delivered", deliveredAt: nowDate() })
+      .set({ status: "delivered" })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),

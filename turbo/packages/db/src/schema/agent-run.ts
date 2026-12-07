@@ -1,6 +1,15 @@
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { agentRunColumns } from "../columns/agent-run";
 
-import { pgTable, index, check, text } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  index,
+  check,
+  integer,
+  text,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 const migrationColumns = {
@@ -8,6 +17,15 @@ const migrationColumns = {
   // Unused application columns retained for API versions that still name them
   // in INSERT projections. Drop them physically in a later release.
   summary: text("summary"),
+  modelLongContextMinTotalInputTokens: integer(
+    "model_long_context_min_total_input_tokens",
+  ),
+  reasoningEffort: varchar("reasoning_effort", {
+    length: 20,
+  }).$type<ReasoningEffort>(),
+  codexServiceTier: varchar("codex_service_tier", {
+    length: 20,
+  }).$type<CodexServiceTier | "ultrafast">(),
 };
 
 /**

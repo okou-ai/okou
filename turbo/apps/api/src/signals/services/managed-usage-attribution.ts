@@ -3,7 +3,7 @@ import {
   billingRunLifecycleConflictSet,
   billingRunLifecycleValues,
 } from "@okouai/db/operations/billing-run-lifecycle";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import {

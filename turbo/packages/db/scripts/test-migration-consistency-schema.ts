@@ -1063,6 +1063,17 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${runBuiltInAdmission}`,
   );
+  const runBuiltInImageAdmission = await fs.readFile(
+    path.join(
+      PACKAGE_DIR,
+      "src/functions/admit-run-built-in-image-generation.sql",
+    ),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${runBuiltInImageAdmission}`,
+  );
   const chatEventSearchProjection = await fs.readFile(
     path.join(
       PACKAGE_DIR,
@@ -1433,6 +1444,17 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     securityDefiner: false,
     parallel: "u",
     bodyHash: "c0151c83c8e52d965b9764bc702adf35",
+  },
+  {
+    schemaName: "public",
+    functionName: "admit_run_built_in_image_generation",
+    identityArguments:
+      "p_run_id uuid, p_generation_id uuid, p_org_id text, p_user_id text, p_request jsonb, p_now timestamp without time zone, p_max_in_flight integer, p_max_started integer, p_ttl_ms integer",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "71eab69f2b67fa285a5dbf226882d369",
   },
   {
     schemaName: "public",

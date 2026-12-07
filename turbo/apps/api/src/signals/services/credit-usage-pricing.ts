@@ -1,4 +1,4 @@
-import type { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import type { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { isAutoRunPreset } from "@okouai/core/auto-run-model";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { logger } from "../../lib/log";

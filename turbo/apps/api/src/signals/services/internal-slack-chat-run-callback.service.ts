@@ -38,7 +38,7 @@ import {
 } from "./canonical-chat-event-read.service";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { createSlackClient } from "../external/slack-message-client";
-import { now, nowDate } from "../../lib/time";
+import { now } from "../../lib/time";
 import { settleIncludingAbort } from "../utils";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 
@@ -52,17 +52,17 @@ const markDelivered$ = command(
     const db = set(writeDb$);
     await db
       .update(agentRunCallbacks)
-      .set({ status: "delivered", deliveredAt: nowDate() })
+      .set({ status: "delivered" })
       .where(eq(agentRunCallbacks.id, callbackId));
   },
 );
 
 const markFailed$ = command(
-  async ({ set }, callbackId: string, error: string): Promise<void> => {
+  async ({ set }, callbackId: string): Promise<void> => {
     const db = set(writeDb$);
     await db
       .update(agentRunCallbacks)
-      .set({ status: "failed", lastError: error.slice(0, 4000) })
+      .set({ status: "failed" })
       .where(eq(agentRunCallbacks.id, callbackId));
   },
 );
@@ -98,7 +98,7 @@ const claimSlackChatDelivery$ = command(
     const db = set(writeDb$);
     return await db
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -445,11 +445,7 @@ const completeSlackChatDelivery$ = command(
     delivery: Awaited<ReturnType<typeof trySlackChatDelivery$.write>>,
   ): Promise<void> => {
     if (!delivery.ok) {
-      const message =
-        delivery.error instanceof Error
-          ? delivery.error.message
-          : "Unknown error";
-      await set(markFailed$, args.callbackId, message);
+      await set(markFailed$, args.callbackId);
       recordDelivery({
         runId: args.runId,
         startedAt: args.startedAt,

@@ -19,7 +19,7 @@ import {
   deleteTeamsReaction,
   sendTeamsMessageReply,
 } from "../external/teams-bot-client";
-import { now, nowDate } from "../../lib/time";
+import { now } from "../../lib/time";
 import { settleIncludingAbort } from "../utils";
 import { integrationAgentResponsePresentation } from "./integration-agent-response-presentation.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
@@ -378,7 +378,7 @@ const claimTeamsChatDelivery$ = command(
     const db = set(writeDb$);
     return await db
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -415,13 +415,9 @@ const completeTeamsChatDelivery$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     if (!delivery.ok) {
-      const message =
-        delivery.error instanceof Error
-          ? delivery.error.message
-          : "Unknown error";
       await db
         .update(agentRunCallbacks)
-        .set({ status: "failed", lastError: message.slice(0, 4000) })
+        .set({ status: "failed" })
         .where(eq(agentRunCallbacks.id, args.callbackId));
       recordDelivery({
         runId: args.runId,
@@ -439,7 +435,7 @@ const completeTeamsChatDelivery$ = command(
 
     await db
       .update(agentRunCallbacks)
-      .set({ status: "delivered", deliveredAt: nowDate() })
+      .set({ status: "delivered" })
       .where(eq(agentRunCallbacks.id, args.callbackId));
     recordDelivery({
       runId: args.runId,
