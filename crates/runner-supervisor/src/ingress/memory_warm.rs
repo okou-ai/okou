@@ -2,6 +2,7 @@ use super::{
     Bytes, Duration, Full, Incoming, IngressHandler, Method, Request, Response, StatusCode,
     response,
 };
+use api_contracts::generated::types::webhooks::run::storages::memory_archive::ResponseArchive;
 use http_body_util::{BodyExt, Limited};
 use runner_executor::executor::ExecutorConfig;
 use runner_host::paths::HomePaths;
@@ -25,14 +26,6 @@ impl MemoryWarm {
             decoded: config.decoded_cache.clone(),
         }
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MemoryArchive {
-    version_id: String,
-    archive_size: u64,
-    archive_url: String,
 }
 
 impl IngressHandler {
@@ -70,7 +63,7 @@ impl IngressHandler {
             Ok(Err(_)) => return response(StatusCode::BAD_REQUEST, ""),
             Err(_) => return response(StatusCode::REQUEST_TIMEOUT, ""),
         };
-        let Ok(archive) = serde_json::from_slice::<MemoryArchive>(&body) else {
+        let Ok(archive) = serde_json::from_slice::<ResponseArchive>(&body) else {
             return response(StatusCode::BAD_REQUEST, "");
         };
         if archive.version_id.is_empty()

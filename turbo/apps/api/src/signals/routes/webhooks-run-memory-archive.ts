@@ -79,18 +79,18 @@ const readPublishedMemoryArchive$ = command(
     );
     signal.throwIfAborted();
     const { runnerGroup, runnerHostname, versionId, archiveSize } = archive;
+    const publishedArchive = { versionId, archiveSize, archiveUrl };
     if (runnerGroup && runnerHostname) {
-      set(scheduleCommittedMemoryFanout$, runnerGroup, runnerHostname, {
-        versionId,
-        archiveSize,
-        archiveUrl,
-      });
+      set(
+        scheduleCommittedMemoryFanout$,
+        runnerGroup,
+        runnerHostname,
+        publishedArchive,
+      );
     }
     return {
       status: 200 as const,
-      body: {
-        archive: { versionId, archiveSize, archiveUrl },
-      },
+      body: { archive: publishedArchive },
     };
   },
 );

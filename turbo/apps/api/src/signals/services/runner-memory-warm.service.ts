@@ -1,5 +1,6 @@
 import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
+import type { CommittedMemoryArchive } from "@okouai/api-contracts/contracts/webhooks";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { command } from "ccstate";
 import { and, asc, desc, eq, gt, ne } from "drizzle-orm";
@@ -18,14 +19,13 @@ const pendingFanouts = singleton(() => {
   return new Set<string>();
 });
 
-interface MemoryArchive {
-  readonly versionId: string;
-  readonly archiveSize: number;
-  readonly archiveUrl: string;
-}
-
 export const scheduleCommittedMemoryFanout$ = command(
-  ({ get }, group: string, sourceHost: string, archive: MemoryArchive) => {
+  (
+    { get },
+    group: string,
+    sourceHost: string,
+    archive: CommittedMemoryArchive,
+  ) => {
     const inFlight = pendingFanouts();
     if (inFlight.size >= MAX_IN_FLIGHT || inFlight.has(archive.versionId)) {
       return;

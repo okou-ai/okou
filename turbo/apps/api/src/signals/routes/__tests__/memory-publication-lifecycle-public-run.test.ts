@@ -12,6 +12,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { env, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
@@ -116,6 +117,9 @@ test(
         generation: string | null;
         archive: unknown;
       }[] = [];
+      const peerRequest = createDeferredPromise<AbortSignal>(context.signal);
+      const releasePeer = createDeferredPromise<void>(context.signal);
+      let holdNextPeerReply = false;
       server.use(
         http.post(/\/control\/memory-warm$/, async ({ request }) => {
           const url = new URL(request.url);
@@ -128,6 +132,11 @@ test(
             ),
             archive: await request.json(),
           });
+          if (holdNextPeerReply) {
+            holdNextPeerReply = false;
+            peerRequest.resolve(request.signal);
+            await releasePeer.promise;
+          }
           return new HttpResponse(null, { status: 503 });
         }),
       );
@@ -139,7 +148,13 @@ test(
       await accept(archive.read({ headers: run.headers }), [401]);
       await flushWaitUntilForTest();
       expect(requests).toStrictEqual([]);
+      holdNextPeerReply = true;
       const published = await readPublished(run);
+      const peerSignal = await peerRequest.promise;
+      const repeated = await readPublished(run);
+      releasePeer.resolve();
+      expect(peerSignal.aborted).toBeFalsy();
+      expect(repeated.body.archive?.versionId).toBe(prepared.versionId);
       expect(published.headers.get("cache-control")).toBe("private, no-store");
       const expectedArchive = memoryArchive(filename, content);
       expect(published.body.archive).toMatchObject({
