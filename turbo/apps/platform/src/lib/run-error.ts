@@ -8,6 +8,7 @@ import {
   CLAUDE_PROVIDER_OVERLOADED_GUIDANCE,
   CODEX_OAUTH_RECONNECT_REQUIRED_MESSAGE,
   CODEX_PROVIDER_OVERLOADED_MESSAGE,
+  GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE,
   INSUFFICIENT_CREDITS_ASK_ADMIN_MESSAGE,
 } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -36,6 +37,11 @@ function localizedCredentialError(message: string): string | undefined {
     case CLAUDE_CODE_TERMS_ACCEPTANCE_REQUIRED_MESSAGE: {
       return i18n.t(($) => {
         return $.runErrors.claudeTerms;
+      });
+    }
+    case GOOGLE_AI_RECONNECT_REQUIRED_MESSAGE: {
+      return i18n.t(($) => {
+        return $.runErrors.googleAiReconnect;
       });
     }
     default: {
@@ -190,6 +196,11 @@ function localizedRunErrorAction(action: string): string {
       case "Reconnect Claude Code": {
         return i18n.t(($) => {
           return $.runErrors.actions.reconnectClaude;
+        });
+      }
+      case "Reconnect Google AI": {
+        return i18n.t(($) => {
+          return $.runErrors.actions.reconnectGoogleAi;
         });
       }
       case "Open Model Providers":

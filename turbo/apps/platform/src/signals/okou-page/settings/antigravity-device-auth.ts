@@ -32,6 +32,8 @@ const internalSession$ = state<SignInSession | null>(null);
 const internalAddress$ = state("");
 const internalError$ = state<string | null>(null);
 const internalStart$ = state<Promise<void> | null>(null);
+const internalStartId$ = state(0);
+const internalAddressEditedSinceSubmit$ = state(false);
 
 export const antigravitySignInDialog$ = computed((get) => {
   return get(internalDialog$);
@@ -48,9 +50,33 @@ export const antigravitySignInError$ = computed((get) => {
 export const antigravitySignInStart$ = computed((get) => {
   return get(internalStart$);
 });
+export const antigravitySignInAddressEditedSinceSubmit$ = computed((get) => {
+  return get(internalAddressEditedSinceSubmit$);
+});
+
+const cancelSession$ = command(
+  async ({ get }, sessionToken: string, signal: AbortSignal) => {
+    const client = get(apiClient$)(antigravityDeviceAuthContract, {
+      apiBase: "api",
+    });
+    await accept(
+      client.cancel({
+        body: { sessionToken },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 404],
+    );
+    signal.throwIfAborted();
+  },
+);
 
 const startSession$ = command(
-  async ({ get, set }, dialog: SignInDialog, signal: AbortSignal) => {
+  async (
+    { get, set },
+    dialog: SignInDialog,
+    startId: number,
+    signal: AbortSignal,
+  ) => {
     const client = get(apiClient$)(antigravityDeviceAuthContract, {
       apiBase: "api",
     });
@@ -67,8 +93,9 @@ const startSession$ = command(
       [200],
     );
     signal.throwIfAborted();
-    // Closing or reopening the dialog supersedes this start.
-    if (get(internalDialog$) !== dialog) {
+    // Closing, reopening, or restarting the dialog supersedes this start.
+    if (get(internalDialog$) !== dialog || get(internalStartId$) !== startId) {
+      await set(cancelSession$, started.body.sessionToken, signal);
       return;
     }
     set(internalSession$, {
@@ -85,9 +112,12 @@ const beginSession$ = command(
     if (!dialog) {
       return;
     }
+    const startId = get(internalStartId$) + 1;
+    set(internalStartId$, startId);
     set(internalSession$, null);
     set(internalAddress$, "");
-    const started = set(startSession$, dialog, signal);
+    set(internalAddressEditedSinceSubmit$, false);
+    const started = set(startSession$, dialog, startId, signal);
     set(internalStart$, started);
     await started;
   },
@@ -122,15 +152,18 @@ export const setAntigravitySignInAddress$ = command(
   ({ set }, address: string) => {
     set(internalAddress$, address);
     set(internalError$, null);
+    set(internalAddressEditedSinceSubmit$, true);
   },
 );
 
-const clearSignIn$ = command(({ set }) => {
+const clearSignIn$ = command(({ get, set }) => {
+  set(internalStartId$, get(internalStartId$) + 1);
   set(internalDialog$, null);
   set(internalSession$, null);
   set(internalAddress$, "");
   set(internalError$, null);
   set(internalStart$, null);
+  set(internalAddressEditedSinceSubmit$, false);
 });
 
 export const submitAntigravitySignIn$ = command(
@@ -160,6 +193,7 @@ export const submitAntigravitySignIn$ = command(
       return;
     }
     set(internalError$, null);
+    set(internalAddressEditedSinceSubmit$, false);
     const client = get(apiClient$)(antigravityDeviceAuthContract, {
       apiBase: "api",
     });
@@ -174,6 +208,13 @@ export const submitAntigravitySignIn$ = command(
       [200, 400, 404, 409, 503],
     );
     signal.throwIfAborted();
+    if (
+      completed.status === 200 ||
+      completed.status === 404 ||
+      completed.status === 409
+    ) {
+      set(reloadPersonalModelProvider$);
+    }
     if (get(internalSession$) !== session) {
       return;
     }
@@ -186,14 +227,10 @@ export const submitAntigravitySignIn$ = command(
         // The server ended this sign-in; the member starts a new one.
         set(internalSession$, null);
       }
-      if (completed.status === 404 || completed.status === 409) {
-        set(reloadPersonalModelProvider$);
-      }
       set(internalError$, completed.body.error.message);
       return;
     }
     set(clearSignIn$);
-    set(reloadPersonalModelProvider$);
     toast.success(
       i18n.t(($) => {
         return $.settings.models.deviceAuth.antigravity.connectedToast;
@@ -209,16 +246,6 @@ export const closeAntigravitySignIn$ = command(
     if (!session) {
       return;
     }
-    const client = get(apiClient$)(antigravityDeviceAuthContract, {
-      apiBase: "api",
-    });
-    await accept(
-      client.cancel({
-        body: { sessionToken: session.sessionToken },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 404],
-    );
-    signal.throwIfAborted();
+    await set(cancelSession$, session.sessionToken, signal);
   },
 );

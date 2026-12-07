@@ -6221,7 +6221,8 @@
     "actions": {
       "addCredits": "充值積分",
       "openModelSettings": "開啟模型設定",
-      "reconnectClaude": "重新連線 Claude Code"
+      "reconnectClaude": "重新連線 Claude Code",
+      "reconnectGoogleAi": "重新連線 Google AI"
     },
     "askAdmin": "請聯絡工作區管理員充值積分或升級工作區套餐。",
     "claudeReconnect": "Claude Code 訂閱驗證失敗。請在「設定 > 模型」中重新連線 Claude Code，然後重試。",
@@ -6231,6 +6232,7 @@
     "contentPolicyRejected": "模型服務商依據內容安全政策拒絕了這次請求。用相同內容重試仍會失敗。可以換一種說法、開啟新對話，或改用其他模型。",
     "executionTimeout": "本次執行已達到執行時長上限。",
     "failed": "執行失敗",
+    "googleAiReconnect": "Google AI 會話需要重新連線。請在「設定 > 模型」中重新連線 Google AI，然後重試。",
     "modelRoutesUnavailable": "該模型的所有內建線路都暫時不可用。",
     "modelTemporarilyUnavailable": "模型暫時不可用",
     "modelUnavailable": "當前模型不可用。",

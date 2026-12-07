@@ -6320,7 +6320,8 @@
     "actions": {
       "addCredits": "Aggiungi crediti",
       "openModelSettings": "Apri le impostazioni dei modelli",
-      "reconnectClaude": "Ricollega Claude Code"
+      "reconnectClaude": "Ricollega Claude Code",
+      "reconnectGoogleAi": "Ricollega Google AI"
     },
     "askAdmin": "Chiedi a un amministratore dello spazio di lavoro di aggiungere crediti o passare a un piano superiore.",
     "claudeReconnect": "L’autenticazione dell’abbonamento Claude Code non è riuscita. Ricollega Claude Code in Impostazioni > Modelli, poi riprova.",
@@ -6330,6 +6331,7 @@
     "contentPolicyRejected": "Il fornitore del modello ha rifiutato questa richiesta in base alla sua politica sulla sicurezza dei contenuti. Riprovare con lo stesso input non risolverà il problema. Riformula la richiesta, avvia una nuova conversazione o cambia modello.",
     "executionTimeout": "Questa esecuzione ha raggiunto il limite di tempo.",
     "failed": "Esecuzione non riuscita",
+    "googleAiReconnect": "La sessione Google AI deve essere ricollegata. Ricollega Google AI in Impostazioni > Modelli, poi riprova.",
     "modelRoutesUnavailable": "Tutti i percorsi integrati per questo modello sono temporaneamente non disponibili.",
     "modelTemporarilyUnavailable": "Modello temporaneamente non disponibile",
     "modelUnavailable": "Il modello attuale non è disponibile.",

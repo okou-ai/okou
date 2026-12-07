@@ -6221,7 +6221,8 @@
     "actions": {
       "addCredits": "クレジットを追加",
       "openModelSettings": "モデル設定を開く",
-      "reconnectClaude": "Claude Code を再接続"
+      "reconnectClaude": "Claude Code を再接続",
+      "reconnectGoogleAi": "Google AI を再接続"
     },
     "askAdmin": "ワークスペースの管理者にクレジットの追加またはプランのアップグレードを依頼してください。",
     "claudeReconnect": "Claude Code サブスクリプションの認証に失敗しました。「設定 > モデル」で Claude Code を再接続してから、もう一度お試しください。",
@@ -6231,6 +6232,7 @@
     "contentPolicyRejected": "モデルプロバイダーのコンテンツ安全ポリシーにより、このリクエストは拒否されました。同じ入力で再試行しても失敗します。リクエストを言い換えるか、新しい会話を始めるか、別のモデルに切り替えてください。",
     "executionTimeout": "この実行は時間制限に達しました。",
     "failed": "実行に失敗しました",
+    "googleAiReconnect": "Google AI セッションの再接続が必要です。「設定 > モデル」で Google AI を再接続してから、もう一度お試しください。",
     "modelRoutesUnavailable": "このモデルのすべての組み込みルートは一時的に利用できません。",
     "modelTemporarilyUnavailable": "モデルは一時的に利用できません",
     "modelUnavailable": "現在のモデルは利用できません。",

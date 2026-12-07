@@ -6246,7 +6246,8 @@
     "actions": {
       "addCredits": "Add credits",
       "openModelSettings": "Open model settings",
-      "reconnectClaude": "Reconnect Claude Code"
+      "reconnectClaude": "Reconnect Claude Code",
+      "reconnectGoogleAi": "Reconnect Google AI"
     },
     "askAdmin": "Ask a workspace admin to add credits or upgrade the workspace plan.",
     "claudeReconnect": "Claude Code subscription authentication failed. Reconnect Claude Code in Settings > Models, then retry.",
@@ -6256,6 +6257,7 @@
     "contentPolicyRejected": "The model provider rejected this request under its content safety policy. Retrying the same input will fail again. Try rephrasing the request, starting a new chat, or switching to a different model.",
     "executionTimeout": "This run reached its execution time limit.",
     "failed": "Run failed",
+    "googleAiReconnect": "Google AI session needs reconnection. Reconnect Google AI in Settings > Models, then retry.",
     "modelRoutesUnavailable": "Every built-in model route for this model is temporarily unavailable.",
     "modelTemporarilyUnavailable": "Model temporarily unavailable",
     "modelUnavailable": "The current model is unavailable.",
