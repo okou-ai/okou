@@ -48,7 +48,6 @@ import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
 import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
-import { antigravityPersonalSubscriptionRoutes } from "./routes/antigravity-personal-subscription";
 import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
@@ -368,7 +367,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...sharedThreadRoutes,
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
-  ...antigravityPersonalSubscriptionRoutes,
   ...claudeCodeDeviceAuthRoutes,
   ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,

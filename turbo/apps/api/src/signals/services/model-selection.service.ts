@@ -16,7 +16,6 @@ import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
-import { confirmedAntigravityProfile$ } from "./antigravity-personal-subscription";
 import { db$ } from "../external/db";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
@@ -261,12 +260,8 @@ export const resolveModelSelectionPin$ = command(
       isAntigravityModel(requestedModel) &&
       facts.catalog.byModel.has(requestedModel)
     ) {
-      const profile = await set(confirmedAntigravityProfile$, params, signal);
-      signal.throwIfAborted();
       return badRequestMessage(
-        profile
-          ? "Your Google AI subscription is connected. Cloud runs for this model are not enabled yet."
-          : "This model requires a connected personal Google AI subscription.",
+        "This model requires a connected personal Google AI subscription.",
       );
     }
     if (personal) {

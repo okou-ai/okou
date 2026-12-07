@@ -13,8 +13,6 @@ import { androidUpdatesContract as OriginalAndroidUpdatesContract } from "../con
 import { androidUpdatesContract } from "./android-updates";
 import { antigravityDeviceAuthContract as OriginalAntigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import { antigravityDeviceAuthContract } from "./antigravity-device-auth";
-import { antigravityPersonalSubscriptionContract as OriginalAntigravityPersonalSubscriptionContract } from "../contracts/antigravity-personal-subscription";
-import { antigravityPersonalSubscriptionContract } from "./antigravity-personal-subscription";
 import { artifactAccessContract as OriginalArtifactAccessContract } from "../contracts/artifact-access";
 import { artifactAccessContract } from "./artifact-access";
 import { artifactCatalogContract as OriginalArtifactCatalogContract } from "../contracts/artifact-catalog";
@@ -823,10 +821,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [androidPushRegistrationsContract, OriginalAndroidPushRegistrationsContract],
   [androidUpdatesContract, OriginalAndroidUpdatesContract],
   [antigravityDeviceAuthContract, OriginalAntigravityDeviceAuthContract],
-  [
-    antigravityPersonalSubscriptionContract,
-    OriginalAntigravityPersonalSubscriptionContract,
-  ],
   [artifactAccessContract, OriginalArtifactAccessContract],
   [artifactCatalogContract, OriginalArtifactCatalogContract],
   [artifactDownloadsContract, OriginalArtifactDownloadsContract],
