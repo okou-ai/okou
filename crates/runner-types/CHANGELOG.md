@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.22.20](https://github.com/okou-ai/okou/compare/runner-types-v0.22.19...runner-types-v0.22.20) (2026-12-07)
+
+## [0.22.19](https://github.com/okou-ai/okou/compare/runner-types-v0.22.18...runner-types-v0.22.19) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.22.18](https://github.com/okou-ai/okou/compare/runner-types-v0.22.17...runner-types-v0.22.18) (2026-12-07)
+
 ## [0.22.17](https://github.com/okou-ai/okou/compare/runner-types-v0.22.16...runner-types-v0.22.17) (2026-12-06)
 
 ## [0.22.16](https://github.com/okou-ai/okou/compare/runner-types-v0.22.15...runner-types-v0.22.16) (2026-12-06)

@@ -1,4 +1,3 @@
-use guest_agent::masker::SecretMasker;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -37,10 +36,9 @@ pub async fn assert_codex_app_server_startup_case(
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .map_err(|_| std::io::Error::other("Codex app-server execution timed out"))??;

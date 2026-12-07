@@ -228,7 +228,6 @@ runs:
           user_artifacts_secret_access_key="$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)"
           public_artifacts_base_url="$(repo_var PUBLIC_ARTIFACTS_BASE_URL)"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_PROD)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.okou.io")"
-          atom_url="$(repo_var ATOM_URL)"
         else
           app_url="$INPUT_APP_URL"
           axiom_dataset_suffix="dev"
@@ -247,7 +246,6 @@ runs:
           user_artifacts_secret_access_key="$(first_non_empty "$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)" "$(repo_secret R2_SECRET_ACCESS_KEY)")"
           public_artifacts_base_url="$(first_non_empty "$(repo_var PUBLIC_ARTIFACTS_BASE_URL_DEV)" "$(repo_var PUBLIC_ARTIFACTS_BASE_URL)" "https://cdn.vm7.io")"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_DEV)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.vm7.io")"
-          atom_url="https://tunnel-yuma-atom-api.vm7.ai"
         fi
 
         if [[ -n "$api_backend_url" ]]; then
@@ -281,13 +279,6 @@ runs:
           # Repository variables configure previews; production overrides the
           # same names through its GitHub Environment, like the Clerk bindings.
           add_var MCP_OAUTH_ISSUER MCP_OAUTH_ISSUER
-          workers="$(repo_var ANTIGRAVITY_SUBSCRIPTION_WORKERS)"
-          if [[ -n "$workers" ]]; then
-            # GitHub variables can contain formatted JSON. The environment file
-            # stores exactly one assignment per line.
-            workers="$(jq -ce 'arrays' <<< "$workers")"
-            add_env ANTIGRAVITY_SUBSCRIPTION_WORKERS "$workers"
-          fi
           # GitHub Environment production overrides the same repository keys.
           add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
           add_var GCP_LLM_WORKLOAD_IDENTITY_PROVIDER GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
@@ -298,9 +289,6 @@ runs:
           add_env ENV "$deploy_env"
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
-          fi
-          if [[ -n "$atom_url" ]]; then
-            add_env ATOM_URL "$atom_url"
           fi
           if [[ -n "$machine_secret_key" ]]; then
             add_env OKOU_MACHINE_SECRET_KEY "$machine_secret_key"
@@ -528,7 +516,14 @@ runs:
         add_var STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID
         add_secret STRIPE_WEBHOOK_SECRET STRIPE_WEBHOOK_SECRET
         add_doppler_config STRIPE_AUTOMATION_WEBHOOK_SECRET
-        add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        # Staging verifies Clerk's own deliveries; without the key every webhook
+        # fails with 401 and only surfaces later as an E2E timeout. PR previews
+        # replace this value with a run-scoped key, so it stays optional there.
+        if [[ "$INPUT_JOB_REF" == "staging" ]]; then
+          add_required_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        else
+          add_secret CLERK_WEBHOOK_SIGNING_SECRET CLERK_WEBHOOK_SIGNING_SECRET
+        fi
         okou_price_var_suffixes=(
           PRICE_PRO
           PRICE_TEAM

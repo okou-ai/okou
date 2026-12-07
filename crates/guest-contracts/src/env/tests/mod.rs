@@ -151,7 +151,6 @@ fn run_payload_uses_camel_case_wire_keys() {
         prompt: "hello".to_string(),
         append_system_prompt: "system".to_string(),
         native_continuation: "{}".to_string(),
-        secret_values: "secret".to_string(),
         disallowed_tools: "WebFetch".to_string(),
         artifacts: "[]".to_string(),
         feature_flags: r#"{"flag":true}"#.to_string(),
@@ -166,7 +165,6 @@ fn run_payload_uses_camel_case_wire_keys() {
     assert_eq!(json["prompt"], "hello");
     assert_eq!(json["appendSystemPrompt"], "system");
     assert_eq!(json["nativeContinuation"], "{}");
-    assert_eq!(json["secretValues"], "secret");
     assert_eq!(json["disallowedTools"], "WebFetch");
     assert_eq!(json["featureFlags"], r#"{"flag":true}"#);
     assert_eq!(
@@ -184,7 +182,6 @@ fn run_payload_fields_returns_logical_names_and_values() {
         prompt: "prompt".to_string(),
         append_system_prompt: "system".to_string(),
         native_continuation: "{}".to_string(),
-        secret_values: "secret".to_string(),
         disallowed_tools: "WebFetch".to_string(),
         artifacts: "[]".to_string(),
         feature_flags: r#"{"flag":true}"#.to_string(),
@@ -210,10 +207,6 @@ fn run_payload_fields_returns_logical_names_and_values() {
             RunPayloadField {
                 name: APPEND_SYSTEM_PROMPT_RUN_PAYLOAD_FIELD,
                 value: "system"
-            },
-            RunPayloadField {
-                name: SECRET_VALUES_RUN_PAYLOAD_FIELD,
-                value: "secret"
             },
             RunPayloadField {
                 name: DISALLOWED_TOOLS_RUN_PAYLOAD_FIELD,
@@ -265,7 +258,6 @@ fn run_payload_first_nul_field_accepts_clean_payload() {
     let payload = RunPayload {
         prompt: "prompt".to_string(),
         append_system_prompt: "system".to_string(),
-        secret_values: "secret".to_string(),
         disallowed_tools: "WebFetch".to_string(),
         artifacts: "[]".to_string(),
         feature_flags: r#"{"flag":true}"#.to_string(),

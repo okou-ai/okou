@@ -15,7 +15,6 @@ use guest_agent::cli::{
 };
 use guest_agent::env::{Framework, GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
@@ -168,7 +167,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
         "terminal-tool-call",
@@ -203,7 +201,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         let execute =
             capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 token.clone(),
             ));
@@ -286,12 +283,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         events[2]["message"]["content"][0]["tool_use_id"]
                     );
                     assert_eq!(events[4]["usage"]["total_tokens"], 16);
-                    assert!(
-                        !events[3]["message"]["content"][0]["text"]
-                            .as_str()
-                            .unwrap()
-                            .contains("configured-secret")
-                    );
                     assert_eq!(
                         events[4]["result"],
                         events[3]["message"]["content"][0]["text"]
@@ -599,9 +590,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 _ => return Err(format!("Unknown Antigravity fixture scenario: {mode}").into()),
             }
         }
-        let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-        assert!(!log.contains("provider-private-marker"));
-        assert!(!log.contains("configured-secret"));
         let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
         assert!(rules_dir.exists());
         assert!(!rules_dir.join(".agents").exists());
@@ -618,7 +606,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("");
     let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
         .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
     let mount = root.path().join("resume-memory/home").join(relative_mount);
@@ -650,7 +637,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
             Duration::from_secs(10),
             common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
             ),
@@ -699,7 +685,6 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("");
 
     let runtime = runtime(root.path(), &server.base_url, "steer", None)?;
     let dir = root.path().join("steer");
@@ -717,7 +702,6 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
 
     let execute = common::execute_cli_with_active_input_for_runtime(
         &runtime,
-        &masker,
         common::spawn_dummy_heartbeat(),
         active_input.into_writer(),
     );
@@ -782,7 +766,6 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     for (mode, steers, expected_steered, expected_exit_code, expected_checkpointed) in [
         (
@@ -941,12 +924,12 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             .map(|(id, text)| guest_contracts::active_input::encode_active_input(id, text))
             .collect::<Result<_, _>>()?;
 
-        let execute = common::execute_cli_with_active_input_for_runtime(
-            &runtime,
-            &masker,
-            common::spawn_dummy_heartbeat(),
-            active_input.into_writer(),
-        );
+        let execute =
+            capture_debug_event_payloads(common::execute_cli_with_active_input_for_runtime(
+                &runtime,
+                common::spawn_dummy_heartbeat(),
+                active_input.into_writer(),
+            ));
         let steer = async {
             common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
             for payload in &payloads {
@@ -958,11 +941,13 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             }
             Ok::<_, std::io::Error>(())
         };
-        let (result, steered) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(execute, steer)
-        })
-        .await?;
+        let ((result, debug_payloads), steered) =
+            tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::join!(execute, steer)
+            })
+            .await?;
         steered?;
+        let delivered = serde_json::to_string(&common::debug_payload_events(&debug_payloads)?)?;
 
         match expected_exit_code {
             Some(code) => {
@@ -984,18 +969,16 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,
                         Some(FailureReason::InvalidCredentials)
                     );
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(log.contains("pre-steer-tool-done"));
-                    assert!(!log.contains("provider-private-marker"));
+                    assert!(delivered.contains("pre-steer-tool-done"));
+                    assert!(!delivered.contains("provider-private-marker"));
                 } else if mode == "steer-after-executor-error-recovers" {
                     assert_eq!(
                         result.jsonl_result.as_ref().unwrap().status,
                         JsonlResultStatus::Success
                     );
                     assert!(result.failure_diagnostic.is_none());
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(!log.contains("provider-private-marker"));
-                    assert!(log.contains("Recovered answer"));
+                    assert!(!delivered.contains("provider-private-marker"));
+                    assert!(delivered.contains("Recovered answer"));
                 } else if mode == "steer-after-executor-error-empty" {
                     assert_eq!(
                         result.jsonl_result.as_ref().unwrap().status,
@@ -1005,8 +988,7 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,
                         Some(FailureReason::ProviderServerError)
                     );
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(!log.contains("provider-private-marker"));
+                    assert!(!delivered.contains("provider-private-marker"));
                 }
             }
             None => {
@@ -1049,14 +1031,6 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
 // Exceeds agy's internal 5-second cancel release timers (holdTurnWithMuHeld /
 // FinishTurnAfter) while staying within guest-agent's widened CANCEL_GRACE.
 const PAST_FIVE_SECOND_HOLD: Duration = Duration::from_millis(5_500);
-
-fn read_agent_log_events(runtime: &GuestRuntime) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    fs::read_to_string(runtime.paths.agent_log_file())?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()
-        .map_err(Into::into)
-}
 
 fn assert_cancel_drain_flushed_events(events: &[Value]) {
     assert!(
@@ -1110,10 +1084,10 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-timeout";
-    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1133,19 +1107,19 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         )
         .release_after_advance(&release_socket),
     ];
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_with_cancellation_for_runtime(
+            capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
-            ),
+            )),
             &checkpoints,
         ),
     )
-    .await???;
+    .await??;
+    let result = result?;
 
     assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
     assert_eq!(
@@ -1163,7 +1137,7 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         dir.join("checkpointed-session").exists(),
         "session/cancel settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -1176,10 +1150,10 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-user";
-    let runtime = runtime(root.path(), "", mode, None)?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime(root.path(), &server.base_url, mode, None)?;
     let dir = root.path().join(mode);
     let cancel_received = dir.join("cancel-received");
     let release_socket = dir.join("r.sock");
@@ -1193,12 +1167,11 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     .release_after_advance(&release_socket)];
     let token = CancellationToken::new();
     let execute = common::execute_with_virtual_time_checkpoints(
-        common::execute_cli_with_cancellation_for_runtime(
+        capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             token.clone(),
-        ),
+        )),
         &checkpoints,
     );
     let cancel = async {
@@ -1211,7 +1184,8 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     })
     .await?;
     cancelled?;
-    let result = executed??;
+    let (result, debug_payloads) = executed?;
+    let result = result?;
 
     assert_eq!(result.exit_code, 1);
     assert_eq!(
@@ -1229,7 +1203,7 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
         dir.join("checkpointed-session").exists(),
         "user cancellation settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -1242,10 +1216,10 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-grace-exceeded";
-    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1263,19 +1237,19 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
             Duration::from_secs(8) + Duration::from_millis(100),
         ),
     ];
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_with_cancellation_for_runtime(
+            capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
-            ),
+            )),
             &checkpoints,
         ),
     )
-    .await???;
+    .await??;
+    let result = result?;
 
     assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
     assert_eq!(
@@ -1293,7 +1267,7 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
         !dir.join("checkpointed-session").exists(),
         "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert!(
         events.iter().any(|event| {
             event.get("type").and_then(Value::as_str) == Some("assistant")
@@ -1319,7 +1293,6 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     for (mode, steers) in [
         (
@@ -1350,7 +1323,6 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
         let token = CancellationToken::new();
 
         let execute = execute_cli_with_controls_for_config_started_at(
-            &masker,
             common::spawn_dummy_heartbeat(),
             runtime.http.clone(),
             CliExecutionControls::new(active_input.into_writer(), token.clone(), None),
@@ -1430,7 +1402,6 @@ fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
             .header("Content-Type", "application/json")
             .json_body(json!({ "outcome": "steered" }));
     });
-    let masker = SecretMasker::from_raw("");
 
     // Keep the execution runtime offline so virtual-time jumps never race HTTP
     // event delivery, while the steered-declaration worker uses its own real-time
@@ -1467,7 +1438,6 @@ fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
     let result = test_runtime.block_on(async {
         let execute = common::execute_with_virtual_time_checkpoints(
             execute_cli_with_controls_for_config_started_at(
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 runtime.http.clone(),
                 CliExecutionControls::new(
@@ -1533,7 +1503,6 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let mut steer_server = common::ControlledHttpServer::start().await?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "steer-multi-thought-then-cancel";
     let runtime = runtime(root.path(), &server.base_url, mode, None)?;
@@ -1561,7 +1530,6 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
         format!("/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID_2}/steered");
 
     let execute = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), token.clone(), None),
@@ -1630,6 +1598,362 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
         0,
         "queued steer 2 must remain unconfirmed so API replays it"
     );
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+// Exceeds guest-agent's ORPHANED_TERMINAL_NOTICE_GRACE (10s) to trigger
+// post-handoff orphaned-prompt recovery in virtual time without sub-ms
+// timer-wheel boundary sensitivity.
+const ORPHANED_NOTICE_ADVANCE: Duration =
+    Duration::from_secs(10).saturating_add(Duration::from_millis(100));
+
+struct VirtualTimeSteerOutcome {
+    result: guest_agent::cli::CliExecutionResult,
+    controller: guest_agent::active_input::ActiveInputController,
+    events: Vec<Value>,
+    steer_calls: Vec<usize>,
+}
+
+fn run_virtual_time_steer_case(
+    mode: &str,
+    steers: &[(&str, &str)],
+    checkpoints: &[common::VirtualTimeCheckpoint<'_>],
+    root: &Path,
+) -> Result<VirtualTimeSteerOutcome, Box<dyn std::error::Error>> {
+    use httpmock::prelude::*;
+    use serde_json::json;
+
+    let server = MockServer::start();
+    let mocks: Vec<_> = steers
+        .iter()
+        .map(|(event_id, _)| {
+            server.mock(|when, then| {
+                when.method(POST).path(format!(
+                    "/api/runners/runs/{RUN}/steerable-inputs/{event_id}/steered"
+                ));
+                then.status(200)
+                    .header("Content-Type", "application/json")
+                    .json_body(json!({ "outcome": "steered" }));
+            })
+        })
+        .collect();
+    let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let event_server =
+        receipt_runtime.block_on(common::RecordingServer::start(200, Duration::ZERO))?;
+    let runtime = runtime(root, &event_server.base_url, mode, None)?;
+    let dir = root.join(mode);
+    let steer_http =
+        HttpClient::with_api_config(server.base_url(), "fixture-token", RUN, Duration::ZERO)?;
+    let active_input = receipt_runtime.block_on(async {
+        ActiveInputRuntime::new(&runtime.config.run_id, &runtime.config.prompt, steer_http)
+    });
+    let controller = active_input.controller();
+    let payloads: Vec<Vec<u8>> = steers
+        .iter()
+        .map(|(id, text)| guest_contracts::active_input::encode_active_input(id, text))
+        .collect::<Result<_, _>>()?;
+
+    let test_runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (result, debug_payloads) = test_runtime.block_on(async {
+        let execute = common::execute_with_virtual_time_checkpoints(
+            capture_debug_event_payloads(execute_cli_with_controls_for_config_started_at(
+                common::spawn_dummy_heartbeat(),
+                runtime.http.clone(),
+                CliExecutionControls::new(
+                    active_input.into_writer(),
+                    CancellationToken::new(),
+                    None,
+                ),
+                &runtime.config,
+                &runtime.paths,
+                Instant::now(),
+            )),
+            checkpoints,
+        );
+        let feed_steers = async {
+            // `ready` is emitted before the peer reads any steers, so this wait
+            // completes before any virtual-time checkpoint can pause/advance
+            // the Tokio clock.
+            common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+            for payload in &payloads {
+                assert_eq!(
+                    controller.handle_control_payload(payload),
+                    ActiveInputControlOutcome::Accepted,
+                    "{mode}"
+                );
+            }
+            Ok::<_, std::io::Error>(())
+        };
+        let (executed, fed) = tokio::time::timeout(Duration::from_secs(60), async {
+            tokio::join!(execute, feed_steers)
+        })
+        .await?;
+        fed?;
+        let (result, debug_payloads) = executed?;
+        Ok::<_, Box<dyn std::error::Error>>((result?, debug_payloads))
+    })?;
+
+    let events = common::debug_payload_events(&debug_payloads)?;
+    let steer_calls = mocks.iter().map(|mock| mock.calls()).collect();
+    Ok(VirtualTimeSteerOutcome {
+        result,
+        controller,
+        events,
+        steer_calls,
+    })
+}
+
+#[test]
+fn antigravity_acp_recovers_orphaned_steered_prompt_after_terminal_notice_silence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    // 1. Single-steer orphaned HTTP 401 with safe partial prose, async metadata,
+    //    and accumulated usage returned on the `session/cancel` response.
+    let mode = "steer-orphaned-401";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let checkpoints = [common::VirtualTimeCheckpoint::new(
+        notice_armed.to_str().ok_or("non-UTF-8 path")?,
+        "notice-armed",
+        ORPHANED_NOTICE_ADVANCE,
+    )];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        events,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Steer arriving during failing HTTP call.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert!(result.control_error.is_none());
+    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    assert_eq!(steer_calls, vec![0]);
+    assert!(!controller.sink_in_flight());
+    assert!(
+        dir.join("checkpointed-session").exists(),
+        "orphaned recovery settled via session/cancel must checkpoint cleanly"
+    );
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before orphan.")
+        }),
+        "safe partial prose must be preserved: {events:?}"
+    );
+    let terminal = events.last().unwrap();
+    assert_eq!(terminal["type"], "result");
+    assert_eq!(terminal["subtype"], "error");
+    assert_eq!(terminal["failureReason"], "invalid_credentials");
+    assert_eq!(terminal["usage"]["total_tokens"], 25);
+    assert!(!serde_json::to_string(&events)?.contains("provider-private-marker"));
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+
+    // 2. Multi-steer chain (P1 -> S1 -> S2) orphaned by a 429 quota error must
+    //    fail both handed-off S1 and pending S2 while reporting UsageLimit.
+    let mode = "steer-orphaned-multi-quota";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let checkpoints = [common::VirtualTimeCheckpoint::new(
+        notice_armed.to_str().ok_or("non-UTF-8 path")?,
+        "notice-armed",
+        ORPHANED_NOTICE_ADVANCE,
+    )];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        steer_calls,
+        ..
+    } = run_virtual_time_steer_case(
+        mode,
+        &[
+            (STEER_EVENT_ID, "First steer handed off."),
+            (STEER_EVENT_ID_2, "Second steer orphaned on 429 quota."),
+        ],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert_eq!(
+        result.failure_diagnostic.as_ref().unwrap().failure_reason,
+        Some(FailureReason::UsageLimit)
+    );
+    assert_eq!(steer_calls, vec![0, 0]);
+    assert!(!controller.sink_in_flight());
+    assert!(dir.join("checkpointed-session").exists());
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn antigravity_acp_does_not_misclassify_slow_quoted_notice_prose_after_steer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    let mode = "steer-quoted-notice-slow-prose";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let prose_resumed = dir.join("prose-resumed");
+    let r1 = dir.join("r1.sock");
+    let r2 = dir.join("r2.sock");
+    let checkpoints = [
+        // Pause 5s (< 10s grace) after quoted notice line: must NOT cancel yet.
+        common::VirtualTimeCheckpoint::new(
+            notice_armed.to_str().ok_or("non-UTF-8 path")?,
+            "notice-armed",
+            Duration::from_secs(5),
+        )
+        .release_after_advance(&r1),
+        // After follow-up prose arrives, advance 15s (> 10s grace): timer must
+        // stay disarmed until end_turn settles cleanly.
+        common::VirtualTimeCheckpoint::new(
+            prose_resumed.to_str().ok_or("non-UTF-8 path")?,
+            "prose-resumed",
+            Duration::from_secs(15),
+        )
+        .release_after_advance(&r2),
+    ];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        events,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Ask for an error example.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 0);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Success
+    );
+    assert!(result.failure_diagnostic.is_none());
+    assert!(result.control_error.is_none());
+    assert_eq!(steer_calls, vec![1]);
+    assert!(!controller.sink_in_flight());
+    assert!(dir.join("checkpointed-session").exists());
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("For example:\n⚠ agent executor error: demo\nThis is only an example.")
+        }),
+        "full quoted prose must be preserved: {events:?}"
+    );
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn antigravity_acp_terminates_child_when_orphaned_notice_cancel_times_out()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    let mode = "steer-orphaned-cancel-timeout";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let cancel_received = dir.join("cancel-received");
+    let checkpoints = [
+        common::VirtualTimeCheckpoint::new(
+            notice_armed.to_str().ok_or("non-UTF-8 path")?,
+            "notice-armed",
+            ORPHANED_NOTICE_ADVANCE,
+        ),
+        common::VirtualTimeCheckpoint::new(
+            cancel_received.to_str().ok_or("non-UTF-8 path")?,
+            "cancel-received",
+            Duration::from_secs(8) + Duration::from_millis(100),
+        ),
+    ];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        events,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Steer orphaned with hung cancel.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert!(result.control_error.is_none());
+    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::ProviderServerError)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    assert_eq!(steer_calls, vec![0]);
+    assert!(!controller.sink_in_flight());
+    assert!(
+        !dir.join("checkpointed-session").exists(),
+        "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
+    );
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before hung orphan cancel.")
+        }),
+        "safe partial prose must be preserved: {events:?}"
+    );
+    assert!(!serde_json::to_string(&events)?.contains("provider-private-marker"));
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
 }

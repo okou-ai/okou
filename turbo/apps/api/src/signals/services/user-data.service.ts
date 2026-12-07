@@ -26,7 +26,10 @@ import type {
   UserModelPreferenceResponse,
 } from "@okouai/api-contracts/contracts/user-model-preference";
 import { isCatalogModelRunnable, modelCatalog$ } from "./model-catalog.service";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  imageModelPreferenceFieldsFor,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import {
   modelSettingsSchema,
   withModelReasoningEffort,
@@ -209,18 +212,19 @@ export function userModelPreference({
       selectedModel && row?.serviceTier === "priority" ? row.serviceTier : null;
     // A model retired from the catalog reads as unset rather than throwing:
     // the column is not re-validated when the catalog changes.
-    const selectedImageModel = isImageModelId(row?.selectedImageModel)
-      ? row.selectedImageModel
-      : null;
+    const imagePreference = imageModelPreferenceFieldsFor(
+      row?.selectedImageModel,
+    );
     const modelSettings = modelSettingsSchema.parse(row?.modelSettings ?? {});
     return {
       selectedModel,
       modelSettings,
       serviceTier,
-      selectedImageModel,
+      ...imagePreference,
       updatedAt:
         selectedModel ||
-        selectedImageModel ||
+        imagePreference.selectedImageModel ||
+        imagePreference.selectedExpandedImageModel ||
         Object.keys(modelSettings).length > 0
           ? (row?.updatedAt.toISOString() ?? null)
           : null,

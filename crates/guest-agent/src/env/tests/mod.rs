@@ -168,7 +168,6 @@ fn guest_config_from_raw_builds_owned_config_without_process_env_mutation() {
         prompt: "hello".to_string(),
         append_system_prompt: "extra system".to_string(),
         native_continuation: String::new(),
-        secret_values: "encoded-secret".to_string(),
         disallowed_tools: "WebFetch".to_string(),
         artifacts:
             r#"[{"name":"artifact","mountPath":"/mnt/a","storageId":"storage","versionId":"v1"}]"#
@@ -212,7 +211,6 @@ fn guest_config_from_raw_builds_owned_config_without_process_env_mutation() {
         config.agent_execution_timeout,
         Some(Duration::from_secs(11))
     );
-    assert_eq!(config.secret_values, "encoded-secret");
     assert_eq!(config.disallowed_tools, "WebFetch");
     assert!(config.use_mock_claude);
     assert_eq!(config.mock_claude_path, DEFAULT_MOCK_CLAUDE_PATH);
@@ -335,7 +333,6 @@ fn guest_config_from_raw_loads_run_payload_and_removes_private_file() {
         prompt: "payload prompt".to_string(),
         append_system_prompt: "payload system".to_string(),
         native_continuation: String::new(),
-        secret_values: "payload-secret".to_string(),
         disallowed_tools: "WebFetch".to_string(),
         artifacts:
             r#"[{"name":"artifact","mountPath":"/mnt/a","storageId":"storage","versionId":"v1"}]"#
@@ -359,7 +356,6 @@ fn guest_config_from_raw_loads_run_payload_and_removes_private_file() {
 
     assert_eq!(config.prompt, "payload prompt");
     assert_eq!(config.append_system_prompt, "payload system");
-    assert_eq!(config.secret_values, "payload-secret");
     assert_eq!(config.disallowed_tools, "WebFetch");
     assert_eq!(config.artifacts.len(), 1);
     assert_eq!(config.feature_flags.get("flag"), Some(&true));

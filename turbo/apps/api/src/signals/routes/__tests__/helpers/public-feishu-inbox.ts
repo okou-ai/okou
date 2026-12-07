@@ -133,25 +133,25 @@ export async function createFeishuPublicInbox(
   const history = {
     chat: [] as ReturnType<typeof providerHistoryMessage>[],
     thread: [] as ReturnType<typeof providerHistoryMessage>[],
-    chatError: false,
+    errors: new Map<"chat" | "thread", Response>(),
     mode: "p2p" as "group" | "p2p",
     permitted: true,
   };
   const url = `${installation.apiOrigin}/open-apis/im/v1`;
   server.use(
     http.get(`${url}/messages`, ({ request }) => {
-      const thread =
-        new URL(request.url).searchParams.get("container_id_type") === "thread";
-      if (!thread && history.chatError) {
-        return HttpResponse.json(
-          { code: 999, msg: "Provider history unavailable" },
-          { status: 500 },
-        );
+      const container =
+        new URL(request.url).searchParams.get("container_id_type") === "thread"
+          ? "thread"
+          : "chat";
+      const error = history.errors.get(container);
+      if (error) {
+        return error.clone();
       }
       return HttpResponse.json({
         code: 0,
         data: {
-          items: thread ? history.thread : history.chat,
+          items: history[container],
           has_more: false,
         },
       });

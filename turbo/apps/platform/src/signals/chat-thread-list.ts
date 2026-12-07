@@ -27,10 +27,6 @@ export const currentChatThreadId$ = computed((get): string | null => {
   return typeof threadId === "string" ? threadId : null;
 });
 
-export const hasCurrentChatThread$ = computed((get): boolean => {
-  return get(currentChatThreadId$) !== null;
-});
-
 export interface ChatThreadListSignals {
   /** Listed chats outside Projects, which own number shortcuts. */
   readonly threads$: Computed<Promise<EventDrivenChatThread[]>>;

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.25.21](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.20...guest-control-server-v0.25.21) (2026-12-07)
+
+## [0.25.20](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.19...guest-control-server-v0.25.20) (2026-12-07)
+
+## [0.25.19](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.18...guest-control-server-v0.25.19) (2026-12-07)
+
 ## [0.25.18](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.17...guest-control-server-v0.25.18) (2026-12-07)
 
 ## [0.25.17](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.16...guest-control-server-v0.25.17) (2026-12-06)

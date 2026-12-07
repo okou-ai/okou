@@ -302,7 +302,6 @@ async fn metrics_records_evidence_and_cancels_an_outstanding_capture() {
     let telemetry = crate::telemetry::Telemetry::spawn_for_paths(
         "evidence-metrics".into(),
         &paths,
-        Arc::new(crate::masker::SecretMasker::from_raw("")),
         crate::http::HttpClient::new().unwrap(),
     );
     let sources = crate::metrics::MetricsSources::new(PathBuf::from("/proc/stat"), None)

@@ -676,7 +676,6 @@
     },
     "library": {
       "addToChat": "Aggiungi alla chat",
-      "allArtifacts": "Tutti gli artefatti",
       "categories": {
         "all": "Tutti",
         "audio": "Audio",
@@ -692,15 +691,12 @@
       "clearSearch": "Cancella ricerca",
       "created": "Creato",
       "emptyDescription": "Prova con un altro nome o tipo.",
-      "emptyProjectDescription": "Gli artefatti delle chat di questo progetto vengono mostrati qui.",
-      "emptyProjectTitle": "Non ci sono ancora artefatti in questo progetto",
       "emptyTitle": "Nessun artefatto trovato",
       "gridView": "Vista a griglia",
       "listView": "Vista elenco",
       "loadMore": "Carica di più",
       "name": "Nome",
       "openSourceChat": "Apri origine",
-      "projectFilter": "Progetto",
       "retry": "Riprova",
       "search": "Cerca artefatti",
       "sortAscending": "Ordina in ordine crescente",
@@ -3606,6 +3602,7 @@
       "createRecordingFailed": "Impossibile creare la bozza vocale.",
       "detectionFailed": "Il rilevamento vocale non è disponibile. La registrazione viene conservata.",
       "discarding": "Rimozione della bozza vocale...",
+      "discardRecording": "Elimina registrazione",
       "discardRecordingFailed": "Impossibile eliminare la bozza vocale.",
       "finishRecordingFailed": "Impossibile terminare la registrazione.",
       "input": "Ingresso vocale",
@@ -3614,7 +3611,7 @@
       "inputLimitReachedPro": "Limite di input vocale raggiunto. Passa a Team per limiti più alti.",
       "inputLimitReachedProMember": "Limite di input vocale raggiunto. Chiedi a un amministratore dell'area di lavoro di passare a Team per ottenere limiti più alti.",
       "inputLimitReachedReset": "Limite di input vocale raggiunto. Attendi che il limite venga reimpostato.",
-      "insertVoiceRecording": "Inserisci registrazione vocale",
+      "insertVoiceRecording": "Allega al messaggio come audio",
       "microphoneAccessDenied": "L'accesso al microfono è stato negato. Consenti l'accesso al microfono e riprova.",
       "noSpeechDetected": "Nessuna voce rilevata. Registra di nuovo.",
       "openingMicrophone": "Apertura del microfono...",
@@ -3625,13 +3622,13 @@
       "startRecordingFailed": "Impossibile avviare la registrazione.",
       "stopRecording": "Interrompi la registrazione",
       "storageFailed": "Impossibile salvare l’audio. È disponibile solo l’audio già salvato su questo dispositivo.",
-      "textOption": "Testo",
-      "textTakingShape": "Il testo sta prendendo forma",
-      "transcribeToText": "Trascrivi in testo",
+      "textOption": "Trascrivi",
+      "timeLeft": "Ancora {{time}}",
+      "transcribeToText": "Converti in testo modificabile",
       "transcribing": "Trascrizione",
       "uploadingRecording": "Caricamento della registrazione…",
       "useRecording": "Usa registrazione",
-      "voiceOption": "Voce"
+      "voiceOption": "Allega audio"
     },
     "walletAction": {
       "approvalApproved": "Approvato; in attesa di continuare",
@@ -5046,48 +5043,6 @@
       "stepThree": "Conferma che il nome sia {{assistantName}} e tocca Aggiungi.",
       "stepTwo": "Scegli Aggiungi alla schermata principale.",
       "title": "Installa {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Torna a {{brandName}}",
-        "redeem": "Riscattare i crediti"
-      },
-      "documentTitle": "Richiedi i tuoi crediti",
-      "organizationFallback": "la tua organizzazione",
-      "states": {
-        "adminRequired": {
-          "body": "Solo gli amministratori dell'organizzazione possono riscattare i crediti della campagna per {{orgName}}. Chiedi invece a un amministratore della tua organizzazione di aprire il collegamento.",
-          "title": "È richiesto l'accesso amministrativo"
-        },
-        "alreadyGranted": {
-          "body": "I tuoi crediti sono già nell'account di {{orgName}}. Torna all'app per iniziare a usarli.",
-          "title": "Hai già utilizzato questa offerta"
-        },
-        "billingUnavailable": {
-          "body": "Il nostro sistema di pagamento non è disponibile al momento.",
-          "title": "La fatturazione è temporaneamente non disponibile"
-        },
-        "broken": {
-          "body": "Non è stato possibile completare il riscatto. Contatta l'assistenza.",
-          "title": "Qualcosa è andato storto"
-        },
-        "campaignUnavailable": {
-          "body": "Il codice promozionale potrebbe essere scaduto, aver raggiunto il limite di riscatto o essere stato rimosso. Se ritieni che si tratti di un errore, contatta l'assistenza.",
-          "title": "Questa offerta non è disponibile"
-        },
-        "paymentSuccessful": {
-          "body": "I tuoi crediti sono in arrivo a {{orgName}}. Apri la dashboard per vedere il tuo nuovo saldo.",
-          "title": "Pagamento riuscito"
-        },
-        "processing": {
-          "body": "Stiamo applicando i tuoi crediti a {{orgName}}. Di solito bastano pochi secondi.",
-          "title": "Pagamento ricevuto"
-        },
-        "ready": {
-          "body": "Completa il pagamento per aggiungere questi crediti al saldo di {{orgName}}.",
-          "title": "Richiedi i tuoi crediti"
-        }
-      }
     }
   },
   "markdown": {

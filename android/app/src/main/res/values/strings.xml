@@ -136,4 +136,6 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Chat updates</string>
+    <string name="push_channel_chat_runs_description">Completed and failed agent replies</string>
 </resources>

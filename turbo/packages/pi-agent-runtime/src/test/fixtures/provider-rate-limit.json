@@ -1,15 +1,19 @@
 {
   "role": "assistant",
-  "api": "openai-responses",
+  "api": "openai-completions",
   "provider": "openrouter",
-  "model": "gpt-6-luna",
+  "model": "@preset/okou-1-0",
   "content": [],
   "stopReason": "error",
-  "errorMessage": "{\"detail\":\"Rate limit exceeded\"}",
+  "errorMessage": "429 {\"detail\":\"Rate limit exceeded\"}",
   "diagnostics": [
     {
       "type": "okou_model_request",
-      "details": { "transportAttempts": 1, "httpStatus": 429 }
+      "details": {
+        "transportAttempts": 1,
+        "httpStatus": 429,
+        "failureReason": "provider_rate_limited"
+      }
     }
   ]
 }

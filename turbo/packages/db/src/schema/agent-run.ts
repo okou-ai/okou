@@ -1,29 +1,13 @@
 import { agentRunColumns } from "../columns/agent-run";
-import { workflowAutomations } from "./workflow";
 
-import {
-  pgTable,
-  index,
-  check,
-  uuid,
-  varchar,
-  type AnyPgColumn,
-} from "drizzle-orm/pg-core";
+import { pgTable, index, check, text } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 const migrationColumns = {
   ...agentRunColumns(),
   // Unused application columns retained for API versions that still name them
   // in INSERT projections. Drop them physically in a later release.
-  workflowAutomationId: uuid("workflow_automation_id").references(
-    (): AnyPgColumn => {
-      return workflowAutomations.id;
-    },
-    { onDelete: "set null" },
-  ),
-  modelProviderAccountIdentity: varchar("model_provider_account_identity", {
-    length: 64,
-  }),
+  summary: text("summary"),
 };
 
 /**
@@ -68,8 +52,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
           ${table.modelRuntimeModel} IS NOT NULL AND char_length(${table.modelRuntimeModel}) > 0
         )`,
     ),
-    // The local account binding survives deletion; proven upstream identity
-    // can be unknown and is not required to execute a personal subscription.
+    // The local account binding survives deletion.
     check(
       "agent_runs_personal_capture_check",
       sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token') OR COALESCE((
@@ -87,10 +70,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
                 ${table.modelRuntimeProvider} = 'openai-codex'
               )) AND
               (${table.selectedModel} IS NULL OR ${table.selectedModel} <> 'auto') AND
-              ${table.modelProviderId} IS NOT NULL AND (
-                ${table.modelProviderAccountIdentity} IS NULL OR
-                char_length(${table.modelProviderAccountIdentity}) > 0
-              )
+              ${table.modelProviderId} IS NOT NULL
             )
           )
         ), false)`,
@@ -103,7 +83,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
             ${table.modelRuntimeProvider} IS NULL AND ${table.modelRuntimeModel} IS NULL AND
             ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL AND
             ${table.modelLongContextMinTotalInputTokens} IS NULL
-          )) AND ${table.modelProviderAccountIdentity} IS NULL AND
+          )) AND
           (${table.modelRuntimeModel} IS NULL OR (
             ${table.builtInModelKeyId} IS NOT NULL AND
             ${table.modelRuntimeProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token')
@@ -156,9 +136,6 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
       .where(
         sql`${table.chatThreadId} IS NOT NULL AND ${table.startedAt} IS NOT NULL`,
       ),
-    index("idx_agent_runs_workflow_automation")
-      .on(table.workflowAutomationId)
-      .where(sql`${table.workflowAutomationId} IS NOT NULL`),
     check(
       "agent_runs_autonomy_budget_check",
       sql`${table.autonomyBudget} >= 0 AND ${table.autonomyBudget} <= 128`,
@@ -173,7 +150,6 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
           (
             ${table.triggerSource} IS NULL AND
             ${table.autonomyBudget} IS NULL AND
-            ${table.workflowAutomationId} IS NULL AND
             ${table.modelProvider} IS NULL AND
             ${table.modelProviderId} IS NULL AND
             ${table.modelProviderCredentialScope} IS NULL AND

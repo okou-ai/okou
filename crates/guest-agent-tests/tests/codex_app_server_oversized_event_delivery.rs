@@ -1,16 +1,13 @@
-//! Oversized Codex app-server events retain bounded delivery payloads and
-//! complete local normalized events.
+//! Oversized Codex app-server events retain bounded delivery payloads.
 
 use common::delivery_image;
 use guest_agent_tests as common;
 
-use base64::Engine as _;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use serde::{Serialize, ser::SerializeMap as _};
 use serde_json::Value;
 use std::{
-    io::{BufRead, BufReader, BufWriter, Read, Write},
+    io::{BufWriter, Read, Write},
     time::Duration,
 };
 
@@ -238,12 +235,10 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     );
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let _system_log = common::SystemLogOverrideGuard::set(runtime.paths.system_log_file());
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(SECRET);
-    let masker = SecretMasker::from_raw(&encoded_secret);
 
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.expect("oversized Codex delivery should finish promptly")?;
@@ -300,10 +295,9 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     let agent_text = agent_message["item"]["text"]
         .as_str()
         .ok_or("reduced agent message omitted text")?;
-    assert!(agent_text.starts_with("agent-head-***-"));
+    assert!(agent_text.starts_with(&format!("agent-head-{SECRET}-")));
     assert!(agent_text.ends_with("-agent-tail"));
     assert!(agent_text.contains(DELIVERY_MARKER));
-    assert!(!agent_text.contains(SECRET));
     assert_eq!(agent_message["item"]["type"], "agent_message");
 
     let reasoning = debug_item(&debug_events, "oversized-reasoning")?;
@@ -329,7 +323,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     assert_eq!(command["item"]["status"], "completed");
     assert_eq!(command["item"]["exit_code"], 0);
     assert!(command["item"]["command"].as_str().is_some_and(|text| {
-        text.starts_with("command-head-***-")
+        text.starts_with(&format!("command-head-{SECRET}-"))
             && text.ends_with("-command-tail")
             && text.contains(DELIVERY_MARKER)
     }));
@@ -341,7 +335,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     assert!(
         command["item"]["aggregated_output"]
             .as_str()
-            .is_some_and(|text| text.starts_with("output-head-***-")
+            .is_some_and(|text| text.starts_with(&format!("output-head-{SECRET}-"))
                 && text.ends_with("-output-tail")
                 && text.contains(DELIVERY_MARKER))
     );
@@ -352,7 +346,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     assert!(
         file_change["item"]["changes"][0]["diff"]
             .as_str()
-            .is_some_and(|text| text.starts_with("diff-head-***-")
+            .is_some_and(|text| text.starts_with(&format!("diff-head-{SECRET}-"))
                 && text.ends_with("-diff-tail")
                 && text.contains(DELIVERY_MARKER))
     );
@@ -388,8 +382,8 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         vec![Some("structure-a.txt"), Some("structure-b.txt")]
     );
     for (event, (head, tail)) in multi_change.iter().zip([
-        ("structure-a-head-***-", "-structure-a-tail"),
-        ("structure-b-head-***-", "-structure-b-tail"),
+        (format!("structure-a-head-{SECRET}-"), "-structure-a-tail"),
+        (format!("structure-b-head-{SECRET}-"), "-structure-b-tail"),
     ]) {
         assert_eq!(event["item"]["type"], "file_change");
         assert_eq!(event["item"]["status"], "completed");
@@ -398,7 +392,7 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
         assert!(
             event["item"]["changes"][0]["diff"]
                 .as_str()
-                .is_some_and(|text| text.starts_with(head)
+                .is_some_and(|text| text.starts_with(&head)
                     && text.ends_with(tail)
                     && text.contains(DELIVERY_MARKER))
         );
@@ -514,16 +508,15 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
             assert_eq!(actual["status"], state["status"]);
             if let Some(text) = state["message"].as_str().filter(|text| !text.is_empty()) {
                 let actual_text = actual["message"].as_str().ok_or("child message was lost")?;
-                assert!(!actual_text.contains(SECRET));
                 if item_id == "fallback-collaboration" {
                     assert_eq!(actual_text, FALLBACK_MARKER);
                     reduced_messages += 1;
                 } else if actual_text.contains(DELIVERY_MARKER) {
-                    assert!(actual_text.starts_with("child-head-***-"));
+                    assert!(actual_text.starts_with(&format!("child-head-{SECRET}-")));
                     assert!(actual_text.ends_with("-child-tail"));
                     reduced_messages += 1;
                 } else {
-                    assert_eq!(actual_text, text.replace(SECRET, "***"));
+                    assert_eq!(actual_text, text);
                 }
             } else {
                 assert_eq!(actual["message"], state["message"]);
@@ -533,88 +526,6 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     }
     drop(debug_events);
 
-    let mut saw_local_collaborations = vec![false; original_collaborations.len()];
-    let mut saw_local_agent = false;
-    let mut saw_local_plan = false;
-    let mut saw_local_multi_change = false;
-    let mut saw_local_image = false;
-    let expected_local_image = Value::Array(vec![owned_image(large_image)]);
-    let mut reader = BufReader::with_capacity(
-        1024 * 1024,
-        std::fs::File::open(runtime.paths.agent_log_file())?,
-    );
-    let mut line = String::new();
-    while {
-        line.clear();
-        reader.read_line(&mut line)? != 0
-    } {
-        let event: Value = serde_json::from_str(&line)?;
-        let item_id = event.pointer("/item/id").and_then(Value::as_str);
-        if let Some(index) = original_collaborations
-            .iter()
-            .position(|original| original["id"].as_str() == item_id)
-            && !saw_local_collaborations[index]
-        {
-            assert_eq!(
-                event["item"]["agents_states"],
-                original_collaborations[index]["agentsStates"]
-            );
-            saw_local_collaborations[index] = true;
-        }
-        if item_id == Some("oversized-agent-message") && !saw_local_agent {
-            let local_text = event["item"]["text"]
-                .as_str()
-                .ok_or("local agent message omitted text")?;
-            assert!(local_text.len() > MAX_REQUEST_BYTES);
-            assert!(local_text.contains(SECRET));
-            assert!(!local_text.contains(DELIVERY_MARKER));
-            saw_local_agent = true;
-        }
-        if event["type"] == "turn.plan.updated" && !saw_local_plan {
-            assert_eq!(event["plan"].as_array().map(Vec::len), Some(75_000));
-            assert!(!common::contains_json_text(&event, FALLBACK_MARKER));
-            saw_local_plan = true;
-        }
-        if item_id == Some("oversized-multi-change") && !saw_local_multi_change {
-            assert_eq!(event["item"]["changes"].as_array().map(Vec::len), Some(2));
-            assert!(
-                event["item"]["changes"]
-                    .as_array()
-                    .is_some_and(|changes| changes.iter().all(|change| {
-                        change["diff"].as_str().is_some_and(|diff| {
-                            diff.contains(SECRET) && !diff.contains(DELIVERY_MARKER)
-                        })
-                    }))
-            );
-            saw_local_multi_change = true;
-        }
-        if item_id == Some("large-image") && !saw_local_image {
-            assert_eq!(event["item"]["output"], expected_local_image);
-            saw_local_image = true;
-        }
-    }
-    drop(reader);
-    drop(line);
-    for (seen, original) in saw_local_collaborations
-        .into_iter()
-        .zip(&original_collaborations)
-    {
-        assert!(
-            seen,
-            "local collaboration {} was not recorded",
-            original["id"]
-        );
-    }
-    assert!(saw_local_agent, "local agent message was not recorded");
-    assert!(
-        saw_local_plan,
-        "local oversized plan update was not recorded"
-    );
-    assert!(
-        saw_local_multi_change,
-        "local multi-change was not recorded"
-    );
-    assert!(saw_local_image, "local large image was not recorded");
     let system_log = std::fs::read_to_string(runtime.paths.system_log_file())?;
     assert_eq!(
         system_log

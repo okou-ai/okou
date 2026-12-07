@@ -49,6 +49,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.ExpandedImageModels]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Enable the expanded image generation model catalog.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerImageModelPicker]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -175,13 +181,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Deliver the current Mac window state and PNG directly to the Run through its Runner.",
     enabled: false,
     staffOptInOnly: true,
-  },
-  [FeatureSwitchKey.DesktopShell]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Use interactive shells on an authorized computer with local opt-in.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",

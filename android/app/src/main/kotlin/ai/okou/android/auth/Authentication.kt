@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 data class NativeAccount(val userId: String, val email: String)
 
@@ -43,6 +44,15 @@ interface Authentication {
 
     fun initialize()
 
+    /**
+     * Trigger initialization (or reinitialization after an error) and suspend until [state] settles
+     * to `initialized` or `failed`.
+     */
+    suspend fun awaitInitialized(): AuthenticationState {
+        initialize()
+        return state.first { it.initialized || it.failed }
+    }
+
     suspend fun refresh(expected: NativeSession): MembershipAccess?
 
     /** Already hydrated presentation metadata for the selected workspace. */
@@ -56,5 +66,28 @@ interface Authentication {
 
     suspend fun renewToken(expected: NativeSession): String? = token(expected)
 
+    /**
+     * Resolve a session-scoped credential for `(userId, sessionId)` independent of workspace
+     * switches.
+     */
+    suspend fun sessionToken(userId: String, sessionId: String): String? {
+        val current = matchingActiveSession(userId, sessionId) ?: return null
+        return token(current)
+    }
+
+    suspend fun renewSessionToken(userId: String, sessionId: String): String? {
+        val current = matchingActiveSession(userId, sessionId) ?: return null
+        return renewToken(current)
+    }
+
     suspend fun signOut()
 }
+
+private fun Authentication.matchingActiveSession(
+    userId: String,
+    sessionId: String,
+): NativeSession? =
+    state.value
+        .takeIf { it.initialized && !it.failed && it.complete }
+        ?.session
+        ?.takeIf { it.userId == userId && it.sessionId == sessionId && it.active }

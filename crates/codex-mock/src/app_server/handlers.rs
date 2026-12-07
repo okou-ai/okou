@@ -1,5 +1,6 @@
 use super::messages::{
-    agent_message_item_started_notification, assistant_item_completed_notification,
+    agent_message_delta_notification, agent_message_item_started_notification,
+    assistant_item_completed_notification, assistant_item_completed_notification_with_id,
     historical_token_usage_notification, initialize_response, large_server_notification,
     reasoning_item_started_notification, secondary_token_usage_notification, server_notification,
     server_notification_with_index, server_request, thread_response, thread_started_notification,
@@ -393,6 +394,62 @@ impl AppServerState {
         }
         if self.scenario == Scenario::RuntimeMalformedThreadItem {
             write_malformed_thread_item_notification(output, &thread_id, &turn_id)?;
+            return Ok(ServerAction::Continue);
+        }
+        if self.scenario == Scenario::RuntimeAgentMessageDelta {
+            write_json_line(output, &turn_started_notification(&thread_id, &turn_id))?;
+            write_json_line(
+                output,
+                &agent_message_item_started_notification(
+                    &thread_id,
+                    &turn_id,
+                    "msg-stream-1",
+                    1_700_000_000_000,
+                ),
+            )?;
+            let emit_deltas = !self
+                .opt_out_notification_methods
+                .iter()
+                .any(|method| method == "item/agentMessage/delta");
+            if emit_deltas {
+                write_json_line(
+                    output,
+                    &agent_message_delta_notification(
+                        "01900000-0000-7000-8000-0000000000ff",
+                        "secondary-turn",
+                        "secondary-item",
+                        "secondary should be ignored",
+                    ),
+                )?;
+                write_json_line(
+                    output,
+                    &agent_message_delta_notification(
+                        &thread_id,
+                        &turn_id,
+                        "msg-stream-1",
+                        "Hello ",
+                    ),
+                )?;
+                write_json_line(
+                    output,
+                    &agent_message_delta_notification(
+                        &thread_id,
+                        &turn_id,
+                        "msg-stream-1",
+                        "world!",
+                    ),
+                )?;
+            }
+            write_json_line(
+                output,
+                &assistant_item_completed_notification_with_id(
+                    &thread_id,
+                    &turn_id,
+                    "msg-stream-1",
+                    "Hello world!",
+                ),
+            )?;
+            write_json_line(output, &turn_completed_notification(&thread_id, &turn_id))?;
             return Ok(ServerAction::Continue);
         }
         if self.scenario.writes_turn_started_before_control() {

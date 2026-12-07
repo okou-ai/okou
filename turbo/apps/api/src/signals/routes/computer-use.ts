@@ -1,7 +1,4 @@
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { command, computed } from "ccstate";
 import {
   computerUseAuditEventsContract,
@@ -291,20 +288,6 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!parsed.ok) {
     return parsed.response;
   }
-  const context = await set(
-    loadUserFeatureSwitchContext$,
-    auth.orgId,
-    auth.userId,
-    signal,
-  );
-  if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
-    return {
-      status: 403 as const,
-      body: {
-        error: { code: "FORBIDDEN", message: "Desktop Shell is disabled" },
-      },
-    };
-  }
   if (auth.tokenType !== "agent") {
     return {
       status: 403 as const,
@@ -352,9 +335,7 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The authorized computer is offline");
   }
   if (result.status === "host_unsupported") {
-    return conflict(
-      "Enable Shell Access in Developer Tools on an updated Desktop",
-    );
+    return conflict("Update Okou Desktop on this computer to use Shell");
   }
   if (result.status === "shell_authorization_required") {
     return shellAuthorizationRequired;

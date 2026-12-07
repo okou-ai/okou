@@ -676,7 +676,6 @@
     },
     "library": {
       "addToChat": "Añadir al chat",
-      "allArtifacts": "Todos los artefactos",
       "categories": {
         "all": "Todos",
         "audio": "Audio",
@@ -692,15 +691,12 @@
       "clearSearch": "Borrar búsqueda",
       "created": "Creado",
       "emptyDescription": "Prueba con otro nombre o tipo.",
-      "emptyProjectDescription": "Aquí aparecen los artefactos de los chats de este proyecto.",
-      "emptyProjectTitle": "Todavía no hay artefactos en este proyecto",
       "emptyTitle": "No se han encontrado artefactos",
       "gridView": "Vista de cuadrícula",
       "listView": "Vista de lista",
       "loadMore": "Cargar más",
       "name": "Nombre",
       "openSourceChat": "Abrir origen",
-      "projectFilter": "Proyecto",
       "retry": "Intentar de nuevo",
       "search": "Buscar artefactos",
       "sortAscending": "Ordenar de forma ascendente",
@@ -3606,6 +3602,7 @@
       "createRecordingFailed": "No se pudo crear el borrador de voz.",
       "detectionFailed": "La detección de voz no está disponible. Tu grabación se conserva.",
       "discarding": "Eliminando borrador de voz...",
+      "discardRecording": "Descartar grabación",
       "discardRecordingFailed": "No se pudo descartar el borrador de voz.",
       "finishRecordingFailed": "No se pudo finalizar la grabación.",
       "input": "Entrada de voz",
@@ -3614,7 +3611,7 @@
       "inputLimitReachedPro": "Límite de entrada de voz alcanzado. Actualiza a Team para obtener límites más altos.",
       "inputLimitReachedProMember": "Límite de entrada de voz alcanzado. Pide a un administrador del espacio de trabajo que actualice a Team para obtener límites más altos.",
       "inputLimitReachedReset": "Límite de entrada de voz alcanzado. Espera a que se restablezca tu límite.",
-      "insertVoiceRecording": "Insertar grabación de voz",
+      "insertVoiceRecording": "Adjuntar a tu mensaje como audio",
       "microphoneAccessDenied": "Se ha denegado el acceso al micrófono. Permite el acceso al micrófono e inténtalo de nuevo.",
       "noSpeechDetected": "No se detectó voz. Vuelve a grabar.",
       "openingMicrophone": "Abriendo el micrófono...",
@@ -3625,13 +3622,13 @@
       "startRecordingFailed": "No se pudo iniciar la grabación.",
       "stopRecording": "Detener la grabación",
       "storageFailed": "No se pudo guardar el audio. Solo está disponible el audio ya guardado en este dispositivo.",
-      "textOption": "Texto",
-      "textTakingShape": "El texto está tomando forma",
-      "transcribeToText": "Transcribir a texto",
+      "textOption": "Transcribir",
+      "timeLeft": "Quedan {{time}}",
+      "transcribeToText": "Convertir en texto editable",
       "transcribing": "Transcribiendo",
       "uploadingRecording": "Subiendo la grabación…",
       "useRecording": "Usar grabación",
-      "voiceOption": "Voz"
+      "voiceOption": "Adjuntar audio"
     },
     "walletAction": {
       "approvalApproved": "Aprobado; esperando para continuar",
@@ -5046,48 +5043,6 @@
       "stepThree": "Confirma que el nombre es {{assistantName}} y pulsa Añadir.",
       "stepTwo": "Elige Añadir a la pantalla de inicio.",
       "title": "Instalar {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Volver a {{brandName}}",
-        "redeem": "Canjear créditos"
-      },
-      "documentTitle": "Reclama tus créditos",
-      "organizationFallback": "Tu organización",
-      "states": {
-        "adminRequired": {
-          "body": "Solo los administradores de la organización pueden canjear créditos de campaña por {{orgName}}. Pide a un administrador de tu organización que abra el enlace en su lugar.",
-          "title": "Se requiere acceso de administrador"
-        },
-        "alreadyGranted": {
-          "body": "Tus créditos ya están en la cuenta de {{orgName}}. Vuelve a la app para empezar a usarlos.",
-          "title": "Ya has canjeado esta oferta"
-        },
-        "billingUnavailable": {
-          "body": "Nuestro sistema de pagos no está disponible ahora mismo.",
-          "title": "La facturación está temporalmente indisponible"
-        },
-        "broken": {
-          "body": "No pudimos completar el canje. Contacta con el servicio de asistencia.",
-          "title": "Algo salió mal"
-        },
-        "campaignUnavailable": {
-          "body": "El código promocional puede haber caducado, haber alcanzado su límite de canje o haber sido eliminado. Si crees que esto es un error, contacta con el soporte técnico.",
-          "title": "Esta oferta no está disponible"
-        },
-        "paymentSuccessful": {
-          "body": "Tus créditos están en camino a {{orgName}}. Abre el panel para ver tu nuevo saldo.",
-          "title": "Pago exitoso"
-        },
-        "processing": {
-          "body": "Estamos aplicando tus créditos a {{orgName}}. Normalmente tarda unos segundos.",
-          "title": "Pago recibido"
-        },
-        "ready": {
-          "body": "Completa el pago para añadir estos créditos al saldo de {{orgName}}.",
-          "title": "Reclama tus créditos"
-        }
-      }
     }
   },
   "markdown": {

@@ -7,7 +7,6 @@ use guest_agent_tests as common;
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -57,12 +56,10 @@ async fn codex_app_server_backend_preserves_completion_when_queued_input_is_reje
         ActiveInputControlOutcome::Accepted
     );
 
-    let masker = SecretMasker::from_raw("");
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         ),

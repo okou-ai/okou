@@ -386,9 +386,7 @@ fn projection_matches_shared_public_event_fixtures() {
 fn streaming_uses_native_content_indices_and_reconciles_each_response() {
     let (output, mut output_rx) = super::super::session_output::test_channel(32, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
 
     assert!(
         projection
@@ -592,9 +590,7 @@ fn streaming_uses_native_content_indices_and_reconciles_each_response() {
 fn streaming_overflow_preserves_the_authoritative_message_and_result() {
     let (output, _output_rx) = super::super::session_output::test_channel(1, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
 
     projection
         .project(
@@ -656,9 +652,7 @@ fn streaming_overflow_preserves_the_authoritative_message_and_result() {
 fn streaming_splits_utf8_deltas_at_the_request_byte_bound() {
     let (output, mut output_rx) = super::super::session_output::test_channel(8, "run-id");
     let (responses, _responses_rx) = response_channel();
-    let masker = SecretMasker::from_raw("");
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
+    let mut projection = PiRpcProjection::new("run-id", "thread-id").with_session_output(output);
     let text = "é".repeat(3000);
 
     projection
@@ -692,60 +686,6 @@ fn streaming_splits_utf8_deltas_at_the_request_byte_bound() {
     assert!(first.delta.len() <= SESSION_OUTPUT_DELTA_MAX_BYTES);
     assert!(second.delta.len() <= SESSION_OUTPUT_DELTA_MAX_BYTES);
     assert_eq!(format!("{}{}", first.delta, second.delta), "é".repeat(3000));
-}
-
-#[test]
-fn streaming_extension_failure_does_not_flush_a_pending_secret_tail() {
-    use base64::Engine;
-
-    let secret = "audit-secret-12345";
-    let masker = SecretMasker::from_raw(&base64::engine::general_purpose::STANDARD.encode(secret));
-    let (output, mut output_rx) = super::super::session_output::test_channel(8, "run-id");
-    let (responses, _responses_rx) = response_channel();
-    let mut projection =
-        PiRpcProjection::new("run-id", "thread-id").with_session_output(output, &masker);
-    projection
-        .project(
-            json!({"type":"message_start","message":{"role":"assistant"}}),
-            &responses,
-            0,
-        )
-        .expect("message start");
-    projection
-        .project(
-            json!({"type":"message_update","assistantMessageEvent":{
-                "type":"text_delta","contentIndex":0,
-                "delta":format!("{} audit-sec", "ordinary ".repeat(10))
-            }}),
-            &responses,
-            0,
-        )
-        .expect("partial secret update");
-    let published = output_rx.try_recv().expect("ordinary text should stream");
-    assert!(!published.delta.contains("audit"));
-    assert!(
-        projection
-            .project(
-                json!({"type":"extension_error","error":"synthetic failure"}),
-                &responses,
-                0
-            )
-            .is_err()
-    );
-    assert!(
-        projection
-            .project(
-                json!({"type":"message_end","message":{
-                    "role":"assistant","content":[{"type":"text","text":secret}]
-                }}),
-                &responses,
-                0,
-            )
-            .expect("discard post-failure completion")
-            .is_none()
-    );
-    drop(projection);
-    assert!(output_rx.try_recv().is_err());
 }
 
 async fn next_command(
@@ -1221,7 +1161,7 @@ enum SteerAckCase {
     InputAfterSettlement,
 }
 
-fn project_settlement(projection: &mut PiRpcProjection<'_>, responses: &PiRpcResponseSender) {
+fn project_settlement(projection: &mut PiRpcProjection, responses: &PiRpcResponseSender) {
     let result = projection
         .project(json!({"type": "agent_settled"}), responses, 0)
         .expect("settlement should project")

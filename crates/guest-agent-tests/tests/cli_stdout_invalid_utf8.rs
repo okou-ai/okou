@@ -17,10 +17,9 @@ async fn invalid_stdout_utf8_terminates_promptly_without_logging_content()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("invalid stdout UTF-8 should terminate promptly")?;
@@ -43,7 +42,6 @@ async fn invalid_stdout_utf8_terminates_promptly_without_logging_content()
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
     assert!(!termination.escalated);
     assert_eq!(termination.observed_exit_code, Some(common::SIGTERM_EXIT));
-    assert_eq!(std::fs::metadata(runtime.paths.agent_log_file())?.len(), 0);
 
     Ok(())
 }

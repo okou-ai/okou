@@ -14,6 +14,77 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1233.1](https://github.com/okou-ai/okou/compare/app-v0.1233.0...app-v0.1233.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **platform:** refine the composer voice recording tray ([#54796](https://github.com/okou-ai/okou/issues/54796)) ([effea32](https://github.com/okou-ai/okou/commit/effea32f957034ba806bef4252f2d2a805739bc8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.3
+    * @okouai/core bumped to 8.917.3
+    * @okouai/ui bumped to 1.26.1
+
+## [0.1233.0](https://github.com/okou-ai/okou/compare/app-v0.1232.0...app-v0.1233.0) (2026-12-07)
+
+
+### Features
+
+* **app:** refine the artifact link hover card layout ([#54771](https://github.com/okou-ai/okou/issues/54771)) ([334df06](https://github.com/okou-ai/okou/commit/334df0696fb529479c23923cba02b8a90f85978b))
+
+
+### Bug Fixes
+
+* **app:** land fork references on one line above the draft ([#54761](https://github.com/okou-ai/okou/issues/54761)) ([1af9221](https://github.com/okou-ai/okou/commit/1af9221d4a237530b3c161f3daa4341ba5cfbb30))
+* **platform:** keep the chat list viewport from taking focus ([#54759](https://github.com/okou-ai/okou/issues/54759)) ([a3ab547](https://github.com/okou-ai/okou/commit/a3ab5479a042d468359eeb487bd9db6edb6cc627))
+
+
+### Refactoring
+
+* **billing:** retire app redemption flows ([#54141](https://github.com/okou-ai/okou/issues/54141)) ([090d33a](https://github.com/okou-ai/okou/commit/090d33a6e2aec11a9e44cf129633364a555e92bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.2
+    * @okouai/core bumped to 8.917.2
+    * @okouai/ui bumped to 1.26.0
+
+## [0.1232.0](https://github.com/okou-ai/okou/compare/app-v0.1231.0...app-v0.1232.0) (2026-12-07)
+
+
+### Features
+
+* **app:** open create tabs from typed slash shortcuts ([#54740](https://github.com/okou-ai/okou/issues/54740)) ([dbe19c9](https://github.com/okou-ai/okou/commit/dbe19c9459f1178726d7ebff57eb4449b761589e))
+
+
+### Bug Fixes
+
+* **app:** scope the quick actions connector catalog ([#54729](https://github.com/okou-ai/okou/issues/54729)) ([e5ddbb1](https://github.com/okou-ai/okou/commit/e5ddbb1cec54918a3b4d94d37e434e29c6f91c32))
+* **browser:** ignore neutral hover during viewer disposal ([#54747](https://github.com/okou-ai/okou/issues/54747)) ([c3290cb](https://github.com/okou-ai/okou/commit/c3290cb190d276188d1daae7de93d08874005b8f))
+* **platform:** localize google ai errors and fix reset card, framework label, and dialog races ([#54750](https://github.com/okou-ai/okou/issues/54750)) ([72508b9](https://github.com/okou-ai/okou/commit/72508b9712dfdacffa1c83482b53c99a5f8d6e28))
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.1
+    * @okouai/core bumped to 8.917.1
+    * @okouai/ui bumped to 1.25.20
+
 ## [0.1231.0](https://github.com/okou-ai/okou/compare/app-v0.1230.2...app-v0.1231.0) (2026-12-07)
 
 

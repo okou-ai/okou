@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.37.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.5...guest-contracts-v0.37.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
+
+### Bug Fixes
+
+* **pi:** classify mid-stream connection drops as response_connection_lost ([#54782](https://github.com/okou-ai/okou/issues/54782)) ([7d6d8c7](https://github.com/okou-ai/okou/commit/7d6d8c79aeb9bb3df2580758443c1ad475f6f3ae)) [#54753](https://github.com/okou-ai/okou/issues/54753)
+
+## [0.36.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.4...guest-contracts-v0.36.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.36.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.3...guest-contracts-v0.36.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
 ## [0.36.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.2...guest-contracts-v0.36.3) (2026-12-06)
 
 

@@ -12,11 +12,8 @@ import {
   billingRestoreContract,
   billingAutoRechargeContract,
   billingInvoicesContract,
-  billingRedeemContract,
-  billingRedeemCodeContract,
   type BillingStatusResponse,
   type BillingInvoice,
-  type RedeemResponse,
 } from "@okouai/api-contracts/contracts/billing";
 import { mockApi } from "../msw-contract.ts";
 
@@ -103,25 +100,9 @@ export function defaultBillingStatus(): BillingStatusResponse {
 
 let mockBillingStatus: BillingStatusResponse = defaultBillingStatus();
 
-function defaultRedeemResponse(): RedeemResponse {
-  return {
-    status: "ready",
-    checkoutUrl: "https://checkout.stripe.com/test/redeem",
-  };
-}
-
-let mockRedeemResponse: RedeemResponse = defaultRedeemResponse();
-let mockRedeemCodeHandler: ((code: string) => void) | null = null;
-
-export function setMockRedeemResponse(response: RedeemResponse): void {
-  mockRedeemResponse = response;
-}
-
 export function resetMockBilling(): void {
   mockBillingStatus = defaultBillingStatus();
   mockBillingInvoices = [];
-  mockRedeemResponse = defaultRedeemResponse();
-  mockRedeemCodeHandler = null;
 }
 
 export const apiBillingHandlers = [
@@ -282,14 +263,5 @@ export const apiBillingHandlers = [
     return respond(200, {
       invoices: mockBillingInvoices,
     });
-  }),
-
-  mockApi(billingRedeemContract.create, ({ respond }) => {
-    return respond(200, mockRedeemResponse);
-  }),
-
-  mockApi(billingRedeemCodeContract.create, ({ body, respond }) => {
-    mockRedeemCodeHandler?.(body.code);
-    return respond(200, { redeemed: true });
   }),
 ];

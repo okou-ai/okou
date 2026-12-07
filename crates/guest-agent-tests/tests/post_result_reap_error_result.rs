@@ -19,12 +19,11 @@ async fn post_result_reap_preserves_error_diagnostic() -> Result<(), Box<dyn std
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
 
     let result = tokio::time::timeout(
         Duration::from_secs(8),
-        common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+        common::execute_cli_for_runtime(&runtime, heartbeat),
     )
     .await
     .expect("execute_cli did not return within 8s");

@@ -405,4 +405,64 @@ describe("organization member directory", () => {
       },
     ]);
   });
+
+  it("org-member-directory-009 retries 5xx Clerk membership-request reads and returns 503 when exhausted", async () => {
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
+    const admin = person("admin");
+    const requester = person();
+    const orgId = await workspace("Membership request outage workspace", [
+      admin,
+    ]);
+    clerkProfiles([admin.userId, requester.userId]);
+    context.mocks.clerk.organizations.getOrganizationInvitationList.mockResolvedValue(
+      { data: [] },
+    );
+
+    let attempt = 0;
+    const recoveredRequests = membershipRequests(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new HttpResponse(null, { status: 502 });
+      }
+      return HttpResponse.json({
+        data: [
+          {
+            id: "orgmemreq_recovered",
+            public_user_data: { user_id: requester.userId },
+            created_at: Date.parse(CREATED_AT),
+          },
+        ],
+        total_count: 1,
+      });
+    });
+
+    signIn(admin, orgId);
+    const recovered = await accept(members().members({ headers }), [200]);
+    expect(recoveredRequests).toHaveLength(2);
+    expect(recovered.body.membershipRequests).toMatchObject([
+      {
+        id: "orgmemreq_recovered",
+        userId: requester.userId,
+        email: email(requester.userId),
+      },
+    ]);
+    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+
+    const exhaustedRequests = membershipRequests(() => {
+      return new HttpResponse(null, { status: 502 });
+    });
+    const unavailable = await accept(members().members({ headers }), [503]);
+    expect(exhaustedRequests).toHaveLength(3);
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect(unavailable.body).toStrictEqual({
+      error: {
+        code: "PROVIDER_UNAVAILABLE",
+        message: "Authentication provider is temporarily unavailable",
+      },
+    });
+    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+  });
 });

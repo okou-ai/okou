@@ -15,10 +15,9 @@
 //!   and then delivers accepted active-input frames. The stdout loop routes
 //!   `response` records into the writer's bounded response channel without
 //!   waiting for capacity.
-//! - The stdout loop owns child stdout. It retains each ordinary raw record in
-//!   the best-effort local agent transcript, projects supported records into
+//! - The stdout loop owns child stdout. It projects supported records into
 //!   the existing public event shape, and passes projected events through
-//!   normalization, secret masking, sequencing, bounded FIFO delivery, and the
+//!   normalization, sequencing, bounded FIFO delivery, and the
 //!   HTTP event worker.
 //!
 //! The public event pipeline is deliberately created only at startup.
@@ -35,7 +34,7 @@
 //! `PI_HANDOFF_BOUNDARY_MISSING`. After a startup failure,
 //! `discard_remaining` makes all later records non-projecting.
 //!
-//! No official RPC record may reach projection, masking, sequencing, or
+//! No official RPC record may reach projection, sequencing, or
 //! delivery until the startup has installed the first event sequence.
 //!
 //! ## Command and acknowledgement lifecycle
@@ -92,37 +91,34 @@
 //! ## Record admission and projection
 //!
 //! `PiRpcProjection::project` receives only official records admitted by the
-//! startup boundary. The common loop records the raw JSONL line locally even
-//! when the record has no public projection. The routing contract is:
+//! startup boundary. The routing contract is:
 //!
 //! - `response`: every response is routed to the command channel. Admission is
 //!   bounded by count and by retained stdout-record bytes. The byte budget is
 //!   held while the response is queued or being validated by the writer. Only
 //!   the first successful `get_state` response emits `system/init`; prompt,
-//!   steer, abort, and other responses are acknowledgement records only. The
-//!   raw response remains in the local transcript.
+//!   steer, abort, and other responses are acknowledgement records only.
 //! - `message_end` with an assistant message: the latest assistant terminal
 //!   state is cached. Supported content is emitted as an `assistant` event;
 //!   Empty content, unknown content blocks, and assistant messages with no
-//!   supported content emit no public event. Their raw records remain local.
+//!   supported content emit no public event.
 //! - `message_end` with a `toolResult` message: required tool-result fields are
 //!   validated and one public `user` event containing one `tool_result` block is
-//!   emitted. The raw record remains local. Other message roles are ignored
-//!   publicly and retained locally.
+//!   emitted. Other message roles are ignored.
 //! - `agent_settled`: this is the sole Pi owner of the public terminal
 //!   `result` event. It consumes the cached assistant terminal state. Neither
 //!   `message_end` nor `agent_end` owns the public terminal result.
 //! - `extension_error`: no public event is emitted. Projection becomes
 //!   terminal and returns an execution error; later records are discarded from
 //!   public projection while the stdout loop continues its controlled failure
-//!   and local-transcript handling.
+//!   handling.
 //! - Unsupported official records, including `agent_end`, emit no public
-//!   event and are retained locally unless the projection is already terminal.
+//!   event.
 //!
 //! After projection, assistant and user events with multiple content blocks
 //! are split by `provider_event_normalization` into one independently
-//! sequenced public event per block. The source order is retained, and common
-//! masking and bounded delivery happen after that normalization.
+//! sequenced public event per block. The source order is retained, and bounded
+//! delivery happens after that normalization.
 //!
 //! ## Public event shapes
 //!
@@ -201,7 +197,7 @@
 //! message, the default terminal state is successful with an empty result.
 //!
 //! The common guest loop treats this projected result as the terminal JSONL
-//! event: it masks the printed result, closes idle Pi active input, and drains
+//! event: it records the printed result, closes idle Pi active input, and drains
 //! successful delivery or aborts unsent delivery on a control/error path. A
 //! user cancellation can subsequently override the final guest control
 //! diagnostic, but it does not mutate the public tool-result shape.
@@ -219,7 +215,6 @@ use tokio_util::sync::CancellationToken;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 use crate::upstream_error_text::project_model_error_text;
 
 const PI_RPC_ABORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -439,20 +434,20 @@ pub(super) fn oversized_record_is_discardable(event_type: &str) -> bool {
     matches!(event_type, "agent_end" | "turn_end")
 }
 
-pub(super) struct PiRpcProjection<'a> {
+pub(super) struct PiRpcProjection {
     run_id: String,
     session_id: String,
     started_at: Instant,
     emitted_session_init: bool,
     assistant_terminal: Option<PiAssistantTerminal>,
-    session_output: Option<(SessionOutputSender, &'a SecretMasker)>,
-    assistant_stream: Option<AssistantTextStream<'a>>,
+    session_output: Option<SessionOutputSender>,
+    assistant_stream: Option<AssistantTextStream>,
     pending_retry: Option<PiRetryAttempt>,
     terminal_error: bool,
     active_input: Option<ActiveInputController>,
 }
 
-impl<'a> PiRpcProjection<'a> {
+impl PiRpcProjection {
     pub(super) fn new(run_id: &str, session_id: &str) -> Self {
         Self {
             run_id: run_id.to_string(),
@@ -473,12 +468,8 @@ impl<'a> PiRpcProjection<'a> {
         self
     }
 
-    pub(super) fn with_session_output(
-        mut self,
-        output: SessionOutputSender,
-        masker: &'a SecretMasker,
-    ) -> Self {
-        self.session_output = Some((output, masker));
+    pub(super) fn with_session_output(mut self, output: SessionOutputSender) -> Self {
+        self.session_output = Some(output);
         self
     }
 
@@ -599,7 +590,7 @@ impl<'a> PiRpcProjection<'a> {
         self.assistant_stream = self
             .session_output
             .as_ref()
-            .map(|(output, masker)| AssistantTextStream::new(output.clone(), masker));
+            .map(|output| AssistantTextStream::new(output.clone()));
     }
 
     fn project_message_update(&mut self, event: &Value) {

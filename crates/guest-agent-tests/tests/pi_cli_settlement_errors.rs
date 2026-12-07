@@ -4,7 +4,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{
     AgentFramework, FailureClass, FailureDetailSource, FailureReason,
 };
@@ -127,11 +126,7 @@ fi
     let runtime = common::guest_runtime_from_process_env()?;
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.map_err(|_| {
@@ -326,7 +321,7 @@ fi
                 serde_json::to_value(request.transport_failure)?,
                 serde_json::json!({
                     "phase": "response_body", "signalAborted": false,
-                    "errorName": "TypeError", "causeCode": "UND_ERR_RES_CONTENT_LENGTH_MISMATCH"
+                    "errorName": "TypeError", "causeCode": "UND_ERR_SOCKET"
                 })
             );
         }
@@ -728,35 +723,6 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         )
         .await?;
     }
-    let verification_failure: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-model-access-verification.json"
-    ))?;
-    let verification_text = verification_failure["errorMessage"]
-        .as_str()
-        .ok_or_else(|| std::io::Error::other("missing model-access verification text"))?;
-    for (run_id, structured_reason) in [
-        ("00000000-0000-4000-8000-000000000190", true),
-        ("00000000-0000-4000-8000-000000000191", false),
-    ] {
-        let mut message = verification_failure.clone();
-        if !structured_reason {
-            message
-                .pointer_mut("/diagnostics/0/details")
-                .and_then(Value::as_object_mut)
-                .ok_or_else(|| std::io::Error::other("missing model request details"))?
-                .remove("failureReason");
-        }
-        run_settlement_case(
-            run_id,
-            &[message],
-            ExpectedTerminalResult::Exact(verification_text),
-            Some(FailureReason::ProviderServerError),
-            None,
-            &base_path,
-            &original_directory,
-        )
-        .await?;
-    }
     let cyber_refusal: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-cyber-safety-refusal.json"
     ))?;
@@ -862,52 +828,70 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
             .await?;
         }
     }
-    // Shared with the real TypeScript provider-boundary regression. No status
-    // is inferred from the detail text by this guest entry point.
+    // Real Auto route output, pinned by the shared fixture regression in
+    // turbo/packages/pi-agent-runtime/src/model-request-diagnostics.test.ts.
     let rate_limit: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))?;
+    let rate_limit_text = rate_limit["errorMessage"]
+        .as_str()
+        .ok_or_else(|| std::io::Error::other("missing rate-limit failure text"))?;
     run_settlement_case(
         "00000000-0000-4000-8000-000000000130",
         std::slice::from_ref(&rate_limit),
-        ExpectedTerminalResult::Exact(r#"{"detail":"Rate limit exceeded"}"#),
+        ExpectedTerminalResult::Exact(rate_limit_text),
         Some(FailureReason::ProviderRateLimited),
         None,
         &base_path,
         &original_directory,
     )
     .await?;
+    // The real Auto-route result for a stream its peer closed mid-body.
     let terminated: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
     ))?;
     run_settlement_case(
         "00000000-0000-4000-8000-000000000145",
         &[terminated],
-        ExpectedTerminalResult::Exact("terminated"),
+        ExpectedTerminalResult::Exact("terminated: other side closed (UND_ERR_SOCKET)"),
         Some(FailureReason::ResponseConnectionLost),
         None,
         &base_path,
         &original_directory,
     )
     .await?;
-    for (run_id, status) in [
-        ("00000000-0000-4000-8000-000000000133", 200),
-        ("00000000-0000-4000-8000-000000000134", 401),
+    // Without a structured reason this text never classifies itself (its
+    // leading 429 is not read as a status), so the recorded status decides;
+    // recognized wording such as quota text still outranks the status.
+    let mut status_only = rate_limit.clone();
+    status_only
+        .pointer_mut("/diagnostics/0/details")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| std::io::Error::other("missing model request details"))?
+        .remove("failureReason");
+    for (run_id, status, reason) in [
+        (
+            "00000000-0000-4000-8000-000000000135",
+            429,
+            Some(FailureReason::ProviderRateLimited),
+        ),
+        ("00000000-0000-4000-8000-000000000133", 200, None),
+        ("00000000-0000-4000-8000-000000000134", 401, None),
     ] {
-        let mut other_status = rate_limit.clone();
-        other_status["diagnostics"][0]["details"]["httpStatus"] = Value::from(status);
+        let mut observed = status_only.clone();
+        observed["diagnostics"][0]["details"]["httpStatus"] = Value::from(status);
         run_settlement_case(
             run_id,
-            &[other_status],
-            ExpectedTerminalResult::Exact(r#"{"detail":"Rate limit exceeded"}"#),
-            None,
+            &[observed],
+            ExpectedTerminalResult::Exact(rate_limit_text),
+            reason,
             None,
             &base_path,
             &original_directory,
         )
         .await?;
     }
-    let mut explicit_usage = rate_limit.clone();
+    let mut explicit_usage = status_only.clone();
     explicit_usage["errorMessage"] =
         Value::from("You have hit your ChatGPT usage limit (plus plan).");
     run_settlement_case(
@@ -928,7 +912,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     run_settlement_case(
         "00000000-0000-4000-8000-000000000132",
         &[historical],
-        ExpectedTerminalResult::Exact(r#"{"detail":"Rate limit exceeded"}"#),
+        ExpectedTerminalResult::Exact(rate_limit_text),
         None,
         None,
         &base_path,

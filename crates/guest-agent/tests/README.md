@@ -19,17 +19,17 @@ or a second implementation. Both manifests live directly under `crates/`, so
 their workspace-parent lookup is identical. Sharing compiled helpers does not
 combine executables or relax isolation requirements.
 
-| Target                   | Ownership                                                                          |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `api_contracts`          | API configuration, active input, search policy and public surface                  |
-| `bootstrap_contracts`    | Runtime/control endpoint capture, startup helpers and session-history identity     |
-| `codex_client_contracts` | App-server client transport, initialization, input bounds and session resume       |
-| `codex_setup_contracts`  | Codex auth, model catalog, fail-closed setup and startup telemetry                 |
-| `codex_input_contracts`  | Active-input parents with isolated stale/queued-terminal children                  |
-| `delivery_contracts`     | API-mode and event-delivery recovery/overload boundaries                           |
-| `fixture_contracts`      | Native command cleanup, readiness, JSON/image observation, masking and mock builds |
-| `pi_delivery_contracts`  | Pi startup, oversized drain controls and isolated RPC overload                     |
-| `runtime_contracts`      | Native continuation, reasoning, cancellation, deadlines and process control        |
+| Target                   | Ownership                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `api_contracts`          | API configuration, active input, search policy and public surface              |
+| `bootstrap_contracts`    | Runtime/control endpoint capture, startup helpers and session-history identity |
+| `codex_client_contracts` | App-server client transport, initialization, input bounds and session resume   |
+| `codex_setup_contracts`  | Codex auth, model catalog, fail-closed setup and startup telemetry             |
+| `codex_input_contracts`  | Active-input parents with isolated stale/queued-terminal children              |
+| `delivery_contracts`     | API-mode and event-delivery recovery/overload boundaries                       |
+| `fixture_contracts`      | Native command cleanup, readiness, JSON/image observation and mock builds      |
+| `pi_delivery_contracts`  | Pi startup, oversized drain controls and isolated RPC overload                 |
+| `runtime_contracts`      | Native continuation, reasoning, cancellation, deadlines and process control    |
 
 `codex_input_contracts` and `fixture_contracts` belong to `guest-agent-tests`;
 the other listed domains and `integration` retain their original package bindings.

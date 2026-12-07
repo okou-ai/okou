@@ -5,7 +5,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use std::time::Duration;
 
 #[tokio::test]
@@ -25,10 +24,9 @@ async fn cli_failure_keeps_stderr_without_newline() -> Result<(), Box<dyn std::e
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = SecretMasker::from_raw("");
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("execute_cli should return promptly")?;

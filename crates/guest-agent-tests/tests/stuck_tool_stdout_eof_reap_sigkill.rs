@@ -23,11 +23,11 @@ async fn stuck_tool_reap_survives_stdout_eof_before_child_exit()
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_TERMINATION_READY_EVENT,
             Duration::from_secs(5),
         ),
@@ -44,7 +44,7 @@ async fn stuck_tool_reap_survives_stdout_eof_before_child_exit()
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+            common::execute_cli_for_runtime(&runtime, heartbeat),
             &checkpoints,
         ),
     )

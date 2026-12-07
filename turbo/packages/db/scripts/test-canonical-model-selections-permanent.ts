@@ -129,7 +129,6 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     for (const change of [
       `model_usage_provider=NULL`,
       `model_provider_id='${randomUUID()}'`,
-      `model_provider_account_identity='personal-account'`,
       `built_in_model_key_id=NULL`,
       `model_long_context_min_total_input_tokens=0`,
     ]) {
@@ -184,11 +183,10 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     );
     await db.query(
       `UPDATE agent_runs SET model_runtime_provider='codex-oauth-token', model_runtime_model='original-upstream',
-      model_provider_id=$1, model_provider_account_identity='permanent-account', status='pending' WHERE id=$2`,
+      model_provider_id=$1, status='pending' WHERE id=$2`,
       [randomUUID(), run],
     );
     for (const change of [
-      `model_provider_account_identity=''`,
       `model_provider_id=NULL`,
       `model_runtime_provider='claude-code-oauth-token'`,
       `built_in_model_key_id='${randomUUID()}'`,
@@ -208,14 +206,13 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
     assert.deepEqual(
       (
         await db.query(
-          `SELECT model_runtime_model,model_provider_account_identity,built_in_model_key_id FROM agent_runs WHERE id=$1`,
+          `SELECT model_runtime_model,built_in_model_key_id FROM agent_runs WHERE id=$1`,
           [run],
         )
       ).rows,
       [
         {
           model_runtime_model: "original-upstream",
-          model_provider_account_identity: "permanent-account",
           built_in_model_key_id: null,
         },
       ],

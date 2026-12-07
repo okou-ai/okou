@@ -32,8 +32,6 @@ import { billingCreditCheckoutRoutes } from "./routes/billing-credit-checkout";
 import { billingDowngradeRoutes } from "./routes/billing-downgrade";
 import { billingInvoicesRoutes } from "./routes/billing-invoices";
 import { billingPortalRoutes } from "./routes/billing-portal";
-import { billingRedeemRoutes } from "./routes/billing-redeem";
-import { billingRedeemCodeRoutes } from "./routes/billing-redeem-code";
 import { billingFeedbackRoutes } from "./routes/billing-feedback";
 import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
@@ -50,7 +48,6 @@ import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
 import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
-import { antigravityPersonalSubscriptionRoutes } from "./routes/antigravity-personal-subscription";
 import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
@@ -357,9 +354,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...billingDowngradeRoutes,
   ...billingInvoicesRoutes,
   ...billingPortalRoutes,
-  ...billingRedeemCodeRoutes,
   ...billingFeedbackRoutes,
-  ...billingRedeemRoutes,
   ...billingRestoreRoutes,
   ...billingStatusRoutes,
   ...billingUsagePackCreditsRoutes,
@@ -372,7 +367,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...sharedThreadRoutes,
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
-  ...antigravityPersonalSubscriptionRoutes,
   ...claudeCodeDeviceAuthRoutes,
   ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,

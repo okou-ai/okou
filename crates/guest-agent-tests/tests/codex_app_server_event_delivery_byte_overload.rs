@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -56,11 +55,7 @@ async fn run_retry_case(recover_before_eviction: bool) -> Result<(), Box<dyn std
     let mut execution = tokio::spawn(async move {
         tokio::time::timeout(
             Duration::from_secs(10),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
     });

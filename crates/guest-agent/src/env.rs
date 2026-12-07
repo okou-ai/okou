@@ -398,11 +398,6 @@ pub struct GuestConfig {
     /// `u64` that fits the process `Instant` range. The resulting duration
     /// bounds CLI execution.
     pub agent_execution_timeout: Option<Duration>,
-    /// Comma-separated base64-encoded secret values from
-    /// [`guest_contracts::env::RunPayload`]. The secret masker decodes these
-    /// values and uses them to redact telemetry and diagnostics; an empty
-    /// string means there are no values to mask.
-    pub secret_values: String,
     /// Comma-separated Claude Code tool names from
     /// [`guest_contracts::env::RunPayload`] that should be denied. An empty
     /// string means there is no explicit deny list; the values become repeated
@@ -596,7 +591,6 @@ impl GuestConfig {
                 AGENT_EXECUTION_TIMEOUT_DIAGNOSTIC,
                 non_empty(&raw.agent_execution_timeout_secs),
             )?,
-            secret_values: payload.secret_values,
             disallowed_tools: payload.disallowed_tools,
             use_mock_claude: bool_true_value(Some(&raw.use_mock_claude)),
             mock_claude_path: default_mock_path(
@@ -805,7 +799,7 @@ fn load_user_env_from_path(path: &Path) -> Result<HashMap<String, String>, Strin
 }
 
 fn private_json_parse_error(env_key: &str, error: &serde_json::Error) -> String {
-    // Serde's error text can quote private values before the SecretMasker exists.
+    // Serde's error text can quote private values.
     // Keep only bounded metadata so returned errors are safe for startup logging.
     format!(
         "parse {env_key} JSON: category={:?} line={} column={}",

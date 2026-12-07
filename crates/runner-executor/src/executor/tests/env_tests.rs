@@ -1,5 +1,3 @@
-mod memory;
-
 use std::collections::{HashMap, HashSet};
 
 use api_contracts::generated::constants::model_provider_env::placeholders as model_provider_placeholders;
@@ -412,16 +410,6 @@ fn execution_context_validation_rejects_append_system_prompt_nul_before_sandbox(
     assert!(error.contains("NUL byte"));
     assert!(error.contains("OKOU_APPEND_SYSTEM_PROMPT"));
     assert!(!error.contains(secret));
-}
-
-#[test]
-fn execution_context_validation_accepts_raw_secret_value_nul_before_sandbox() {
-    let mut ctx = minimal_context();
-    ctx.secret_values = Some(vec!["secret\0value".into()]);
-
-    assert!(validate_context_for_test(&ctx).is_ok());
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    assert!(!payload.secret_values.contains('\0'));
 }
 
 #[test]
@@ -861,37 +849,6 @@ fn build_env_json_empty_artifacts_emits_no_env_var() {
 }
 
 #[test]
-fn build_env_json_with_secrets() {
-    let mut ctx = minimal_context();
-    // Raw delimiters in secret values must survive base64 transport.
-    ctx.secret_values = Some(vec!["secret1".into(), "secret,with\nnewline".into()]);
-
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    let val = &payload.secret_values;
-
-    use base64::Engine as _;
-    let parts: Vec<&str> = val.split(',').collect();
-    assert_eq!(parts.len(), 3);
-    let decoded: Vec<String> = parts
-        .iter()
-        .map(|part| {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(part)
-                .unwrap();
-            String::from_utf8(bytes).unwrap()
-        })
-        .collect();
-    assert_eq!(
-        decoded,
-        vec![
-            "tok".to_string(),
-            "secret1".to_string(),
-            "secret,with\nnewline".to_string(),
-        ]
-    );
-}
-
-#[test]
 fn build_env_json_with_resume_session() {
     let mut ctx = minimal_context();
     ctx.local_resume_session_id = Some("sess-123".into());
@@ -955,19 +912,10 @@ fn build_env_json_with_api_start_time() {
 }
 
 #[test]
-fn build_env_json_empty_secrets_still_has_sandbox_token() {
+fn build_env_json_has_sandbox_token_without_firewall_token() {
     let mut ctx = minimal_context();
-    ctx.secret_values = Some(vec![]);
     ctx.firewall_token = Some("host-only-firewall-authority".into());
 
-    // The private run payload always includes the sandbox token for masking.
-    let payload = build_run_payload_for_run(&ctx).unwrap();
-    let val = &payload.secret_values;
-    use base64::Engine as _;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(val)
-        .unwrap();
-    assert_eq!(decoded, b"tok");
     let env = build_env_for_test(&ctx, "http://localhost");
     assert_eq!(
         env.get(guest_contracts::env::CANONICAL_API_TOKEN_ENV)
@@ -1066,7 +1014,7 @@ fn pi_execution_context_preserves_additive_launch_fields_in_run_payload() {
     let sandbox_id = SandboxId::new_v4().to_string();
     let payload = validate_execution_context_before_sandbox(&ctx, "http://localhost", &sandbox_id)
         .unwrap()
-        .into_run_payload(&ctx)
+        .into_run_payload()
         .unwrap();
 
     assert_eq!(
@@ -1117,7 +1065,7 @@ fn pi_additive_launch_fields_use_only_the_private_run_payload() {
     let payload =
         validate_execution_context_before_sandbox(&context, "http://localhost", &sandbox_id)
             .unwrap()
-            .into_run_payload(&context)
+            .into_run_payload()
             .unwrap();
 
     let launch: serde_json::Value = serde_json::from_str(&payload.pi_launch_config).unwrap();

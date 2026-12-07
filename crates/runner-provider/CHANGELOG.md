@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.5...runner-provider-v0.26.6) (2026-12-07)
+
+## [0.26.5](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.4...runner-provider-v0.26.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
+## [0.26.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.3...runner-provider-v0.26.4) (2026-12-07)
+
 ## [0.26.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.2...runner-provider-v0.26.3) (2026-12-07)
 
 ## [0.26.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.26.1...runner-provider-v0.26.2) (2026-12-06)

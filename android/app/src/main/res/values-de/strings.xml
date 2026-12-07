@@ -135,4 +135,6 @@
         <item quantity="one">%1$d Anhang wird vor dem Senden aus dem Entwurf entfernt:</item>
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Chat-Updates</string>
+    <string name="push_channel_chat_runs_description">Abgeschlossene und fehlgeschlagene Antworten</string>
 </resources>

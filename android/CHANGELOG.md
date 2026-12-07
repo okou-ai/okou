@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.94.0](https://github.com/okou-ai/okou/compare/android-v0.93.2...android-v0.94.0) (2026-12-07)
+
+
+### Features
+
+* **android:** integrate fcm messaging, session-bound token registration, and notification rendering ([#54676](https://github.com/okou-ai/okou/issues/54676)) ([aa1f195](https://github.com/okou-ai/okou/commit/aa1f1956a0afa83b2645842f021b0d0c2211757c))
+
+## [0.93.2](https://github.com/okou-ai/okou/compare/android-v0.93.1...android-v0.93.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **android:** scope pin-order and move locks and stabilize open menus ([#54699](https://github.com/okou-ai/okou/issues/54699)) ([2ba3342](https://github.com/okou-ai/okou/commit/2ba3342cc4de9f8eef377637a3d4be82f8cc8d56))
+
+
+### Refactoring
+
+* **android:** unify detail bars, two-pane splits, search state, and skeletons ([#54671](https://github.com/okou-ai/okou/issues/54671)) ([2ad633a](https://github.com/okou-ai/okou/commit/2ad633a8435b4fc274cd7970805af9d70f8bb1b4))
+
 ## [0.93.1](https://github.com/okou-ai/okou/compare/android-v0.93.0...android-v0.93.1) (2026-12-07)
 
 

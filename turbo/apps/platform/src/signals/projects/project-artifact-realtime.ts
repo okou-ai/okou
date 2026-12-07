@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { object, string, unknown } from "zod";
-import { invalidateArtifactLibraryProject$ } from "../artifacts-page/artifact-catalog-signals.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
@@ -23,7 +22,6 @@ const receiveArtifactNotice$ = command(
       })?.projectId;
       if (projectId) {
         set(invalidateProjectArtifactCandidates$, projectId);
-        set(invalidateArtifactLibraryProject$, projectId);
       }
     }
     return false;
@@ -35,7 +33,6 @@ const recoverProjectArtifactDirectories$ = command(
     await set(catchUpChatThreadEventSource$, signal);
     signal.throwIfAborted();
     set(invalidateProjectArtifactCandidates$);
-    set(invalidateArtifactLibraryProject$);
   },
 );
 

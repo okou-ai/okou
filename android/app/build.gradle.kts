@@ -260,6 +260,9 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.coroutines.play.services)
+    implementation(libs.firebase.messaging)
+    implementation(libs.play.services.base)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
@@ -269,7 +272,7 @@ dependencies {
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ably.device) {
-        // This client owns foreground realtime only; FCM adds an unused public receiver/provider.
+        // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
     }
     implementation(libs.room.runtime)

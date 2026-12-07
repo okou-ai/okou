@@ -1,5 +1,6 @@
 //! Codex app-server execution backend.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,16 +10,15 @@ use serde_json::{Map, Value, json};
 use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use crate::paths;
 
 use super::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError, ServerNotification,
 };
 use super::codex_app_server_events::{
-    CodexOutputItemKind, CodexOutputItemStart, CodexTurnUsageTracker, IGNORED_NOTIFICATION_METHODS,
-    codex_output_item_start, codex_token_usage_update, notification_thread_id,
-    notification_to_codex_event,
+    CodexAgentMessageDelta, CodexOutputItemKind, CodexOutputItemStart, CodexTurnUsageTracker,
+    IGNORED_NOTIFICATION_METHODS, codex_agent_message_delta, codex_output_item_start,
+    codex_token_usage_update, notification_thread_id, notification_to_codex_event,
 };
 use super::event_delivery::{EventDeliveryRuntime, EventDeliverySender};
 use super::heartbeat_monitor::wait_for_native_heartbeat;
@@ -26,10 +26,10 @@ use super::native_execution::{
     CODEX_APP_SERVER_LABEL, NativeRunError, NativeRunOutput, native_execution_result,
     run_with_execution_deadline,
 };
+use super::session_output::{self, AssistantTextStream, SessionOutputSender};
 use super::{
-    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction,
-    codex_runtime_config,
+    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliRuntimeConfig, CliStartupTiming,
+    HeartbeatMonitor, LOG_TAG, ParsedEventAction, codex_runtime_config, user_env_value,
 };
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use guest_telemetry::{log_info, log_warn};
@@ -41,6 +41,7 @@ const API_TO_CODEX_OUTPUT_ITEM_STARTED: &str = "api_to_codex_output_item_started
 const API_TO_CODEX_AGENT_MESSAGE_ITEM_STARTED: &str = "api_to_codex_agent_message_item_started";
 const INVALID_PARAMS_RPC_CODE: i64 = -32602;
 const INPUT_TOO_LARGE_ERROR_CODE: &str = "input_too_large";
+const MAX_ACTIVE_PREVIEW_STREAMS: usize = 64;
 
 struct NotificationIngestResult {
     emitted_thread_started: bool,
@@ -52,6 +53,7 @@ struct NotificationIngestResult {
 struct PreparedNotificationIngest {
     events: Vec<Value>,
     output_item_start: Option<CodexOutputItemStart>,
+    agent_message_delta: Option<CodexAgentMessageDelta>,
     emitted_thread_started: bool,
     active_input_ready: bool,
     terminal_exit_code: Option<i32>,
@@ -76,11 +78,56 @@ struct ActiveTurnIdentity {
     turn_id: String,
 }
 
+struct CodexMessagePreview {
+    output: Option<SessionOutputSender>,
+    streams: HashMap<(String, String), AssistantTextStream>,
+}
+
+impl CodexMessagePreview {
+    fn new(output: Option<SessionOutputSender>) -> Self {
+        Self {
+            output,
+            streams: HashMap::new(),
+        }
+    }
+
+    fn reset_item(&mut self, turn_id: &str, item_id: &str) {
+        self.streams
+            .remove(&(turn_id.to_string(), item_id.to_string()));
+    }
+
+    fn push(&mut self, turn_id: &str, item_id: &str, delta: &str) {
+        let Some(output) = self.output.as_ref() else {
+            return;
+        };
+        if delta.is_empty() {
+            return;
+        }
+        let key = (turn_id.to_string(), item_id.to_string());
+        if !self.streams.contains_key(&key) {
+            if self.streams.len() >= MAX_ACTIVE_PREVIEW_STREAMS {
+                return;
+            }
+            self.streams
+                .insert(key.clone(), AssistantTextStream::new(output.clone()));
+        }
+        if let Some(stream) = self.streams.get_mut(&key) {
+            stream.push(0, delta);
+        }
+    }
+
+    fn finish_item(&mut self, turn_id: &str, item_id: &str) -> Option<String> {
+        let stream = self
+            .streams
+            .remove(&(turn_id.to_string(), item_id.to_string()))?;
+        Some(format!("{}:0", stream.finish()))
+    }
+}
+
 struct EventIngestSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
     output_timing: &'a mut CodexOutputTiming,
-    agent_log: &'a mut BestEffortAgentLog,
-    masker: &'a SecretMasker,
+    message_preview: &'a mut CodexMessagePreview,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
 }
@@ -143,7 +190,7 @@ async fn interrupt_active_turn(
         .await
     {
         Ok(_) | Err(CodexAppServerError::Rpc { .. }) => {}
-        Err(error) => return Err(app_server_error(sink.masker, error)),
+        Err(error) => return Err(app_server_error(error)),
     }
 
     let notification_scope = CodexTurnScope {
@@ -154,7 +201,7 @@ async fn interrupt_active_turn(
         let notification = client
             .next_notification(TURN_NOTIFICATION_LABEL)
             .await
-            .map_err(|error| app_server_error(sink.masker, error))?;
+            .map_err(app_server_error)?;
         let is_turn_completed = notification.method == "turn/completed";
         let ingest_result = ingest_notification(
             notification,
@@ -172,7 +219,6 @@ async fn interrupt_active_turn(
 }
 
 pub(super) async fn execute_codex_app_server_for_runtime(
-    masker: &SecretMasker,
     mut heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     controls: CliExecutionControls<'_>,
@@ -192,11 +238,21 @@ pub(super) async fn execute_codex_app_server_for_runtime(
         },
     )?;
 
+    let session_output = session_output::start(
+        http,
+        runtime.run_id.as_ref(),
+        user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
+        session_output::FirstSessionOutputTiming {
+            api_start_time: runtime.api_start_time.to_string(),
+            ..Default::default()
+        },
+    );
+
     let run_result = run_codex_app_server(
-        masker,
         &mut heartbeat_monitor,
         should_send_events,
         event_delivery.sender(),
+        session_output,
         controls,
         runtime,
     )
@@ -206,10 +262,10 @@ pub(super) async fn execute_codex_app_server_for_runtime(
 }
 
 async fn run_codex_app_server(
-    masker: &SecretMasker,
     heartbeat_monitor: &mut HeartbeatMonitor,
     should_send_events: bool,
     event_tx: &EventDeliverySender,
+    session_output: Option<SessionOutputSender>,
     controls: CliExecutionControls<'_>,
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<CliExecutionResult, AgentError> {
@@ -223,7 +279,6 @@ async fn run_codex_app_server(
         #[cfg(feature = "test-support")]
         codex_turn_start_gate,
     } = controls;
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
     let mut ingestor = CliEventIngestor::new_with_session_metadata(
         runtime,
         CliStartupTiming {
@@ -234,6 +289,7 @@ async fn run_codex_app_server(
         0,
     );
     let mut output_timing = CodexOutputTiming::default();
+    let mut message_preview = CodexMessagePreview::new(session_output);
     let resume_thread_id = resume_thread_id_from_runtime(runtime)?;
     let can_replay_historical_usage = resume_thread_id.is_some();
     let mut notification_state = CodexNotificationState {
@@ -245,23 +301,21 @@ async fn run_codex_app_server(
         runtime,
         workload_containment.cloned(),
     ))
-    .map_err(|error| app_server_error(masker, error))?;
+    .map_err(app_server_error)?;
     let active_input_controller = active_input.controller();
     let mut sink = EventIngestSink {
         ingestor: &mut ingestor,
         output_timing: &mut output_timing,
-        agent_log: &mut agent_log,
-        masker,
+        message_preview: &mut message_preview,
         should_send_events,
         event_tx,
     };
 
     let run = async {
-        race_with_heartbeat(client.initialize(), heartbeat_monitor, masker).await?;
+        race_with_heartbeat(client.initialize(), heartbeat_monitor).await?;
         let (thread_response, native_resumed) = race_with_heartbeat(
             start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime),
             heartbeat_monitor,
-            masker,
         )
         .await?;
         let thread_identity = thread_identity_from_response(&thread_response)?;
@@ -301,7 +355,6 @@ async fn run_codex_app_server(
                 turn_start_params(&thread_identity.wire_id, runtime),
             ),
             heartbeat_monitor,
-            masker,
         )
         .await?;
         let turn_id = turn_id_from_response(&turn_response)?;
@@ -334,7 +387,6 @@ async fn run_codex_app_server(
                 active_input_open,
                 turn_started_observed,
                 heartbeat_monitor,
-                masker,
             )
             .await?;
             match event {
@@ -370,7 +422,6 @@ async fn run_codex_app_server(
                         frame,
                         &steer_scope,
                         heartbeat_monitor,
-                        masker,
                     )
                     .await?;
                     let notification_scope = CodexTurnScope {
@@ -446,8 +497,7 @@ async fn run_codex_app_server(
             Ok(Err(error)) => {
                 log_warn!(
                     LOG_TAG,
-                    "Codex active turn interruption failed; terminating app-server: {}",
-                    masker.mask_string(&error.to_string())
+                    "Codex active turn interruption failed; terminating app-server: {error}"
                 );
                 false
             }
@@ -469,23 +519,18 @@ async fn run_codex_app_server(
             interrupted_terminal,
             CodexAppServerClient::shutdown,
             CodexAppServerClient::terminate,
-            masker,
             "Codex app-server shutdown failed after turn interruption; terminating",
         )
         .await;
     let active_input_result = run_outcome
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
-    let masked_stderr = masker.mask_diagnostic_lines(client.stderr_tail().to_vec());
-    // Publish buffered event-log bytes after the child is stopped and before
-    // callers observe the finished app-server execution.
-    agent_log.flush().await;
+    let stderr = client.stderr_tail().to_vec();
 
     run_outcome.finish(
         shutdown_result,
         active_input_result,
-        NativeRunOutput::CodexAppServer { masked_stderr },
-        masker,
+        NativeRunOutput::CodexAppServer { stderr },
         || ingestor.failure_diagnostic(),
     )
 }
@@ -655,7 +700,6 @@ async fn next_codex_run_event(
     active_input_open: bool,
     active_input_ready: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    masker: &SecretMasker,
 ) -> Result<CodexRunEvent, NativeRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
     // Do not let buffered terminal notifications overtake input the control
@@ -675,7 +719,7 @@ async fn next_codex_run_event(
         notification = client.next_notification(TURN_NOTIFICATION_LABEL) => {
             notification
                 .map(CodexRunEvent::Notification)
-                .map_err(|error| NativeRunError::Execution(app_server_error(masker, error)))
+                .map_err(|error| NativeRunError::Execution(app_server_error(error)))
         }
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(NativeRunError::from_heartbeat(heartbeat_result, CODEX_APP_SERVER_LABEL))
@@ -693,7 +737,6 @@ async fn steer_active_input(
     frame: ActiveInputFrame,
     target: &CodexTurnScope<'_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    masker: &SecretMasker,
 ) -> Result<CodexSteerOutcome, NativeRunError> {
     let thread_id = target.thread_id;
     let turn_id = target.turn_id;
@@ -708,12 +751,12 @@ async fn steer_active_input(
         match client.request_value("turn/steer", params).await {
             Ok(_) => Ok(CodexSteerOutcome::Accepted),
             Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(
-                CodexSteerOutcome::RejectedInactiveTurn(app_server_error(masker, error)),
+                CodexSteerOutcome::RejectedInactiveTurn(app_server_error(error)),
             ),
             Err(error) => Err(error),
         }
     };
-    let result = race_with_heartbeat(request, heartbeat_monitor, masker).await;
+    let result = race_with_heartbeat(request, heartbeat_monitor).await;
     match result {
         Ok(CodexSteerOutcome::Accepted) => {
             active_input.mark_backend_accepted_without_replay(&frame)?;
@@ -788,7 +831,6 @@ async fn wait_for_rejected_steer_completion(
         let notification = race_with_heartbeat(
             client.next_notification(TURN_NOTIFICATION_LABEL),
             heartbeat_monitor,
-            sink.masker,
         )
         .await?;
         let result = ingest_notification(
@@ -822,7 +864,6 @@ fn turn_steer_params(thread_id: &str, turn_id: &str, frame: &ActiveInputFrame) -
 async fn race_with_heartbeat<T>(
     app_server_wait: impl Future<Output = Result<T, CodexAppServerError>>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    masker: &SecretMasker,
 ) -> Result<T, NativeRunError> {
     // If heartbeat wins, the caller exits the run and shuts the app-server
     // down. We intentionally do not try to reuse a possibly half-read JSON-RPC
@@ -830,7 +871,7 @@ async fn race_with_heartbeat<T>(
     tokio::select! {
         biased;
         result = app_server_wait => result
-            .map_err(|error| NativeRunError::Execution(app_server_error(masker, error))),
+            .map_err(|error| NativeRunError::Execution(app_server_error(error))),
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(NativeRunError::from_heartbeat(heartbeat_result, CODEX_APP_SERVER_LABEL))
         }
@@ -872,14 +913,14 @@ async fn drain_queued_notifications(
     Ok(None)
 }
 
-fn app_server_error(masker: &SecretMasker, error: CodexAppServerError) -> AgentError {
+fn app_server_error(error: CodexAppServerError) -> AgentError {
     if let Some((actual_chars, max_chars)) = codex_input_too_large_counts(&error) {
         return AgentError::CodexInputTooLarge {
             actual_chars,
             max_chars,
         };
     }
-    let message = masker.mask_string(&error.to_string());
+    let message = error.to_string();
     match error {
         CodexAppServerError::ChildExited { status, .. } => {
             AgentError::CliProcessExited { message, status }
@@ -917,6 +958,16 @@ impl PreparedNotificationIngest {
         notification_state: &mut CodexNotificationState,
     ) -> Result<NotificationIngestResult, AgentError> {
         record_output_item_start(self.output_item_start.as_ref(), sink);
+        if let Some(start) = self.output_item_start.as_ref()
+            && start.kind == CodexOutputItemKind::AgentMessage
+            && let Some(item_id) = start.item_id.as_deref()
+        {
+            sink.message_preview.reset_item(&start.turn_id, item_id);
+        }
+        if let Some(delta) = self.agent_message_delta {
+            sink.message_preview
+                .push(&delta.turn_id, &delta.item_id, &delta.delta);
+        }
         // Close before any ingest await so the control path cannot accept input
         // after this run has already observed a terminal turn event.
         if self.terminal_exit_code.is_some()
@@ -929,7 +980,13 @@ impl PreparedNotificationIngest {
             active_input_ready: self.active_input_ready,
             terminal_exit_code: self.terminal_exit_code,
         };
-        for event in self.events {
+        for mut event in self.events {
+            if let Some((turn_id, item_id)) = codex_completed_agent_message_key(&event)
+                && let Some(run_event_id) = sink.message_preview.finish_item(turn_id, item_id)
+                && let Some(fields) = event.as_object_mut()
+            {
+                fields.insert("runEventId".to_string(), Value::String(run_event_id));
+            }
             ingest_event(event, sink).await?;
         }
         notification_state.thread_started_emitted =
@@ -1008,6 +1065,18 @@ fn prepare_notification_ingest(
         return Ok(PreparedNotificationIngest::default());
     }
 
+    if notification.method == "item/agentMessage/delta" {
+        let agent_message_delta = codex_agent_message_delta(&notification).filter(|delta| {
+            !active_turn_id.is_empty()
+                && delta.turn_id == active_turn_id
+                && thread_id_matches_canonical(&delta.thread_id, expected_thread_id)
+        });
+        return Ok(PreparedNotificationIngest {
+            agent_message_delta,
+            ..PreparedNotificationIngest::default()
+        });
+    }
+
     let output_item_start = codex_output_item_start(&notification)
         .map_err(|error| AgentError::Execution(error.to_string()))?;
     if let Some(start) = &output_item_start {
@@ -1053,6 +1122,7 @@ fn prepare_notification_ingest(
     Ok(PreparedNotificationIngest {
         events: vec![event],
         output_item_start,
+        agent_message_delta: None,
         emitted_thread_started,
         active_input_ready,
         terminal_exit_code,
@@ -1131,32 +1201,43 @@ fn event_turn_id(event: &Value) -> Option<&str> {
 }
 
 async fn ingest_event(event: Value, sink: &mut EventIngestSink<'_, '_>) -> Result<(), AgentError> {
-    let raw_line = serde_json::to_vec(&event)?;
-    match sink
-        .ingestor
-        .begin_event(
-            sink.agent_log,
-            raw_line,
-            &event,
-            sink.masker,
-            Framework::Codex,
-        )
-        .await
-    {
+    match sink.ingestor.begin_event(&event, Framework::Codex) {
         ParsedEventAction::Forward => {
             if let Some(text) = codex_agent_message_text(&event) {
-                println!("{}", sink.masker.mask_string(text));
+                let text = text.to_owned();
+                let _ = tokio::task::spawn_blocking(move || {
+                    use std::io::Write as _;
+                    let mut stdout = std::io::stdout().lock();
+                    let _ = writeln!(stdout, "{text}");
+                    let _ = stdout.flush();
+                })
+                .await;
             }
-            sink.ingestor.enqueue_event(
-                event,
-                sink.masker,
-                sink.should_send_events,
-                sink.event_tx,
-            )?;
+            sink.ingestor
+                .enqueue_event(event, sink.should_send_events, sink.event_tx)?;
         }
         ParsedEventAction::Skip => {}
     }
     Ok(())
+}
+
+fn codex_completed_agent_message_key(event: &Value) -> Option<(&str, &str)> {
+    if event.get("type").and_then(Value::as_str) != Some("item.completed") {
+        return None;
+    }
+    let item = event.get("item")?;
+    if item.get("type").and_then(Value::as_str) != Some("agent_message") {
+        return None;
+    }
+    let turn_id = event
+        .get("turn_id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    let item_id = item
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())?;
+    Some((turn_id, item_id))
 }
 
 fn codex_agent_message_text(event: &Value) -> Option<&str> {

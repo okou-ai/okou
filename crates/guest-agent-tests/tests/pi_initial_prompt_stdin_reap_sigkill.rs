@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -89,11 +88,7 @@ exec tail -f /dev/null
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

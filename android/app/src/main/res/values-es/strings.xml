@@ -136,4 +136,6 @@
         <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Actualizaciones de chat</string>
+    <string name="push_channel_chat_runs_description">Respuestas completadas y fallidas</string>
 </resources>

@@ -5,7 +5,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::cli_stderr_diagnostics::CLI_STDERR_OMITTED_LONG_LINE;
 use std::time::Duration;
 
@@ -21,10 +20,9 @@ async fn cli_failure_omits_invalid_stderr_when_lossy_decode_exceeds_limit()
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = SecretMasker::from_raw("");
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("execute_cli should return promptly")?;

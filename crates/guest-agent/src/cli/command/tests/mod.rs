@@ -72,6 +72,7 @@ fn build_claude_args_basic() {
         .position(|arg| arg == "--input-format")
         .expect("input format flag should be present");
     assert_eq!(args[input_idx + 1], "stream-json");
+    assert!(args.contains(&"--include-partial-messages".to_string()));
     assert!(args.contains(&"--dangerously-skip-permissions".to_string()));
     assert_claude_prompt_is_not_positional(&args, "hello world");
     assert!(args.contains(&"--replay-user-messages".to_string()));

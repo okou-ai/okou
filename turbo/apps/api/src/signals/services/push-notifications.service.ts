@@ -4,7 +4,10 @@ import { androidPushRegistrations } from "@okouai/db/schema/android-push-registr
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
 import { hasFcmConfiguration, sendFcmNotification } from "../external/fcm";
-import { isActiveNativePushSession$ } from "./native-push-session.service";
+import {
+  isActiveNativePushSession$,
+  isClerkSessionCheckUnavailable,
+} from "./native-push-session.service";
 import { pushIosLiveActivities$ } from "./ios-live-activities.service";
 import webpush, { WebPushError } from "web-push";
 import { and, eq, sql } from "drizzle-orm";
@@ -444,13 +447,28 @@ const sendNativeRegistration$ = command(
     if (!hasApnsConfiguration(subscription.environment)) {
       return;
     }
-    if (
-      !(await set(
+    const activeSession = await settle(
+      set(
         isActiveNativePushSession$,
         { ...subscription, orgId: args.orgId },
         signal,
-      ))
-    ) {
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping iOS push while Clerk session verification is unavailable",
+          {
+            runId: args.runId,
+            error: activeSession.error,
+          },
+        );
+        return;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
       return;
     }
     // Re-read the generation after the external session check. Never send a replaced binding.
@@ -557,8 +575,8 @@ const sendAndroidRegistration$ = command(
     if (!hasFcmConfiguration()) {
       return;
     }
-    if (
-      !(await set(
+    const activeSession = await settle(
+      set(
         isActiveNativePushSession$,
         {
           userId: subscription.userId,
@@ -566,8 +584,23 @@ const sendAndroidRegistration$ = command(
           orgId: args.orgId,
         },
         signal,
-      ))
-    ) {
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping Android push while Clerk session verification is unavailable",
+          {
+            runId: args.runId,
+            error: activeSession.error,
+          },
+        );
+        return;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
       return;
     }
     // Re-read the generation after the external session check. Never send a replaced binding.

@@ -1,8 +1,5 @@
 use crate::support::*;
-use base64::Engine;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -86,11 +83,9 @@ async fn spawn_for_paths_uploads_explicit_runtime_files() {
     guest_agent::paths::write_private(paths.system_log_file(), "explicit system log\n")
         .expect("explicit system log should be written");
 
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "explicit-run".to_string(),
         paths,
-        masker,
         http_client!(),
     );
     telemetry
@@ -139,11 +134,9 @@ async fn flush_is_incremental_between_calls() {
         });
     });
 
-    let masker = Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -153,7 +146,6 @@ async fn flush_is_incremental_between_calls() {
     let independent_telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "independent-run".to_string(),
         &independent_files.paths,
-        Arc::new(SecretMasker::from_raw("")),
         http_client!(),
     );
 
@@ -251,7 +243,6 @@ async fn ordinary_telemetry_uses_its_ingest_derived_request_deadline() {
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "request-deadline".into(),
         &files.paths,
-        Arc::new(SecretMasker::from_raw("")),
         http,
     );
     let flush = tokio::spawn(async move {
@@ -309,11 +300,9 @@ async fn final_flush_and_shutdown_uploads_log_emitted_immediately_before_it() {
     });
 
     let system_log_guard = SystemLogOverrideGuard::set(system_log);
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -350,7 +339,6 @@ async fn assert_cancelled_telemetry_owner_finishes_upload(
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "cancelled-owner".into(),
         &files.paths,
-        Arc::new(SecretMasker::from_raw("")),
         http,
     );
     let reporter = keep_reporter.then(|| telemetry.incident_reporter());
@@ -423,171 +411,6 @@ async fn cancelled_telemetry_live_flush_owner_finishes_upload_and_exits() {
     }
 }
 
-#[tokio::test]
-async fn telemetry_preserves_runtime_session_id_and_masks_secrets() {
-    let api = SharedApiMock::new().await;
-    let server = api.server();
-    let files = ExplicitTelemetryFiles::new("runtime-session-mask").unwrap();
-    let _sandbox_ops_override = SandboxOpsOverrideGuard::set(&api, &files);
-    let paths = &files.paths;
-    let _session_files = SessionFinalizationFilesGuard::new();
-
-    let system_log = paths.system_log_file();
-    ensure_parent_dir(system_log);
-
-    let session_id = "telemetry-session-id";
-    let secret = "actual-telemetry-secret-123";
-    let event_mock = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/events")
-            .body_includes(format!(r#""session_id":"{session_id}""#));
-        then.status(200);
-    });
-    let raw_telemetry_mock = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/telemetry")
-            .body_includes(secret);
-        then.status(500);
-    });
-    let masked_telemetry_mock = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/telemetry")
-            .body_includes(format!("system log {session_id} ***"))
-            .body_includes(r#""action_type":"telemetry_secret_mask""#)
-            .body_includes(r#""duration_ms":17"#)
-            .body_includes(r#""success":false"#)
-            .body_includes(r#""error":"sandbox failure: ***""#);
-        then.status(200);
-    });
-
-    let secret_values = [secret, "error"]
-        .map(|value| base64::engine::general_purpose::STANDARD.encode(value))
-        .join(",");
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(&secret_values));
-    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
-        "test-run-001".to_string(),
-        paths,
-        std::sync::Arc::clone(&masker),
-        http_client!(),
-    );
-    let event = serde_json::json!({
-        "type": "system",
-        "subtype": "init",
-        "session_id": session_id
-    });
-    let config = shared_guest_config().expect("shared integration guest config should be valid");
-    guest_agent::events::send_event_for_config(&http_client!(), event, 1, &masker, &config, paths)
-        .await
-        .expect("session event should be sent");
-
-    std::fs::write(system_log, format!("system log {session_id} {secret}\n"))
-        .expect("system log should be written");
-    let sandbox_error = format!("sandbox failure: {secret}");
-    guest_telemetry::telemetry::record_sandbox_op(
-        "telemetry_secret_mask",
-        Duration::from_millis(17),
-        false,
-        Some(&sandbox_error),
-    );
-    telemetry
-        .flush(guest_agent::telemetry::UploadMode::Final)
-        .await
-        .expect("final flush should upload masked log");
-    telemetry.shutdown().await;
-
-    event_mock.assert_calls_async(1).await;
-    raw_telemetry_mock.assert_calls_async(0).await;
-    masked_telemetry_mock.assert_calls_async(1).await;
-
-    event_mock.delete_async().await;
-    raw_telemetry_mock.delete_async().await;
-    masked_telemetry_mock.delete_async().await;
-    remove_telemetry_files(paths);
-}
-
-#[tokio::test]
-async fn telemetry_redacts_multiline_secret_across_flushes() {
-    let api = SharedApiMock::new().await;
-    let server = api.server();
-    let files = ExplicitTelemetryFiles::new("multiline-secret-across-flushes").unwrap();
-    let paths = &files.paths;
-    let system_log = paths.system_log_file();
-    ensure_parent_dir(system_log);
-
-    let secret_lines = [
-        "first-telemetry-secret-line",
-        "second-telemetry-secret-line",
-    ];
-    let secret = secret_lines.join("\n");
-    let request_bodies = Arc::new(Mutex::new(Vec::new()));
-    let request_bodies_for_mock = Arc::clone(&request_bodies);
-    let upload_mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.respond_with(move |request| {
-            request_bodies_for_mock
-                .lock()
-                .unwrap()
-                .push(request.body_vec());
-            http_status(200)
-        });
-    });
-
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-    let masker = Arc::new(SecretMasker::from_raw(&encoded_secret));
-    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
-        "test-run-001".to_string(),
-        paths,
-        masker,
-        http_client!(),
-    );
-
-    std::fs::write(system_log, format!("{}\n", secret_lines[0]))
-        .expect("first secret line should be written");
-    telemetry
-        .flush(guest_agent::telemetry::UploadMode::Live)
-        .await
-        .expect("first secret line should be uploaded");
-
-    {
-        let mut log = std::fs::OpenOptions::new()
-            .append(true)
-            .open(system_log)
-            .expect("system log should open for append");
-        writeln!(log, "{}", secret_lines[1]).expect("second secret line should be appended");
-    }
-    telemetry
-        .flush(guest_agent::telemetry::UploadMode::Live)
-        .await
-        .expect("second secret line should be uploaded");
-    telemetry.shutdown().await;
-
-    upload_mock.assert_calls_async(2).await;
-    {
-        let request_bodies = request_bodies.lock().unwrap();
-        assert_eq!(request_bodies.len(), 2, "expected two telemetry uploads");
-
-        let first_payload: serde_json::Value = serde_json::from_slice(&request_bodies[0])
-            .expect("first telemetry request should contain valid JSON");
-        let second_payload: serde_json::Value = serde_json::from_slice(&request_bodies[1])
-            .expect("second telemetry request should contain valid JSON");
-        assert_eq!(first_payload["systemLog"], "***\n");
-        assert_eq!(second_payload["systemLog"], "***\n");
-
-        for request_body in request_bodies.iter() {
-            let request_body = String::from_utf8_lossy(request_body);
-            for secret_line in secret_lines {
-                assert!(
-                    !request_body.contains(secret_line),
-                    "telemetry request leaked multiline secret component: {secret_line}"
-                );
-            }
-        }
-    }
-
-    upload_mock.delete_async().await;
-    remove_telemetry_files(paths);
-}
-
 /// Regression for #11008. Combines two distinct guarantees that
 /// together produce the "exactly one HTTP POST" assertion:
 ///
@@ -620,11 +443,9 @@ async fn concurrent_flushes_do_not_regress_pos_file() {
         then.status(200);
     });
 
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -677,11 +498,9 @@ async fn flush_propagates_error_then_loop_recovers() {
     let _sandbox_ops_override = SandboxOpsOverrideGuard::set(&api, &files);
     let paths = &files.paths;
 
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -783,11 +602,9 @@ async fn flush_reports_position_persistence_status_after_upload_then_recovers() 
         });
     });
 
-    let masker = Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -893,11 +710,9 @@ async fn flush_ignores_unadvanced_position_write_failures() {
         then.status(200);
     });
 
-    let masker = Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -953,11 +768,9 @@ async fn skip_only_metrics_progress_saves_position_without_posting_empty_payload
         then.status(200);
     });
 
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -1001,11 +814,9 @@ async fn skip_only_flush_reports_position_persistence_status_then_recovers() {
         then.status(200);
     });
 
-    let masker = Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -1100,11 +911,9 @@ async fn oversized_system_log_uploads_marker_without_raw_line_fragment() {
         then.status(200);
     });
 
-    let masker = std::sync::Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "test-run-001".to_string(),
         paths,
-        masker,
         http_client!(),
     );
 
@@ -1161,7 +970,6 @@ async fn urgent_oom_bypasses_log_backlog_and_keeps_live_positions() {
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         "urgent-run".into(),
         paths,
-        Arc::new(SecretMasker::from_raw("")),
         http_client!(),
     );
     telemetry.incident_reporter().record(oom_fixture().unwrap());
@@ -1226,7 +1034,6 @@ async fn urgent_oom_retries_until_acknowledged_and_retains_evidence() {
         let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
             "retry".into(),
             &files.paths,
-            Arc::new(SecretMasker::from_raw("")),
             http_client!(),
         );
         telemetry.incident_reporter().record(evidence.clone());
@@ -1280,12 +1087,8 @@ async fn urgent_oom_arrives_while_normal_http_response_is_held_open() {
         Duration::ZERO,
     )
     .unwrap();
-    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
-        "inflight".into(),
-        &files.paths,
-        Arc::new(SecretMasker::from_raw("")),
-        http,
-    );
+    let telemetry =
+        guest_agent::telemetry::Telemetry::spawn_for_paths("inflight".into(), &files.paths, http);
     let reporter = telemetry.incident_reporter();
     let flush = tokio::spawn(async move {
         telemetry
@@ -1358,12 +1161,8 @@ async fn urgent_oom_stalled_http_has_two_bounded_attempts_and_retains_evidence()
         Duration::ZERO,
     )
     .unwrap();
-    let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
-        "stalled".into(),
-        &files.paths,
-        Arc::new(SecretMasker::from_raw("")),
-        http,
-    );
+    let telemetry =
+        guest_agent::telemetry::Telemetry::spawn_for_paths("stalled".into(), &files.paths, http);
     telemetry.incident_reporter().record(oom_fixture().unwrap());
     let server = tokio::spawn(async move {
         let mut held = Vec::new();

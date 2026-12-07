@@ -27,7 +27,6 @@ async fn post_result_reap_total_cap_bounds_periodic_meaningful_events()
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
     let event_interval = Duration::from_secs(1);
     let total_cap_after_events = runtime
@@ -38,21 +37,22 @@ async fn post_result_reap_total_cap_bounds_periodic_meaningful_events()
         .expect("the total cap should follow both meaningful events");
     let release_one = tmp.path().join(common::MOCK_POST_RESULT_RELEASE_ONE_SOCKET);
     let release_two = tmp.path().join(common::MOCK_POST_RESULT_RELEASE_TWO_SOCKET);
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_READY_EVENT,
             event_interval,
         )
         .release_after_advance(&release_one),
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_ACTIVITY_ONE_EVENT,
             event_interval,
         )
         .release_after_advance(&release_two),
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_ACTIVITY_TWO_EVENT,
             total_cap_after_events,
         ),
@@ -61,7 +61,7 @@ async fn post_result_reap_total_cap_bounds_periodic_meaningful_events()
     let result = tokio::time::timeout(
         Duration::from_secs(8),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+            common::execute_cli_for_runtime(&runtime, heartbeat),
             &checkpoints,
         ),
     )

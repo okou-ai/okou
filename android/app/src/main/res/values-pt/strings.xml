@@ -136,4 +136,6 @@
         <item quantity="one">%1$d anexo será removido do rascunho antes do envio:</item>
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Atualizações de conversa</string>
+    <string name="push_channel_chat_runs_description">Respostas concluídas e com falha</string>
 </resources>

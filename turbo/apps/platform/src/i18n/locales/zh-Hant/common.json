@@ -659,7 +659,6 @@
     },
     "library": {
       "addToChat": "新增至對話",
-      "allArtifacts": "所有成果",
       "categories": {
         "all": "全部",
         "audio": "音訊",
@@ -675,15 +674,12 @@
       "clearSearch": "清除搜尋",
       "created": "建立時間",
       "emptyDescription": "請嘗試其他名稱或類型。",
-      "emptyProjectDescription": "此專案對話產出的成果會顯示在這裡。",
-      "emptyProjectTitle": "這個專案還沒有成果",
       "emptyTitle": "沒有找到成果",
       "gridView": "網格檢視",
       "listView": "清單檢視",
       "loadMore": "載入更多",
       "name": "名稱",
       "openSourceChat": "開啟來源",
-      "projectFilter": "專案",
       "retry": "重試",
       "search": "搜尋成果",
       "sortAscending": "升冪排序",
@@ -3533,6 +3529,7 @@
       "createRecordingFailed": "無法建立語音草稿。",
       "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
+      "discardRecording": "放棄錄音",
       "discardRecordingFailed": "無法捨棄語音草稿。",
       "finishRecordingFailed": "無法結束錄音。",
       "input": "語音輸入",
@@ -3541,7 +3538,7 @@
       "inputLimitReachedPro": "語音輸入額度已用完。升級到 Team 可獲得更高額度。",
       "inputLimitReachedProMember": "語音輸入額度已用完。請讓工作區管理員升級到 Team 以獲得更高額度。",
       "inputLimitReachedReset": "語音輸入額度已用完。請等待額度重置。",
-      "insertVoiceRecording": "插入語音",
+      "insertVoiceRecording": "以語音形式附在訊息中",
       "microphoneAccessDenied": "麥克風權限被拒絕。請允許使用麥克風後重試。",
       "noSpeechDetected": "未偵測到語音，請重新錄音。",
       "openingMicrophone": "正在開啟麥克風…",
@@ -3552,13 +3549,13 @@
       "startRecordingFailed": "無法開始錄音。",
       "stopRecording": "停止錄音",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
-      "textOption": "文字",
-      "textTakingShape": "文字正在成形",
-      "transcribeToText": "轉為文字",
+      "textOption": "轉成文字",
+      "timeLeft": "剩餘 {{time}}",
+      "transcribeToText": "轉成可編輯的文字",
       "transcribing": "正在轉寫",
       "uploadingRecording": "正在上傳錄音…",
       "useRecording": "使用錄音",
-      "voiceOption": "語音"
+      "voiceOption": "附上語音"
     },
     "walletAction": {
       "approvalApproved": "審批已通過，等待接續",
@@ -4962,48 +4959,6 @@
       "stepThree": "確認名稱是 {{assistantName}}，然後點按「新增」。",
       "stepTwo": "選擇「新增到主螢幕」。",
       "title": "安裝 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兌換積分"
-      },
-      "documentTitle": "領取你的積分",
-      "organizationFallback": "你的組織",
-      "states": {
-        "adminRequired": {
-          "body": "只有組織管理員可以為{{orgName}}兌換活動積分。請讓組織裡的管理員開啟這個連結。",
-          "title": "需要管理員權限"
-        },
-        "alreadyGranted": {
-          "body": "積分已經在{{orgName}}的帳戶裡了，回到應用就能開始使用。",
-          "title": "你已經兌換過這個優惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系統暫時不可用。",
-          "title": "帳單服務暫時不可用"
-        },
-        "broken": {
-          "body": "兌換沒有完成。請聯絡客服。",
-          "title": "出了點問題"
-        },
-        "campaignUnavailable": {
-          "body": "這個優惠碼可能已過期、達到兌換上限，或已被下線。如果你認為這是誤判，請聯絡客服。",
-          "title": "該優惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "積分正在發放到{{orgName}}。開啟儀表板即可檢視新的餘額。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在將額度套用至 {{orgName}}，通常只需幾秒鐘。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成結賬，即可把這些積分加入{{orgName}}的餘額。",
-          "title": "領取你的積分"
-        }
-      }
     }
   },
   "markdown": {

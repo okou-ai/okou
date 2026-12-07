@@ -26,6 +26,7 @@ mod child_env;
 mod child_exit_notifier;
 mod claude;
 mod claude_input;
+mod claude_stream_preview;
 #[doc(hidden)]
 pub mod codex_app_server;
 mod codex_app_server_backend;
@@ -80,7 +81,6 @@ use crate::events;
 use crate::failure_patterns;
 use crate::heartbeat::HeartbeatFailure;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use crate::paths;
 use crate::session_metadata::{SessionHistoryLaunchSource, SessionMetadataStore};
 use crate::timing;
@@ -105,14 +105,12 @@ use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use termination::{CliTerminationRuntime, ControlFailure, PostResultCleanupPolicy};
-use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::sync::oneshot;
 use tokio::time::Sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
-const AGENT_LOG_BUFFER_BYTES: usize = 8 * 1024;
 const OPENAI_BASE_URL_ENV_KEY: &str = "OPENAI_BASE_URL";
 const CODEX_SERVICE_TIER_CANONICAL_ENV: &str = "OKOU_CODEX_SERVICE_TIER";
 const WEB_SEARCH_TOOL_NAME: &str = "WebSearch";
@@ -133,8 +131,7 @@ pub struct CliFailureDiagnostic {
     /// Terminal failure message selected from a CLI event.
     ///
     /// When produced by [`execute_cli_with_active_input_for_config`], this
-    /// message has already been secret-masked, line-break escaped, and bounded
-    /// before exposure.
+    /// message has already been line-break escaped and bounded before exposure.
     pub message: String,
 
     /// High-level source of the event-derived failure detail.
@@ -187,14 +184,13 @@ pub struct CliExecutionResult {
     /// from terminal protocol events, not the child process wait status.
     pub cli_observed_exit: Option<CliObservedExitDiagnostic>,
 
-    /// Best-effort, secret-masked stderr tail captured from the CLI.
+    /// Best-effort stderr tail captured from the CLI.
     ///
     /// The guest agent keeps at most the last 200 stderr lines for failure
     /// diagnostics. Stderr lines longer than 16 KiB after CRLF normalization,
     /// or after lossy UTF-8 decoding, are replaced with an omission marker
-    /// rather than partially returned, so secret masking never has to process a
-    /// truncated secret. Invalid UTF-8 is decoded lossily into a valid string
-    /// when the decoded diagnostic still fits the limit. It may be empty if the
+    /// rather than partially returned. Invalid UTF-8 is decoded lossily into a
+    /// valid string when the decoded diagnostic still fits the limit. It may be empty if the
     /// CLI wrote no stderr or stderr draining timed out after process exit, and
     /// it may be incomplete if stderr reading fails.
     pub stderr_lines: Vec<String>,
@@ -222,7 +218,7 @@ pub struct CliExecutionResult {
     /// stdout may contain another result event after cleanup starts.
     pub post_result_cleanup_jsonl_result: Option<JsonlResultSummary>,
 
-    /// Best-effort, secret-masked terminal failure diagnostic parsed from the
+    /// Best-effort terminal failure diagnostic parsed from the
     /// framework event stream.
     ///
     /// Frameworks can report terminal failures as structured events rather
@@ -328,7 +324,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_execution_deadline: Option<AgentExecutionDeadline>,
     stuck_tool_timeout_secs: u64,
     post_result_cleanup_policy: PostResultCleanupPolicy,
-    agent_log_file: Cow<'a, str>,
     session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
@@ -431,7 +426,6 @@ impl<'a> CliRuntimeConfig<'a> {
                 config.post_result_total_cap,
                 config.post_result_sigkill_grace,
             ),
-            agent_log_file: Cow::Borrowed(paths.agent_log_file()),
             session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
@@ -626,64 +620,6 @@ enum ParsedEventAction {
     Skip,
 }
 
-struct BestEffortAgentLog {
-    file: Option<BufWriter<tokio::fs::File>>,
-}
-
-impl BestEffortAgentLog {
-    fn open(path: &str) -> Self {
-        match guest_contracts::runtime_paths::create_private(path) {
-            Ok(file) => Self {
-                file: Some(BufWriter::with_capacity(
-                    AGENT_LOG_BUFFER_BYTES,
-                    tokio::fs::File::from_std(file),
-                )),
-            },
-            Err(error) => {
-                Self::warn_failure("open", &error);
-                Self { file: None }
-            }
-        }
-    }
-
-    async fn write_raw_line(&mut self, raw_line: impl AsRef<[u8]>) {
-        let result = {
-            let Some(file) = self.file.as_mut() else {
-                return;
-            };
-            match file.write_all(raw_line.as_ref()).await {
-                Ok(()) => file.write_all(b"\n").await,
-                Err(error) => Err(error),
-            }
-        };
-        if let Err(error) = result {
-            self.disable("write", error);
-        }
-    }
-
-    async fn flush(&mut self) {
-        let result = match self.file.as_mut() {
-            Some(file) => file.flush().await,
-            None => return,
-        };
-        if let Err(error) = result {
-            self.disable("flush", error);
-        }
-    }
-
-    fn disable(&mut self, operation: &str, error: std::io::Error) {
-        self.file = None;
-        Self::warn_failure(operation, &error);
-    }
-
-    fn warn_failure(operation: &str, error: &std::io::Error) {
-        log_warn!(
-            LOG_TAG,
-            "Agent log {operation} failed; continuing without local transcript: {error}"
-        );
-    }
-}
-
 /// Framework startup observations completed from the shared event stream.
 ///
 /// Each framework completes at most one of these, at the record that proves
@@ -733,12 +669,9 @@ impl<'a> CliEventIngestor<'a> {
         timing::record_e2e_from_api_start_at(op_name, &self.api_start_time, observed_at_ms);
     }
 
-    async fn begin_event(
+    fn begin_event(
         &mut self,
-        agent_log: &mut BestEffortAgentLog,
-        raw_line: impl AsRef<[u8]>,
         event: &serde_json::Value,
-        masker: &SecretMasker,
         framework: env::Framework,
     ) -> ParsedEventAction {
         let is_stream_event =
@@ -758,8 +691,6 @@ impl<'a> CliEventIngestor<'a> {
         {
             pi_startup.record_success_at(Instant::now());
         }
-        agent_log.write_raw_line(raw_line).await;
-
         if is_stream_event {
             return ParsedEventAction::Skip;
         }
@@ -771,7 +702,7 @@ impl<'a> CliEventIngestor<'a> {
         self.session_metadata_capture.capture_event(event);
 
         if matches!(framework, env::Framework::Codex)
-            && let Some(diagnostic) = events::masked_codex_failure_diagnostic(event, masker)
+            && let Some(diagnostic) = events::codex_failure_diagnostic(event)
         {
             let candidate = CliFailureDiagnostic {
                 message: diagnostic.message,
@@ -807,7 +738,6 @@ impl<'a> CliEventIngestor<'a> {
     fn enqueue_event(
         &mut self,
         event: serde_json::Value,
-        masker: &SecretMasker,
         should_send_events: bool,
         event_tx: &EventDeliverySender,
     ) -> Result<(), AgentError> {
@@ -824,7 +754,7 @@ impl<'a> CliEventIngestor<'a> {
                 )
             })?;
             if should_send_events {
-                event_tx.try_send_for_framework(sequence, event, self.framework, masker)?;
+                event_tx.try_send_for_framework(sequence, event, self.framework)?;
             }
         }
         Ok(())
@@ -878,7 +808,6 @@ impl<'a> CliEventPipeline<'a> {
 /// Execute the CLI process using values captured in a [`env::GuestConfig`] and
 /// [`paths::GuestPaths`].
 pub async fn execute_cli_with_active_input_for_config(
-    masker: &SecretMasker,
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     active_input: ActiveInputWriter,
@@ -886,7 +815,6 @@ pub async fn execute_cli_with_active_input_for_config(
     paths: &paths::GuestPaths,
 ) -> Result<CliExecutionResult, AgentError> {
     execute_cli_with_active_input_for_config_started_at(
-        masker,
         heartbeat_monitor,
         http,
         active_input,
@@ -903,7 +831,6 @@ pub async fn execute_cli_with_active_input_for_config(
 /// Production guest-agent bootstrap uses this entry point so setup time counts
 /// against the runner-owned execution budget.
 pub async fn execute_cli_with_active_input_for_config_started_at(
-    masker: &SecretMasker,
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     active_input: ActiveInputWriter,
@@ -912,7 +839,6 @@ pub async fn execute_cli_with_active_input_for_config_started_at(
     execution_started_at: Instant,
 ) -> Result<CliExecutionResult, AgentError> {
     execute_cli_with_controls_for_config_started_at(
-        masker,
         heartbeat_monitor,
         http,
         CliExecutionControls::new(active_input, CancellationToken::new(), None),
@@ -990,7 +916,6 @@ impl<'a> CliExecutionControls<'a> {
 /// Execute the CLI while observing run-scoped controls.
 ///
 pub async fn execute_cli_with_controls_for_config_started_at(
-    masker: &SecretMasker,
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     controls: CliExecutionControls<'_>,
@@ -1047,11 +972,10 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             runtime.enable_native_recovery();
         }
     }
-    execute_cli_inner(masker, heartbeat_monitor, http, controls, &runtime).await
+    execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await
 }
 
 async fn execute_cli_inner(
-    masker: &SecretMasker,
     mut heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     controls: CliExecutionControls<'_>,
@@ -1059,7 +983,6 @@ async fn execute_cli_inner(
 ) -> Result<CliExecutionResult, AgentError> {
     if matches!(runtime.framework, env::Framework::Codex) {
         return codex_app_server_backend::execute_codex_app_server_for_runtime(
-            masker,
             heartbeat_monitor,
             http,
             controls,
@@ -1069,7 +992,6 @@ async fn execute_cli_inner(
     }
     if matches!(runtime.framework, env::Framework::Antigravity) {
         return antigravity::execute_antigravity_acp_for_runtime(
-            masker,
             heartbeat_monitor,
             http,
             controls,
@@ -1191,10 +1113,6 @@ async fn execute_cli_inner(
         workload_containment.configure_command(&mut cmd)?;
     }
 
-    // The local transcript is best-effort observability. A backend must not
-    // fail an otherwise healthy run because this sink is unavailable.
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
-
     if let Some(timing) = pi_startup {
         timing.before_spawn();
     }
@@ -1238,6 +1156,21 @@ async fn execute_cli_inner(
     let (pi_rpc_startup_tx, pi_rpc_startup_rx) = tokio::sync::oneshot::channel();
     let mut pi_rpc_startup_tx = pi_execution.then_some(pi_rpc_startup_tx);
     let pi_rpc_cancellation = CancellationToken::new();
+    let claude_session_output = matches!(runtime.framework, env::Framework::ClaudeCode)
+        .then(|| {
+            session_output::start(
+                http.clone(),
+                runtime.run_id.as_ref(),
+                user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
+                session_output::FirstSessionOutputTiming {
+                    api_start_time: runtime.api_start_time.to_string(),
+                    ..Default::default()
+                },
+            )
+        })
+        .flatten();
+    let mut claude_text_preview =
+        claude_session_output.map(claude_stream_preview::ClaudeTextPreview::new);
     let pi_session_output = pi_execution
         .then(|| {
             session_output::start(
@@ -1256,7 +1189,7 @@ async fn execute_cli_inner(
             pi_rpc::PiRpcProjection::new(runtime.run_id.as_ref(), runtime.pi_session_id.as_ref())
                 .with_active_input(active_input_controller.clone());
         match pi_session_output {
-            Some(output) => projection.with_session_output(output, masker),
+            Some(output) => projection.with_session_output(output),
             None => projection,
         }
     });
@@ -1562,15 +1495,12 @@ async fn execute_cli_inner(
                             if let Some(projection) = pi_rpc_projection.as_mut() {
                                 match projection.project(event, &pi_rpc_response_tx, line.len()) {
                                     Ok(projected) => {
-                                        if let Some(projected) = projected {
-                                            event = projected;
-                                        } else {
-                                            agent_log.write_raw_line(line.as_bytes()).await;
+                                        let Some(projected) = projected else {
                                             continue;
-                                        }
+                                        };
+                                        event = projected;
                                     },
                                     Err(error) => {
-                                        agent_log.write_raw_line(line.as_bytes()).await;
                                         active_input_controller.close_terminal();
                                         if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                             error,
@@ -1583,31 +1513,19 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            let replay_marker: Option<&[u8]> = if replay_user_messages {
+                            if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {
-                                    ReplayUserEventAction::External => None,
-                                    ReplayUserEventAction::InternalInitialPrompt => Some(
-                                        br#"{"type":"vm0_internal","event":"filtered_replayed_initial_prompt"}"#,
-                                    ),
-                                    ReplayUserEventAction::InternalActiveInput => Some(
-                                        br#"{"type":"vm0_internal","event":"filtered_replayed_active_input"}"#,
-                                    ),
+                                    ReplayUserEventAction::External => {}
+                                    ReplayUserEventAction::InternalInitialPrompt
+                                    | ReplayUserEventAction::InternalActiveInput => continue,
                                     ReplayUserEventAction::UnknownPromptUser => {
                                         log_warn!(
                                             LOG_TAG,
                                             "Filtered unknown top-level Claude user replay event"
                                         );
-                                        Some(
-                                            br#"{"type":"vm0_internal","event":"filtered_unknown_prompt_user"}"#,
-                                        )
+                                        continue;
                                     }
                                 }
-                            } else {
-                                None
-                            };
-                            if let Some(replay_marker) = replay_marker {
-                                agent_log.write_raw_line(replay_marker).await;
-                                continue;
                             }
 
                             let Some(event_pipeline) = event_pipeline.as_mut() else {
@@ -1630,17 +1548,15 @@ async fn execute_cli_inner(
                                 termination_runtime.has_post_result_cleanup();
                             let event_action = event_pipeline
                                 .ingestor
-                                .begin_event(
-                                    &mut agent_log,
-                                    line.as_bytes(),
-                                    &event,
-                                    masker,
-                                    runtime.framework,
-                                )
-                                .await;
+                                .begin_event(&event, runtime.framework);
                             match event_action {
                                 ParsedEventAction::Forward => {}
-                                ParsedEventAction::Skip => continue,
+                                ParsedEventAction::Skip => {
+                                    if let Some(preview) = claude_text_preview.as_mut() {
+                                        preview.observe_stream_event(&event);
+                                    }
+                                    continue;
+                                }
                             }
                             let is_terminal_result_event = event
                                 .get("type")
@@ -1666,7 +1582,7 @@ async fn execute_cli_inner(
                                 let result_summary = JsonlResultSummary::from_event(&event);
                                 jsonl_result = Some(result_summary);
                                 if let Some(diagnostic) =
-                                    events::masked_jsonl_result_failure_diagnostic(&event, masker)
+                                    events::jsonl_result_failure_diagnostic(&event)
                                 {
                                     let subtype = diagnostic.subtype.unwrap_or("unknown");
                                     let (source, result_owner) = match runtime.framework {
@@ -1704,10 +1620,7 @@ async fn execute_cli_inner(
                                 }
                                 if let Some(result) = event.get("result").and_then(|v| v.as_str())
                                 {
-                                    // Guest-agent stdout is captured as
-                                    // system-stream logs, so mask before
-                                    // printing the final result.
-                                    println!("{}", masker.mask_string(result));
+                                    println!("{result}");
                                 }
                                 let active_input_idle =
                                     active_input_controller.close_for_result_if_idle();
@@ -1726,7 +1639,6 @@ async fn execute_cli_inner(
                                     post_result_cleanup_jsonl_result = Some(result_summary);
                                 }
                             }
-                            // Extract tool info BEFORE masking (masker may replace tool names).
                             // Watchdog tracking is auxiliary state and must never make the
                             // ordinary event stream or the run fail.
                             if matches!(runtime.framework, env::Framework::ClaudeCode) {
@@ -1736,11 +1648,13 @@ async fn execute_cli_inner(
                                 post_result_cleanup_was_armed,
                                 termination_deadline.as_mut(),
                             );
-                            // Prepare event payload (mask secrets, add seq) and enqueue
+                            if let Some(preview) = claude_text_preview.as_mut() {
+                                preview.attach_run_event_ids(&mut event);
+                            }
+                            // Prepare event payload (add seq) and enqueue
                             // for background sending. Network I/O stays off the reading loop.
                             if let Err(error) = event_pipeline.ingestor.enqueue_event(
                                 event,
-                                masker,
                                 should_send_events,
                                 event_pipeline.delivery.sender(),
                             ) {
@@ -1772,8 +1686,6 @@ async fn execute_cli_inner(
                             ) {
                                 break Err(error);
                             }
-                        } else {
-                            agent_log.write_raw_line(line.as_bytes()).await;
                         }
                     }
                     Ok(None) => {
@@ -1984,10 +1896,6 @@ async fn execute_cli_inner(
         }
     };
 
-    // Publish buffered transcript bytes and finish any in-flight file write
-    // before callers observe the completed execution and read the run log.
-    agent_log.flush().await;
-
     active_input_controller.close_terminal();
     let mut active_input_error = None;
     if let Some(handle) = stdin_write_handle.take() {
@@ -2129,8 +2037,6 @@ async fn execute_cli_inner(
             Vec::new()
         },
     };
-    let masked_stderr_lines = masker.mask_diagnostic_lines(stderr_lines);
-
     let (mut control_error, mut cli_termination) = termination_runtime.finish(exit_code);
     if pi_user_cancelled {
         control_error = Some(AgentError::Execution("Run cancelled by user".to_string()));
@@ -2146,7 +2052,7 @@ async fn execute_cli_inner(
     Ok(CliExecutionResult {
         exit_code,
         cli_observed_exit,
-        stderr_lines: masked_stderr_lines,
+        stderr_lines,
         last_event_sequence: delivery_report.last_acknowledged_sequence,
         event_delivery: delivery_report.diagnostic,
         heartbeat: heartbeat_failure,

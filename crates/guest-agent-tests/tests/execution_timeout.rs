@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use std::time::Duration;
 
@@ -19,14 +18,14 @@ async fn execution_timeout_reaps_a_sigterm_deaf_cli() -> Result<(), Box<dyn std:
         );
     }
     let runtime = common::guest_runtime_from_process_env()?;
-    let masker = SecretMasker::from_raw("");
     let execution_timeout = runtime
         .config
         .agent_execution_timeout
         .expect("test config should set an execution timeout");
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_TERMINATION_READY_EVENT,
             execution_timeout,
         ),
@@ -43,7 +42,7 @@ async fn execution_timeout_reaps_a_sigterm_deaf_cli() -> Result<(), Box<dyn std:
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

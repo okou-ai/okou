@@ -127,10 +127,9 @@ fn configure_env_enforces_managed_antigravity_settings_and_strips_overrides() {
 }
 
 #[test]
-fn live_preview_masks_across_chunks_and_reconciles_to_one_durable_block() {
-    let masker = crate::masker::SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
+fn live_preview_reconciles_chunks_to_one_durable_block() {
     let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
-    let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+    let mut projector = EventProjector::new(MODEL, Some(output));
     let init = projector.begin_session(SESSION_ID.into());
     assert_eq!(init["type"], "system");
     assert_eq!(init["subtype"], "init");
@@ -142,7 +141,7 @@ fn live_preview_masks_across_chunks_and_reconciles_to_one_durable_block() {
         projector
             .project_notification(&session_update(json!({
                 "sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": format!("{prefix}configured-")},
+                "content": {"type": "text", "text": format!("{prefix}streamed-")},
             })))
             .unwrap()
             .is_empty()
@@ -157,7 +156,7 @@ fn live_preview_masks_across_chunks_and_reconciles_to_one_durable_block() {
         projector
             .project_notification(&session_update(json!({
                 "sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": "secret"},
+                "content": {"type": "text", "text": "suffix"},
             })))
             .unwrap()
             .is_empty()
@@ -174,23 +173,20 @@ fn live_preview_masks_across_chunks_and_reconciles_to_one_durable_block() {
         }
     }));
     assert_eq!(flushed.len(), 1);
-    let mut durable = flushed.into_iter().next().unwrap();
-    masker.mask_value(&mut durable);
+    let durable = flushed.into_iter().next().unwrap();
 
     while let Ok(chunk) = chunks.try_recv() {
         assert_eq!(chunk.run_event_id, first.run_event_id);
         preview.push_str(&chunk.delta);
     }
     assert!(preview.starts_with(prefix));
-    assert!(!preview.contains("configured-secret"));
     assert_eq!(durable["runEventId"], first.run_event_id);
     assert_eq!(durable["message"]["content"][0]["text"], preview);
 }
 
 #[test]
 fn tool_call_and_update_project_to_tool_use_and_tool_result() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     let call_events = projector
@@ -231,8 +227,7 @@ fn tool_call_and_update_project_to_tool_use_and_tool_result() {
 
 #[test]
 fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
     assert!(
         projector
@@ -285,8 +280,7 @@ fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
 
 #[test]
 fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
     assert!(
         projector
@@ -356,8 +350,7 @@ fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
 
 #[test]
 fn terminal_tool_call_marks_errors_and_completes_active_tool_without_duplicate_use() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     let failed = projector
@@ -465,8 +458,7 @@ fn usage_accumulates_across_steered_prompt_responses() {
 
 #[test]
 fn rpc_error_classification_maps_auth_and_rate_limit() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     let (events, diag) = projector.finish_rpc_error(&JsonRpcError {
         code: -32000,
         message: "Authentication required".into(),
@@ -653,9 +645,8 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
         ),
         ("Unexpected executor failure", None),
     ];
-    let masker = crate::masker::SecretMasker::from_raw("");
     for (detail, expected) in cases {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         let notice = format!(
             "\n⚠ agent executor error: generating and executing: {detail} (private-provider-detail)\n"
@@ -686,9 +677,8 @@ fn terminal_executor_notices_use_existing_failure_reasons_and_safe_messages() {
 
 #[test]
 fn settled_executor_failure_preserves_partial_output_and_usage() {
-    let masker = crate::masker::SecretMasker::from_raw("");
     let (output, mut chunks) = crate::cli::session_output::test_channel(16, "test");
-    let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+    let mut projector = EventProjector::new(MODEL, Some(output));
     projector.begin_session(SESSION_ID.into());
     projector
         .project_notification(&agent_text("Partial response."))
@@ -726,8 +716,7 @@ fn settled_executor_failure_preserves_partial_output_and_usage() {
 
 #[test]
 fn executor_notice_followed_by_assistant_text_is_part_of_a_successful_reply() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
     let chunks = [
         "For example, the CLI might print:",
@@ -864,10 +853,9 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_message: "Antigravity requires a signed-in Google account",
         },
     ];
-    let masker = crate::masker::SecretMasker::from_raw("");
     for case in &cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(16, "test");
-        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        let mut projector = EventProjector::new(MODEL, Some(output));
         projector.begin_session(SESSION_ID.into());
         for chunk in case.chunks {
             assert!(
@@ -937,10 +925,9 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
         &["For example:\n⚠ Error 500, Message:   \n"],
         &["Summary:\n⚠ Auth", "orization check passed.\n"],
     ];
-    let masker = crate::masker::SecretMasker::from_raw("");
     for chunks in cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
-        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        let mut projector = EventProjector::new(MODEL, Some(output));
         projector.begin_session(SESSION_ID.into());
         for chunk in *chunks {
             projector.project_notification(&agent_text(chunk)).unwrap();
@@ -961,7 +948,7 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
     }
 
     // Pending candidate notice bytes still count toward the guest message limit.
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
     let limit = guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
     let prefix = "\n⚠ failed to construct executor: ";
@@ -979,11 +966,9 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
 
 #[test]
 fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_errors() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-
     // A duplicate tool_call must not strip buffered trailing prose (such as `\n`)
     // from the active text block being flushed.
-    let mut prose_projector = EventProjector::new(MODEL, None, &masker);
+    let mut prose_projector = EventProjector::new(MODEL, None);
     prose_projector.begin_session(SESSION_ID.into());
     let tool = session_update(json!({
         "sessionUpdate": "tool_call",
@@ -1007,7 +992,7 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
     );
 
     // A duplicate tool_call must still keep a complete terminal error suppressed.
-    let mut err_projector = EventProjector::new(MODEL, None, &masker);
+    let mut err_projector = EventProjector::new(MODEL, None);
     err_projector.begin_session(SESSION_ID.into());
     assert_eq!(err_projector.project_notification(&tool).unwrap().len(), 1);
     err_projector
@@ -1031,7 +1016,7 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
 
     // An RPC error after a buffered terminal notice must drop the raw notice,
     // while preserving partial assistant prose ending in `\n`.
-    let mut rpc_err_projector = EventProjector::new(MODEL, None, &masker);
+    let mut rpc_err_projector = EventProjector::new(MODEL, None);
     rpc_err_projector.begin_session(SESSION_ID.into());
     rpc_err_projector
         .project_notification(&agent_text(
@@ -1050,7 +1035,7 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
     );
     assert!(!events[0].to_string().contains("private-provider-detail"));
 
-    let mut rpc_prose_projector = EventProjector::new(MODEL, None, &masker);
+    let mut rpc_prose_projector = EventProjector::new(MODEL, None);
     rpc_prose_projector.begin_session(SESSION_ID.into());
     rpc_prose_projector
         .project_notification(&agent_text("Partial line.\n"))
@@ -1069,8 +1054,7 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
 
 #[test]
 fn final_quota_notice_finishes_settled_prompts_as_usage_limit() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     assert!(
@@ -1102,9 +1086,8 @@ fn final_quota_notice_finishes_settled_prompts_as_usage_limit() {
 
 #[test]
 fn quota_notice_only_counts_as_the_complete_final_output() {
-    let masker = crate::masker::SecretMasker::from_raw("");
     let finishes_as_usage_limit = |updates: Vec<AcpNotification>| {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         for update in &updates {
             projector.project_notification(update).unwrap();
@@ -1512,8 +1495,7 @@ fn recall_prompt_enforces_mount_and_summary_bounds() {
 
 #[test]
 fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     for non_progress in [
@@ -1541,7 +1523,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     }
 
     // Clear the pending candidate notice via a normal prompt response before testing real progress.
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     let text = projector
@@ -1601,7 +1583,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
 
     // Standalone or streaming quota notices do not count as turn progress unless
     // followed by non-quota assistant output.
-    let mut quota_projector = EventProjector::new(MODEL, None, &masker);
+    let mut quota_projector = EventProjector::new(MODEL, None);
     quota_projector.begin_session(SESSION_ID.into());
     for chunk in [
         "\n⚠ Individual quota reached. ",
@@ -1615,7 +1597,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     quota_projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
     assert!(quota_projector.has_terminal_prompt_failure());
 
-    let mut quoted_quota = EventProjector::new(MODEL, None, &masker);
+    let mut quoted_quota = EventProjector::new(MODEL, None);
     quoted_quota.begin_session(SESSION_ID.into());
     assert!(
         !quoted_quota
@@ -1635,8 +1617,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
 
 #[test]
 fn agent_thought_chunk_counts_as_turn_progress_and_releases_pending_notice() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     for non_progress in [
@@ -1684,8 +1665,6 @@ fn agent_thought_chunk_counts_as_turn_progress_and_releases_pending_notice() {
 
 #[test]
 fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-
     for (label, prior_notice, recovery_notifications) in [
         (
             "executor-cleared-by-thought",
@@ -1719,7 +1698,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
             }))],
         ),
     ] {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         projector
             .project_notification_with_progress(&agent_text(prior_notice))
@@ -1754,7 +1733,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
 
     // If a follow-up prompt clears Prompt 1's failure via progress and then
     // encounters its own failure, finish_settled reports the new failure.
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
     projector
         .project_notification(&agent_text(
@@ -1796,7 +1775,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
         ),
     ] {
         for whitespace_reply in ["", "   ", "\n"] {
-            let mut projector = EventProjector::new(MODEL, None, &masker);
+            let mut projector = EventProjector::new(MODEL, None);
             projector.begin_session(SESSION_ID.into());
             projector
                 .project_notification_with_progress(&agent_text(prior_notice))
@@ -1826,7 +1805,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
         "⚠ Individual quota",
         "\n⚠ agent executor error: quoted example without trailing newline",
     ] {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         projector
             .project_notification(&agent_text(
@@ -1869,7 +1848,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
             FailureReason::ProviderServerError,
         ),
     ] {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         projector
             .project_notification(&agent_text(first_notice))
@@ -1886,8 +1865,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
 
 #[test]
 fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-    let mut projector = EventProjector::new(MODEL, None, &masker);
+    let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
 
     // Start three tools before Prompt 1 settles (covering both `tool_call` and
@@ -2018,9 +1996,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
 
 #[test]
 fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-
-    let mut notice_projector = EventProjector::new(MODEL, None, &masker);
+    let mut notice_projector = EventProjector::new(MODEL, None);
     notice_projector.begin_session(SESSION_ID.into());
     notice_projector
         .project_notification(&agent_text(
@@ -2034,7 +2010,7 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     assert!(!flushed[0].to_string().contains("private-provider-detail"));
     assert!(notice_projector.flush_after_rpc_error().is_empty());
 
-    let mut prose_projector = EventProjector::new(MODEL, None, &masker);
+    let mut prose_projector = EventProjector::new(MODEL, None);
     prose_projector.begin_session(SESSION_ID.into());
     prose_projector
         .project_notification(&agent_text("Safe line.\n"))
@@ -2044,7 +2020,7 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     assert_eq!(flushed[0]["type"], "assistant");
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe line.\n");
 
-    let mut dangling_projector = EventProjector::new(MODEL, None, &masker);
+    let mut dangling_projector = EventProjector::new(MODEL, None);
     dangling_projector.begin_session(SESSION_ID.into());
     dangling_projector
         .project_notification(&agent_text("Safe partial.\n⚠ "))
@@ -2056,7 +2032,7 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     // A prompt response with `stopReason == "cancelled"` must also drop complete or
     // truncated `\n⚠ ...` notices rather than flushing them as assistant prose,
     // while keeping ordinary trailing `\n` prose intact.
-    let mut cancelled_notice = EventProjector::new(MODEL, None, &masker);
+    let mut cancelled_notice = EventProjector::new(MODEL, None);
     cancelled_notice.begin_session(SESSION_ID.into());
     cancelled_notice
         .project_notification(&agent_text(
@@ -2071,7 +2047,7 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     );
     assert!(!flushed[0].to_string().contains("private-provider-detail"));
 
-    let mut cancelled_prose = EventProjector::new(MODEL, None, &masker);
+    let mut cancelled_prose = EventProjector::new(MODEL, None);
     cancelled_prose.begin_session(SESSION_ID.into());
     cancelled_prose
         .project_notification(&agent_text("Safe cancelled line.\n"))
@@ -2396,10 +2372,9 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
         },
     ];
 
-    let masker = crate::masker::SecretMasker::from_raw("");
     for case in &cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(16, "test");
-        let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+        let mut projector = EventProjector::new(MODEL, Some(output));
         projector.begin_session(SESSION_ID.into());
         for chunk in case.chunks {
             assert!(
@@ -2459,7 +2434,7 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
         "Summary:\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (demo)\nThis is only an example.\n",
         "Summary:\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (demo)\nAnd remember (this is in parens)\n",
     ] {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         projector.project_notification(&agent_text(prose)).unwrap();
         let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
@@ -2470,7 +2445,7 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
     }
 
     // Truncated mid-notice error in pending_notice is dropped on flush_after_rpc_error.
-    let mut truncated_projector = EventProjector::new(MODEL, None, &masker);
+    let mut truncated_projector = EventProjector::new(MODEL, None);
     truncated_projector.begin_session(SESSION_ID.into());
     truncated_projector
         .project_notification(&agent_text(
@@ -2485,7 +2460,6 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
 
 #[test]
 fn standalone_quota_and_credit_notices_without_leading_newline_classify_accurately() {
-    let masker = crate::masker::SecretMasker::from_raw("");
     for (text, expected_reason) in [
         (
             "⚠ You have exhausted your quota on this model.",
@@ -2501,7 +2475,7 @@ fn standalone_quota_and_credit_notices_without_leading_newline_classify_accurate
             FailureReason::ProviderInsufficientCredits,
         ),
     ] {
-        let mut projector = EventProjector::new(MODEL, None, &masker);
+        let mut projector = EventProjector::new(MODEL, None);
         projector.begin_session(SESSION_ID.into());
         let projected = projector
             .project_notification_with_progress(&agent_text(text))
@@ -2518,17 +2492,16 @@ fn standalone_quota_and_credit_notices_without_leading_newline_classify_accurate
 }
 
 #[test]
-fn operator_stderr_sanitization_masks_secrets_redacts_urls_and_bounds_output() {
-    let masker = crate::masker::SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
+fn operator_stderr_sanitization_redacts_urls_and_bounds_output() {
     let mut raw: Vec<String> = (0..22).map(|i| format!("early line {i}")).collect();
     raw.push(
         "Open https://accounts.google.com/o/oauth2/v2/auth?client_id=123&state=live-state or http://[::1]:43123/oauth2callback?code=secret or (https://oauth.example/cb?state=xyz) or 1.http://127.0.0.1:9999/cb?code=abc and antigravity://auth?token=xyz and long-prefix-over-sixty-four-chars-abcdefghijklmnopqrstuvwxyz-0123456789.https://oauth.example/secret"
             .into(),
     );
-    raw.push("secret configured-secret\r\x1b[31mforged\nline".into());
+    raw.push("control \r\x1b[31mforged\nline".into());
     raw.push(format!("{}overflow", "a".repeat(4096)));
 
-    let lines = sanitize_operator_stderr_lines(&masker, &raw);
+    let lines = sanitize_operator_stderr_lines(&raw);
     assert_eq!(lines[0], "omitted 5 earlier line(s)");
     assert!(lines.iter().all(|line| !line.contains("early line 0")));
     assert!(lines.iter().all(|line| !line.contains("early line 4")));
@@ -2540,15 +2513,13 @@ fn operator_stderr_sanitization_masks_secrets_redacts_urls_and_bounds_output() {
         "Open [redacted-url] or [redacted-url] or ([redacted-url]) or 1.[redacted-url] and [redacted-url] and [redacted-url]"
     );
 
-    let secret_line = lines
+    let control_line = lines
         .iter()
-        .find(|line| line.starts_with("secret "))
+        .find(|line| line.starts_with("control "))
         .unwrap();
-    assert!(!secret_line.contains("configured-secret"));
-    assert!(!secret_line.contains('\r'));
-    assert!(!secret_line.contains('\n'));
-    assert!(!secret_line.contains('\x1b'));
-    assert!(secret_line.contains("***"));
+    assert!(!control_line.contains('\r'));
+    assert!(!control_line.contains('\n'));
+    assert!(!control_line.contains('\x1b'));
 
     let long_line = lines.last().unwrap();
     assert!(long_line.ends_with("...[truncated]"));
@@ -2609,4 +2580,311 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
         system_log.contains("did not exit within 20ms after stdin EOF; forcing termination"),
         "expected EOF grace warning in system.log, got: {system_log}"
     );
+}
+
+#[test]
+fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classification() {
+    // 1. Incomplete prefix stays unarmed; complete notice arms, ignores async metadata
+    //    and inherited tool updates, and resets only on appended notice text.
+    let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
+    let mut projector = EventProjector::new(MODEL, Some(output));
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification_with_progress(&session_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "rawInput": {"CommandLine": "sleep 1"},
+            "status": "in_progress",
+        })))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+
+    let ordinary_newline = projector
+        .project_notification_with_progress(&agent_text("Safe "))
+        .unwrap();
+    assert!(ordinary_newline.turn_progress);
+    assert!(!projector.has_pending_notice_candidate());
+    let trailing_nl = projector
+        .project_notification_with_progress(&agent_text("line.\n"))
+        .unwrap();
+    assert!(trailing_nl.turn_progress);
+    assert!(
+        !projector.has_pending_notice_candidate(),
+        "ordinary trailing newline must not block steer confirmation"
+    );
+
+    let partial = projector
+        .project_notification_with_progress(&agent_text(
+            "More safe.\n⚠ agent executor error: generating and executing: ",
+        ))
+        .unwrap();
+    assert!(partial.turn_progress);
+    assert!(!partial.notice_text_appended);
+    assert!(
+        projector.has_pending_notice_candidate(),
+        "buffered \\n⚠ prefix must hold steer confirmation until notice resolves"
+    );
+    assert_eq!(projector.pending_terminal_notice_failure(), None);
+    assert!(projector.latch_orphaned_terminal_notice().is_none());
+
+    let completed_notice = projector
+        .project_notification_with_progress(&agent_text(
+            "Error 401, Message: private-provider-detail, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    assert!(!completed_notice.turn_progress);
+    assert!(completed_notice.notice_text_appended);
+    assert_eq!(
+        projector.pending_terminal_notice_failure(),
+        Some((
+            Some(FailureReason::InvalidCredentials),
+            "Antigravity requires a signed-in Google account",
+        ))
+    );
+
+    // Async metadata, empty text chunks, and inherited tool updates keep the
+    // pending notice armed without reporting newly appended notice text.
+    for non_resetting in [
+        session_update(json!({"sessionUpdate": "session_info_update", "title": "Title"})),
+        session_update(json!({"sessionUpdate": "usage_update", "used": 16, "size": 1048576})),
+        agent_text(""),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "status": "in_progress",
+        })),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "status": "completed",
+            "rawOutput": {"output": "pre-steer-done", "exit_code": 0},
+        })),
+    ] {
+        let projected = projector
+            .project_notification_with_progress(&non_resetting)
+            .unwrap();
+        assert!(!projected.turn_progress, "{non_resetting:?}");
+        assert!(!projected.notice_text_appended, "{non_resetting:?}");
+        assert!(
+            projector.pending_terminal_notice_failure().is_some(),
+            "{non_resetting:?}"
+        );
+    }
+
+    let latched = projector
+        .latch_orphaned_terminal_notice()
+        .expect("complete notice must latch");
+    assert_eq!(latched.reason, Some(FailureReason::InvalidCredentials));
+    assert_eq!(
+        latched.message,
+        "Antigravity requires a signed-in Google account"
+    );
+    assert_eq!(latched.events.len(), 1);
+    assert_eq!(
+        latched.events[0]["message"]["content"][0]["text"],
+        "Safe line.\nMore safe."
+    );
+    assert!(
+        !latched.events[0]
+            .to_string()
+            .contains("private-provider-detail")
+    );
+    assert!(!projector.has_pending_notice_candidate());
+    assert_eq!(projector.pending_terminal_notice_failure(), None);
+
+    let mut preview = String::new();
+    while let Ok(chunk) = preview_rx.try_recv() {
+        preview.push_str(&chunk.delta);
+    }
+    assert_eq!(preview, "Safe line.\nMore safe.");
+
+    // Simulated cancel response accumulates usage and drops any trailing raw notice;
+    // finish_failure emits the classified AntigravityResult error with that usage.
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: late-private-detail\n",
+        ))
+        .unwrap();
+    let cancel_flushed = projector.record_prompt_response(&json!({
+        "stopReason": "cancelled",
+        "usage": {"inputTokens": 20, "outputTokens": 5, "totalTokens": 25},
+    }));
+    assert!(cancel_flushed.is_empty());
+
+    let (terminal, diagnostic) = projector.finish_failure(latched.reason, latched.message);
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    let [result] = terminal.as_slice() else {
+        panic!("expected only terminal error result, got {terminal:?}");
+    };
+    assert_eq!(result["subtype"], "error");
+    assert_eq!(
+        result["failureReason"],
+        json!(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(result["usage"]["total_tokens"], 25);
+    assert!(!result.to_string().contains("private-provider-detail"));
+    assert!(!result.to_string().contains("late-private-detail"));
+
+    // 2. Follow-up prose, thought chunks, and fresh tool updates/calls disarm
+    //    both `\n⚠ ...` and standalone `⚠ ...` pending notices.
+    for notice in [
+        "\n⚠ agent executor error: demo\n",
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
+    ] {
+        for disarmer in [
+            agent_text("This is only an example."),
+            agent_thought("Continuing reasoning"),
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-fresh-disarm",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "true"},
+                "status": "in_progress",
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-fresh-update-disarm",
+                "name": "run_command",
+                "status": "in_progress",
+            })),
+        ] {
+            let mut p = EventProjector::new(MODEL, None);
+            p.begin_session(SESSION_ID.into());
+            let armed = p
+                .project_notification_with_progress(&agent_text(notice))
+                .unwrap();
+            assert!(armed.notice_text_appended, "{notice:?}");
+            assert!(p.pending_terminal_notice_failure().is_some(), "{notice:?}");
+
+            let cleared = p.project_notification_with_progress(&disarmer).unwrap();
+            assert!(cleared.turn_progress, "{notice:?} -> {disarmer:?}");
+            assert!(!cleared.notice_text_appended, "{notice:?} -> {disarmer:?}");
+            assert!(
+                !p.has_pending_notice_candidate(),
+                "{notice:?} -> {disarmer:?}"
+            );
+            assert_eq!(
+                p.pending_terminal_notice_failure(),
+                None,
+                "{notice:?} -> {disarmer:?}"
+            );
+            p.record_prompt_response(&json!({"stopReason": "end_turn"}));
+            assert!(
+                !p.has_terminal_prompt_failure(),
+                "disarmed notice must not latch failure on end_turn: {notice:?} -> {disarmer:?}"
+            );
+        }
+    }
+
+    // 3. Standalone quota notices (with or without a trailing newline) stay armed
+    //    across inherited/duplicate tool updates and latch as UsageLimit.
+    for text in [
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
+    ] {
+        let mut standalone = EventProjector::new(MODEL, None);
+        standalone.begin_session(SESSION_ID.into());
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "sleep 1"},
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone.record_prompt_response(&json!({"stopReason": "end_turn"}));
+
+        let projected = standalone
+            .project_notification_with_progress(&agent_text(text))
+            .unwrap();
+        assert!(!projected.turn_progress, "{text:?}");
+        assert!(projected.notice_text_appended, "{text:?}");
+
+        for inherited_event in [
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "echo late"},
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+        ] {
+            let step = standalone
+                .project_notification_with_progress(&inherited_event)
+                .unwrap();
+            assert!(!step.turn_progress, "{text:?} -> {inherited_event:?}");
+            assert!(
+                !step.notice_text_appended,
+                "{text:?} -> {inherited_event:?}"
+            );
+            assert_eq!(
+                standalone.pending_terminal_notice_failure(),
+                Some((
+                    Some(FailureReason::UsageLimit),
+                    "Google reported an Antigravity usage limit",
+                )),
+                "{text:?} -> {inherited_event:?}",
+            );
+        }
+
+        let latched = standalone
+            .latch_orphaned_terminal_notice()
+            .expect("standalone quota notice must latch");
+        assert_eq!(latched.events.len(), 1, "{text:?}");
+        assert_eq!(
+            latched.events[0]["message"]["content"][0]["text"], text,
+            "{text:?}"
+        );
+        assert_eq!(latched.reason, Some(FailureReason::UsageLimit), "{text:?}");
+        assert_eq!(
+            latched.message, "Google reported an Antigravity usage limit",
+            "{text:?}"
+        );
+    }
+
+    // 4. Latching an orphaned notice after an earlier unrecovered prompt failure
+    //    preserves the earlier failure reason.
+    let mut chained = EventProjector::new(MODEL, None);
+    chained.begin_session(SESSION_ID.into());
+    chained
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 500, Message: first, Status: INTERNAL, Details: []\n",
+        ))
+        .unwrap();
+    chained.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    chained
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 401, Message: second, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    let latched = chained
+        .latch_orphaned_terminal_notice()
+        .expect("second notice latches while preserving first failure");
+    assert_eq!(latched.reason, Some(FailureReason::ProviderServerError));
 }

@@ -800,7 +800,19 @@ scrollers (`tabIndex={-1}`, such as the chat transcript and `PageScrollArea`)
 keep `outline-none` so clicking inside the pane and pressing a keyboard
 shortcut does not flash a viewport-wide ring. Suspend a tabbable viewport's
 edge mask while that viewport matches `:focus-visible` so its outline can paint
-in full. The vertical track is 10px wide with 1px padding, a transparent left
+in full.
+
+Decide whether the viewport is a focus target before deciding its outline;
+never change `tabIndex` only to hide or show the ring. Any `tabindex`,
+including `-1`, lets a pointer press on empty space focus the viewport, so
+`-1` keeps focus there without an indicator. A viewport whose content is only
+text, such as a Markdown table or code block, keeps Base UI's tab stop and
+outline. A viewport that code focuses keeps `tabIndex={-1}`. A viewport whose
+items are all links or buttons, such as the chat list, passes
+`focusable={false}`: it has no `tabindex`, keyboard users move and scroll
+through its items, and a pointer press on its empty space leaves it unfocused.
+
+The vertical track is 10px wide with 1px padding, a transparent left
 border, and a flexible rounded `bg-border` thumb. Base UI hides it when content
 does not overflow.
 
@@ -1214,11 +1226,6 @@ value such as `bg-[rgb(255_255_255_/_0.18)]` or
 `bg-[linear-gradient(to_top,#bdf9ff,#ffffff)]` when a specific value is part of
 the design.
 
-The mic starting spinner sets `[transform:rotate(0deg)_translateZ(0)]` for the
-same reason the running indicator does: its keyframes animate `transform`, and
-Tailwind's `rotate-*` utility sets the individual `rotate` property, which would
-compose with the animation rather than be replaced by it.
-
 ### Ancestor state without the hover media query
 
 Tailwind wraps `hover:` and `group-hover:` in `@media (hover: hover)`, so a
@@ -1292,15 +1299,15 @@ Choose the existing layout that owns the page structure. Route setup selects
 `pageLayout$`; the Router's `LayoutHost` supplies `SidebarLayout` or
 `StandaloneLayout`, and the page supplies the content inside it.
 
-| Component                                         | Use it for                                                                                               | Placement                                    |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                                     | Selected by the router's `sidebar` layout    |
-| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization, browser sessions, and redemption | Selected by the router's `standalone` layout |
-| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer                            | The onboarding page's outer layout           |
-| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                                  | The connection page's outer layout           |
-| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card                      | Content inside `StandaloneLayout`            |
-| `DetailPageShell`                                 | A detail page's flex and scroll container                                                                | Content inside an existing workspace layout  |
-| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                                      | Content inside an existing workspace layout  |
+| Component                                         | Use it for                                                                                  | Placement                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `SidebarLayout`                                   | Workspace pages with navigation and a workspace pane                                        | Selected by the router's `sidebar` layout    |
+| `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization and browser sessions | Selected by the router's `standalone` layout |
+| `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer               | The onboarding page's outer layout           |
+| `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                     | The connection page's outer layout           |
+| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card         | Content inside `StandaloneLayout`            |
+| `DetailPageShell`                                 | A detail page's flex and scroll container                                                   | Content inside an existing workspace layout  |
+| `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                         | Content inside an existing workspace layout  |
 
 Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep
@@ -1577,7 +1584,7 @@ only its duration, through `[animation-duration:1.4s]` beside
 `will-change-transform`. Keyframes stay in the stylesheet, because keyframes are
 not class selectors.
 
-`ShimmerText` in `chat-thread-page.tsx` owns the shimmer treatment.
+`ShimmerText` in `shimmer-text.tsx` owns the shimmer treatment.
 `--background-image-shimmer-text` is an `@theme inline` entry, so
 `bg-shimmer-text` emits the gradient with its `--muted-foreground` and
 `--foreground` references intact and each theme resolves them on the element;

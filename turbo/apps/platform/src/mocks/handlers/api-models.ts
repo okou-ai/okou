@@ -143,7 +143,7 @@ function projectMockRunModel(
 export function buildMockV2ModelsResponse(): V2ModelsResponse {
   const catalog = getMockModelCatalog();
   const available = getMockAvailableRunModelsResponse();
-  const preference = getMockUserModelPreference();
+  const { updatedAt, ...preference } = getMockUserModelPreference();
 
   const catalogModelOrder = new Map(
     catalog.models.map((entry) => {
@@ -167,13 +167,8 @@ export function buildMockV2ModelsResponse(): V2ModelsResponse {
 
   return {
     preference: {
-      selectedModel: preference.selectedModel,
-      serviceTier: preference.serviceTier,
-      modelSettings: preference.modelSettings,
-      selectedImageModel: preference.selectedImageModel,
-      ...(preference.updatedAt !== null
-        ? { updatedAt: preference.updatedAt }
-        : {}),
+      ...preference,
+      ...(updatedAt !== null ? { updatedAt } : {}),
     },
     models,
   };

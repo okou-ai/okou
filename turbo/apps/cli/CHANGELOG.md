@@ -1,5 +1,48 @@
 # Changelog
 
+## [10.57.3](https://github.com/okou-ai/okou/compare/cli-v10.57.2...cli-v10.57.3) (2026-12-07)
+
+
+### Refactoring
+
+* retire legacy antigravity dedicated-worker paths and ci env ([#54791](https://github.com/okou-ai/okou/issues/54791)) ([212502b](https://github.com/okou-ai/okou/commit/212502bbc38294a6df38af11afb9ed3d17d6145d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.3
+    * @okouai/core bumped to 8.917.3
+    * @okouai/pi-agent-runtime bumped to 1.53.3
+
+## [10.57.2](https://github.com/okou-ai/okou/compare/cli-v10.57.1...cli-v10.57.2) (2026-12-07)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.2
+    * @okouai/core bumped to 8.917.2
+    * @okouai/pi-agent-runtime bumped to 1.53.2
+
+## [10.57.1](https://github.com/okou-ai/okou/compare/cli-v10.57.0...cli-v10.57.1) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.1
+    * @okouai/core bumped to 8.917.1
+    * @okouai/pi-agent-runtime bumped to 1.53.1
+
 ## [10.57.0](https://github.com/okou-ai/okou/compare/cli-v10.56.8...cli-v10.57.0) (2026-12-07)
 
 

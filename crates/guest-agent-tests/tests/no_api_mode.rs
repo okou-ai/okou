@@ -8,10 +8,8 @@ use guest_agent_tests as common;
 use common::SystemLogOverrideGuard;
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use serde_json::json;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -37,11 +35,9 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
     };
     assert!(message.contains("HTTP client is disabled"));
 
-    let masker = Arc::new(SecretMasker::from_raw(""));
     let telemetry = guest_agent::telemetry::Telemetry::spawn_for_paths(
         runtime.config.run_id.clone(),
         &runtime.paths,
-        Arc::clone(&masker),
         http.clone(),
     );
     tokio::time::timeout(
@@ -71,15 +67,8 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
         "session_id": "session-no-api",
         "cwd": tmp.path().to_string_lossy(),
     });
-    guest_agent::events::send_event_for_config(
-        &http,
-        event,
-        1,
-        &masker,
-        &runtime.config,
-        &runtime.paths,
-    )
-    .await?;
+    guest_agent::events::send_event_for_config(&http, event, 1, &runtime.config, &runtime.paths)
+        .await?;
     assert_eq!(
         std::fs::read_to_string(runtime.paths.session_id_file())?,
         "session-no-api"
@@ -137,7 +126,6 @@ async fn no_api_mode_drains_background_webhook_users_without_network_client()
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         guest_agent::cli::execute_cli_with_active_input_for_config(
-            &masker,
             common::spawn_dummy_heartbeat(),
             http.clone(),
             active_input.into_writer(),

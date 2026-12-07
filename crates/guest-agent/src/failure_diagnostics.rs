@@ -1,7 +1,7 @@
 //! Final CLI failure-message selection and structured diagnostic construction.
 //!
 //! Structured provider events are parsed by [`crate::events`]. This module
-//! consumes the already masked CLI result, selects the final user-visible
+//! consumes the CLI result, selects the final user-visible
 //! failure message, applies source-sensitive text classification, and persists
 //! the resulting guest failure artifacts.
 

@@ -57,15 +57,6 @@ export const runModelCatalog = pgTable(
     builtInOnRestrictedPlans: boolean("built_in_on_restricted_plans")
       .notNull()
       .default(false),
-    /**
-     * Retired: no application code reads or writes this column since #54688,
-     * because Auto is the only Pi route and its class is platform-owned. The
-     * declaration remains only so the ORM matches the migrated schema
-     * (`test:migration-consistency`); dropping the physical column needs a
-     * migration plus a rollback floor that excludes the earlier APIs, which
-     * still select it.
-     */
-    piRouteClass: varchar("pi_route_class", { length: 32 }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -91,10 +82,6 @@ export const runModelCatalog = pgTable(
       check(
         "chk_run_model_catalog_replacement_rank",
         sql`${table.replacedByLineageRank} > ${table.lineageRank}`,
-      ),
-      check(
-        "chk_run_model_catalog_pi_route_class",
-        sql`${table.piRouteClass} IS NULL OR ${table.piRouteClass} = 'gpt-codex'`,
       ),
     ];
   },

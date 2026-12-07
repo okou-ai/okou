@@ -93,13 +93,18 @@ function createVoiceDraftData(draftTarget: string) {
   );
   const ownedRecording$ = state<OwnedVoiceDraftRecording | null>(null);
   // Mutations record their own outcome, so the recording never waits for a
-  // second storage read after this composer has changed it.
-  const recording$ = computed(
+  // second storage read after this composer has changed it. This includes a
+  // recording whose first audio is still being stored.
+  const currentRecording$ = computed(
     async (get): Promise<VoiceDraftRecordingRecord | null> => {
       const owned = get(ownedRecording$);
       const key = await get(storageKey$);
-      const recording =
-        owned?.key === key ? owned.recording : await get(storedRecording$);
+      return owned?.key === key ? owned.recording : await get(storedRecording$);
+    },
+  );
+  const recording$ = computed(
+    async (get): Promise<VoiceDraftRecordingRecord | null> => {
+      const recording = await get(currentRecording$);
       return recording?.sampleCount ? recording : null;
     },
   );
@@ -124,6 +129,7 @@ function createVoiceDraftData(draftTarget: string) {
   return {
     storageKey$,
     ownedRecording$,
+    currentRecording$,
     recording$,
     capture,
     providerUnavailable$,
@@ -253,11 +259,15 @@ function createVoiceDraftMutations(
   appendTranscription$: Command<Promise<void>, [boolean, AbortSignal]>,
   cancelTranscription$: VoiceDraftCommand,
 ) {
-  const { recording$, storageKey$, ownedRecording$, capture } = data;
+  const { currentRecording$, storageKey$, ownedRecording$, capture } = data;
   const discard$ = command(async ({ get, set }, signal: AbortSignal) => {
+    // Discarding mid-recording stops the microphone first, so no later chunk
+    // is appended to the recording being removed. That recording may not
+    // have stored its first chunk yet, and it is removed all the same.
+    set(capture.cancel$);
     await set(cancelTranscription$, signal);
     signal.throwIfAborted();
-    const recording = await get(recording$);
+    const recording = await get(currentRecording$);
     signal.throwIfAborted();
     if (!recording) {
       return;
@@ -479,6 +489,7 @@ export function createComposerVoiceInputSignals(
     ...actions,
     state$: data.state$,
     capture$: data.capture.capture$,
+    captureStarting$: data.capture.starting$,
     voiceLevelSamples$: data.capture.voiceLevelSamples$,
   };
 }

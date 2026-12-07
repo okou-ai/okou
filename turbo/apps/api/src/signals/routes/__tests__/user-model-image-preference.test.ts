@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { modelsV2Routes } from "../models";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -21,6 +23,30 @@ function signIn() {
 }
 
 describe("member image preference", () => {
+  it("returns an expanded image model in the optional preference field", async () => {
+    signIn();
+    const selectedExpandedImageModel = "recraft/recraft-v4.1-vector";
+    const saved = await accept(
+      preferences.updateImageModel({
+        headers,
+        body: { selectedImageModel: selectedExpandedImageModel },
+      }),
+      [200],
+    );
+    const models = await accept(
+      setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
+        headers,
+      }),
+      [200],
+    );
+    const imagePreference = {
+      selectedImageModel: null,
+      selectedExpandedImageModel,
+    };
+    expect(saved.body).toMatchObject(imagePreference);
+    expect(models.body.preference).toMatchObject(imagePreference);
+  });
+
   it("user-model-image-preference-001 stores canonical Auto for a null model selection", async () => {
     signIn();
 

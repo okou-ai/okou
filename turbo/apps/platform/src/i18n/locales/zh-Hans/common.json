@@ -659,7 +659,6 @@
     },
     "library": {
       "addToChat": "添加到对话",
-      "allArtifacts": "全部成果",
       "categories": {
         "all": "全部",
         "audio": "音频",
@@ -675,15 +674,12 @@
       "clearSearch": "清除搜索",
       "created": "创建时间",
       "emptyDescription": "尝试其他名称或类型。",
-      "emptyProjectDescription": "此项目对话产出的成果会显示在这里。",
-      "emptyProjectTitle": "这个项目还没有成果",
       "emptyTitle": "没有找到成果",
       "gridView": "网格视图",
       "listView": "列表视图",
       "loadMore": "加载更多",
       "name": "名称",
       "openSourceChat": "打开来源",
-      "projectFilter": "项目",
       "retry": "重试",
       "search": "搜索成果",
       "sortAscending": "升序排列",
@@ -3533,6 +3529,7 @@
       "createRecordingFailed": "无法创建语音草稿。",
       "detectionFailed": "语音检测暂不可用。你的录音已保留。",
       "discarding": "正在删除语音草稿…",
+      "discardRecording": "放弃录音",
       "discardRecordingFailed": "无法丢弃语音草稿。",
       "finishRecordingFailed": "无法结束录音。",
       "input": "语音输入",
@@ -3541,7 +3538,7 @@
       "inputLimitReachedPro": "语音输入额度已用完。升级到 Team 可获得更高额度。",
       "inputLimitReachedProMember": "语音输入额度已用完。请让工作区管理员升级到 Team 以获得更高额度。",
       "inputLimitReachedReset": "语音输入额度已用完。请等待额度重置。",
-      "insertVoiceRecording": "插入语音",
+      "insertVoiceRecording": "以语音形式附在消息中",
       "microphoneAccessDenied": "麦克风权限被拒绝。请允许使用麦克风后重试。",
       "noSpeechDetected": "未检测到语音，请重新录音。",
       "openingMicrophone": "正在打开麦克风…",
@@ -3552,13 +3549,13 @@
       "startRecordingFailed": "无法开始录音。",
       "stopRecording": "停止录音",
       "storageFailed": "音频未能保存。只能使用已保存在此设备上的音频。",
-      "textOption": "文字",
-      "textTakingShape": "文字正在成形",
-      "transcribeToText": "转为文字",
+      "textOption": "转成文字",
+      "timeLeft": "剩余 {{time}}",
+      "transcribeToText": "转成可编辑的文字",
       "transcribing": "正在转写",
       "uploadingRecording": "正在上传录音…",
       "useRecording": "使用录音",
-      "voiceOption": "语音"
+      "voiceOption": "附上语音"
     },
     "walletAction": {
       "approvalApproved": "审批已通过，等待接续",
@@ -4962,48 +4959,6 @@
       "stepThree": "确认名称是 {{assistantName}}，然后点按「添加」。",
       "stepTwo": "选择「添加到主屏幕」。",
       "title": "安装 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兑换积分"
-      },
-      "documentTitle": "领取你的积分",
-      "organizationFallback": "你的组织",
-      "states": {
-        "adminRequired": {
-          "body": "只有组织管理员可以为{{orgName}}兑换活动积分。请让组织里的管理员打开这个链接。",
-          "title": "需要管理员权限"
-        },
-        "alreadyGranted": {
-          "body": "积分已经在{{orgName}}的账户里了，回到应用就能开始使用。",
-          "title": "你已经兑换过这个优惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系统暂时不可用。",
-          "title": "账单服务暂时不可用"
-        },
-        "broken": {
-          "body": "兑换没有完成。请联系客服。",
-          "title": "出了点问题"
-        },
-        "campaignUnavailable": {
-          "body": "这个优惠码可能已过期、达到兑换上限，或已被下线。如果你认为这是误判，请联系客服。",
-          "title": "该优惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "积分正在发放到{{orgName}}。打开仪表盘即可查看新的余额。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在将额度应用到 {{orgName}}，通常只需几秒钟。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成结账，即可把这些积分加入{{orgName}}的余额。",
-          "title": "领取你的积分"
-        }
-      }
     }
   },
   "markdown": {

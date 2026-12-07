@@ -4,7 +4,6 @@ use api_contracts::generated::constants::model_provider_env::placeholders::{
     CHATGPT_ACCESS_TOKEN, CHATGPT_REFRESH_TOKEN,
 };
 use base64::Engine as _;
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
@@ -60,10 +59,9 @@ async fn api_key_setup_writes_auth_without_invoking_codex() -> TestResult {
     })?;
     config.codex_home_dir = codex_home.to_string_lossy().into_owned();
 
-    let masker = SecretMasker::from_raw("");
     tokio::time::timeout(
         Duration::from_secs(2),
-        guest_agent::cli::setup_codex_for_config(&masker, &config),
+        guest_agent::cli::setup_codex_for_config(&config),
     )
     .await
     .expect("codex auth setup should return promptly")?;
@@ -136,7 +134,7 @@ async fn chatgpt_setup_writes_auth_outside_child_home() -> TestResult {
     })?;
     config.codex_home_dir = codex_home.to_string_lossy().into_owned();
 
-    guest_agent::cli::setup_codex_for_config(&SecretMasker::from_raw(""), &config).await?;
+    guest_agent::cli::setup_codex_for_config(&config).await?;
 
     let auth: Value =
         serde_json::from_str(&std::fs::read_to_string(codex_home.join("auth.json"))?)?;

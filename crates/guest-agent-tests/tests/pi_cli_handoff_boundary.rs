@@ -4,7 +4,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -86,11 +85,7 @@ async fn guest_fails_closed_before_pi_rpc_startup() -> Result<(), Box<dyn std::e
         let runtime = common::guest_runtime_from_process_env()?;
         let result = tokio::time::timeout(
             Duration::from_secs(10),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
         .unwrap_or_else(|_| panic!("{} boundary case timed out", case.name))?;

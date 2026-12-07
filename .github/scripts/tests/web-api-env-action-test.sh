@@ -247,7 +247,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   LINK_STRIPE_PUBLISHABLE_KEY: "pk_live_github_link_fixture",
   POSTHOG_KEY: "github-posthog-key",
   POSTHOG_HOST: "https://posthog.github.test",
-  ATOM_URL: "https://atom.github.test",
   STRIPE_OAUTH_CLIENT_ID: "ca_test_connect_client",
   STRIPE_CONCURRENCY_PORTAL_CONFIGURATION_ID: "bpc_test_concurrency",
   MICROSOFT_TEAMS_BOT_APP_ID: "github-teams-bot-app-id",
@@ -459,7 +458,6 @@ gateway_config_keys='[
 integration_api_origin="https://pr-123-api.okou.test"
 integration_api_url="$integration_api_origin/"
 integration_mcp_issuer="https://clerk-dev.example.test"
-pilot_workers='[{"orgId":"org_pilot","userId":"user_pilot","machineId":"mch_pilot","loginHost":"tester@agy.example.test"}]'
 integration_doppler_json="$(
   jq -cn --argjson keys "$integration_config_keys" --argjson gateway_keys "$gateway_config_keys" '
     reduce ($keys + $gateway_keys)[] as $key ({}; .[$key] = ("doppler-integration-" + $key)) |
@@ -480,11 +478,10 @@ integration_repo_secrets="$(
   ) + {MARKETING_REWARDS_SETTLEMENT_SECRET: "github-legacy-settlement-secret"}' <<< "$integration_doppler_json"
 )"
 integration_repo_vars="$(
-  jq -c --arg issuer "$integration_mcp_issuer" --arg workers "$(jq . <<< "$pilot_workers")" '
+  jq -c --arg issuer "$integration_mcp_issuer" '
     del(.MARKETING_REWARDS_SETTLEMENT_SECRET) + {
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: "+1,+49",
       MCP_OAUTH_ISSUER: $issuer,
-      ANTIGRAVITY_SUBSCRIPTION_WORKERS: $workers,
       MCP_RESOURCE_URL: "https://wrong-resource.example.test/mcp"
     }
   ' <<< "$integration_repo_secrets"
@@ -520,7 +517,6 @@ for integration_app in api web; do
     assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
     assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
     assert_env_value "$integration_env_file" MCP_OAUTH_ISSUER "$integration_mcp_issuer"
-    assert_env_value "$integration_env_file" ANTIGRAVITY_SUBSCRIPTION_WORKERS "$pilot_workers"
     assert_env_value "$integration_env_file" FEISHU_CALLBACK_BASE_URL "$integration_api_url"
     assert_env_value "$integration_env_file" FINICITY_WEBHOOK_BASE_URL "$integration_api_url"
   else
@@ -537,7 +533,6 @@ for integration_app in api web; do
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
     assert_env_key_absent "$integration_env_file" MCP_OAUTH_ISSUER
-    assert_env_key_absent "$integration_env_file" ANTIGRAVITY_SUBSCRIPTION_WORKERS
   fi
 done
 
@@ -618,7 +613,6 @@ assert_env_value "$success_env_file" LINK_STRIPE_PUBLISHABLE_KEY "pk_live_link_f
 assert_env_value "$success_env_file" FINICITY_APP_KEY "doppler-finicity-app-key"
 assert_env_value "$success_env_file" FINICITY_APP_SECRET "doppler-finicity-app-secret"
 assert_env_value "$success_env_file" FINICITY_PARTNER_ID ""
-assert_env_value "$success_env_file" ATOM_URL "https://tunnel-yuma-atom-api.vm7.ai"
 assert_machine_secret_canonical "$success_env_file" "github-atom-machine-secret"
 assert_env_value "$success_env_file" VERCEL_AUTOMATION_BYPASS_SECRET "github-vercel-bypass-secret"
 assert_env_value "$success_env_file" OKOU_PREVIEW_JOB_REF "pr-123"
@@ -688,7 +682,6 @@ assert_env_key_absent "$production_web_env_file" GCP_FCM_SERVICE_ACCOUNT_EMAIL
 assert_env_value "$production_web_env_file" POSTHOG_KEY "github-posthog-key"
 assert_env_value "$production_web_env_file" POSTHOG_HOST "https://posthog.github.test"
 assert_env_value "$production_web_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
-assert_env_absent_value "$production_web_env_file" "ATOM_URL="
 assert_env_key_absent "$production_web_env_file" OKOU_MACHINE_SECRET_KEY
 assert_env_absent_value "$production_web_env_file" "OKOU_BROWSER_USE_API_KEY="
 assert_env_key_absent "$production_web_env_file" OKOU_BROWSER_USE_EXTENSION_ID
@@ -793,9 +786,7 @@ assert_env_value "$production_api_env_file" R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_K
 assert_api_backend_url_canonical "$production_api_env_file" "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FEISHU_CALLBACK_BASE_URL "https://pr-123-api-backend.okou.test"
 assert_env_value "$production_api_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-api-backend.okou.test"
-assert_env_value "$production_api_env_file" ATOM_URL "https://atom.github.test"
 assert_machine_secret_canonical "$production_api_env_file" "github-atom-machine-secret"
-assert_env_key_absent "$production_api_env_file" ANTIGRAVITY_SUBSCRIPTION_WORKERS
 assert_env_value "$production_api_env_file" MICROSOFT_TEAMS_BOT_APP_ID ""
 assert_env_value "$production_api_env_file" MICROSOFT_TEAMS_BOT_APP_PASSWORD "doppler-teams-bot-app-password"
 assert_env_value "$production_api_env_file" MICROSOFT_TEAMS_APP_TENANT_ID ""
@@ -826,6 +817,25 @@ for kms_secret in PREVIEW_KMS_KEY_ID PREVIEW_KMS_ACCESS_KEY_ID PREVIEW_KMS_SECRE
     drain_oldest_bg
   fi
 done
+
+# Staging verifies Clerk's own deliveries, so it must not deploy without the
+# signing key. PR previews overwrite the rendered key with a run-scoped one.
+assert_env_value "$success_env_file" CLERK_WEBHOOK_SIGNING_SECRET ""
+clerk_staging_missing_dir="$(mktemp -d)"
+TEMP_DIRS+=("$clerk_staging_missing_dir")
+status=0
+clerk_staging_missing_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_missing_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": null}' staging 2>&1)" || status=$?
+if [[ "$status" -eq 0 ]]; then
+  fail "staging must reject a missing Clerk webhook signing secret"
+fi
+assert_contains "$clerk_staging_missing_output" "CLERK_WEBHOOK_SIGNING_SECRET is missing from GitHub secrets"
+assert_no_fixture_secret_values "$clerk_staging_missing_output"
+clerk_staging_dir="$(mktemp -d)"
+TEMP_DIRS+=("$clerk_staging_dir")
+clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": "github-clerk-webhook-signing-secret"}' staging 2>&1)" ||
+  fail "staging must render a configured Clerk webhook signing secret"
+assert_no_fixture_secret_values "$clerk_staging_output"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
 
 # Both default API renders have no Doppler Discord config.
 for discord_env_file in "$success_env_file" "$production_api_env_file"; do

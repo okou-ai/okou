@@ -1,6 +1,6 @@
-//! Event sending — forwards masked JSONL events to the webhook endpoint.
+//! Event sending — forwards JSONL events to the webhook endpoint.
 //!
-//! Captures framework session metadata for finalization use and prepares masked
+//! Captures framework session metadata for finalization use and prepares
 //! event payloads for webhook delivery.
 
 use crate::constants;
@@ -13,7 +13,6 @@ use crate::failure_patterns::{
     is_codex_provider_server_error_message, is_content_policy_rejection_message,
 };
 use crate::http::{HttpAttemptObserver, HttpClient};
-use crate::masker::SecretMasker;
 use crate::paths;
 use crate::session_metadata::{self, SessionHistoryLaunchSource, SessionMetadataStore};
 use bytes::Bytes;
@@ -48,7 +47,6 @@ pub async fn send_event_for_config(
     http: &HttpClient,
     event: Value,
     seq: u32,
-    masker: &SecretMasker,
     config: &GuestConfig,
     paths: &paths::GuestPaths,
 ) -> Result<(), AgentError> {
@@ -63,39 +61,25 @@ pub async fn send_event_for_config(
         return Ok(());
     }
 
-    let payload = prepare_event_payload_for_run_id(event, seq, masker, &config.run_id);
+    let payload = prepare_event_payload_for_run_id(event, seq, &config.run_id);
     post_event(http, &payload).await
 }
 
 /// Prepare one event for delivery in a `runId` envelope.
 ///
-/// Event-controlled content is masked before the system-owned
-/// `sequenceNumber` is added. The sequence number is added only when the event
-/// is a JSON object. The returned payload contains exactly one event under the
+/// The system-owned `sequenceNumber` is added only when the event is a JSON
+/// object. The returned payload contains exactly one event under the
 /// supplied `run_id`.
 ///
 /// This helper only prepares the payload; it does not capture session metadata
 /// or perform network I/O. Use [`send_event_for_config`] for the normal path
 /// that captures metadata, prepares the payload, and posts the event.
-pub fn prepare_event_payload_for_run_id(
-    event: Value,
-    seq: u32,
-    masker: &SecretMasker,
-    run_id: &str,
-) -> Value {
-    let event = prepare_event_for_delivery(event, seq, masker);
+pub fn prepare_event_payload_for_run_id(event: Value, seq: u32, run_id: &str) -> Value {
+    let event = prepare_event_for_delivery(event, seq);
     event_payload_for_run_id(vec![event], run_id)
 }
 
-pub(crate) fn prepare_event_for_delivery(
-    mut event: Value,
-    seq: u32,
-    masker: &SecretMasker,
-) -> Value {
-    // Mask event-controlled content before adding system-owned fields.
-    masker.mask_value(&mut event);
-
-    // Add sequence number
+pub(crate) fn prepare_event_for_delivery(mut event: Value, seq: u32) -> Value {
     if let Some(obj) = event.as_object_mut() {
         obj.insert("sequenceNumber".to_string(), json!(seq));
     }
@@ -155,39 +139,35 @@ impl EventPayloadEnvelope {
     }
 }
 
-/// Extract a secret-masked Codex failure diagnostic from a compatibility event.
+/// Extract a log-safe Codex failure diagnostic from a compatibility event.
 ///
 /// The Codex app-server adapter reports terminal failures as compatibility
 /// JSONL (`type=error` or failed/interrupted `type=turn.completed`), while the
 /// guest-agent process failure summary is built from stderr. Logging these
 /// events into the system log preserves the real failure reason when stderr
 /// only contains side-channel background-task noise.
-pub(crate) fn masked_codex_failure_diagnostic(
-    event: &Value,
-    masker: &SecretMasker,
-) -> Option<CodexFailureDiagnostic> {
+pub(crate) fn codex_failure_diagnostic(event: &Value) -> Option<CodexFailureDiagnostic> {
     let diagnostic = extract_codex_failure_diagnostic(event)?;
     Some(CodexFailureDiagnostic {
         event_type: diagnostic.event_type,
-        message: mask_and_truncate_diagnostic(&diagnostic.message, masker),
+        message: escape_and_truncate_diagnostic(&diagnostic.message),
         failure_reason: diagnostic.failure_reason,
         evidence: diagnostic.evidence,
     })
 }
 
-/// Extract a secret-masked terminal JSONL result failure diagnostic.
+/// Extract a log-safe terminal JSONL result failure diagnostic.
 ///
 /// JSONL CLI backends report the terminal run outcome as `type=result`. On
 /// failure, the `result` field carries the concise terminal reason that is
 /// otherwise lost when stderr is empty.
-pub(crate) fn masked_jsonl_result_failure_diagnostic(
+pub(crate) fn jsonl_result_failure_diagnostic(
     event: &Value,
-    masker: &SecretMasker,
 ) -> Option<JsonlResultFailureDiagnostic> {
     let diagnostic = extract_jsonl_result_failure_diagnostic(event)?;
     Some(JsonlResultFailureDiagnostic {
         subtype: diagnostic.subtype,
-        message: mask_and_truncate_diagnostic(&diagnostic.message, masker),
+        message: escape_and_truncate_diagnostic(&diagnostic.message),
     })
 }
 
@@ -500,8 +480,8 @@ fn trimmed_message(message: &str) -> Option<String> {
     Some(message.to_string())
 }
 
-fn mask_and_truncate_diagnostic(message: &str, masker: &SecretMasker) -> String {
-    truncate_diagnostic_message(&escape_log_line_breaks(&masker.mask_string(message)))
+fn escape_and_truncate_diagnostic(message: &str) -> String {
+    truncate_diagnostic_message(&escape_log_line_breaks(message))
 }
 
 fn escape_log_line_breaks(message: &str) -> String {
@@ -522,11 +502,10 @@ fn truncate_diagnostic_message(message: &str) -> String {
 /// Post an already-prepared event payload to the configured events endpoint.
 ///
 /// The payload is serialized and sent using the existing
-/// `HTTP_MAX_ATTEMPTS` retry policy. This function does not mask payload
-/// content or capture session metadata, and successful HTTP responses are
-/// accepted without parsing their response bodies. Use
-/// [`send_event_for_config`] for the normal path that captures metadata,
-/// masks the event, prepares the envelope, and posts it.
+/// `HTTP_MAX_ATTEMPTS` retry policy. This function does not capture session
+/// metadata, and successful HTTP responses are accepted without parsing their
+/// response bodies. Use [`send_event_for_config`] for the normal path that
+/// captures metadata, prepares the envelope, and posts it.
 pub async fn post_event(http: &HttpClient, payload: &Value) -> Result<(), AgentError> {
     let url = http.events_url()?;
     let payload = Bytes::from(serde_json::to_vec(payload)?);

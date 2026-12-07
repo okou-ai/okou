@@ -659,7 +659,6 @@
     },
     "library": {
       "addToChat": "チャットに追加",
-      "allArtifacts": "すべての成果物",
       "categories": {
         "all": "すべて",
         "audio": "音声",
@@ -675,15 +674,12 @@
       "clearSearch": "検索をクリア",
       "created": "作成日",
       "emptyDescription": "別の名前や種類で検索してください。",
-      "emptyProjectDescription": "このプロジェクトのチャットで作成された成果物がここに表示されます。",
-      "emptyProjectTitle": "このプロジェクトにはまだ成果物がありません",
       "emptyTitle": "アーティファクトは見つかりませんでした",
       "gridView": "グリッド表示",
       "listView": "リスト表示",
       "loadMore": "さらに読み込む",
       "name": "名前",
       "openSourceChat": "ソースを開く",
-      "projectFilter": "プロジェクト",
       "retry": "再試行",
       "search": "アーティファクトを検索",
       "sortAscending": "昇順で並べ替え",
@@ -3533,6 +3529,7 @@
       "createRecordingFailed": "音声の下書きを作成できませんでした。",
       "detectionFailed": "音声検出を利用できません。録音は保存されています。",
       "discarding": "音声の下書きを削除中...",
+      "discardRecording": "録音を破棄",
       "discardRecordingFailed": "音声の下書きを破棄できませんでした。",
       "finishRecordingFailed": "録音を終了できませんでした。",
       "input": "音声入力",
@@ -3541,7 +3538,7 @@
       "inputLimitReachedPro": "音声入力の制限に達しました。より高い制限を得るには、Team にアップグレードしてください。",
       "inputLimitReachedProMember": "音声入力の制限に達しました。より高い制限を得るには、ワークスペース管理者に Team へのアップグレードを依頼してください。",
       "inputLimitReachedReset": "音声入力の制限に達しました。制限がリセットされるまでお待ちください。",
-      "insertVoiceRecording": "音声を挿入",
+      "insertVoiceRecording": "音声としてメッセージに添付",
       "microphoneAccessDenied": "マイクへのアクセスが拒否されました。マイクへのアクセスを許可して、再試行してください。",
       "noSpeechDetected": "発話が検出されませんでした。もう一度録音してください。",
       "openingMicrophone": "マイクを開いて...",
@@ -3552,13 +3549,13 @@
       "startRecordingFailed": "録音を開始できませんでした。",
       "stopRecording": "録音を停止する",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",
-      "textOption": "テキスト",
-      "textTakingShape": "テキストを作成中",
-      "transcribeToText": "テキストに変換",
+      "textOption": "文字起こし",
+      "timeLeft": "残り {{time}}",
+      "transcribeToText": "編集できるテキストに変換",
       "transcribing": "文字起こし",
       "uploadingRecording": "録音をアップロード中…",
       "useRecording": "録音を使う",
-      "voiceOption": "音声"
+      "voiceOption": "音声を添付"
     },
     "walletAction": {
       "approvalApproved": "承認済み、続行を待っています",
@@ -4962,48 +4959,6 @@
       "stepThree": "名前が {{assistantName}} であることを確認し、[追加] をタップします。",
       "stepTwo": "「ホーム画面に追加」を選択します。",
       "title": "{{assistantName}} をインストールする"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "{{brandName}} に戻る",
-        "redeem": "クレジットを引き換える"
-      },
-      "documentTitle": "クレジットを請求する",
-      "organizationFallback": "あなたの組織",
-      "states": {
-        "adminRequired": {
-          "body": "組織管理者のみが {{orgName}} のキャンペーン クレジットを引き換えることができます。代わりにリンクを開くように組織の管理者に依頼してください。",
-          "title": "管理者アクセスが必要です"
-        },
-        "alreadyGranted": {
-          "body": "あなたのクレジットはすでに {{orgName}} のアカウントにあります。アプリに戻って使用を開始してください。",
-          "title": "あなたはすでにこの特典を利用しています"
-        },
-        "billingUnavailable": {
-          "body": "現在、弊社の支払いシステムはご利用いただけません。",
-          "title": "課金は一時的に利用できません"
-        },
-        "broken": {
-          "body": "あなたの償還を完了できませんでした。サポートにお問い合わせください。",
-          "title": "何か問題が発生しました"
-        },
-        "campaignUnavailable": {
-          "body": "プロモーション コードの有効期限が切れたか、引き換え制限に達したか、削除された可能性があります。これが間違いであると思われる場合は、サポートにお問い合わせください。",
-          "title": "このオファーは利用できません"
-        },
-        "paymentSuccessful": {
-          "body": "あなたのクレジットは {{orgName}} に向かっています。ダッシュボードを開いて新しい残高を確認します。",
-          "title": "支払いが成功しました"
-        },
-        "processing": {
-          "body": "{{orgName}} にクレジットを適用しています。通常は数秒で完了します。",
-          "title": "支払いを受け取りました"
-        },
-        "ready": {
-          "body": "チェックアウトを完了して、これらのクレジットを {{orgName}} の残高に追加してください。",
-          "title": "クレジットを請求する"
-        }
-      }
     }
   },
   "markdown": {

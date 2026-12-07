@@ -1,28 +1,22 @@
 use super::*;
 
 #[test]
-fn prepare_event_payload_adds_sequence_and_masks_object_event() {
-    let event = serde_json::json!({
-        "type": "test",
-        "data": "contains secret-value"
-    });
-    let masker = SecretMasker::from_raw("c2VjcmV0LXZhbHVl");
+fn prepare_event_payload_adds_sequence_to_object_event() {
+    let event = serde_json::json!({ "type": "test" });
 
-    let payload = prepare_event_payload_for_run_id(event, 7, &masker, "test-run");
+    let payload = prepare_event_payload_for_run_id(event, 7, "test-run");
 
     assert_eq!(payload["events"][0]["type"], "test");
     assert_eq!(payload["events"][0]["sequenceNumber"], 7);
-    assert_eq!(payload["events"][0]["data"], "contains ***");
 }
 
 #[test]
 fn prepare_event_payload_wraps_non_object_event_without_sequence_number() {
-    let event = serde_json::json!("contains secret-value");
-    let masker = SecretMasker::from_raw("c2VjcmV0LXZhbHVl");
+    let event = serde_json::json!("plain text");
 
-    let payload = prepare_event_payload_for_run_id(event, 7, &masker, "test-run");
+    let payload = prepare_event_payload_for_run_id(event, 7, "test-run");
 
-    assert_eq!(payload["events"][0], "contains ***");
+    assert_eq!(payload["events"][0], "plain text");
 }
 
 #[test]
@@ -190,7 +184,7 @@ fn codex_error_event_yields_failure_diagnostic() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "server rejected request".to_string(),
@@ -220,13 +214,12 @@ fn codex_terminal_events_preserve_provider_codes_before_text_projection() {
             serde_json::json!({"type": "error", "message": "provider request failed", "error": error}),
             serde_json::json!({"type": "turn.completed", "turn": {"status": "failed", "error": error}}),
         ] {
-            let diagnostic =
-                masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).unwrap();
+            let diagnostic = codex_failure_diagnostic(&event).unwrap();
             assert_eq!(diagnostic.failure_reason, Some(reason));
             assert_eq!(diagnostic.message, "provider request failed");
         }
         let success = serde_json::json!({"type": "turn.completed", "turn": {"status": "completed", "error": error}});
-        assert!(masked_codex_failure_diagnostic(&success, &SecretMasker::from_raw("")).is_none());
+        assert!(codex_failure_diagnostic(&success).is_none());
     }
 }
 
@@ -245,8 +238,7 @@ fn codex_terminal_bad_request_classifies_the_owned_body_without_inventing_status
             serde_json::json!({"type":"error","message":message,"error":error}),
             serde_json::json!({"type":"turn.completed","turn":{"status":"failed","error":error}}),
         ] {
-            let diagnostic =
-                masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).unwrap();
+            let diagnostic = codex_failure_diagnostic(&event).unwrap();
             assert_eq!(
                 diagnostic.failure_reason,
                 Some(FailureReason::ProviderBadRequest),
@@ -262,9 +254,7 @@ fn codex_terminal_bad_request_classifies_the_owned_body_without_inventing_status
             "message":message,"codex_error_info":"unauthorized"
         }}});
         assert_eq!(
-            masked_codex_failure_diagnostic(&stronger, &SecretMasker::from_raw(""))
-                .unwrap()
-                .failure_reason,
+            codex_failure_diagnostic(&stronger).unwrap().failure_reason,
             Some(FailureReason::InvalidCredentials)
         );
         for event in [
@@ -273,7 +263,7 @@ fn codex_terminal_bad_request_classifies_the_owned_body_without_inventing_status
             serde_json::json!({"type":"item.completed","item":{"type":"command_execution","aggregated_output":message}}),
             serde_json::json!({"type":"item.completed","item":{"type":"agent_message","text":message}}),
         ] {
-            assert!(masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none());
+            assert!(codex_failure_diagnostic(&event).is_none());
         }
     }
     let message = r#"{"detail":"Bad Request"}"#;
@@ -286,9 +276,7 @@ fn codex_terminal_bad_request_classifies_the_owned_body_without_inventing_status
         let event =
             serde_json::json!({"type":"turn.completed","turn":{"status":"failed","error":error}});
         assert_eq!(
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .unwrap()
-                .failure_reason,
+            codex_failure_diagnostic(&event).unwrap().failure_reason,
             None
         );
     }
@@ -324,8 +312,7 @@ fn codex_other_terminal_signatures_keep_their_specific_public_causes() {
                 json!({"type":"turn.completed","turn":{"status":"failed","error":error}}),
             ] {
                 let diagnostic =
-                    masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                        .expect("native terminal diagnostic");
+                    codex_failure_diagnostic(&event).expect("native terminal diagnostic");
                 assert_eq!(diagnostic.failure_reason, Some(reason), "{message}");
                 assert_eq!(diagnostic.message, message);
                 let evidence = diagnostic.evidence.unwrap();
@@ -340,9 +327,7 @@ fn codex_other_terminal_signatures_keep_their_specific_public_causes() {
                 "message":message,"codex_error_info":"unauthorized"
             }}});
             assert_eq!(
-                masked_codex_failure_diagnostic(&stronger, &SecretMasker::from_raw(""))
-                    .unwrap()
-                    .failure_reason,
+                codex_failure_diagnostic(&stronger).unwrap().failure_reason,
                 Some(FailureReason::InvalidCredentials)
             );
             for event in [
@@ -351,9 +336,7 @@ fn codex_other_terminal_signatures_keep_their_specific_public_causes() {
                 json!({"type":"item.completed","item":{"type":"command_execution","aggregated_output":message}}),
                 json!({"type":"item.completed","item":{"type":"agent_message","text":message}}),
             ] {
-                assert!(
-                    masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none()
-                );
+                assert!(codex_failure_diagnostic(&event).is_none());
             }
         }
     }
@@ -430,9 +413,7 @@ fn codex_other_request_envelopes_preserve_more_specific_provider_causes() {
                     "message":message,"codex_error_info":"other"
                 }}});
                 assert_eq!(
-                    masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                        .unwrap()
-                        .failure_reason,
+                    codex_failure_diagnostic(&event).unwrap().failure_reason,
                     Some(reason),
                     "{message}",
                 );
@@ -456,7 +437,7 @@ fn codex_other_classification_requires_owned_terminal_evidence() {
         let event = json!({"type":"turn.completed","turn":{"status":"failed","error":{
             "message":message,"codex_error_info":"other"
         }}});
-        assert_eq!(masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
+        assert_eq!(codex_failure_diagnostic(&event)
             .unwrap().failure_reason, None, "{message}");
     }
     for kind in [Value::Null, json!("futureNativeKind")] {
@@ -464,9 +445,7 @@ fn codex_other_classification_requires_owned_terminal_evidence() {
             "message":"request timed out","codex_error_info":kind
         }}});
         assert_eq!(
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .unwrap()
-                .failure_reason,
+            codex_failure_diagnostic(&event).unwrap().failure_reason,
             None
         );
     }
@@ -474,9 +453,7 @@ fn codex_other_classification_requires_owned_terminal_evidence() {
         "message":"unknown","additional_details":"request timed out","codex_error_info":"other"
     }}});
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-            .unwrap()
-            .failure_reason,
+        codex_failure_diagnostic(&event).unwrap().failure_reason,
         None
     );
 }
@@ -529,8 +506,7 @@ fn codex_output_limit_preserves_structured_causes_and_native_text() {
             json!({"type": "error", "message": message, "error": error}),
             json!({"type": "turn.completed", "turn": {"status": "failed", "error": error}}),
         ] {
-            let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .expect("terminal failure diagnostic");
+            let diagnostic = codex_failure_diagnostic(&event).expect("terminal failure diagnostic");
             assert_eq!(diagnostic.failure_reason, Some(reason), "event: {event}");
             assert_eq!(diagnostic.message, message);
         }
@@ -580,8 +556,7 @@ fn codex_upstream_stream_failures_preserve_native_text_and_structured_causes() {
                 json!({"type": "turn.completed", "turn": {"status": "failed", "error": error}}),
             ] {
                 let diagnostic =
-                    masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                        .expect("terminal failure diagnostic");
+                    codex_failure_diagnostic(&event).expect("terminal failure diagnostic");
                 assert_eq!(diagnostic.failure_reason, Some(expected), "event: {event}");
                 assert_eq!(diagnostic.message, message);
             }
@@ -598,7 +573,7 @@ fn codex_upstream_stream_failures_require_complete_terminal_signature() {
         json!({"type": "item.completed", "item": {"type": "agent_message", "text": MESSAGE}}),
         json!({"type": "item.completed", "item": {"type": "command_execution", "aggregated_output": MESSAGE, "exit_code": 1}}),
     ] {
-        assert!(masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none());
+        assert!(codex_failure_diagnostic(&event).is_none());
     }
     for message in [
         "stream disconnected before completion".to_string(),
@@ -615,8 +590,7 @@ fn codex_upstream_stream_failures_require_complete_terminal_signature() {
         let event = json!({"type": "turn.completed", "turn": {
             "status": "failed", "error": {"message": message, "codex_error_info": "other"}
         }});
-        let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-            .expect("terminal failure diagnostic");
+        let diagnostic = codex_failure_diagnostic(&event).expect("terminal failure diagnostic");
         assert_eq!(diagnostic.failure_reason, None, "message: {message}");
     }
 }
@@ -630,7 +604,7 @@ fn codex_output_limit_does_not_classify_normal_output_or_similar_errors() {
         json!({"type": "item.completed", "item": {"type": "agent_message", "text": message}}),
         json!({"type": "item.completed", "item": {"type": "command_execution", "aggregated_output": message, "exit_code": 1}}),
     ] {
-        assert!(masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none());
+        assert!(codex_failure_diagnostic(&event).is_none());
     }
     for message in [
         "stream disconnected before completion",
@@ -647,8 +621,7 @@ fn codex_output_limit_does_not_classify_normal_output_or_similar_errors() {
         let event = json!({"type": "turn.completed", "turn": {
             "status": "failed", "error": {"message": message, "codex_error_info": "other"}
         }});
-        let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-            .expect("terminal failure diagnostic");
+        let diagnostic = codex_failure_diagnostic(&event).expect("terminal failure diagnostic");
         assert_eq!(diagnostic.failure_reason, None, "message: {message}");
     }
 }
@@ -668,9 +641,7 @@ fn codex_retry_exhaustion_uses_only_its_structured_http_status() {
             }}
         }});
         assert_eq!(
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .unwrap()
-                .failure_reason,
+            codex_failure_diagnostic(&event).unwrap().failure_reason,
             reason
         );
     }
@@ -688,7 +659,7 @@ fn codex_error_event_nested_invalid_api_key_code_yields_failure_reason() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Incorrect API key provided".to_string(),
@@ -709,7 +680,7 @@ fn codex_error_event_model_capacity_yields_failure_reason() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Selected model is at capacity. Please try a different model.".to_string(),
@@ -730,7 +701,7 @@ fn codex_error_event_context_window_exceeded_yields_failure_reason() {
     });
 
     assert_eq!(
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+            codex_failure_diagnostic(&event),
             Some(CodexFailureDiagnostic {
                 event_type: "error",
                 message: "Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying.".to_string(),
@@ -751,7 +722,7 @@ fn codex_error_event_unsupported_model_yields_failure_reason() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: message.to_string(),
@@ -780,7 +751,7 @@ fn codex_terminal_unsupported_model_envelope_retains_reason_and_native_precedenc
                 "turn": {"status": "failed", "error": error}
             }),
         ] {
-            let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
+            let diagnostic = codex_failure_diagnostic(&event)
                 .expect("native terminal error must retain a diagnostic");
             assert_eq!(diagnostic.message, message);
             assert_eq!(diagnostic.failure_reason, Some(expected_reason), "{event}");
@@ -800,10 +771,7 @@ fn codex_unsupported_model_envelope_requires_a_terminal_failure() {
             "type": "command_execution", "aggregated_output": message, "exit_code": 0
         }}),
     ] {
-        assert!(
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none(),
-            "{event}"
-        );
+        assert!(codex_failure_diagnostic(&event).is_none(), "{event}");
     }
 }
 
@@ -818,7 +786,7 @@ fn codex_error_event_unsupported_model_near_miss_remains_unclassified() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: message.to_string(),
@@ -840,7 +808,7 @@ fn codex_error_event_error_string_invalid_api_key_remains_unclassified() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Provider reported invalid_api_key in an error field".to_string(),
@@ -864,7 +832,7 @@ fn codex_error_event_nested_reconnect_required_yields_failure_reason() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Access token expired and refresh failed for: codex-oauth-token.".to_string(),
@@ -888,7 +856,7 @@ fn codex_error_event_nested_error_string_reconnect_required_yields_failure_reaso
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Access token expired and refresh failed for: codex-oauth-token.".to_string(),
@@ -912,7 +880,7 @@ fn codex_error_event_upstream_provider_refresh_remains_unclassified() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Access token refresh failed for: codex-oauth-token.".to_string(),
@@ -936,7 +904,7 @@ fn codex_error_event_multi_connector_reconnect_remains_unclassified() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "Access token expired and refresh failed for: notion, codex-oauth-token."
@@ -959,7 +927,7 @@ fn codex_error_event_accepts_nested_error_shape() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "server rejected request (policy denied)".to_string(),
@@ -980,7 +948,7 @@ fn codex_failed_turn_completed_event_yields_failure_diagnostic() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "failed TurnCompleted reason".to_string(),
@@ -1001,29 +969,10 @@ fn codex_failed_turn_completed_without_error_message_uses_status() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "turn failed".to_string(),
-            failure_reason: None,
-            evidence: None,
-        })
-    );
-}
-
-#[test]
-fn codex_failure_diagnostic_masks_secrets() {
-    let event = serde_json::json!({
-        "type": "error",
-        "message": "request failed with token supersecret"
-    });
-    let masker = SecretMasker::from_raw("c3VwZXJzZWNyZXQ=");
-
-    assert_eq!(
-        masked_codex_failure_diagnostic(&event, &masker),
-        Some(CodexFailureDiagnostic {
-            event_type: "error",
-            message: "request failed with token ***".to_string(),
             failure_reason: None,
             evidence: None,
         })
@@ -1038,7 +987,7 @@ fn codex_failure_diagnostic_escapes_line_breaks() {
     });
 
     assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        codex_failure_diagnostic(&event),
         Some(CodexFailureDiagnostic {
             event_type: "error",
             message: "first line\\nsecond line\\rthird line".to_string(),
@@ -1049,36 +998,13 @@ fn codex_failure_diagnostic_escapes_line_breaks() {
 }
 
 #[test]
-fn codex_failure_diagnostic_masks_before_truncating() {
-    let prefix = "x".repeat(
-        FAILURE_DIAGNOSTIC_MAX_BYTES - FAILURE_DIAGNOSTIC_TRUNCATED_SUFFIX.len() - "super".len(),
-    );
-    let event = serde_json::json!({
-        "type": "error",
-        "message": format!("{prefix}supersecret after-boundary")
-    });
-    let masker = SecretMasker::from_raw("c3VwZXJzZWNyZXQ=");
-    let diagnostic = masked_codex_failure_diagnostic(&event, &masker)
-        .expect("error event should produce a diagnostic");
-
-    assert!(
-        diagnostic.message.contains("***"),
-        "diagnostic should keep the masked token marker: {diagnostic:?}"
-    );
-    assert!(
-        !diagnostic.message.contains("super"),
-        "diagnostic should not leak a partial secret near the truncation boundary: {diagnostic:?}"
-    );
-}
-
-#[test]
 fn codex_failure_diagnostic_truncates_to_max_bytes() {
     let event = serde_json::json!({
         "type": "error",
         "message": "x".repeat(FAILURE_DIAGNOSTIC_MAX_BYTES + 100)
     });
-    let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-        .expect("error event should produce a diagnostic");
+    let diagnostic =
+        codex_failure_diagnostic(&event).expect("error event should produce a diagnostic");
 
     assert_eq!(diagnostic.message.len(), FAILURE_DIAGNOSTIC_MAX_BYTES);
     assert!(
@@ -1099,7 +1025,7 @@ fn jsonl_error_result_yields_failure_diagnostic() {
     });
 
     assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        jsonl_result_failure_diagnostic(&event),
         Some(JsonlResultFailureDiagnostic {
             subtype: Some("error"),
             message: "permission denied while running command".to_string(),
@@ -1116,7 +1042,7 @@ fn jsonl_error_subtype_without_is_error_yields_failure_diagnostic() {
     });
 
     assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        jsonl_result_failure_diagnostic(&event),
         Some(JsonlResultFailureDiagnostic {
             subtype: Some("error"),
             message: "terminal result failed".to_string(),
@@ -1134,7 +1060,7 @@ fn jsonl_result_failure_diagnostic_drops_unrecognized_subtype() {
     });
 
     assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        jsonl_result_failure_diagnostic(&event),
         Some(JsonlResultFailureDiagnostic {
             subtype: None,
             message: "terminal result failed".to_string(),
@@ -1151,10 +1077,7 @@ fn jsonl_success_result_has_no_failure_diagnostic() {
         "result": "Done."
     });
 
-    assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-        None
-    );
+    assert_eq!(jsonl_result_failure_diagnostic(&event), None);
 }
 
 #[test]
@@ -1166,26 +1089,22 @@ fn jsonl_error_result_requires_nonempty_result_message() {
         "result": " \n\t "
     });
 
-    assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-        None
-    );
+    assert_eq!(jsonl_result_failure_diagnostic(&event), None);
 }
 
 #[test]
-fn jsonl_result_failure_diagnostic_masks_and_escapes_line_breaks() {
+fn jsonl_result_failure_diagnostic_escapes_line_breaks() {
     let event = serde_json::json!({
         "type": "result",
         "is_error": true,
-        "result": "first line with supersecret\nsecond\rthird"
+        "result": "first line\nsecond\rthird"
     });
-    let masker = SecretMasker::from_raw("c3VwZXJzZWNyZXQ=");
 
     assert_eq!(
-        masked_jsonl_result_failure_diagnostic(&event, &masker),
+        jsonl_result_failure_diagnostic(&event),
         Some(JsonlResultFailureDiagnostic {
             subtype: None,
-            message: "first line with ***\\nsecond\\rthird".to_string(),
+            message: "first line\\nsecond\\rthird".to_string(),
         })
     );
 }
@@ -1198,7 +1117,7 @@ fn jsonl_result_failure_diagnostic_truncates_to_max_bytes() {
         "is_error": true,
         "result": "é".repeat(FAILURE_DIAGNOSTIC_MAX_BYTES)
     });
-    let diagnostic = masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw(""))
+    let diagnostic = jsonl_result_failure_diagnostic(&event)
         .expect("JSONL error result should produce a diagnostic");
 
     assert_eq!(diagnostic.message.len(), FAILURE_DIAGNOSTIC_MAX_BYTES);
@@ -1221,7 +1140,7 @@ fn jsonl_result_failure_diagnostic_preserves_exact_limit_message() {
         "is_error": true,
         "result": message
     });
-    let diagnostic = masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw(""))
+    let diagnostic = jsonl_result_failure_diagnostic(&event)
         .expect("JSONL error result should produce a diagnostic");
 
     assert_eq!(diagnostic.message, message);
@@ -1239,9 +1158,8 @@ fn jsonl_result_failure_diagnostic_retreats_to_utf8_boundary() {
             "is_error": true,
             "result": message
         });
-        let diagnostic =
-            masked_jsonl_result_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .expect("JSONL error result should produce a diagnostic");
+        let diagnostic = jsonl_result_failure_diagnostic(&event)
+            .expect("JSONL error result should produce a diagnostic");
 
         assert_eq!(
             diagnostic.message,
@@ -1260,10 +1178,7 @@ fn jsonl_result_failure_diagnostic_retreats_to_utf8_boundary() {
 fn non_failure_codex_event_has_no_failure_diagnostic() {
     let event = serde_json::json!({"type": "turn.completed", "usage": {}});
 
-    assert_eq!(
-        masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-        None
-    );
+    assert_eq!(codex_failure_diagnostic(&event), None);
 }
 
 // Note: end-to-end coverage of session metadata capture (including both

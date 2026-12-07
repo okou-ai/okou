@@ -1,5 +1,4 @@
 use super::*;
-use base64::Engine;
 
 use crate::cli::native_execution::with_stderr_tail;
 
@@ -32,33 +31,6 @@ fn execution_stderr_bounds_rendered_controls_and_unicode() {
         assert!(tail.ends_with("last diagnostic"));
         assert!(!tail.chars().any(char::is_control));
     }
-}
-
-#[test]
-fn execution_stderr_masks_multiline_secrets_before_tail_truncation() {
-    let secret = "secret-first-line\nsecret-second-line";
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-    let masker = SecretMasker::from_raw(&encoded_secret);
-    // Raw tail truncation here would cut through the secret, leaving only a
-    // suffix that the ordinary complete-secret matcher could not recognize.
-    let lines = format!(
-        "{}\n{secret}\n{}",
-        "older context".repeat(400),
-        "x".repeat(4060)
-    )
-    .lines()
-    .map(str::to_string)
-    .collect();
-    let masked = masker.mask_diagnostic_lines(lines);
-    let error = with_stderr_tail(
-        AgentError::Execution("initialize failed".to_string()),
-        &masked,
-    );
-    let message = error.to_string();
-    assert!(!message.contains("first-line"));
-    assert!(!message.contains("second-line"));
-    assert!(message.contains("***"));
-    assert!(message.ends_with(&"x".repeat(4060)));
 }
 
 #[test]
@@ -116,4 +88,31 @@ fn codex_agent_message_text_reads_completed_agent_message_only() {
     assert_eq!(codex_agent_message_text(&agent_message), Some("RESULT=ok"));
     assert_eq!(codex_agent_message_text(&plan_message), None);
     assert_eq!(codex_agent_message_text(&started_agent_message), None);
+}
+
+#[test]
+fn codex_message_preview_streams_resets_on_restart_and_links_completion() {
+    let (sender, mut rx) = session_output::test_channel(16, "run-1");
+    let mut preview = CodexMessagePreview::new(Some(sender));
+
+    preview.push("turn-1", "item-1", "stale ");
+    preview.reset_item("turn-1", "item-1");
+    preview.push("turn-1", "item-1", "Hello ");
+    preview.push("turn-1", "item-1", "world!");
+
+    let completed_id = preview
+        .finish_item("turn-1", "item-1")
+        .expect("previewed item should yield runEventId");
+    assert_eq!(preview.finish_item("turn-1", "item-1"), None);
+    assert_eq!(preview.finish_item("turn-1", "unseen"), None);
+
+    let mut chunks = Vec::new();
+    while let Ok(chunk) = rx.try_recv() {
+        chunks.push((chunk.run_event_id, chunk.delta));
+    }
+    assert_eq!(chunks.len(), 3);
+    assert_ne!(chunks[0].0, completed_id);
+    assert_eq!(chunks[0].1, "stale ");
+    assert_eq!(chunks[1], (completed_id.clone(), "Hello ".to_string()));
+    assert_eq!(chunks[2], (completed_id, "world!".to_string()));
 }

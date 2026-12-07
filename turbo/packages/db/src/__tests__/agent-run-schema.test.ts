@@ -24,7 +24,6 @@ describe("agentRuns ownership", () => {
     const { chatThreads } = await import("../schema/chat-thread");
     const { orgMembersMetadata } =
       await import("../schema/org-members-metadata");
-    const { workflowAutomations } = await import("../schema/workflow");
 
     const { agentRuns: runtimeAgentRuns } =
       await import("../runtime/agent-run");
@@ -50,22 +49,6 @@ describe("agentRuns ownership", () => {
     expect(chatThread.reference.columns).toEqual([agentRuns.chatThreadId]);
     expect(chatThread.reference.foreignTable).toBe(chatThreads);
     expect(chatThread.reference.foreignColumns).toEqual([chatThreads.id]);
-
-    const workflowAutomation = foreignKeyReference(
-      agentRuns,
-      "workflow_automation_id",
-    );
-    expect(workflowAutomation.foreignKey.getName()).toBe(
-      "agent_runs_workflow_automation_id_workflow_automations_id_fk",
-    );
-    expect(workflowAutomation.foreignKey.onDelete).toBe("set null");
-    expect(workflowAutomation.reference.columns).toEqual([
-      agentRuns.workflowAutomationId,
-    ]);
-    expect(workflowAutomation.reference.foreignTable).toBe(workflowAutomations);
-    expect(workflowAutomation.reference.foreignColumns).toEqual([
-      workflowAutomations.id,
-    ]);
 
     const agentRunConfig = getTableConfig(agentRuns);
     expect(agentRuns.triggerSource.notNull).toBe(false);
@@ -103,7 +86,6 @@ describe("agentRuns ownership", () => {
     const metadataColumns = [
       "trigger_source",
       "autonomy_budget",
-      "workflow_automation_id",
       "model_provider",
       "model_provider_id",
       "model_provider_credential_scope",
@@ -121,7 +103,7 @@ describe("agentRuns ownership", () => {
     for (const column of metadataColumns) {
       expect(metadataPresenceSql).toContain(`"agent_runs"."${column}" IS NULL`);
     }
-    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(16);
+    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(15);
     expect(metadataPresenceSql.match(/ IS NOT NULL/gu)).toHaveLength(2);
     expect(metadataPresenceSql).toContain(
       '"agent_runs"."trigger_source" IS NOT NULL',

@@ -1,20 +1,6 @@
 import { env } from "../../lib/env";
 
-/**
- * Server-side registry of one-time redemption campaigns.
- *
- * A campaign is the unit a user redeems via the platform `/redeem/:campaign`
- * page (which calls `POST /api/billing/redeem/:campaign`). It bundles:
- *   - business policy (credits, expiry, source) — hardcoded here so ops can't
- *     inflate credits by flipping an env var;
- *   - Stripe identifiers (priceId, couponId) — sourced from env so test and
- *     live Stripe accounts can point at different prices/coupons without a
- *     code change.
- *
- * The redeem route uses `priceId`/`couponId`; the webhook handler (still on
- * apps/web in this Wave) uses `credits`/`expiresDays`/`source`. Keep the
- * full registry shape so future webhook migration is a copy-paste.
- */
+/** Fulfillment policy for previously issued one-time Stripe Checkout sessions. */
 interface CampaignPolicy {
   readonly credits: number;
   readonly expiresDays: number;
@@ -35,5 +21,5 @@ export function getCampaign(key: string) {
   if (!policy || !config) {
     return undefined;
   }
-  return { ...policy, ...config };
+  return policy;
 }

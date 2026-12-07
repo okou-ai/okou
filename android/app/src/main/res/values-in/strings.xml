@@ -134,4 +134,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
+    <string name="push_channel_chat_runs_name">Pembaruan obrolan</string>
+    <string name="push_channel_chat_runs_description">Balasan yang selesai dan gagal</string>
 </resources>

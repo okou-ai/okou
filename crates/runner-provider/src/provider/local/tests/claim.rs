@@ -20,7 +20,7 @@ async fn claim_attaches_active_input_source_when_requested() {
 }
 
 #[tokio::test]
-async fn claim_maps_secret_environment_into_context_and_masking() {
+async fn claim_maps_secret_environment_into_context() {
     let dir = tempfile::tempdir().unwrap();
     let cancel = CancellationToken::new();
     let provider = default_provider(dir.path(), cancel, empty_cancel_tokens());
@@ -46,7 +46,6 @@ async fn claim_maps_secret_environment_into_context_and_masking() {
     let job = provider.claim(candidate).await.unwrap();
     let ctx = job.context();
     let environment = ctx.environment.as_ref().unwrap();
-    let secret_values = ctx.secret_values.as_ref().unwrap();
     let local_secret_env_keys = ctx.local_secret_env_keys.as_ref().unwrap();
 
     assert!(ctx.platform_environment.is_empty());
@@ -67,17 +66,6 @@ async fn claim_maps_secret_environment_into_context_and_masking() {
     assert_eq!(
         environment.get("CUSTOM_SECRET").map(String::as_str),
         Some("ordinary-user-secret")
-    );
-    assert_eq!(secret_values.len(), 2);
-    assert!(
-        secret_values
-            .iter()
-            .any(|value| value == "sk-ant-oat01-local-secret")
-    );
-    assert!(
-        secret_values
-            .iter()
-            .any(|value| value == "ordinary-user-secret")
     );
     assert!(local_secret_env_keys.contains("CLAUDE_CODE_OAUTH_TOKEN"));
     assert!(local_secret_env_keys.contains("CUSTOM_SECRET"));

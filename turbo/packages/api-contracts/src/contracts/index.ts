@@ -915,7 +915,6 @@ export {
   antigravityDeviceAuthContract,
   type AntigravityDeviceAuthMode,
 } from "./antigravity-device-auth";
-export { antigravityPersonalSubscriptionContract } from "./antigravity-personal-subscription";
 export { atomSubscriptionGrantsContract } from "./atom-subscription-grants";
 export {
   claudeCodeDeviceAuthScopeSchema,
@@ -1111,7 +1110,6 @@ export {
   billingInvoicesContract,
   billingDowngradeContract,
   billingRestoreContract,
-  billingRedeemContract,
   type BillingStatusContract,
   type BillingCheckoutCompletionContract,
   type BillingConcurrencyCheckoutContract,
@@ -1120,7 +1118,6 @@ export {
   type BillingInvoicesContract,
   type BillingDowngradeContract,
   type BillingRestoreContract,
-  type BillingRedeemContract,
   // Inferred types
   type BillingStatusResponse,
   type AutoRechargeConfig,
@@ -1130,8 +1127,6 @@ export {
   type BillingInvoice,
   type BillingInvoicesResponse,
   type DowngradeResponse,
-  type RedeemRequest,
-  type RedeemResponse,
 } from "./billing";
 export {
   usageMembersContract,
