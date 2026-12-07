@@ -117,7 +117,8 @@ internal fun notificationTag(userId: String, notificationId: String): String =
     "${userId.length}:$userId:$notificationId"
 
 internal enum class NotificationPostResult {
-    Skipped,
+    SessionRejected,
+    ForegroundSuppressed,
     Blocked,
     Posted,
 }
@@ -134,10 +135,12 @@ internal class AndroidNotificationTray(
     suspend fun post(payload: AndroidPushPayload): NotificationPostResult =
         withContext(ioDispatcher) {
             access.withLock {
-                val session = activeSession() ?: return@withLock NotificationPostResult.Skipped
-                if (session.userId != payload.userId) return@withLock NotificationPostResult.Skipped
+                val session =
+                    activeSession() ?: return@withLock NotificationPostResult.SessionRejected
+                if (session.userId != payload.userId)
+                    return@withLock NotificationPostResult.SessionRejected
                 if (foreground.shouldSuppress(payload.userId, payload.workspaceId))
-                    return@withLock NotificationPostResult.Skipped
+                    return@withLock NotificationPostResult.ForegroundSuppressed
                 val posted =
                     store.post(
                         payload,

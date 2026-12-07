@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">プッシュ通知には Google Play 開発者サービスが必要です。</string>
     <string name="settings_developer_options">開発者向けオプション</string>
     <string name="settings_developer_build_commit">ビルドコミット</string>
+    <string name="settings_push_diagnostics">プッシュ通知の診断</string>
+    <string name="settings_push_diagnostics_device">端末の通知状態</string>
+    <string name="settings_push_diagnostics_registration">プッシュ通知の登録</string>
+    <string name="settings_push_diagnostics_receipt">最後に受信したプッシュ通知</string>
+    <string name="settings_push_diagnostics_checking">確認中…</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 開発者サービス：%1$s</string>
+    <string name="settings_push_diagnostics_app_permission">アプリの通知：%1$s</string>
+    <string name="settings_push_diagnostics_channel">チャット実行の通知チャンネル：%1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">対象外</string>
+    <string name="settings_push_diagnostics_channel_missing">未作成</string>
+    <string name="settings_push_diagnostics_no_event">このセッションの記録はありません</string>
+    <string name="settings_push_diagnostics_registered">登録済み</string>
+    <string name="settings_push_diagnostics_not_registered">未登録</string>
+    <string name="settings_push_diagnostics_sync_failed">登録の同期に失敗しました</string>
+    <string name="settings_push_diagnostics_blocked">システム設定でブロックされました</string>
+    <string name="settings_push_diagnostics_posted">通知欄に表示されました</string>
+    <string name="settings_push_diagnostics_session_rejected">現在のセッションではスキップされました</string>
+    <string name="settings_push_diagnostics_foreground">ワークスペースが前面にあったためスキップされました</string>
+    <string name="settings_push_diagnostics_available">利用可能</string>
 </resources>

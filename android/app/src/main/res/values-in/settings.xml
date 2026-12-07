@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">Notifikasi push memerlukan layanan Google Play.</string>
     <string name="settings_developer_options">Opsi pengembang</string>
     <string name="settings_developer_build_commit">Commit build</string>
+    <string name="settings_push_diagnostics">Diagnostik push</string>
+    <string name="settings_push_diagnostics_device">Status notifikasi perangkat</string>
+    <string name="settings_push_diagnostics_registration">Pendaftaran push</string>
+    <string name="settings_push_diagnostics_receipt">Push terakhir yang diterima</string>
+    <string name="settings_push_diagnostics_checking">Memeriksa…</string>
+    <string name="settings_push_diagnostics_play_services">Layanan Google Play: %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">Notifikasi aplikasi: %1$s</string>
+    <string name="settings_push_diagnostics_channel">Saluran proses chat: %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">Tidak berlaku</string>
+    <string name="settings_push_diagnostics_channel_missing">Belum dibuat</string>
+    <string name="settings_push_diagnostics_no_event">Tidak ada peristiwa dalam sesi ini</string>
+    <string name="settings_push_diagnostics_registered">Terdaftar</string>
+    <string name="settings_push_diagnostics_not_registered">Belum terdaftar</string>
+    <string name="settings_push_diagnostics_sync_failed">Sinkronisasi pendaftaran gagal</string>
+    <string name="settings_push_diagnostics_blocked">Diblokir oleh pengaturan sistem</string>
+    <string name="settings_push_diagnostics_posted">Ditampilkan di panel notifikasi</string>
+    <string name="settings_push_diagnostics_session_rejected">Dilewati untuk sesi saat ini</string>
+    <string name="settings_push_diagnostics_foreground">Dilewati karena ruang kerja berada di latar depan</string>
+    <string name="settings_push_diagnostics_available">Tersedia</string>
 </resources>

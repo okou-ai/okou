@@ -294,7 +294,10 @@ private fun openExternalUri(browser: UriHandler, context: Context, url: String) 
 }
 
 @Composable
-internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA) {
+internal fun DeveloperOptionsPage(
+    commitSha: String = BuildConfig.GIT_COMMIT_SHA,
+    pushDiagnostics: @Composable (() -> Unit)? = null,
+) {
     val browser = LocalUriHandler.current
     val context = LocalContext.current
     SettingsGroup {
@@ -308,6 +311,7 @@ internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA
             onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
         )
     }
+    pushDiagnostics?.invoke()
 }
 
 @Composable

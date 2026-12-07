@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">推播通知需要 Google Play 服務。</string>
     <string name="settings_developer_options">開發人員選項</string>
     <string name="settings_developer_build_commit">建置提交</string>
+    <string name="settings_push_diagnostics">推播診斷</string>
+    <string name="settings_push_diagnostics_device">裝置通知狀態</string>
+    <string name="settings_push_diagnostics_registration">推播註冊</string>
+    <string name="settings_push_diagnostics_receipt">最近收到的推播</string>
+    <string name="settings_push_diagnostics_checking">正在檢查…</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 服務：%1$s</string>
+    <string name="settings_push_diagnostics_app_permission">應用程式通知：%1$s</string>
+    <string name="settings_push_diagnostics_channel">聊天執行通知管道：%1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">不適用</string>
+    <string name="settings_push_diagnostics_channel_missing">尚未建立</string>
+    <string name="settings_push_diagnostics_no_event">本次工作階段尚無記錄</string>
+    <string name="settings_push_diagnostics_registered">已註冊</string>
+    <string name="settings_push_diagnostics_not_registered">未註冊</string>
+    <string name="settings_push_diagnostics_sync_failed">註冊同步失敗</string>
+    <string name="settings_push_diagnostics_blocked">遭系統設定封鎖</string>
+    <string name="settings_push_diagnostics_posted">已顯示於通知欄</string>
+    <string name="settings_push_diagnostics_session_rejected">目前工作階段不符合接收條件</string>
+    <string name="settings_push_diagnostics_foreground">工作區在前景，已略過</string>
+    <string name="settings_push_diagnostics_available">可用</string>
 </resources>

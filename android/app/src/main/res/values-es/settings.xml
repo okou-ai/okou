@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">Las notificaciones push requieren los servicios de Google Play.</string>
     <string name="settings_developer_options">Opciones para desarrolladores</string>
     <string name="settings_developer_build_commit">Commit de compilación</string>
+    <string name="settings_push_diagnostics">Diagnóstico de notificaciones push</string>
+    <string name="settings_push_diagnostics_device">Estado de notificaciones del dispositivo</string>
+    <string name="settings_push_diagnostics_registration">Registro de notificaciones push</string>
+    <string name="settings_push_diagnostics_receipt">Última notificación push recibida</string>
+    <string name="settings_push_diagnostics_checking">Comprobando…</string>
+    <string name="settings_push_diagnostics_play_services">Servicios de Google Play: %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">Notificaciones de la app: %1$s</string>
+    <string name="settings_push_diagnostics_channel">Canal de ejecuciones de chat: %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">No aplicable</string>
+    <string name="settings_push_diagnostics_channel_missing">Sin crear</string>
+    <string name="settings_push_diagnostics_no_event">Sin eventos en esta sesión</string>
+    <string name="settings_push_diagnostics_registered">Registrado</string>
+    <string name="settings_push_diagnostics_not_registered">Sin registrar</string>
+    <string name="settings_push_diagnostics_sync_failed">Error al sincronizar el registro</string>
+    <string name="settings_push_diagnostics_blocked">Bloqueada por los ajustes del sistema</string>
+    <string name="settings_push_diagnostics_posted">Publicada en el panel de notificaciones</string>
+    <string name="settings_push_diagnostics_session_rejected">Omitida para la sesión actual</string>
+    <string name="settings_push_diagnostics_foreground">Omitida porque el espacio de trabajo estaba en primer plano</string>
+    <string name="settings_push_diagnostics_available">Disponible</string>
 </resources>

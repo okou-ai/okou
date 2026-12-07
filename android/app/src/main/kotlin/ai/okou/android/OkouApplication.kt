@@ -23,6 +23,7 @@ import ai.okou.android.push.CanonicalAndroidPushService
 import ai.okou.android.push.FirebasePushConfigs
 import ai.okou.android.push.FirebasePushTokenProvider
 import ai.okou.android.push.NotificationTapInbox
+import ai.okou.android.push.PushDiagnostics
 import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.SystemNotificationTrayStore
@@ -163,6 +164,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     val runControlOwners by lazy { RunControlOwners() }
     val authentication by lazy { createAuthentication() }
     val pushForeground = PushForegroundTracker()
+    internal val pushDiagnostics by lazy { PushDiagnostics(authentication, applicationScope) }
     private val pushService by lazy {
         CanonicalAndroidPushService(
             BuildConfig.API_ORIGIN,
@@ -196,6 +198,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             notificationsEnabled = { PushNotificationRenderer.canPostNotifications(this) },
             ensureChannel = { PushNotificationRenderer.ensureChatRunsChannel(this) },
             scope = applicationScope,
+            diagnostics = pushDiagnostics,
         )
     }
 

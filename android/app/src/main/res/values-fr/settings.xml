@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">Les notifications push nécessitent les services Google Play.</string>
     <string name="settings_developer_options">Options pour les développeurs</string>
     <string name="settings_developer_build_commit">Commit de build</string>
+    <string name="settings_push_diagnostics">Diagnostic des notifications push</string>
+    <string name="settings_push_diagnostics_device">État des notifications de l’appareil</string>
+    <string name="settings_push_diagnostics_registration">Inscription aux notifications push</string>
+    <string name="settings_push_diagnostics_receipt">Dernière notification push reçue</string>
+    <string name="settings_push_diagnostics_checking">Vérification…</string>
+    <string name="settings_push_diagnostics_play_services">Services Google Play : %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">Notifications de l’application : %1$s</string>
+    <string name="settings_push_diagnostics_channel">Canal des exécutions de chat : %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">Non applicable</string>
+    <string name="settings_push_diagnostics_channel_missing">Non créé</string>
+    <string name="settings_push_diagnostics_no_event">Aucun événement dans cette session</string>
+    <string name="settings_push_diagnostics_registered">Inscrit</string>
+    <string name="settings_push_diagnostics_not_registered">Non inscrit</string>
+    <string name="settings_push_diagnostics_sync_failed">Échec de la synchronisation de l’inscription</string>
+    <string name="settings_push_diagnostics_blocked">Bloquée par les paramètres système</string>
+    <string name="settings_push_diagnostics_posted">Publiée dans le volet de notifications</string>
+    <string name="settings_push_diagnostics_session_rejected">Ignorée pour la session actuelle</string>
+    <string name="settings_push_diagnostics_foreground">Ignorée car l’espace de travail était au premier plan</string>
+    <string name="settings_push_diagnostics_available">Disponible</string>
 </resources>

@@ -128,4 +128,23 @@
     <string name="settings_notifications_unavailable_detail">Push notifications require Google Play services.</string>
     <string name="settings_developer_options">Developer options</string>
     <string name="settings_developer_build_commit">Build commit</string>
+    <string name="settings_push_diagnostics">Push diagnostics</string>
+    <string name="settings_push_diagnostics_device">Device notification status</string>
+    <string name="settings_push_diagnostics_registration">Push registration</string>
+    <string name="settings_push_diagnostics_receipt">Last received push</string>
+    <string name="settings_push_diagnostics_checking">Checking…</string>
+    <string name="settings_push_diagnostics_play_services">Google Play services: %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">App notifications: %1$s</string>
+    <string name="settings_push_diagnostics_channel">Chat runs channel: %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">Not applicable</string>
+    <string name="settings_push_diagnostics_channel_missing">Not created</string>
+    <string name="settings_push_diagnostics_no_event">No event in this session</string>
+    <string name="settings_push_diagnostics_registered">Registered</string>
+    <string name="settings_push_diagnostics_not_registered">Not registered</string>
+    <string name="settings_push_diagnostics_sync_failed">Registration sync failed</string>
+    <string name="settings_push_diagnostics_blocked">Blocked by system settings</string>
+    <string name="settings_push_diagnostics_posted">Posted to notification tray</string>
+    <string name="settings_push_diagnostics_session_rejected">Skipped for current session</string>
+    <string name="settings_push_diagnostics_foreground">Skipped while workspace was in the foreground</string>
+    <string name="settings_push_diagnostics_available">Available</string>
 </resources>

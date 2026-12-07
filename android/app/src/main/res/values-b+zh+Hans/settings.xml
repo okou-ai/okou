@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">推送通知需要 Google Play 服务。</string>
     <string name="settings_developer_options">开发者选项</string>
     <string name="settings_developer_build_commit">构建提交</string>
+    <string name="settings_push_diagnostics">推送诊断</string>
+    <string name="settings_push_diagnostics_device">设备通知状态</string>
+    <string name="settings_push_diagnostics_registration">推送注册</string>
+    <string name="settings_push_diagnostics_receipt">最近收到的推送</string>
+    <string name="settings_push_diagnostics_checking">正在检查…</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 服务：%1$s</string>
+    <string name="settings_push_diagnostics_app_permission">应用通知：%1$s</string>
+    <string name="settings_push_diagnostics_channel">聊天运行通知渠道：%1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">不适用</string>
+    <string name="settings_push_diagnostics_channel_missing">尚未创建</string>
+    <string name="settings_push_diagnostics_no_event">本次会话暂无记录</string>
+    <string name="settings_push_diagnostics_registered">已注册</string>
+    <string name="settings_push_diagnostics_not_registered">未注册</string>
+    <string name="settings_push_diagnostics_sync_failed">注册同步失败</string>
+    <string name="settings_push_diagnostics_blocked">被系统设置拦截</string>
+    <string name="settings_push_diagnostics_posted">已发布到通知栏</string>
+    <string name="settings_push_diagnostics_session_rejected">当前会话不符合接收条件</string>
+    <string name="settings_push_diagnostics_foreground">工作区在前台，已跳过</string>
+    <string name="settings_push_diagnostics_available">可用</string>
 </resources>
