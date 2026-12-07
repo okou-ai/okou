@@ -15,6 +15,7 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -69,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -268,7 +270,12 @@ internal fun SessionRoot(
                     )
                 }
                 if (!state.signingOut) {
-                    presentation.SaveableStateProvider("workspace", workspaceContent)
+                    CompositionLocalProvider(
+                        LocalRemoteDeviceActions provides
+                            (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
+                    ) {
+                        presentation.SaveableStateProvider("workspace", workspaceContent)
+                    }
                 }
             }
         }

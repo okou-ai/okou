@@ -1,0 +1,249 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.readWithBoundedRetry
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+interface RemoteDeviceActionService {
+    suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory
+
+    suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice
+}
+
+internal data class RemoteDeviceRequest(
+    val threadId: String,
+    val deviceId: String,
+    val actionId: String,
+    val reason: String,
+    val callbackPrompt: String?,
+) {
+    val key: Pair<String, String>
+        get() = threadId to actionId
+}
+
+class RemoteDeviceActionModel
+internal constructor(
+    private val remoteDevices: RemoteDeviceActionService,
+    composer: ChatComposerService,
+    directoryChanges: Flow<Unit>,
+    private val onContinuationAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+) : ViewModel() {
+    internal enum class Phase {
+        Initial,
+        Checking,
+        CheckFailed,
+        Ready,
+        Approving,
+        ApprovalFailed,
+        ApprovalUnconfirmed,
+        Allowed,
+        Continuing,
+        CheckingFollowup,
+        ContinuationFailed,
+        Continued,
+        Cancelled,
+        Unavailable,
+    }
+
+    internal enum class DirectoryStatus {
+        Initial,
+        Loading,
+        Ready,
+        Failed,
+    }
+
+    internal data class Entry(val request: RemoteDeviceRequest, val phase: Phase)
+
+    internal data class Snapshot(
+        val devices: Map<String, String> = emptyMap(),
+        val directoryStatus: DirectoryStatus = DirectoryStatus.Initial,
+        val entries: Map<Pair<String, String>, Entry> = emptyMap(),
+    ) {
+        fun phase(request: RemoteDeviceRequest): Phase {
+            val entry = entries[request.key] ?: return Phase.Initial
+            return if (entry.request == request) entry.phase else Phase.Unavailable
+        }
+    }
+
+    private val continuation = ChatActionContinuation(composer)
+    private val mutable = MutableStateFlow(Snapshot())
+    private var directoryInvalidated = false
+    internal val state = mutable.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            directoryChanges.collect {
+                when (mutable.value.directoryStatus) {
+                    DirectoryStatus.Initial -> Unit
+                    DirectoryStatus.Loading -> directoryInvalidated = true
+                    DirectoryStatus.Ready,
+                    DirectoryStatus.Failed -> refreshDirectory()
+                }
+            }
+        }
+    }
+
+    internal fun prepare(request: RemoteDeviceRequest) {
+        val phase = mutable.value.phase(request)
+        if (phase == Phase.Unavailable) return
+        if (mutable.value.directoryStatus == DirectoryStatus.Initial) refreshDirectory()
+        val checking =
+            when (phase) {
+                Phase.Initial,
+                Phase.Ready,
+                Phase.CheckFailed -> Phase.Checking
+                Phase.ContinuationFailed -> Phase.CheckingFollowup
+                else -> return
+            }
+        if (request.callbackPrompt == null) {
+            setPhase(request, Phase.Ready)
+            return
+        }
+        val hadGrant = checking == Phase.CheckingFollowup
+        setPhase(request, checking)
+        viewModelScope.launch {
+            val resolved =
+                try {
+                    val recorded =
+                        readWithBoundedRetry({ viewModelScope.isActive }) {
+                            continuation.isRecorded(request.threadId, request.actionId)
+                        }
+                    if (recorded) Phase.Continued
+                    else if (hadGrant) Phase.ContinuationFailed else Phase.Ready
+                } catch (failure: ApiFailure) {
+                    reportSessionFailure(failure)
+                    if (hadGrant) Phase.ContinuationFailed else Phase.CheckFailed
+                }
+            setPhase(request, resolved)
+            if (hadGrant && resolved == Phase.Continued) onContinuationAccepted(request.threadId)
+        }
+    }
+
+    internal fun refreshDirectory() {
+        if (mutable.value.directoryStatus == DirectoryStatus.Loading) return
+        mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
+        viewModelScope.launch {
+            try {
+                val directory =
+                    readWithBoundedRetry({ viewModelScope.isActive }) {
+                        remoteDevices.remoteDeviceDirectory()
+                    }
+                mutable.update {
+                    it.copy(
+                        devices =
+                            directory.devices.associate { device ->
+                                device.id to device.displayName
+                            },
+                        directoryStatus = DirectoryStatus.Ready,
+                    )
+                }
+            } catch (failure: ApiFailure) {
+                reportSessionFailure(failure)
+                mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
+            }
+            if (directoryInvalidated && viewModelScope.isActive) {
+                directoryInvalidated = false
+                refreshDirectory()
+            }
+        }
+    }
+
+    internal fun allow(request: RemoteDeviceRequest) {
+        val snapshot = mutable.value
+        if (
+            snapshot.phase(request) !in setOf(Phase.Ready, Phase.ApprovalFailed) ||
+                snapshot.devices[request.deviceId] == null
+        )
+            return
+        setPhase(request, Phase.Approving)
+        viewModelScope.launch {
+            if (request.callbackPrompt != null) {
+                try {
+                    if (continuation.isRecorded(request.threadId, request.actionId)) {
+                        setPhase(request, Phase.Continued)
+                        return@launch
+                    }
+                } catch (failure: ApiFailure) {
+                    reportSessionFailure(failure)
+                    setPhase(request, Phase.CheckFailed)
+                    return@launch
+                }
+            }
+            try {
+                val confirmed =
+                    remoteDevices.approveRemoteDevice(request.threadId, request.deviceId)
+                if (confirmed.id != request.deviceId || !confirmed.accessAllowed) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            } catch (failure: ApiFailure) {
+                reportSessionFailure(failure)
+                val phase =
+                    when {
+                        failure is ApiFailure.Http && failure.status in setOf(400, 403, 404) ->
+                            Phase.Unavailable
+                        failure is ApiFailure.Network && failure.connectionFailed ->
+                            Phase.ApprovalFailed
+                        else -> Phase.ApprovalUnconfirmed
+                    }
+                setPhase(request, phase)
+                return@launch
+            }
+            if (request.callbackPrompt == null) {
+                setPhase(request, Phase.Allowed)
+            } else {
+                setPhase(request, Phase.Continuing)
+                continueChat(request, request.callbackPrompt)
+            }
+        }
+    }
+
+    internal fun cancel(request: RemoteDeviceRequest) {
+        if (
+            mutable.value.phase(request) in
+                setOf(Phase.Ready, Phase.CheckFailed, Phase.ApprovalFailed)
+        ) {
+            setPhase(request, Phase.Cancelled)
+        }
+    }
+
+    internal fun retryFollowup(request: RemoteDeviceRequest) {
+        val prompt = request.callbackPrompt ?: return
+        if (mutable.value.phase(request) != Phase.ContinuationFailed) return
+        setPhase(request, Phase.Continuing)
+        viewModelScope.launch { continueChat(request, prompt) }
+    }
+
+    private suspend fun continueChat(request: RemoteDeviceRequest, prompt: String) {
+        try {
+            continuation.send(request.threadId, request.actionId, prompt)
+            setPhase(request, Phase.Continued)
+            onContinuationAccepted(request.threadId)
+        } catch (failure: ApiFailure) {
+            reportSessionFailure(failure)
+            setPhase(request, Phase.ContinuationFailed)
+        }
+    }
+
+    private fun setPhase(request: RemoteDeviceRequest, phase: Phase) {
+        mutable.update { it.copy(entries = it.entries + (request.key to Entry(request, phase))) }
+    }
+
+    private fun reportSessionFailure(failure: ApiFailure) {
+        if (
+            failure is ApiFailure.UpdateRequired ||
+                failure is ApiFailure.Unauthenticated ||
+                failure is ApiFailure.Http && failure.status == 401
+        )
+            onSessionFailure(failure)
+    }
+}

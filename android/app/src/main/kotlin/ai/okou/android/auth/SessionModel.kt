@@ -19,6 +19,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
+import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
@@ -97,6 +98,7 @@ data class ReadyWorkspace(
     val entries: WorkspaceEntryModels,
     internal val namePresentation: WorkspaceNamePresentation,
     val forYou: ai.okou.android.foryou.ForYouModel? = null,
+    val remoteDeviceActions: RemoteDeviceActionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -165,6 +167,7 @@ sealed interface OpeningWorkspace {
         val entries: WorkspaceEntryModels,
         internal val namePresentation: WorkspaceNamePresentation,
         val forYou: ai.okou.android.foryou.ForYouModel?,
+        val remoteDeviceActions: RemoteDeviceActionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -807,6 +810,20 @@ class SessionModel(
                 }
                 val forYou =
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
+                val remoteDeviceActions =
+                    owner.remoteDevices?.let { service ->
+                        store.workspaceModel {
+                            RemoteDeviceActionModel(
+                                service,
+                                owner,
+                                chats.remoteDeviceChanges,
+                                onContinuationAccepted = chats::refreshAfterSend,
+                                onSessionFailure = { error ->
+                                    workspaceFailure(ticket, snapshot, error)
+                                },
+                            )
+                        }
+                    }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -821,6 +838,7 @@ class SessionModel(
                             ?: store.entryModels(owner, identity, role, chats, ticket, snapshot),
                         store.workspaceModel { WorkspaceNamePresentation() },
                         forYou,
+                        remoteDeviceActions,
                     )
                 entrySelection = null
                 setUiState(
@@ -1229,6 +1247,7 @@ class SessionModel(
                         opened.entries,
                         namePresentation = opened.namePresentation,
                         forYou = opened.forYou,
+                        remoteDeviceActions = opened.remoteDeviceActions,
                     ),
                 working = false,
                 cachedPreferences = null,

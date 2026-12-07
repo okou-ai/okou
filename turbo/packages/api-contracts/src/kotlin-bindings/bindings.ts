@@ -41,6 +41,7 @@ import {
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
+import { remoteDevicesContract } from "../contracts/remote-devices";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
@@ -628,6 +629,17 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "inputStatus",
     response: "InputStatus",
     route: chatInputStatusContract.get,
+  },
+  {
+    name: "remoteDeviceDirectory",
+    response: "RemoteDeviceDirectory",
+    route: remoteDevicesContract.list,
+  },
+  {
+    name: "approveRemoteDevice",
+    request: "ApproveRemoteDeviceRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.approve,
   },
   {
     name: "onboardingStatus",
@@ -1424,6 +1436,21 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceDirectory",
+    schema: remoteDevicesContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApproveRemoteDeviceRequest",
+    schema: remoteDevicesContract.approve.body,
+    direction: "input",
+  },
+  {
+    name: "RemoteDevice",
+    schema: remoteDevicesContract.approve.responses[200],
     direction: "output",
   },
   {

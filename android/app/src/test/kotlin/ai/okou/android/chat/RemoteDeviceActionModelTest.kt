@@ -1,0 +1,265 @@
+package ai.okou.android.chat
+
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import androidx.lifecycle.ViewModelStore
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RemoteDeviceActionModelTest {
+    private val request =
+        RemoteDeviceRequest(
+            "01a24a49-3810-796a-a869-67ff8a19c3ee",
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "Check SSH",
+            "Continue the device check",
+        )
+
+    @Test
+    fun oneGrantAndContinuationSurviveDuplicateTapsAndReopening() = runTest {
+        withFixture { fixture ->
+            val holdGrant = CompletableDeferred<Unit>()
+            fixture.beforeGrant = { holdGrant.await() }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.Approving, fixture.phase(request))
+            fixture.model.cancel(request)
+            holdGrant.complete(Unit)
+            runCurrent()
+
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(listOf(request.threadId to request.deviceId), fixture.grants)
+            val sent = fixture.sends.single()
+            assertEquals(request.threadId, sent.threadId)
+            assertEquals(request.actionId, sent.clientEventId)
+            assertEquals(request.actionId, sent.chatThreadSortEventId)
+            assertEquals(request.callbackPrompt, sent.prompt)
+            assertEquals(listOf(request.threadId), fixture.refreshedChats)
+
+            val reopened = fixture.newOwner()
+            reopened.prepare(request)
+            runCurrent()
+            assertEquals(Phase.Continued, reopened.state.value.phase(request))
+            reopened.allow(request)
+            runCurrent()
+            assertEquals(1, fixture.grants.size)
+            assertEquals(1, fixture.sends.size)
+        }
+    }
+
+    @Test
+    fun lostSendReceiptUsesRecordedInputAndFailedSendRetriesOnlyTheFollowup() = runTest {
+        withFixture { fixture ->
+            fixture.beforeSend = { throw ApiFailure.Network(IOException("connection lost")) }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.ContinuationFailed, fixture.phase(request))
+            fixture.model.allow(request)
+            assertEquals(1, fixture.grants.size)
+
+            fixture.beforeSend = {
+                fixture.recorded += request.actionId
+                throw ApiFailure.Network(IOException("receipt lost"))
+            }
+            fixture.model.retryFollowup(request)
+            fixture.model.retryFollowup(request)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertEquals(
+                listOf(request.actionId, request.actionId),
+                fixture.sends.map { it.clientEventId },
+            )
+            assertEquals(listOf(request.threadId), fixture.refreshedChats)
+        }
+    }
+
+    @Test
+    fun reopeningAfterADeferredReceiptReconcilesWithoutGrantingOrSendingAgain() = runTest {
+        withFixture { fixture ->
+            fixture.beforeSend = { throw ApiFailure.Network(IOException("connection lost")) }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.ContinuationFailed, fixture.phase(request))
+
+            fixture.recorded += request.actionId
+            fixture.model.prepare(request)
+            fixture.model.retryFollowup(request)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertEquals(1, fixture.sends.size)
+            assertEquals(listOf(request.threadId), fixture.refreshedChats)
+        }
+    }
+
+    @Test
+    fun uncertainGrantStaysUnconfirmedAndNeverSendsOrRepeatsTheGrant() = runTest {
+        withFixture { fixture ->
+            fixture.beforeGrant = { throw ApiFailure.Network(IOException("grant receipt lost")) }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+            assertEquals(Phase.ApprovalUnconfirmed, fixture.phase(request))
+
+            fixture.model.prepare(request)
+            fixture.model.allow(request)
+            fixture.model.retryFollowup(request)
+            runCurrent()
+            assertEquals(Phase.ApprovalUnconfirmed, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
+
+    @Test
+    fun cancellationAndConflictingCopiesCannotActOnTheSameRequest() = runTest {
+        withFixture { fixture ->
+            val noFollowup = request.copy(callbackPrompt = null)
+            val conflicting = noFollowup.copy(deviceId = "another-device")
+            fixture.model.prepare(noFollowup)
+            fixture.model.prepare(conflicting)
+            runCurrent()
+            assertEquals(Phase.Ready, fixture.phase(noFollowup))
+            assertEquals(Phase.Unavailable, fixture.phase(conflicting))
+            fixture.model.cancel(noFollowup)
+            fixture.model.allow(noFollowup)
+            fixture.model.allow(conflicting)
+            runCurrent()
+            assertEquals(Phase.Cancelled, fixture.phase(noFollowup))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
+
+    @Test
+    fun directoryInvalidationDuringAReadFetchesTheNewDirectoryAndNoReadOccursBeforeUse() = runTest {
+        withFixture { fixture ->
+            val firstRead = CompletableDeferred<RemoteDeviceDirectory>()
+            fixture.readDirectory = { firstRead.await() }
+            runCurrent()
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            assertEquals(0, fixture.directoryReads)
+
+            val noFollowup = request.copy(callbackPrompt = null)
+            fixture.model.prepare(noFollowup)
+            fixture.model.prepare(noFollowup)
+            runCurrent()
+            assertEquals(1, fixture.directoryReads)
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            fixture.readDirectory = { fixture.directory("Renamed desktop") }
+            firstRead.complete(fixture.directory("Desktop"))
+            runCurrent()
+
+            assertEquals(2, fixture.directoryReads)
+            assertEquals("Renamed desktop", fixture.model.state.value.devices[request.deviceId])
+            fixture.model.allow(noFollowup)
+            runCurrent()
+            assertEquals(Phase.Allowed, fixture.phase(noFollowup))
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
+
+    private class Fixture(private val request: RemoteDeviceRequest) :
+        RemoteDeviceActionService, ChatComposerService by TestChatComposerService(), AutoCloseable {
+        private val owners = ViewModelStore()
+        val directoryChanges = MutableSharedFlow<Unit>()
+        val grants = mutableListOf<Pair<String, String>>()
+        val sends = mutableListOf<SendRequestVariant1>()
+        val recorded = mutableSetOf<String>()
+        val refreshedChats = mutableListOf<String>()
+        var beforeGrant: suspend () -> Unit = {}
+        var beforeSend: suspend () -> Unit = {}
+        var readDirectory: suspend () -> RemoteDeviceDirectory = { directory("Desktop") }
+        var directoryReads = 0
+        private var ownerCount = 0
+        val model = newOwner()
+
+        fun newOwner() =
+            RemoteDeviceActionModel(this, this, directoryChanges, { refreshedChats += it }) {
+                    throw AssertionError("Unexpected session failure", it)
+                }
+                .also { owners.put("owner-${ownerCount++}", it) }
+
+        fun phase(request: RemoteDeviceRequest) = model.state.value.phase(request)
+
+        fun directory(name: String) =
+            RemoteDeviceDirectory(
+                listOf(
+                    RemoteDeviceDirectoryDevicesItem(
+                        request.deviceId,
+                        name,
+                        false,
+                        null,
+                        emptyList(),
+                    ),
+                ),
+            )
+
+        override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory {
+            directoryReads++
+            return readDirectory()
+        }
+
+        override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
+            grants += threadId to deviceId
+            beforeGrant()
+            return RemoteDevice(deviceId, "Desktop", true, "2026-12-08T01:00:00Z")
+        }
+
+        override suspend fun observeInput(threadId: String, eventId: String): InputObservation =
+            InputObservation(
+                threadId,
+                eventId,
+                TextDisposition.Queued.takeIf { eventId in recorded },
+            )
+
+        override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+            sends += request
+            beforeSend()
+            recorded += checkNotNull(request.clientEventId)
+            return AcceptedInput(checkNotNull(request.threadId))
+        }
+
+        override fun close() = owners.clear()
+    }
+
+    private suspend fun TestScope.withFixture(block: suspend (Fixture) -> Unit) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            Fixture(request).use { block(it) }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}

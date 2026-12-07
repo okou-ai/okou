@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.AndroidUpgradeRequired
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.api.generated.ApproveRemoteDeviceRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
@@ -309,6 +310,12 @@ class ApiClient(
 
     suspend fun inputStatus(threadId: String, eventId: String) = read {
         inputStatus(it, threadId, eventId)
+    }
+
+    suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
+
+    suspend fun approveRemoteDevice(threadId: String, deviceId: String) = write {
+        approveRemoteDevice(it, threadId, ApproveRemoteDeviceRequest(deviceId))
     }
 
     suspend fun onboardingStatus() = read { onboardingStatus(it) }

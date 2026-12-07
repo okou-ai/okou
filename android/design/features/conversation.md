@@ -626,6 +626,28 @@ earlier occurrence in the same reply. Use a type icon with missing art. Play
 media on user action. Recovery cards use their own controls and 8dp spacing.
 Keep cached details available within access scope.
 
+### Remote device access
+
+Show a trusted remote-device approval request for this chat in the shared
+conversation card. Use the device name from the current workspace directory and
+the request reason as wrapping text. Show `Allow for 1 hour` and `Cancel` in
+that order. Let actions wrap onto separate rows at narrow widths and large
+font scales. Keep a known device name visible during refresh. During the first
+read, use the shared skeleton delay. Offer `Try again` if the read fails.
+Use `Action unavailable` when the device is absent or the request is invalid.
+
+Disable actions while submitting. `Cancel` ends this request in the current
+workspace session. Show `Access allowed` after the server confirms the grant.
+Send the optional follow-up in the same chat. If delivery cannot be confirmed,
+retain the confirmed grant and offer `Retry follow-up`. On reopening, show
+`Follow-up sent` if the original input has a retained receipt. If the grant
+result itself is uncertain, show that it could not be confirmed and ask for a
+new request. Preserve valid action links as browser links inside tables.
+
+Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
+links. `Open in browser` hands off to the existing authorization page with its
+original parameters. That page owns authorization and its status feedback.
+
 ## Inline images and video
 
 Render complete Markdown image nodes (`![...](...)`) in replies and independent
