@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.185.0](https://github.com/okou-ai/okou/compare/api-v2.184.1...api-v2.185.0) (2026-12-07)
+
+
+### Features
+
+* add workspace folder browser in composer popover ([#54850](https://github.com/okou-ai/okou/issues/54850)) ([3865511](https://github.com/okou-ai/okou/commit/3865511bdb6664e4f1e8242034688098b2f5a1b7))
+* **api:** accept antigravity subscription grants from atom ([#54852](https://github.com/okou-ai/okou/issues/54852)) ([5713a1c](https://github.com/okou-ai/okou/commit/5713a1c6b289a9b8847ea93a390d0f159d5145d2))
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+    * @okouai/core bumped to 8.921.0
+    * @okouai/db bumped to 2.85.2
+    * @okouai/pi-agent-runtime bumped to 1.53.7
+
 ## [2.184.1](https://github.com/okou-ai/okou/compare/api-v2.184.0...api-v2.184.1) (2026-12-07)
 
 

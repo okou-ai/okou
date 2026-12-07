@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1236.0](https://github.com/okou-ai/okou/compare/app-v0.1235.0...app-v0.1236.0) (2026-12-07)
+
+
+### Features
+
+* add workspace folder browser in composer popover ([#54850](https://github.com/okou-ai/okou/issues/54850)) ([3865511](https://github.com/okou-ai/okou/commit/3865511bdb6664e4f1e8242034688098b2f5a1b7))
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Bug Fixes
+
+* **platform:** sort image model options by vendor ([#54853](https://github.com/okou-ai/okou/issues/54853)) ([ba1ca68](https://github.com/okou-ai/okou/commit/ba1ca68faa1c060513616504cece95c02e2c9741))
+* **ui:** paint scroll-area focus ring on root overlay and standardize focusable modes ([#54854](https://github.com/okou-ai/okou/issues/54854)) ([29527a6](https://github.com/okou-ai/okou/commit/29527a6ee8ef482a5775f11cf60c5131bd8d2cfc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+    * @okouai/core bumped to 8.921.0
+    * @okouai/ui bumped to 1.26.5
+
 ## [0.1235.0](https://github.com/okou-ai/okou/compare/app-v0.1234.0...app-v0.1235.0) (2026-12-07)
 
 

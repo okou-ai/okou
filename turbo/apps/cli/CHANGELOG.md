@@ -1,5 +1,22 @@
 # Changelog
 
+## [10.60.0](https://github.com/okou-ai/okou/compare/cli-v10.59.1...cli-v10.60.0) (2026-12-07)
+
+
+### Features
+
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.172.0
+    * @okouai/core bumped to 8.921.0
+    * @okouai/pi-agent-runtime bumped to 1.53.7
+
 ## [10.59.1](https://github.com/okou-ai/okou/compare/cli-v10.59.0...cli-v10.59.1) (2026-12-07)
 
 
