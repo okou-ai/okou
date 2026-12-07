@@ -16,12 +16,12 @@ internal enum class NotificationSettingStatus(@StringRes val labelRes: Int) {
 }
 
 internal fun resolveNotificationSettingStatus(
-    hasPushTarget: Boolean,
+    pushAvailable: Boolean,
     registrationState: PushRegistrationState,
     notificationsEnabled: Boolean,
 ): NotificationSettingStatus =
     when {
-        !hasPushTarget || registrationState is PushRegistrationState.Unavailable ->
+        !pushAvailable || registrationState is PushRegistrationState.Unavailable ->
             NotificationSettingStatus.Unavailable
         notificationsEnabled -> NotificationSettingStatus.On
         else -> NotificationSettingStatus.Off

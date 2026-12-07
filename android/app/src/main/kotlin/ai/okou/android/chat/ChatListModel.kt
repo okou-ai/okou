@@ -428,6 +428,14 @@ internal fun ChatListUiState.canMarkAllRead(): Boolean {
     }
 }
 
+internal sealed interface ThreadResolution {
+    data class Found(val chat: ConfirmedChat) : ThreadResolution
+
+    data object Missing : ThreadResolution
+
+    data object ReadFailed : ThreadResolution
+}
+
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 class ChatListModel(
     private val service: ChatListService,
@@ -1947,18 +1955,28 @@ class ChatListModel(
 
     fun refreshList() = requestListRead()
 
-    internal suspend fun resolveThread(threadId: String): ConfirmedChat? {
+    internal suspend fun resolveThread(threadId: String): ThreadResolution {
         fun findThread(): ConfirmedChat? =
             mutable.value.threads.firstOrNull { it.id == threadId && it.hidden != true }
 
         requireCurrent()
         findThread()?.let {
-            return it
+            return ThreadResolution.Found(it)
         }
         val request = currentCoroutineContext()
         awaitListRead { request.isActive && findThread() == null }
         requireCurrent()
-        return findThread()
+        findThread()?.let {
+            return ThreadResolution.Found(it)
+        }
+        val state = mutable.value
+        return if (
+            state.listPhase == ChatReadPhase.Ready && state.source == ChatListSource.Network
+        ) {
+            ThreadResolution.Missing
+        } else {
+            ThreadResolution.ReadFailed
+        }
     }
 
     internal suspend fun resolveSearchChats(chatIds: Set<String>): Set<String> {

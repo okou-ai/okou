@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,11 +105,12 @@ class NotificationOnboardingAndSettingsTest {
     }
 
     private fun installPushRegistrar(
-        available: Boolean = true,
+        available: () -> Boolean = { true },
         applicationId: RegisterAndroidPushRequestApplicationId? =
             RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
         notificationsEnabled: () -> Boolean,
         onRegister: () -> Unit = {},
+        tokenProvider: PushTokenProvider? = null,
     ): AndroidPushRegistrar {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { pushScope = it }
         val store =
@@ -116,13 +118,14 @@ class NotificationOnboardingAndSettingsTest {
                 temporary.newFolder().resolve("push-onboarding.preferences_pb")
             }
         val provider =
-            object : PushTokenProvider {
-                override suspend fun isAvailable(): Boolean = available
+            tokenProvider
+                ?: object : PushTokenProvider {
+                    override suspend fun isAvailable(): Boolean = available()
 
-                override suspend fun fetchToken(): PushTokenResult =
-                    if (available) PushTokenResult.Available("fcm-token")
-                    else PushTokenResult.Unavailable
-            }
+                    override suspend fun fetchToken(): PushTokenResult =
+                        if (available()) PushTokenResult.Available("fcm-token")
+                        else PushTokenResult.Unavailable
+                }
         val registrar =
             AndroidPushRegistrar(
                 authentication = app.authentication,
@@ -155,7 +158,7 @@ class NotificationOnboardingAndSettingsTest {
     @Test
     fun firstAcceptedSendPromptsPostNotificationsAtMostOnceAndNeverOnColdLaunch() {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val registrar = installPushRegistrar(available = true, notificationsEnabled = { false })
+        val registrar = installPushRegistrar(available = { true }, notificationsEnabled = { false })
         app.contextGate.countDown()
         app.sendGate.countDown()
 
@@ -245,7 +248,7 @@ class NotificationOnboardingAndSettingsTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val registrar =
             installPushRegistrar(
-                available = false,
+                available = { false },
                 applicationId = null,
                 notificationsEnabled = { false },
             )
@@ -285,7 +288,7 @@ class NotificationOnboardingAndSettingsTest {
         var registrations = 0
         val registrar =
             installPushRegistrar(
-                available = true,
+                available = { true },
                 notificationsEnabled = { enabled },
                 onRegister = { registrations++ },
             )
@@ -349,7 +352,7 @@ class NotificationOnboardingAndSettingsTest {
     @Test
     @Config(sdk = [28])
     fun preAndroid13OpensSystemNotificationSettingsDirectlyWithoutRuntimePrompt() {
-        val registrar = installPushRegistrar(available = true, notificationsEnabled = { false })
+        val registrar = installPushRegistrar(available = { true }, notificationsEnabled = { false })
         app.contextGate.countDown()
         app.sendGate.countDown()
 
@@ -375,6 +378,134 @@ class NotificationOnboardingAndSettingsTest {
                 openedSettings
             }
             assertFalse(registrar.permissionPrompted.value)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun stoppingActivityDuringPostSendCheckDoesNotBurnPermissionPrompted() {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val firstCheckEntered = CompletableDeferred<Unit>()
+        val releaseFirstCheck = CompletableDeferred<Boolean>()
+        var checkCalls = 0
+        val registrar =
+            installPushRegistrar(
+                notificationsEnabled = { false },
+                tokenProvider =
+                    object : PushTokenProvider {
+                        override suspend fun isAvailable(): Boolean {
+                            val call = ++checkCalls
+                            return if (call == 1) {
+                                firstCheckEntered.complete(Unit)
+                                releaseFirstCheck.await()
+                            } else {
+                                true
+                            }
+                        }
+
+                        override suspend fun fetchToken(): PushTokenResult =
+                            PushTokenResult.Available("fcm-token")
+                    },
+            )
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitUntilIdle {
+                compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("New chat").performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Backgrounded send")
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasContentDescription("Send") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Send").performClick()
+            waitUntilIdle { firstCheckEntered.isCompleted }
+
+            // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
+            // cancel before markPermissionPrompted() runs.
+            scenario.moveToState(Lifecycle.State.CREATED)
+            releaseFirstCheck.complete(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(registrar.permissionPrompted.value)
+            assertFalse(runBlocking { registrar.hasPromptedPermission() })
+            scenario.onActivity { activity ->
+                assertNull(shadowOf(activity).lastRequestedPermission)
+            }
+
+            // Returning to foreground and sending another message still shows the one-time prompt.
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitUntilIdle {
+                compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(hasSetTextAction()).performTextInput("Foreground follow-up")
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasContentDescription("Send") and isEnabled())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Send").performClick()
+            waitUntilIdle { registrar.permissionPrompted.value }
+            waitUntilIdle {
+                var requested = false
+                scenario.onActivity { activity ->
+                    val request = shadowOf(activity).lastRequestedPermission
+                    requested =
+                        request != null &&
+                            Manifest.permission.POST_NOTIFICATIONS in request.requestedPermissions
+                }
+                requested
+            }
+        } finally {
+            releaseFirstCheck.complete(false)
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun settingsRowUpdatesToUnavailableWhenPushTargetBecomesUnavailableOnNonGmsDevice() {
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        var playServicesAvailable = true
+        val registrar =
+            installPushRegistrar(
+                available = { playServicesAvailable },
+                notificationsEnabled = { false },
+            )
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasContentDescription("More actions"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Off").assertIsDisplayed().assertIsEnabled()
+
+            // Play Services becomes unavailable before the next click: tapping updates row to
+            // disabled Unavailable without launching permission or system settings.
+            playServicesAvailable = false
+            compose.onNodeWithText("Notifications").performClick()
+            waitUntilIdle { !registrar.pushAvailable.value }
+            waitUntilIdle {
+                compose.onAllNodes(hasText("Unavailable")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Unavailable").assertIsNotEnabled()
+            scenario.onActivity { activity ->
+                assertNull(shadowOf(activity).lastRequestedPermission)
+                assertNull(shadowOf(activity).nextStartedActivity)
+            }
         } finally {
             scenario.close()
         }
@@ -420,7 +551,7 @@ class NotificationSettingsRowLayoutAndLocaleTest {
         assertEquals(
             NotificationSettingStatus.Unavailable,
             resolveNotificationSettingStatus(
-                hasPushTarget = false,
+                pushAvailable = false,
                 registrationState = PushRegistrationState.Idle,
                 notificationsEnabled = true,
             ),
@@ -428,7 +559,7 @@ class NotificationSettingsRowLayoutAndLocaleTest {
         assertEquals(
             NotificationSettingStatus.Unavailable,
             resolveNotificationSettingStatus(
-                hasPushTarget = true,
+                pushAvailable = true,
                 registrationState = PushRegistrationState.Unavailable,
                 notificationsEnabled = false,
             ),
@@ -436,7 +567,7 @@ class NotificationSettingsRowLayoutAndLocaleTest {
         assertEquals(
             NotificationSettingStatus.On,
             resolveNotificationSettingStatus(
-                hasPushTarget = true,
+                pushAvailable = true,
                 registrationState = PushRegistrationState.TransientFailure,
                 notificationsEnabled = true,
             ),
@@ -444,7 +575,7 @@ class NotificationSettingsRowLayoutAndLocaleTest {
         assertEquals(
             NotificationSettingStatus.Off,
             resolveNotificationSettingStatus(
-                hasPushTarget = true,
+                pushAvailable = true,
                 registrationState = PushRegistrationState.PermissionDenied,
                 notificationsEnabled = false,
             ),

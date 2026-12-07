@@ -63,6 +63,7 @@ import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.SearchWorkflowIntro
+import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchModel
@@ -200,6 +201,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -555,6 +557,17 @@ internal fun OkouApp(
         if (!showListNavigationFeedback) listNavigationErrors.clear()
     }
     val scope = rememberCoroutineScope()
+    var notificationRouteJob by remember(chats) { mutableStateOf<Job?>(null) }
+    DisposableEffect(chats) {
+        onDispose {
+            notificationRouteJob?.cancel()
+            notificationRouteJob = null
+        }
+    }
+    fun cancelNotificationRouting() {
+        notificationRouteJob?.cancel()
+        notificationRouteJob = null
+    }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
     val browserUnavailable = stringResource(R.string.conversation_link_no_browser)
@@ -714,6 +727,7 @@ internal fun OkouApp(
     }
 
     fun openSearch() {
+        cancelNotificationRouting()
         closeResources()
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
         restoreSearchFocus = searchEntryFocused
@@ -735,6 +749,7 @@ internal fun OkouApp(
         sourceRow: String? = null,
         triggerSource: ConversationLinkSource? = null,
     ) {
+        cancelNotificationRouting()
         restoreWorkflowFocus = id == null && workflowEntryFocused
         searchWorkflowId = null
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
@@ -801,6 +816,7 @@ internal fun OkouApp(
     }
 
     fun openArtifacts(searchResultId: String? = null, visit: ArtifactPreviewVisit? = null) {
+        cancelNotificationRouting()
         if (searchResultId == null) leaveWorkflowChat()
         closeResources()
         focus.clearFocus()
@@ -868,6 +884,7 @@ internal fun OkouApp(
         searchMessageAnchor: SearchMessageAnchor? = null,
         keepAttachmentVisit: Boolean = false,
     ) {
+        cancelNotificationRouting()
         if (!fromLink) clearConversationLinks()
         if (!keepAttachmentVisit) closeResources(preservePage = fromLink)
         if (artifactSource != null && !fromLink) closeArtifacts(restoreFocus = false)
@@ -1103,6 +1120,7 @@ internal fun OkouApp(
 
     fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
         val activeComposer = composer ?: return
+        cancelNotificationRouting()
         leaveWorkflowChat()
         clearConversationLinks()
         closeResources()
@@ -1190,21 +1208,12 @@ internal fun OkouApp(
             )
     }
 
-    var notificationRouteJob by remember(chats) { mutableStateOf<Job?>(null) }
-    DisposableEffect(chats) {
-        onDispose {
-            notificationRouteJob?.cancel()
-            notificationRouteJob = null
-        }
-    }
-
     LaunchedEffect(incomingShare?.id, composer, shareReady) {
         val share = incomingShare ?: return@LaunchedEffect
         val activeComposer = composer ?: return@LaunchedEffect
         if (!shareReady) return@LaunchedEffect
         val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
-        notificationRouteJob?.cancel()
-        notificationRouteJob = null
+        cancelNotificationRouting()
         dismissOverlaysForDeepLink()
         activeComposer.receiveShare(consumed.text, consumed.uris)
         conversations.open(ComposerTarget().key)
@@ -1216,8 +1225,9 @@ internal fun OkouApp(
         val targetNotification = pendingNotification ?: return@LaunchedEffect
         val activeChats = chats ?: return@LaunchedEffect
         val consumed = consumeNotification(targetNotification.id) ?: return@LaunchedEffect
-        notificationRouteJob?.cancel()
+        cancelNotificationRouting()
         notificationRouteJob = scope.launch {
+            val currentJob = currentCoroutineContext()[Job]
             dismissOverlaysForDeepLink()
             val resolved =
                 try {
@@ -1225,18 +1235,29 @@ internal fun OkouApp(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    null
+                    ThreadResolution.ReadFailed
                 }
-            if (resolved != null) {
-                openChat(resolved)
-                linkPosition =
-                    ConversationLinkPosition(
-                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
-                    )
-            } else {
-                clearConversationLinks()
-                navigation = navigation.copy(target = WorkspaceTarget.List)
-                listNavigationErrors.add(FeedbackReceipt(missingChat))
+            if (notificationRouteJob === currentJob) {
+                notificationRouteJob = null
+            }
+            when (resolved) {
+                is ThreadResolution.Found -> {
+                    openChat(resolved.chat)
+                    linkPosition =
+                        ConversationLinkPosition(
+                            destination =
+                                ConversationFindTarget(consumed.runId, null, isRun = true),
+                        )
+                }
+                ThreadResolution.Missing -> {
+                    clearConversationLinks()
+                    navigation = navigation.copy(target = WorkspaceTarget.List)
+                    listNavigationErrors.add(FeedbackReceipt(missingChat))
+                }
+                ThreadResolution.ReadFailed -> {
+                    clearConversationLinks()
+                    navigation = navigation.copy(target = WorkspaceTarget.List)
+                }
             }
         }
     }

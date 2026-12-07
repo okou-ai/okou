@@ -87,15 +87,20 @@ internal constructor(
     private val mutablePermissionPrompted = MutableStateFlow(false)
     val permissionPrompted: StateFlow<Boolean> = mutablePermissionPrompted.asStateFlow()
 
-    val hasPushTarget: Boolean
-        get() = applicationId != null
+    private val mutablePushAvailable = MutableStateFlow(applicationId != null)
+    val pushAvailable: StateFlow<Boolean> = mutablePushAvailable.asStateFlow()
 
     fun notificationsEnabledNow(): Boolean = notificationsEnabled()
 
-    suspend fun isPushAvailable(): Boolean =
-        applicationId != null &&
-            mutableState.value !is PushRegistrationState.Unavailable &&
-            tokenProvider.isAvailable()
+    suspend fun isPushAvailable(): Boolean {
+        if (applicationId == null || mutableState.value is PushRegistrationState.Unavailable) {
+            mutablePushAvailable.value = false
+            return false
+        }
+        val available = tokenProvider.isAvailable()
+        mutablePushAvailable.value = available
+        return available
+    }
 
     suspend fun hasPromptedPermission(): Boolean =
         store.hasPromptedPermission().also { prompted ->
@@ -116,6 +121,9 @@ internal constructor(
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        if (applicationId != null) {
+            scope.launch { mutablePushAvailable.value = tokenProvider.isAvailable() }
+        }
         scope.launch {
             authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
                 requestSync(cancelInFlight = true)
@@ -288,7 +296,9 @@ internal constructor(
             ensureChannel()
 
             val targetApplicationId = applicationId
-            if (targetApplicationId == null || !tokenProvider.isAvailable()) {
+            val available = targetApplicationId != null && tokenProvider.isAvailable()
+            mutablePushAvailable.value = available
+            if (!available) {
                 mutableState.value = PushRegistrationState.Unavailable
                 return
             }
@@ -421,6 +431,7 @@ internal constructor(
                     current?.takeIf { it.isNotBlank() } ?: result.token
                 }
             PushTokenResult.Unavailable -> {
+                mutablePushAvailable.value = false
                 mutableState.value = PushRegistrationState.Unavailable
                 null
             }

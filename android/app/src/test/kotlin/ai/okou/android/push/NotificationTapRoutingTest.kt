@@ -38,6 +38,8 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -505,6 +507,99 @@ class NotificationTapRoutingTest {
                     ?.workspaceId,
             )
         } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun transientListReadFailureDoesNotReportDeletedThread() {
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    object : TestChatService() {
+                        override suspend fun chatEvents(since: Long?): ChatEvents =
+                            throw ApiFailure.Network(IOException("offline"))
+                    },
+            )
+        val missingMessage = app.getString(R.string.history_missing)
+        val scenario =
+            ActivityScenario.launch<MainActivity>(
+                notificationTapIntent(
+                    workspaceId = "org-a",
+                    threadId = THREAD_MISSING,
+                    runId = RUN_B,
+                ),
+            )
+        try {
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onNodeWithText(missingMessage, substring = true).assertDoesNotExist()
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun manualWorkspaceSelectionCancelsInFlightNotificationWorkspaceSwitch() {
+        val auth = app.authentication as TestAuthentication
+        val membershipsEntered = CompletableDeferred<Unit>()
+        val releaseMemberships = CompletableDeferred<Unit>()
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        val extraMemberships =
+            auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Reply A")),
+                    ),
+                "org-b" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_B, "Thread B", RUN_B to "Reply B")),
+                    ),
+            )
+
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                Intent(app, MainActivity::class.java),
+            )
+        try {
+            controller.setup()
+            val activity = controller.get()
+            val model = ViewModelProvider(activity)[SessionModel::class.java]
+            waitUntilIdle { model.uiState.value.ready?.identity?.workspaceId == "org-a" }
+
+            // Gate the live membership lookup triggered by a tap for newly joined org-c.
+            auth.membershipsAction = {
+                membershipsEntered.complete(Unit)
+                releaseMemberships.await()
+                extraMemberships
+            }
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-c",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+            waitUntilIdle { membershipsEntered.isCompleted }
+
+            // User explicitly chooses org-b before org-c lookup resolves; manual choice must win.
+            auth.membershipsAction = { auth.available }
+            model.chooseWorkspace("org-b", model.uiState.value.generation)
+            releaseMemberships.complete(Unit)
+
+            waitUntilIdle { model.uiState.value.ready?.identity?.workspaceId == "org-b" }
+            assertNull(app.notificationTaps.pending.value)
+        } finally {
+            releaseMemberships.complete(Unit)
             controller.pause().stop().destroy()
         }
     }

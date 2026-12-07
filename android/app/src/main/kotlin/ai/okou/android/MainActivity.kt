@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
             val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+            val pushAvailable by pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
             val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
             val pendingNotification by notificationTaps.pending.collectAsStateWithLifecycle()
             val lifecycleState by lifecycle.currentStateAsState()
@@ -263,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                             NotificationsSettings(
                                 status =
                                     resolveNotificationSettingStatus(
-                                        hasPushTarget = pushRegistrar.hasPushTarget,
+                                        pushAvailable = pushAvailable,
                                         registrationState = pushState,
                                         notificationsEnabled = notificationsEnabled,
                                     ),
@@ -365,8 +366,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun maybePromptNotificationPermissionAfterSend() {
+    private suspend fun maybePromptNotificationPermissionAfterSend() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (pushRegistrar.permissionPrompted.value || notificationActionJob?.isActive == true)
+            return
         if (
             ContextCompat.checkSelfPermission(
                 this,
@@ -375,20 +378,25 @@ class MainActivity : AppCompatActivity() {
         ) {
             return
         }
-        lifecycleScope.launch {
-            if (!pushRegistrar.isPushAvailable()) return@launch
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            if (
-                ContextCompat.checkSelfPermission(
-                    this@MainActivity,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-            ) {
-                return@launch
-            }
-            if (!pushRegistrar.markPermissionPrompted()) return@launch
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (!pushRegistrar.isPushAvailable()) return
+        if (pushRegistrar.hasPromptedPermission()) return
+        if (
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                notificationActionJob?.isActive == true
+        ) {
+            return
         }
+        if (
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (!pushRegistrar.markPermissionPrompted()) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun openNotificationSettingsOrRequestPermission() {
@@ -406,8 +414,10 @@ class MainActivity : AppCompatActivity() {
                         shouldShowRequestPermissionRationale(
                             Manifest.permission.POST_NOTIFICATIONS,
                         ))
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             if (shouldRequestRuntime) {
                 pushRegistrar.markPermissionPrompted()
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
                 notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 launchSystemNotificationSettings()

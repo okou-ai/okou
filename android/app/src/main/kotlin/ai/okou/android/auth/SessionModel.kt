@@ -263,6 +263,7 @@ class SessionModel(
     private var workspaceSwitchJob: Job? = null
     private var notificationSwitchJob: Job? = null
     private var notificationSwitchId: String? = null
+    private var attemptedNotificationSwitchId: String? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -338,6 +339,7 @@ class SessionModel(
         notificationSwitchJob?.cancel()
         notificationSwitchJob = null
         notificationSwitchId = null
+        attemptedNotificationSwitchId = null
     }
 
     private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
@@ -345,6 +347,9 @@ class SessionModel(
         if (pending == null) {
             cancelNotificationSwitch()
             return
+        }
+        if (attemptedNotificationSwitchId != null && attemptedNotificationSwitchId != pending.id) {
+            attemptedNotificationSwitchId = null
         }
         if (requiredUpdate || state.signingOut) return
         val snapshot = authentication.state.value
@@ -368,11 +373,12 @@ class SessionModel(
             }
             return
         }
-        if (
-            state.stage == SessionStage.Restoring ||
-                state.stage == SessionStage.AccessRemoved ||
-                state.stage == SessionStage.UpdateRequired
-        ) {
+        if (state.stage == SessionStage.AccessRemoved) {
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        if (state.stage == SessionStage.Restoring || state.stage == SessionStage.UpdateRequired) {
             return
         }
         if (state.stage == SessionStage.Unavailable && !state.working) {
@@ -381,8 +387,21 @@ class SessionModel(
             return
         }
         if (notificationSwitchId == pending.id && notificationSwitchJob?.isActive == true) return
+        if (attemptedNotificationSwitchId == pending.id) {
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
+            workspaceSwitchJob?.cancel()
+            workspaceSwitchJob = null
+            if (mutable.value.workspaceSwitch != null) {
+                setUiState(mutable.value.copy(workspaceSwitch = null))
+            }
+        }
         cancelNotificationSwitch()
         notificationSwitchId = pending.id
+        attemptedNotificationSwitchId = pending.id
         notificationSwitchJob = viewModelScope.launch {
             try {
                 val knownMemberships = mutable.value.memberships
@@ -400,11 +419,11 @@ class SessionModel(
                 }
                 val live = authentication.state.value
                 val liveSession = live.session ?: return@launch
-                if (
+                val needsSelect =
                     !live.complete ||
                         !liveSession.active ||
                         liveSession.workspaceId != pending.workspaceId
-                ) {
+                if (needsSelect) {
                     authentication.selectWorkspace(liveSession, pending.workspaceId)
                 }
                 currentCoroutineContext().ensureActive()
@@ -415,7 +434,7 @@ class SessionModel(
                 ) {
                     reconcile(
                         updated,
-                        force = mutable.value.stage == SessionStage.ChooseWorkspace,
+                        force = !needsSelect && mutable.value.stage == SessionStage.ChooseWorkspace,
                     )
                 } else {
                     taps.clearIfId(pending.id)
@@ -1395,6 +1414,8 @@ class SessionModel(
         if (previous.signingOut || previous.working || previous.memberships.none { it.id == id })
             return
         if (mutable.value.ready?.identity?.workspaceId == id) return
+        cancelNotificationSwitch()
+        notificationTaps?.clear()
         if (previous.ready != null) {
             if (previous.workspaceSwitch?.failed == false) return
             setUiState(previous.copy(workspaceSwitch = WorkspaceSwitch(id)))
