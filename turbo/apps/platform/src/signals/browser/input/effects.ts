@@ -76,6 +76,18 @@ interface PendingEffect {
   readonly neutralHover: boolean;
 }
 
+function pendingRequiredReceipts(
+  receipts: ReadonlyMap<object, PendingEffect>,
+): readonly Promise<InputReceipt>[] {
+  return [...receipts.values()]
+    .filter((receipt) => {
+      return !receipt.neutralHover;
+    })
+    .map((receipt) => {
+      return receipt.promise;
+    });
+}
+
 function createEffectState(client: CdpClient, sessionId: string) {
   return {
     client,
@@ -280,17 +292,11 @@ function createEffectRequests(
   );
   const awaitDrain$ = command(
     async ({ get }, signal: AbortSignal): Promise<void> => {
-      while (true) {
-        const required = [...get(receipts$).values()]
-          .filter((receipt) => {
-            return !receipt.neutralHover;
-          })
-          .map((receipt) => {
-            return receipt.promise;
-          });
-        if (!required.length) {
-          break;
-        }
+      for (
+        let required = pendingRequiredReceipts(get(receipts$));
+        required.length > 0;
+        required = pendingRequiredReceipts(get(receipts$))
+      ) {
         await Promise.all(required);
         signal.throwIfAborted();
       }
