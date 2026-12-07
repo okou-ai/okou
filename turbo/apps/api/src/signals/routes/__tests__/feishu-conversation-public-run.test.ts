@@ -170,14 +170,36 @@ test(
   },
 );
 
-test(
-  "feishu-conversation-018 keeps Lark thread history when the independent channel history endpoint fails",
+test.each([
+  {
+    rejected: "chat",
+    available: "thread",
+    status: 400,
+    code: 230_027,
+    reason: "insufficient permissions",
+  },
+  {
+    rejected: "thread",
+    available: "chat",
+    status: 200,
+    code: 230_001,
+    reason: "invalid request parameter",
+  },
+] as const)(
+  "feishu-conversation-018 keeps Lark $available history when the provider rejects $rejected history",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
+  async ({ rejected, available, status, code, reason }) => {
     const inbox = await createFeishuPublicInbox(context, "lark");
-    inbox.history.chatError = true;
-    inbox.history.thread.push(
-      providerHistoryMessage("om_lark_history_root", "Thread history survived"),
+    const privateDetail = "private value from the rejected request";
+    inbox.history.errors.set(
+      rejected,
+      HttpResponse.json({ code, msg: privateDetail }, { status }),
+    );
+    inbox.history[available].push(
+      providerHistoryMessage(
+        "om_previous_message",
+        "Keep the original launch date",
+      ),
     );
     const execution = await inbox.receive(
       inbox.message("Continue this topic", {
@@ -188,7 +210,66 @@ test(
       }),
     );
     expect(execution.prompt).toBe("@Nova Continue this topic");
-    expect(execution.appendSystemPrompt).toContain("Thread history survived");
+    const note = execution.appendSystemPrompt;
+    expect(note).toContain("Keep the original launch date");
+    expect(note).toContain(
+      rejected === "chat"
+        ? "Chat history could not be loaded"
+        : "Thread history could not be loaded",
+    );
+    expect(note).toContain(`HTTP ${status} (${reason}, code ${code})`);
+    expect(note).not.toContain(privateDetail);
+  },
+);
+
+test(
+  "feishu-conversation-019 dispatches the current Lark group message when neither history source is readable",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await createFeishuPublicInbox(context, "lark");
+    inbox.history.errors.set(
+      "chat",
+      HttpResponse.text("private upstream error page", { status: 400 }),
+    );
+    inbox.history.errors.set(
+      "thread",
+      HttpResponse.json(
+        { code: 230_002, msg: "x".repeat(20 * 1024) },
+        { status: 502 },
+      ),
+    );
+    const execution = await inbox.receive(
+      inbox.message("Review this update", {
+        group: true,
+        mention: true,
+        thread: "omt_unavailable_history",
+      }),
+    );
+    expect(execution.prompt).toBe("@Nova Review this update");
+    expect(execution.appendSystemPrompt).toContain(
+      "Chat history could not be loaded. Lark returned HTTP 400 (unknown reason)",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "Thread history could not be loaded. Lark returned HTTP 502 (unknown reason)",
+    );
+    expect(execution.appendSystemPrompt).not.toContain(
+      "private upstream error page",
+    );
+  },
+);
+
+test(
+  "feishu-conversation-020 dispatches a new Lark DM with an empty history and no failure notice",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const inbox = await createFeishuPublicInbox(context, "lark");
+    const execution = await inbox.receive(
+      inbox.message("Start our first conversation"),
+    );
+    expect(execution.prompt).toBe("Start our first conversation");
+    expect(execution.appendSystemPrompt).not.toContain(
+      "history could not be loaded",
+    );
   },
 );
 

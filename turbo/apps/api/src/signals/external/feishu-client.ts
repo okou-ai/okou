@@ -2,7 +2,7 @@ import { feishuHistoryMessageSchema } from "@okouai/api-contracts/validators/fei
 import { fetchOfficialLarkTenantToken$ } from "./lark-official";
 import { larkOfficialApp } from "../../lib/lark-official-app";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { settle } from "../utils";
+import { readBoundedResponseText, safeJsonParse, settle } from "../utils";
 import {
   feishuInstallationAvailabilityReadPlan,
   feishuInstallationEnabledFromRows,
@@ -15,6 +15,7 @@ import {
 import {
   array,
   boolean,
+  int32,
   number,
   object,
   string,
@@ -857,4 +858,61 @@ export function parseFeishuMessageHistoryResponse(
     );
   }
   return parsed.data?.items ?? [];
+}
+
+// Documented by Lark's Get chat history endpoint. Provider messages may
+// contain request parameters, so only the numeric code crosses this boundary.
+const historyRejectionReasons: Readonly<Partial<Record<number, string>>> =
+  Object.freeze({
+    230_001: "invalid request parameter",
+    230_002: "bot outside the chat",
+    230_006: "bot capability disabled",
+    230_027: "insufficient permissions",
+  });
+const historyCodeSchema = object({ code: int32() });
+
+export class FeishuHistoryRejection extends Error {
+  constructor(
+    readonly details: {
+      readonly provider: string;
+      readonly httpStatus: number;
+      readonly providerCode: number | null;
+      readonly reason: string;
+    },
+  ) {
+    const { provider, httpStatus, providerCode, reason } = details;
+    const code = providerCode === null ? "" : `, code ${providerCode}`;
+    super(`${provider} returned HTTP ${httpStatus} (${reason}${code}).`);
+  }
+}
+
+export async function readFeishuIngressHistory(
+  response: Response,
+  providerName: string,
+  signal: AbortSignal,
+): Promise<readonly FeishuHistoryMessage[]> {
+  let body: unknown;
+  if (response.status === 200) {
+    body = safeJsonParse(await response.text());
+  } else {
+    // The optional diagnostic must not stall the incoming message.
+    const readSignal = AbortSignal.any([signal, AbortSignal.timeout(1000)]);
+    const read = await settle(
+      readBoundedResponseText(response, 16 * 1024, readSignal),
+      signal,
+    );
+    if (read.ok && read.value.kind === "text") {
+      body = safeJsonParse(read.value.text);
+    }
+  }
+  const code = historyCodeSchema.safeParse(body).data?.code;
+  if (response.status !== 200 || code !== 0) {
+    throw new FeishuHistoryRejection({
+      provider: providerName,
+      httpStatus: response.status,
+      providerCode: code || null,
+      reason: historyRejectionReasons[code ?? 0] ?? "unknown reason",
+    });
+  }
+  return parseFeishuMessageHistoryResponse(body, providerName);
 }
