@@ -392,6 +392,35 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
 internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun recreatedArtifactHubReturnsKeyboardFocusToWorkspaceSearch() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val fixture = ArtifactApiFixture(app.fixture)
+            fixture.install()
+            app.responseGate.countDown()
+            awaitText(fixture.sourceTitle)
+            val entry = compose.onNodeWithTag("workspace_search_entry")
+            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            val category = compose.onNodeWithTag("search_type_Artifacts")
+            category.performScrollTo().performClick().assertIsSelected()
+
+            compose.activityRule.scenario.recreate()
+            category.assertIsDisplayed().assertIsSelected()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search_bar")),
+                )
+                .performClick()
+            entry.assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w1180dp-h520dp")
     fun closingFromAnotherSearchRevealsTheNeighborOfARemovedOpeningRow() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
