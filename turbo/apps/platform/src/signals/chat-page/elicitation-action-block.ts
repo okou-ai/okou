@@ -6,6 +6,7 @@ import {
   parseElicitationActionUrlParts,
   validateElicitationContent,
   type ElicitationContentValidationResult,
+  type McpElicitationContent,
   type McpElicitationContentValue,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -36,6 +37,7 @@ export interface ElicitationActionDescriptor {
 export type ElicitationCardReceiptState = "pending" | "submitted";
 export type ElicitationSubmittedOutcome =
   "accepted" | "declined" | "already_answered" | null;
+export type ElicitationInFlightAction = "accept" | "decline" | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
@@ -45,6 +47,7 @@ export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   readonly numericText$: Computed<Readonly<Record<string, string>>>;
   readonly validation$: Computed<ElicitationContentValidationResult>;
   readonly showValidation$: Computed<boolean>;
+  readonly inFlightAction$: Computed<ElicitationInFlightAction>;
   readonly submittedOutcome$: Computed<ElicitationSubmittedOutcome>;
   readonly setFieldValue$: Command<
     void,
@@ -195,12 +198,7 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
-export function createElicitationActionSignals(
-  descriptor: ElicitationActionDescriptor,
-): ElicitationActionSignals {
-  const { threadId, requestId, payload } = descriptor;
-  const schema = payload.requestedSchema;
-
+function createElicitationReceiptSignals(threadId: string, requestId: string) {
   const receiptRevision$ = state(0);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
@@ -215,36 +213,30 @@ export function createElicitationActionSignals(
       return result.body.status === "unavailable" ? "pending" : "submitted";
     },
   );
+  return { receiptRevision$, receipt$ };
+}
 
+export function createElicitationActionSignals(
+  descriptor: ElicitationActionDescriptor,
+): ElicitationActionSignals {
+  const { threadId, requestId, payload } = descriptor;
+  const schema = payload.requestedSchema;
+  const { receiptRevision$, receipt$ } = createElicitationReceiptSignals(
+    threadId,
+    requestId,
+  );
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
+  const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const submittedOutcomeState$ = state<ElicitationSubmittedOutcome>(null);
 
-  const sendOutcome$ = command(
+  const performSendOutcome$ = command(
     async (
       { get, set },
       action: "accept" | "decline",
+      validatedContent: McpElicitationContent | undefined,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (get(submittedOutcomeState$) !== null) {
-        return;
-      }
-
-      let validatedContent:
-        | Extract<
-            ElicitationContentValidationResult,
-            { valid: true }
-          >["content"]
-        | undefined;
-      if (action === "accept") {
-        set(showValidationState$, true);
-        const validation = get(draftSignals.validation$);
-        if (!validation.valid) {
-          return;
-        }
-        validatedContent = validation.content;
-      }
-
       const client = get(apiClient$);
       const receipt = await accept(
         client(chatInputStatusContract).get({
@@ -294,12 +286,47 @@ export function createElicitationActionSignals(
     },
   );
 
+  const sendOutcome$ = command(
+    async (
+      { get, set },
+      action: "accept" | "decline",
+      signal: AbortSignal,
+    ): Promise<void> => {
+      if (
+        get(submittedOutcomeState$) !== null ||
+        get(inFlightActionState$) !== null
+      ) {
+        return;
+      }
+
+      let validatedContent: McpElicitationContent | undefined;
+      if (action === "accept") {
+        set(showValidationState$, true);
+        const validation = get(draftSignals.validation$);
+        if (!validation.valid) {
+          return;
+        }
+        validatedContent = validation.content;
+      }
+
+      set(inFlightActionState$, action);
+      await set(performSendOutcome$, action, validatedContent, signal).finally(
+        () => {
+          set(inFlightActionState$, null);
+        },
+      );
+    },
+  );
+
   return {
     ...descriptor,
     receipt$,
     ...draftSignals,
     showValidation$: computed((get) => {
       return get(showValidationState$);
+    }),
+    inFlightAction$: computed((get) => {
+      return get(inFlightActionState$);
     }),
     submittedOutcome$: computed((get) => {
       return get(submittedOutcomeState$);

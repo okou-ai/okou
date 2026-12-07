@@ -9,6 +9,7 @@ import {
   type McpToolErrorIssue,
 } from "@okouai/api-contracts/contracts/mcp-tool-errors";
 import {
+  MCP_ELICITATION_MAX_SOURCE_LENGTH,
   buildElicitationActionUrl,
   mcpElicitationActionSchema,
   mcpElicitationPayloadSchema,
@@ -273,7 +274,9 @@ async function emitPendingElicitation(args: {
   const origin = await getPlatformOrigin();
   const requestId = randomUUID();
   const rawSource = args.connector.displayName.trim() || args.connector.slug;
-  const source = Array.from(rawSource).slice(0, 80).join("");
+  const source = Array.from(rawSource)
+    .slice(0, MCP_ELICITATION_MAX_SOURCE_LENGTH)
+    .join("");
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
@@ -340,18 +343,27 @@ async function emitPendingElicitation(args: {
   );
 }
 
+class SchemaFileTooLargeError extends Error {}
+
 async function readBoundedSchemaFile(filePath: string): Promise<string> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
-  for await (const chunk of createReadStream(filePath)) {
-    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    totalBytes += buffer.byteLength;
-    if (totalBytes > MAX_SCHEMA_FILE_BYTES) {
-      throw new Error(
-        `Schema file exceeds the ${MAX_SCHEMA_FILE_BYTES}-byte limit`,
-      );
+  try {
+    for await (const chunk of createReadStream(filePath)) {
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      totalBytes += buffer.byteLength;
+      if (totalBytes > MAX_SCHEMA_FILE_BYTES) {
+        throw new SchemaFileTooLargeError(
+          `Schema file exceeds the ${MAX_SCHEMA_FILE_BYTES}-byte limit`,
+        );
+      }
+      chunks.push(buffer);
     }
-    chunks.push(buffer);
+  } catch (error) {
+    if (error instanceof SchemaFileTooLargeError) {
+      throw error;
+    }
+    throw new Error(`Unable to read schema file "${filePath}"`);
   }
   return Buffer.concat(chunks, totalBytes).toString("utf8");
 }

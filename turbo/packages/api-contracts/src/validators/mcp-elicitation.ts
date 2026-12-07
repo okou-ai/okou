@@ -39,9 +39,24 @@ const DATE_TIME_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
 const LOWERCASE_UUID_SCHEMA = uuid();
 
+const RESERVED_PROPERTY_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 const boundedNonblank = (maxLength: number) => {
   return string().trim().min(1).max(maxLength);
 };
+
+const propertyKeySchema = boundedNonblank(
+  MCP_ELICITATION_MAX_KEY_LENGTH,
+).refine(
+  (key) => {
+    return !RESERVED_PROPERTY_KEYS.has(key);
+  },
+  { message: "Reserved object property name is not allowed" },
+);
 
 const optionalBoundedText = (maxLength: number) => {
   return string().trim().min(1).max(maxLength).optional();
@@ -313,21 +328,16 @@ export const mcpElicitationFieldSchema = union([
 export const mcpElicitationRequestedSchema = object({
   $schema: string().max(256).optional(),
   type: literal("object"),
-  properties: record(
-    boundedNonblank(MCP_ELICITATION_MAX_KEY_LENGTH),
-    mcpElicitationFieldSchema,
-  ),
-  required: array(boundedNonblank(MCP_ELICITATION_MAX_KEY_LENGTH))
-    .max(MCP_ELICITATION_MAX_FIELDS)
-    .optional(),
+  properties: record(propertyKeySchema, mcpElicitationFieldSchema),
+  required: array(propertyKeySchema).max(MCP_ELICITATION_MAX_FIELDS).optional(),
 })
   .strict()
   .superRefine((schema, ctx) => {
     const keys = Object.keys(schema.properties);
-    if (keys.length === 0 || keys.length > MCP_ELICITATION_MAX_FIELDS) {
+    if (keys.length > MCP_ELICITATION_MAX_FIELDS) {
       ctx.addIssue({
         code: "custom",
-        message: `requestedSchema must define between 1 and ${MCP_ELICITATION_MAX_FIELDS} properties`,
+        message: `requestedSchema must define at most ${MCP_ELICITATION_MAX_FIELDS} properties`,
         path: ["properties"],
       });
     }
@@ -375,7 +385,7 @@ export const mcpElicitationContentValueSchema = union([
 ]);
 
 export const mcpElicitationContentSchema = record(
-  boundedNonblank(MCP_ELICITATION_MAX_KEY_LENGTH),
+  propertyKeySchema,
   mcpElicitationContentValueSchema,
 );
 
@@ -908,7 +918,10 @@ export function validateElicitationContent(
   const validated: Record<string, McpElicitationContentValue> = {};
 
   for (const key of Object.keys(rawContent)) {
-    if (!Object.hasOwn(schema.properties, key)) {
+    if (
+      RESERVED_PROPERTY_KEYS.has(key) ||
+      !Object.hasOwn(schema.properties, key)
+    ) {
       return {
         valid: false,
         fieldErrors,
@@ -918,6 +931,13 @@ export function validateElicitationContent(
   }
 
   for (const [key, field] of Object.entries(schema.properties)) {
+    if (RESERVED_PROPERTY_KEYS.has(key)) {
+      return {
+        valid: false,
+        fieldErrors,
+        formError: `Unexpected field "${key}"`,
+      };
+    }
     const outcome = validateSingleField(
       field,
       rawContent[key],

@@ -79,11 +79,19 @@ describe("okou mcp form elicitation", () => {
         name: "search_threads",
         inputSchema: {
           type: "object",
-          properties: { query: { type: "string" } },
+          properties: {
+            query: {
+              type: "string",
+              ...({ "x-mcp-header": "Query" } as Record<string, unknown>),
+            },
+          },
         },
         outputSchema: {
           type: "object",
-          properties: { threads: { type: "array" } },
+          properties: {
+            threads: { type: "array", items: { type: "string" } },
+          },
+          required: ["threads"],
         },
       },
     ];
@@ -92,6 +100,8 @@ describe("okou mcp form elicitation", () => {
       requestBinding: "opaque-binding-token",
     });
     const seenToolCallParams: RequestParams[] = [];
+    const seenMcpParamQueryHeaders: Array<string | null> = [];
+    let returnInvalidStructuredContent = false;
 
     server.use(
       stubRunMcpConnectors([
@@ -141,6 +151,7 @@ describe("okou mcp form elicitation", () => {
         if (message.method === "tools/call") {
           const params = message.params ?? {};
           seenToolCallParams.push(params);
+          seenMcpParamQueryHeaders.push(request.headers.get("mcp-param-query"));
           if ("inputResponses" in params) {
             return HttpResponse.json({
               jsonrpc: "2.0",
@@ -148,7 +159,9 @@ describe("okou mcp form elicitation", () => {
               result: {
                 resultType: "complete",
                 content: [{ type: "text", text: "5 threads found" }],
-                structuredContent: { threads: ["t1", "t2"] },
+                structuredContent: returnInvalidStructuredContent
+                  ? { threads: "not-an-array" }
+                  : { threads: ["t1", "t2"] },
               },
             });
           }
@@ -236,9 +249,14 @@ describe("okou mcp form elicitation", () => {
     expect(parsedUrl?.payload.title).toBe("Use this data?");
 
     // Stored state file should exist with owner-only permissions
+    const uid = process.getuid?.();
+    const dirName =
+      uid !== undefined
+        ? `okou-mcp-elicitations-${uid}`
+        : "okou-mcp-elicitations";
     const stateFile = join(
       tempDir,
-      "okou-mcp-elicitations",
+      dirName,
       `${firstOutput.elicitationId}.json`,
     );
     const fileStats = await stat(stateFile);
@@ -268,6 +286,10 @@ describe("okou mcp form elicitation", () => {
       structuredContent: { threads: ["t1", "t2"] },
     });
     expect(seenToolCallParams).toHaveLength(2);
+    expect(seenMcpParamQueryHeaders).toEqual([
+      "=?base64?5L2g5aW9?=",
+      "=?base64?5L2g5aW9?=",
+    ]);
     expect(seenToolCallParams[1]).toMatchObject({
       name: "search_threads",
       arguments: { query: "你好" },
@@ -280,6 +302,45 @@ describe("okou mcp form elicitation", () => {
       },
     });
     await expect(stat(stateFile)).rejects.toThrow();
+
+    // Verify completed modern tool calls still enforce outputSchema validation
+    consoleLog.mockClear();
+    await mcpCommand.parseAsync(
+      [
+        "call",
+        "gmail",
+        "search_threads",
+        "--input",
+        '{"query":"你好"}',
+        "--json",
+      ],
+      { from: "user" },
+    );
+    const secondPrompt = JSON.parse(outputText(consoleLog)) as {
+      elicitationId: string;
+    };
+    consoleLog.mockClear();
+    returnInvalidStructuredContent = true;
+    await mcpCommand.parseAsync(
+      [
+        "call",
+        "gmail",
+        "search_threads",
+        "--elicitation-id",
+        secondPrompt.elicitationId,
+        "--elicitation-action",
+        "accept",
+        "--elicitation-content",
+        '{"approval_choice":"ALLOW_ONCE"}',
+        "--json",
+      ],
+      { from: "user" },
+    );
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "protocol" },
+    });
   });
 
   it("handles legacy 2025-11-25 SSE elicitation/create capture and replay", async () => {

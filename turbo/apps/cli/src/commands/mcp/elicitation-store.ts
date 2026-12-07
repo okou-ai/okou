@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,7 +64,22 @@ export interface StoredMcpElicitationRecord {
 }
 
 function resolveStoreDir(): string {
-  return join(tmpdir(), "okou-mcp-elicitations");
+  const uid = process.getuid?.();
+  const suffix = uid !== undefined ? `-${uid}` : "";
+  return join(tmpdir(), `okou-mcp-elicitations${suffix}`);
+}
+
+async function assertSafeOwnedDir(dir: string): Promise<void> {
+  const stats = await lstat(dir);
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new Error("MCP elicitation store directory is invalid");
+  }
+  const uid = process.getuid?.();
+  if (uid !== undefined && stats.uid !== uid) {
+    throw new Error(
+      "MCP elicitation store directory is not owned by current user",
+    );
+  }
 }
 
 function elicitationRecordPath(requestId: string): string {
@@ -100,22 +115,41 @@ export async function savePendingMcpElicitation(
   const dir = resolveStoreDir();
   const filePath = elicitationRecordPath(recordData.requestId);
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  await assertSafeOwnedDir(dir);
   await chmod(dir, 0o700);
   const serialized = JSON.stringify(recordData);
   if (Buffer.byteLength(serialized, "utf8") > MAX_ELICITATION_STATE_BYTES) {
     throw new Error("MCP elicitation state exceeds the 256 KiB limit");
   }
-  await writeFile(filePath, serialized, { encoding: "utf8", mode: 0o600 });
+  await rm(filePath, { force: true });
+  await writeFile(filePath, serialized, {
+    encoding: "utf8",
+    mode: 0o600,
+    flag: "wx",
+  });
   await chmod(filePath, 0o600);
 }
 
 export async function loadPendingMcpElicitation(
   requestId: string,
 ): Promise<StoredMcpElicitationRecord> {
+  await assertSafeOwnedDir(resolveStoreDir()).catch(() => {
+    throw new Error(
+      `Pending MCP elicitation "${requestId}" was not found. Start a fresh tool call if the previous prompt expired.`,
+    );
+  });
   const filePath = elicitationRecordPath(requestId);
   let size: number;
   try {
-    size = (await stat(filePath)).size;
+    const fileStats = await lstat(filePath);
+    if (fileStats.isSymbolicLink() || !fileStats.isFile()) {
+      throw new Error("Invalid state file");
+    }
+    const uid = process.getuid?.();
+    if (uid !== undefined && fileStats.uid !== uid) {
+      throw new Error("State file owner mismatch");
+    }
+    size = fileStats.size;
   } catch {
     throw new Error(
       `Pending MCP elicitation "${requestId}" was not found. Start a fresh tool call if the previous prompt expired.`,

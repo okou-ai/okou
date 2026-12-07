@@ -1,4 +1,5 @@
 import {
+  isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   type McpElicitationContentValue,
   type McpElicitationField,
@@ -34,7 +35,7 @@ import type {
 } from "../../signals/chat-page/elicitation-action-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -277,6 +278,13 @@ function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
   );
 }
 
+function mutationFailed(mutation: {
+  readonly state: string;
+  readonly error?: unknown;
+}): boolean {
+  return mutation.state === "hasError" && !isAbortError(mutation.error);
+}
+
 function ElicitationCardContent({
   signals,
   variant,
@@ -291,6 +299,7 @@ function ElicitationCardContent({
   const numericText = useGet(signals.numericText$);
   const validation = useGet(signals.validation$);
   const showValidation = useGet(signals.showValidation$);
+  const inFlightAction = useGet(signals.inFlightAction$);
   const submittedOutcome = useGet(signals.submittedOutcome$);
   const setFieldValue = useSet(signals.setFieldValue$);
   const setNumericText = useSet(signals.setNumericText$);
@@ -298,13 +307,18 @@ function ElicitationCardContent({
   const [submitOp, submit] = useLoadableSet(signals.submit$);
   const [declineOp, decline] = useLoadableSet(signals.decline$);
 
-  const busy = submitOp.state === "loading" || declineOp.state === "loading";
+  const submitting =
+    inFlightAction === "accept" || submitOp.state === "loading";
+  const busy =
+    inFlightAction !== null ||
+    submitOp.state === "loading" ||
+    declineOp.state === "loading";
   const controlsDisabled = busy || receiptState !== "pending";
-  const failed =
-    submitOp.state === "hasError" || declineOp.state === "hasError";
+  const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
   const isAnswered = submittedOutcome !== null || receiptState === "submitted";
 
   const { payload } = signals;
+  const propertyEntries = Object.entries(payload.requestedSchema.properties);
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
   const fieldErrors =
     showValidation && !validation.valid ? validation.fieldErrors : {};
@@ -349,13 +363,12 @@ function ElicitationCardContent({
           noValidate
           className="space-y-4"
         >
-          <div className="space-y-3">
-            {Object.entries(payload.requestedSchema.properties).map(
-              ([key, field]) => {
+          {propertyEntries.length > 0 && (
+            <div className="space-y-3">
+              {propertyEntries.map(([key, field]) => {
                 return (
                   <ElicitationFormField
                     key={key}
-                    fieldId={`elicitation-${signals.requestId}-${key}`}
                     fieldKey={key}
                     field={field}
                     required={requiredSet.has(key)}
@@ -374,9 +387,9 @@ function ElicitationCardContent({
                     }}
                   />
                 );
-              },
-            )}
-          </div>
+              })}
+            </div>
+          )}
 
           {receiptState === "error" ? (
             <ElicitationFormAlert kind="load" />
@@ -385,7 +398,7 @@ function ElicitationCardContent({
           ) : null}
 
           <ElicitationFormActions
-            submitting={submitOp.state === "loading"}
+            submitting={submitting}
             busy={controlsDisabled}
             threadId={signals.threadId}
             variant={variant}
@@ -398,25 +411,17 @@ function ElicitationCardContent({
 }
 
 function ElicitationBooleanField({
-  fieldId,
   label,
   description,
-  descriptionId,
   error,
-  errorId,
-  describedBy,
   required,
   checked,
   disabled,
   onCheckedChange,
 }: {
-  readonly fieldId: string;
   readonly label: string;
   readonly description?: string;
-  readonly descriptionId?: string;
   readonly error?: string;
-  readonly errorId?: string;
-  readonly describedBy?: string;
   readonly required: boolean;
   readonly checked: boolean;
   readonly disabled: boolean;
@@ -424,16 +429,13 @@ function ElicitationBooleanField({
 }) {
   return (
     <div className="space-y-1">
-      <label
-        htmlFor={fieldId}
-        className="flex items-start gap-2.5 text-sm text-foreground"
-      >
+      <label className="flex items-start gap-2.5 text-sm text-foreground">
         <Checkbox
-          id={fieldId}
           checked={checked}
           disabled={disabled}
+          aria-label={label}
+          aria-description={description}
           aria-invalid={error !== undefined || undefined}
-          aria-describedby={describedBy}
           className="mt-0.5"
           onCheckedChange={(nextChecked) => {
             onCheckedChange(nextChecked === true);
@@ -445,17 +447,14 @@ function ElicitationBooleanField({
             {required && <span className="ml-0.5 text-destructive">*</span>}
           </span>
           {description && (
-            <span
-              id={descriptionId}
-              className="block text-xs leading-4 text-muted-foreground"
-            >
+            <span className="block text-xs leading-4 text-muted-foreground">
               {description}
             </span>
           )}
         </span>
       </label>
       {error && (
-        <p id={errorId} className="text-xs text-destructive" role="alert">
+        <p className="text-xs text-destructive" role="alert">
           {error}
         </p>
       )}
@@ -463,23 +462,13 @@ function ElicitationBooleanField({
   );
 }
 
-function isGroupedElicitationField(
+function isChoiceElicitationField(
   field: Exclude<McpElicitationField, { type: "boolean" }>,
 ): boolean {
-  if (field.type === "array") {
-    return true;
-  }
-  if (field.type === "string" && ("enum" in field || "oneOf" in field)) {
-    return (
-      (mcpElicitationFieldOptions(field)?.length ?? 0) <=
-      COMPACT_RADIO_OPTION_LIMIT
-    );
-  }
-  return false;
+  return field.type === "array" || isSingleSelectEnumField(field);
 }
 
 function ElicitationFormField({
-  fieldId,
   fieldKey,
   field,
   required,
@@ -491,7 +480,6 @@ function ElicitationFormField({
   onNumericTextChange,
   onToggleMultiOption,
 }: {
-  readonly fieldId: string;
   readonly fieldKey: string;
   readonly field: McpElicitationField;
   readonly required: boolean;
@@ -506,21 +494,13 @@ function ElicitationFormField({
   readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
 }) {
   const label = field.title ?? fieldKey;
-  const descriptionId = field.description ? `${fieldId}-desc` : undefined;
-  const errorId = error ? `${fieldId}-err` : undefined;
-  const describedBy =
-    [descriptionId, errorId].filter(Boolean).join(" ") || undefined;
 
   if (field.type === "boolean") {
     return (
       <ElicitationBooleanField
-        fieldId={fieldId}
         label={label}
         description={field.description}
-        descriptionId={descriptionId}
         error={error}
-        errorId={errorId}
-        describedBy={describedBy}
         required={required}
         checked={value === true}
         disabled={disabled}
@@ -531,55 +511,51 @@ function ElicitationFormField({
     );
   }
 
-  const isGroupedControl = isGroupedElicitationField(field);
-  const labelId = isGroupedControl ? `${fieldId}-label` : undefined;
+  const header = (
+    <span className="block space-y-0.5">
+      <span className="block text-sm font-medium leading-5 text-foreground">
+        {label}
+        {required && <span className="ml-0.5 text-destructive">*</span>}
+      </span>
+      {field.description && (
+        <span className="block text-xs leading-4 text-muted-foreground">
+          {field.description}
+        </span>
+      )}
+    </span>
+  );
+
+  const control = (
+    <ElicitationFieldControl
+      label={label}
+      description={field.description}
+      field={field}
+      value={value}
+      numericText={numericText}
+      hasError={error !== undefined}
+      disabled={disabled}
+      onValueChange={onValueChange}
+      onNumericTextChange={onNumericTextChange}
+      onToggleMultiOption={onToggleMultiOption}
+    />
+  );
 
   return (
     <div className="space-y-1.5">
-      <div className="space-y-0.5">
-        {isGroupedControl ? (
-          <span
-            id={labelId}
-            className="block text-sm font-medium leading-5 text-foreground"
-          >
-            {label}
-            {required && <span className="ml-0.5 text-destructive">*</span>}
-          </span>
-        ) : (
-          <label
-            htmlFor={fieldId}
-            className="block text-sm font-medium leading-5 text-foreground"
-          >
-            {label}
-            {required && <span className="ml-0.5 text-destructive">*</span>}
-          </label>
-        )}
-        {field.description && (
-          <p
-            id={descriptionId}
-            className="text-xs leading-4 text-muted-foreground"
-          >
-            {field.description}
-          </p>
-        )}
-      </div>
-
-      <ElicitationFieldControl
-        fieldId={fieldId}
-        labelId={labelId}
-        field={field}
-        value={value}
-        numericText={numericText}
-        describedBy={describedBy}
-        hasError={error !== undefined}
-        disabled={disabled}
-        onValueChange={onValueChange}
-        onNumericTextChange={onNumericTextChange}
-        onToggleMultiOption={onToggleMultiOption}
-      />
+      {isChoiceElicitationField(field) ? (
+        <>
+          {header}
+          {control}
+        </>
+      ) : (
+        <label className="block space-y-1.5">
+          {header}
+          {control}
+        </label>
+      )}
 
       {error && (
-        <p id={errorId} className="text-xs text-destructive" role="alert">
+        <p className="text-xs text-destructive" role="alert">
           {error}
         </p>
       )}
@@ -588,19 +564,17 @@ function ElicitationFormField({
 }
 
 function ElicitationMultiSelectControl({
-  fieldId,
-  labelId,
+  label,
+  description,
   field,
   value,
-  describedBy,
   disabled,
   onToggleMultiOption,
 }: {
-  readonly fieldId: string;
-  readonly labelId?: string;
+  readonly label: string;
+  readonly description?: string;
   readonly field: Extract<McpElicitationField, { type: "array" }>;
   readonly value: McpElicitationContentValue | undefined;
-  readonly describedBy?: string;
   readonly disabled: boolean;
   readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
 }) {
@@ -608,22 +582,18 @@ function ElicitationMultiSelectControl({
   const selected = new Set(Array.isArray(value) ? value : []);
   return (
     <div
-      id={fieldId}
       role="group"
-      aria-labelledby={labelId}
-      aria-describedby={describedBy}
+      aria-label={label}
+      aria-description={description}
       className="space-y-2 pt-0.5"
     >
-      {options.map((option, index) => {
-        const optionId = `${fieldId}-opt-${index}`;
+      {options.map((option) => {
         return (
           <label
             key={option.value}
-            htmlFor={optionId}
             className="flex items-center gap-2.5 text-sm text-foreground"
           >
             <Checkbox
-              id={optionId}
               checked={selected.has(option.value)}
               disabled={disabled}
               onCheckedChange={(checked) => {
@@ -641,20 +611,18 @@ function ElicitationMultiSelectControl({
 }
 
 function ElicitationSingleSelectControl({
-  fieldId,
-  labelId,
+  label,
+  description,
   field,
   value,
-  describedBy,
   hasError,
   disabled,
   onValueChange,
 }: {
-  readonly fieldId: string;
-  readonly labelId?: string;
+  readonly label: string;
+  readonly description?: string;
   readonly field: McpElicitationField;
   readonly value: McpElicitationContentValue | undefined;
-  readonly describedBy?: string;
   readonly hasError: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (
@@ -667,12 +635,11 @@ function ElicitationSingleSelectControl({
   if (options.length <= COMPACT_RADIO_OPTION_LIMIT) {
     return (
       <RadioGroup
-        id={fieldId}
         value={currentValue}
         disabled={disabled}
-        aria-labelledby={labelId}
+        aria-label={label}
+        aria-description={description}
         aria-invalid={hasError || undefined}
-        aria-describedby={describedBy}
         className="space-y-2 pt-0.5"
         onValueChange={(nextValue) => {
           if (typeof nextValue === "string") {
@@ -680,15 +647,13 @@ function ElicitationSingleSelectControl({
           }
         }}
       >
-        {options.map((option, index) => {
-          const optionId = `${fieldId}-radio-${index}`;
+        {options.map((option) => {
           return (
             <label
               key={option.value}
-              htmlFor={optionId}
               className="flex items-center gap-2.5 text-sm text-foreground"
             >
-              <Radio id={optionId} value={option.value} />
+              <Radio value={option.value} />
               <span className="min-w-0 break-words leading-5">
                 {option.label}
               </span>
@@ -709,9 +674,9 @@ function ElicitationSingleSelectControl({
       }}
     >
       <SelectTrigger
-        id={fieldId}
+        aria-label={label}
+        aria-description={description}
         aria-invalid={hasError || undefined}
-        aria-describedby={describedBy}
       >
         <SelectValue
           placeholder={t(($) => {
@@ -733,18 +698,18 @@ function ElicitationSingleSelectControl({
 }
 
 function ElicitationTextInputControl({
-  fieldId,
+  label,
+  description,
   format,
   value,
-  describedBy,
   hasError,
   disabled,
   onValueChange,
 }: {
-  readonly fieldId: string;
+  readonly label: string;
+  readonly description?: string;
   readonly format?: string;
   readonly value: McpElicitationContentValue | undefined;
-  readonly describedBy?: string;
   readonly hasError: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (
@@ -763,7 +728,6 @@ function ElicitationTextInputControl({
 
   return (
     <Input
-      id={fieldId}
       type={inputType}
       value={typeof value === "string" ? value : ""}
       disabled={disabled}
@@ -774,8 +738,9 @@ function ElicitationTextInputControl({
             })
           : undefined
       }
+      aria-label={label}
+      aria-description={description}
       aria-invalid={hasError || undefined}
-      aria-describedby={describedBy}
       onChange={(event) => {
         onValueChange(event.target.value);
       }}
@@ -784,24 +749,22 @@ function ElicitationTextInputControl({
 }
 
 function ElicitationFieldControl({
-  fieldId,
-  labelId,
+  label,
+  description,
   field,
   value,
   numericText,
-  describedBy,
   hasError,
   disabled,
   onValueChange,
   onNumericTextChange,
   onToggleMultiOption,
 }: {
-  readonly fieldId: string;
-  readonly labelId?: string;
+  readonly label: string;
+  readonly description?: string;
   readonly field: Exclude<McpElicitationField, { type: "boolean" }>;
   readonly value: McpElicitationContentValue | undefined;
   readonly numericText: string;
-  readonly describedBy?: string;
   readonly hasError: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (
@@ -813,11 +776,10 @@ function ElicitationFieldControl({
   if (field.type === "array") {
     return (
       <ElicitationMultiSelectControl
-        fieldId={fieldId}
-        labelId={labelId}
+        label={label}
+        description={description}
         field={field}
         value={value}
-        describedBy={describedBy}
         disabled={disabled}
         onToggleMultiOption={onToggleMultiOption}
       />
@@ -827,7 +789,6 @@ function ElicitationFieldControl({
   if (field.type === "number" || field.type === "integer") {
     return (
       <Input
-        id={fieldId}
         type="number"
         inputMode={field.type === "integer" ? "numeric" : "decimal"}
         step={field.type === "integer" ? 1 : "any"}
@@ -835,8 +796,9 @@ function ElicitationFieldControl({
         max={field.maximum}
         value={numericText}
         disabled={disabled}
+        aria-label={label}
+        aria-description={description}
         aria-invalid={hasError || undefined}
-        aria-describedby={describedBy}
         onChange={(event) => {
           onNumericTextChange(event.target.value);
         }}
@@ -844,14 +806,13 @@ function ElicitationFieldControl({
     );
   }
 
-  if ("enum" in field || "oneOf" in field) {
+  if (isSingleSelectEnumField(field)) {
     return (
       <ElicitationSingleSelectControl
-        fieldId={fieldId}
-        labelId={labelId}
+        label={label}
+        description={description}
         field={field}
         value={value}
-        describedBy={describedBy}
         hasError={hasError}
         disabled={disabled}
         onValueChange={onValueChange}
@@ -861,10 +822,10 @@ function ElicitationFieldControl({
 
   return (
     <ElicitationTextInputControl
-      fieldId={fieldId}
+      label={label}
+      description={description}
       format={"format" in field ? field.format : undefined}
       value={value}
-      describedBy={describedBy}
       hasError={hasError}
       disabled={disabled}
       onValueChange={onValueChange}

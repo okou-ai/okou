@@ -159,6 +159,31 @@ describe("mcp-elicitation validators and URL codec", () => {
         },
       }).success,
     ).toBe(false);
+
+    expect(
+      mcpElicitationPayloadSchema.safeParse({
+        v: 1,
+        message: "Reserved key",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            constructor: { type: "string" },
+          },
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      mcpElicitationPayloadSchema.safeParse({
+        v: 1,
+        title: "Confirm delete",
+        message: "Delete this draft permanently?",
+        requestedSchema: {
+          type: "object",
+          properties: {},
+        },
+      }).success,
+    ).toBe(true);
   });
 
   it("validates all supported primitive and enum types and extracts labels", () => {

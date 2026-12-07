@@ -15,6 +15,7 @@ import {
   type JSONObject,
   type Tool,
 } from "@modelcontextprotocol/client";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import {
   mcpOAuthScopeListSchema,
   type McpConnector,
@@ -660,6 +661,94 @@ export async function listMcpTools(
   );
 }
 
+type OutputSchemaValidator = ReturnType<AjvJsonSchemaValidator["getValidator"]>;
+
+function compileToolOutputValidator(
+  tool: Tool,
+): OutputSchemaValidator | undefined {
+  if (tool.outputSchema === undefined) {
+    return undefined;
+  }
+  try {
+    return new AjvJsonSchemaValidator().getValidator(tool.outputSchema);
+  } catch (error) {
+    const message = (
+      error instanceof Error ? error.message : String(error)
+    ).slice(0, 200);
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      `Tool '${tool.name}' has an invalid outputSchema: ${message}`,
+    );
+  }
+}
+
+function validateCompletedToolOutput(
+  toolName: string,
+  validator: OutputSchemaValidator | undefined,
+  result: CallToolResult,
+): void {
+  if (validator === undefined || result.isError === true) {
+    return;
+  }
+  if (result.structuredContent === undefined) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
+      `Tool ${toolName} has an output schema but did not return structured content`,
+    );
+  }
+  const validation = validator(result.structuredContent);
+  if (!validation.valid) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      `Structured content does not match the tool's output schema: ${validation.errorMessage}`,
+    );
+  }
+}
+
+async function callModernMcpTool(
+  args: {
+    readonly client: Client;
+    readonly tool: Tool;
+    readonly input: JSONObject;
+    readonly deadlineAt: number;
+    readonly elicitationReplay?: McpElicitationReplay;
+  },
+  deadlineSignal: AbortSignal,
+): Promise<McpToolCallOutcome> {
+  const { client, tool, input, deadlineAt, elicitationReplay } = args;
+  const outputValidator = compileToolOutputValidator(tool);
+  const baseParams = { name: tool.name, arguments: input };
+  const callParams =
+    elicitationReplay?.protocolEra === "modern"
+      ? Object.assign(baseParams, {
+          inputResponses: {
+            [elicitationReplay.requestKey]: elicitationReplay.response,
+          },
+          ...(elicitationReplay.requestState !== undefined
+            ? { requestState: elicitationReplay.requestState }
+            : {}),
+        })
+      : baseParams;
+
+  const callResult = await client.callTool(callParams, {
+    ...requestOptions(deadlineAt, deadlineSignal),
+    allowInputRequired: true,
+    // Pass inputSchema without outputSchema so callTool mirrors SEP-2243
+    // Mcp-Param-* headers while deferring structuredContent validation until
+    // we verify the response is a completed CallToolResult (not input_required).
+    toolDefinition: { name: tool.name, inputSchema: tool.inputSchema },
+  });
+  const maybeInputRequired: unknown = callResult;
+  if (isInputRequiredResult(maybeInputRequired)) {
+    return {
+      kind: "elicitation_required",
+      elicitation: extractPendingModernElicitation(maybeInputRequired),
+    };
+  }
+  validateCompletedToolOutput(tool.name, outputValidator, callResult);
+  return { kind: "completed", result: callResult };
+}
+
 export async function callMcpTool(
   connector: McpConnector,
   toolName: string,
@@ -700,33 +789,16 @@ export async function callMcpTool(
       }
 
       if (actualEra === "modern") {
-        const modernParams: Record<string, unknown> = {
-          name: tool.name,
-          arguments: input,
-        };
-        if (elicitationReplay?.protocolEra === "modern") {
-          modernParams.inputResponses = {
-            [elicitationReplay.requestKey]: elicitationReplay.response,
-          };
-          if (elicitationReplay.requestState !== undefined) {
-            modernParams.requestState = elicitationReplay.requestState;
-          }
-        }
-        const rawResult: CallToolResult | InputRequiredResult =
-          await client.request(
-            { method: "tools/call", params: modernParams },
-            {
-              ...requestOptions(deadlineAt, deadlineSignal),
-              allowInputRequired: true,
-            },
-          );
-        if (isInputRequiredResult(rawResult)) {
-          return {
-            kind: "elicitation_required",
-            elicitation: extractPendingModernElicitation(rawResult),
-          };
-        }
-        return { kind: "completed", result: rawResult };
+        return callModernMcpTool(
+          {
+            client,
+            tool,
+            input,
+            deadlineAt,
+            elicitationReplay,
+          },
+          deadlineSignal,
+        );
       }
 
       try {

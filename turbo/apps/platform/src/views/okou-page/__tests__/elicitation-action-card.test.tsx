@@ -425,3 +425,139 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
   await view.findByText("Response submitted");
   expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
 });
+
+test("duplicate inline confirmation-only elicitation cards share in-flight guard and synchronize submitted state", async () => {
+  const requestId = crypto.randomUUID();
+  const actionUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      title: "Approve production deploy",
+      source: "deploy-mcp",
+      message: "Proceed with rolling out release 2026.12.07?",
+      requestedSchema: {
+        type: "object",
+        properties: {},
+      },
+    },
+  });
+
+  mockElicitationReceipt(requestId, false);
+  const sendGate = context.mocks.deferred<void>();
+  const sentPayloads: CallbackReceipt[] = [];
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "elicitation-dup-msg",
+        runId,
+        seqId: 1,
+        text: `${actionUrl}\n\nDuplicate reference:\n\n${actionUrl}`,
+      }),
+      completedEvent({ id: "elicitation-dup-done", runId, seqId: 2 }),
+    ],
+  });
+  context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+    sentPayloads.push(body);
+    await sendGate.promise;
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const firstCard = cards[0]!;
+  const secondCard = cards[1]!;
+
+  const secondSubmit = await findEnabledButton("Submit", secondCard);
+  const firstDecline = await findEnabledButton("Decline", firstCard);
+
+  click(secondSubmit);
+  // Concurrent click on the sibling card while submit is in flight must be ignored.
+  click(firstDecline);
+
+  await expect
+    .poll(() => {
+      return sentPayloads.length;
+    })
+    .toBe(1);
+  expect(queryButton("Decline", firstCard)).toBeDisabled();
+
+  sendGate.resolve();
+
+  await within(firstCard).findByText("Response submitted");
+  await within(secondCard).findByText("Response submitted");
+  expect(sentPayloads).toHaveLength(1);
+  expect(sentPayloads[0]?.clientEventId).toBe(requestId);
+  expect(sentPayloads[0]?.prompt).toContain('"action":"accept"');
+  expect(sentPayloads[0]?.prompt).toContain('"content":{}');
+});
+
+test("inline elicitation card renders select dropdown for more than five options and avoids duplicate card label collisions", async () => {
+  const requestId = crypto.randomUUID();
+  const actionUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      title: "Select target region",
+      message: "Choose a deployment region and confirm.",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          region: {
+            type: "string",
+            title: "Region",
+            oneOf: [
+              { const: "us-east-1", title: "US East (N. Virginia)" },
+              { const: "us-west-2", title: "US West (Oregon)" },
+              { const: "eu-west-1", title: "EU (Ireland)" },
+              { const: "eu-central-1", title: "EU (Frankfurt)" },
+              { const: "ap-northeast-1", title: "Asia Pacific (Tokyo)" },
+              { const: "ap-southeast-1", title: "Asia Pacific (Singapore)" },
+            ],
+          },
+          mode: {
+            type: "string",
+            title: "Rollout mode",
+            enum: ["canary", "full"],
+            enumNames: ["Canary 10%", "Full rollout"],
+          },
+        },
+        required: ["region", "mode"],
+      },
+    },
+  });
+
+  mockElicitationReceipt(requestId, false);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(
+    `${actionUrl}\n\nRepeated:\n\n${actionUrl}`,
+    (body) => {
+      sent.resolve(body);
+    },
+  );
+
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const secondCard = cards[1]!;
+  const secondView = within(secondCard);
+
+  expect(secondView.getByText("Select an option")).toBeVisible();
+  click(secondView.getByLabelText("Region"));
+  click(await screen.findByText("Asia Pacific (Tokyo)"));
+  click(secondView.getByText("Canary 10%"));
+  click(await findEnabledButton("Submit", secondCard));
+
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(requestId);
+  expect(receipt.prompt).toContain('"region":"ap-northeast-1"');
+  expect(receipt.prompt).toContain('"mode":"canary"');
+  await within(cards[0]!).findByText("Response submitted");
+  await secondView.findByText("Response submitted");
+});
