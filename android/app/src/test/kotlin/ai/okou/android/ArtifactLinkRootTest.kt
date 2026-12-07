@@ -4,10 +4,14 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -18,7 +22,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -139,19 +146,33 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
 
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
         try {
+            compose.activityRule.scenario.recreate()
             openAccess(fixture)
-            compose.onNodeWithText("Save").assertIsNotEnabled()
-            compose.onNodeWithText("Workspace members").performClick()
-            compose.onNodeWithText("Workspace members").assertIsSelected()
+            val save = compose.onNodeWithText("Save").assertIsNotEnabled()
+            val idleBounds = save.getUnclippedBoundsInRoot()
+            val onlyMe = compose.onNodeWithText("Only me")
+            val workspace = compose.onNodeWithText("Workspace members")
+            onlyMe.assertIsSelected().assertIsFocused().performKeyInput {
+                pressKey(Key.DirectionDown)
+            }
+            workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
+                pressKey(Key.Enter)
+            }
+            workspace.assertIsSelected()
+            onlyMe.assertIsNotSelected()
             compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
             assertEquals(emptyList<String>(), writes)
-            compose.onNodeWithText("Save").performClick()
+            save.performClick()
             awaitText("Saving…")
-            compose.onNodeWithText("Saving…").assertIsNotEnabled()
+            val saving = compose.onNodeWithText("Saving…").assertIsNotEnabled()
+            saving.assertWidthIsEqualTo(idleBounds.width).assertHeightIsEqualTo(idleBounds.height)
             compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
         } finally {
             respond.countDown()
+            instrumentation.resetInTouchMode()
         }
         val current = "Current access · Workspace members · Launch team"
         awaitText(current)
@@ -194,9 +215,12 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         try {
             openAccess(fixture)
             compose.onNodeWithText("Anyone with the link").performClick()
-            compose.onNodeWithText("Save").performClick()
+            val save = compose.onNodeWithText("Save")
+            val idleBounds = save.getUnclippedBoundsInRoot()
+            save.performClick()
             awaitText("Checking the current access…")
-            compose.onNodeWithText("Checking…").assertIsNotEnabled()
+            val checking = compose.onNodeWithText("Checking…").assertIsNotEnabled()
+            checking.assertWidthIsEqualTo(idleBounds.width).assertHeightIsEqualTo(idleBounds.height)
             compose.onNodeWithText("Anyone with the link").assertIsSelected()
             compose.waitUntil(5_000) { calls.size == 3 }
             assertEquals(listOf("read", "write", "read"), calls)

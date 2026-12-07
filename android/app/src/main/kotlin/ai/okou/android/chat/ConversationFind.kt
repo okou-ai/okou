@@ -104,7 +104,6 @@ internal class ConversationFindVisit(
     private class Snapshot(
         val messages: List<HistoryMessage>,
         val rows: List<HistoryEvent>,
-        val pendingInputIds: Set<String>,
         val artifactCards: Boolean,
         val imageNames: Flow<Map<String, String>>?,
         val actionContext: ConversationActionContext?,
@@ -117,7 +116,6 @@ internal class ConversationFindVisit(
                 Snapshot(
                     transcript?.messages.orEmpty(),
                     rows,
-                    transcript?.pendingInputIds.orEmpty(),
                     artifactCards,
                     imageNames,
                     threadId
@@ -178,7 +176,6 @@ internal class ConversationFindVisit(
             Snapshot(
                 transcript?.messages.orEmpty(),
                 rows,
-                transcript?.pendingInputIds.orEmpty(),
                 artifactCards,
                 imageNames,
                 threadId
@@ -234,7 +231,6 @@ internal class ConversationFindVisit(
                         conversationFindResults(
                             loaded.messages,
                             loaded.rows,
-                            loaded.pendingInputIds,
                             loaded.artifactCards,
                             names,
                             request.keyword,
@@ -425,7 +421,6 @@ internal data class FindText(val value: String, val passages: List<FindPassage>)
 internal suspend fun conversationFindResults(
     messages: List<HistoryMessage>,
     rows: List<HistoryEvent>,
-    pendingInputIds: Set<String>,
     artifactCards: Boolean,
     imageNames: Map<String, String>,
     keyword: String,
@@ -438,7 +433,7 @@ internal suspend fun conversationFindResults(
     return rows.asReversed().mapNotNull { row ->
         context.ensureActive()
         val message = byId[row.id] ?: return@mapNotNull null
-        if (message.role == HistoryRole.System || message.rejected || row.id in pendingInputIds)
+        if (message.role == HistoryRole.System || message.rejected || message.queued)
             return@mapNotNull null
         if (keyword.isEmpty() && message.role != HistoryRole.User) return@mapNotNull null
 

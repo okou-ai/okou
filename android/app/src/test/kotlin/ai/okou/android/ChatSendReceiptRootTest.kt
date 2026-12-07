@@ -16,16 +16,23 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -212,22 +219,18 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
             messageText(eventId, prompt).assertIsDisplayed()
-            assertEquals(sendingBubble, bubble.getUnclippedBoundsInRoot())
+            val acceptedBubble = bubble.getUnclippedBoundsInRoot()
+            assertEquals(sendingBubble.left, acceptedBubble.left)
+            assertEquals(sendingBubble.width, acceptedBubble.width)
+            assertEquals(sendingBubble.height, acceptedBubble.height)
             input.assertTextContains("Keep this newer draft")
             val queue = hasTestTag("open_conversation_queue")
             compose.onNode(queue).assertDoesNotExist()
 
             releaseHistory.countDown()
-            compose.waitUntilExactlyOneExists(queue, 10_000)
-            compose.onNode(queue).performClick()
-            compose
-                .onNode(
-                    hasText(prompt) and
-                        hasAnyAncestor(hasTestTag("message_$eventId")) and
-                        hasAnyAncestor(hasTestTag("conversation_queue")),
-                    useUnmergedTree = true,
-                )
-                .assertIsDisplayed()
+            compose.waitUntilExactlyOneExists(hasText("Waiting to start"), 10_000)
+            messageText(eventId, prompt).assertIsDisplayed()
+            compose.onNode(queue).assertDoesNotExist()
         } finally {
             retryGate.countDown()
             releaseHistory.countDown()
@@ -331,6 +334,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val acknowledged =
                 messageText(eventId, prompt).assertIsDisplayed().getUnclippedBoundsInRoot()
             compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
+            compose.onNodeWithText("Waiting to start").assertIsDisplayed()
 
             if (!newChat) {
                 // The existing composer checks the last accepted send when its activity resumes.
@@ -339,10 +343,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             awaitConversation { queueStatusRequested.count == 0L && historyRequested.count == 0L }
             releaseQueueStatus.countDown()
-            compose.waitUntilExactlyOneExists(hasTestTag("open_conversation_queue"), 10_000)
-            compose
-                .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 1))
-                .assertIsDisplayed()
+            awaitConversation {
+                editor?.uiState?.value?.entry(target)?.receipt?.disposition ==
+                    TextDisposition.Queued
+            }
+            compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
+            compose.onNodeWithText("Waiting to start").assertIsDisplayed()
             val queued = messageText(eventId, prompt).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertEquals(acknowledged.left, queued.left)
             assertEquals(acknowledged.right, queued.right)
@@ -353,11 +359,127 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             messageText(deliveredId, prompt).assertIsDisplayed()
             messageText(eventId, prompt).assertDoesNotExist()
             compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
+            compose.onNodeWithText("Waiting to start").assertDoesNotExist()
+            compose.onNodeWithText("Working…").assertIsDisplayed()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
             releaseQueueStatus.countDown()
             releaseHistory.countDown()
         }
+    }
+
+    @Test
+    fun unclaimedSteerKeepsItsTimelineBubbleThroughStopAndTheNextRunClaim() {
+        val app = compose.activity.application as ComposerRootApplication
+        val api = app.fixture.chats
+        val initialId = UUID.randomUUID().toString()
+        val replyId = UUID.randomUUID().toString()
+        val steerId = UUID.randomUUID().toString()
+        val claimedId = UUID.randomUUID().toString()
+        val nextRun = UUID.randomUUID().toString()
+        val reply = "The initial result"
+        val steer = "Check the edge cases"
+        val steerPayload =
+            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$steer"}]}}"""
+        val rows =
+            CopyOnWriteArrayList(
+                listOf(
+                    historyEventWire(
+                        initialId,
+                        1,
+                        type = "input.prompt",
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start the report"}]}}""",
+                    ),
+                    historyEventWire(replyId, 2, payload = """{"content":"$reply"}"""),
+                    historyEventWire(
+                        steerId,
+                        3,
+                        type = "input.prompt",
+                        payload = steerPayload,
+                        run = null,
+                    ),
+                ),
+            )
+        api.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        val originalHistory = api.historyRows
+        api.historyRows = { request ->
+            val url = checkNotNull(request.requestUrl)
+            if (url.pathSegments[2] != CHAT_PERSONAL) originalHistory(request)
+            else {
+                val since = checkNotNull(url.queryParameter("sinceSeqId")).toInt()
+                val current = rows.toList()
+                val lastId = Json.parseToJsonElement(current.last()).jsonObject.getValue("id")
+                jsonResponse(
+                    """{"rows":[${current.drop(since).joinToString(",")}],"cursor":{"lastEventId":$lastId,"lastSeqId":${current.size}},"hasMore":false}""",
+                )
+            }
+        }
+        val originalCommand = api.commandResponse
+        api.commandResponse = { request ->
+            val body =
+                if (
+                    request.method == "POST" &&
+                        request.requestUrl?.encodedPath == "/api/chat/events"
+                )
+                    Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                else null
+            if (body != null && body["interruptsRunId"] == JsonPrimitive(HISTORY_RUN)) {
+                val stopId = body.getValue("clientEventId").jsonPrimitive.content
+                rows.add(historyEventWire(stopId, 4, type = "control.interrupt", payload = "null"))
+                jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
+                    .setResponseCode(201)
+            } else originalCommand(request)
+        }
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        captureOwners()
+        val bubble = messageText(steerId, steer)
+        val working = hasText(app.getString(R.string.conversation_processing))
+        val stop = hasContentDescription(app.getString(R.string.controls_stop)) and isEnabled()
+        val waiting = hasText(app.getString(R.string.conversation_run_queued))
+        val queue = compose.onNodeWithTag("open_conversation_queue")
+        compose.waitUntilExactlyOneExists(working, 10_000)
+        compose.waitUntilExactlyOneExists(stop, 10_000)
+        val steerBounds = bubble.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(messageText(replyId, reply).getUnclippedBoundsInRoot().bottom <= steerBounds.top)
+        assertTrue(compose.onNode(working).getUnclippedBoundsInRoot().top >= steerBounds.bottom)
+        queue.assertDoesNotExist()
+
+        compose.onNode(stop).performClick()
+        compose.waitUntilExactlyOneExists(waiting, 10_000)
+        bubble.assertIsDisplayed()
+        compose.onNode(stop).assertDoesNotExist()
+        queue.assertDoesNotExist()
+
+        rows.add(
+            historyEventWire(
+                claimedId,
+                5,
+                type = "input.prompt",
+                payload = steerPayload,
+                run = nextRun,
+                revoke = steerId,
+            ),
+        )
+        compose.runOnIdle {
+            checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready,
+                )
+                .chats
+                .history
+                .refresh()
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("message_$claimedId"), 10_000)
+        messageText(claimedId, steer).assertIsDisplayed()
+        compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)
+        compose.onNode(working).assertIsDisplayed()
+        compose.onNode(waiting).assertDoesNotExist()
+        queue.assertDoesNotExist()
     }
 
     @Test

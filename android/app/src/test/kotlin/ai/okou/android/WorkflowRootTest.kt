@@ -43,6 +43,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -932,6 +933,8 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val purpose = compose.onNodeWithContentDescription("Purpose")
         val purposeTop = purpose.getUnclippedBoundsInRoot().top
         name.performTextReplacement(" ")
+        compose.onNodeWithText("Enter a display name.").assertDoesNotExist()
+        name.performImeAction()
         compose.onNodeWithText("Enter a display name.").assertIsDisplayed()
         name.assert(
             SemanticsMatcher.expectValue(SemanticsProperties.Error, "Enter a display name."),
@@ -1932,6 +1935,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val longestId = "c".repeat(1024)
         calendar.performTextReplacement(" ${longestId}x ")
         save.assertIsNotEnabled()
+        compose.onNodeWithText("Use 1,024 characters or fewer.").assertDoesNotExist()
+        calendar.performImeAction()
         compose.onNodeWithText("Use 1,024 characters or fewer.").assertIsDisplayed()
         calendar.performTextReplacement(" $longestId ")
         compose.onNodeWithText("Use 1,024 characters or fewer.").assertDoesNotExist()

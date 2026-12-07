@@ -420,10 +420,11 @@ a terminal rejection, loss of access, or the end of the app process.
   is a separate current fact, and a late receipt preserves already
   confirmed queue or delivered state.
 - A current task can receive follow-ups if that task accepts them.
-  Delivery begins a new visible turn with the same user bubble. The
-  queue holds messages awaiting delivery and scheduled triggers in
-  server order. Withdrawal applies only before message delivery.
-  Skip affects exactly one trigger. Stop targets the current run.
+  Keep manual messages in the transcript through acceptance and delivery,
+  with one bubble per message. An accepted message awaiting a run follows
+  the [activity rules](conversation.md#activity-and-stop). Queue holds
+  automation triggers awaiting delivery in server order. Skip affects
+  exactly one trigger. Stop targets the current run.
 - Keep all pending submissions and retry state in memory. When the app
   process ends, discard that state. The next launch syncs accepted messages
   and the queue from the server and restores still-unsent editor drafts.
@@ -460,16 +461,15 @@ layout space and follows the shared timeout and accessibility behavior.
 The app bar's end order is Stop, Queue, More, with 4dp action gaps. Show
 Queue when there are items and More at the end. Use `IconButton`, 24dp
 icon and numeric `Badge` in its upper end, with a 48 × 48dp target. Count
-only visible queued messages and triggers. Badge uses the common 16dp
+only visible queued automation triggers. Badge uses the common 16dp
 minimum, 4dp side padding, pill shape and `labelSmall` (11/16sp) with
 `Primary` / `OnPrimary`. At more than 99 show 99+ and announce the
 actual number.
 
 Use the shared adaptive Queue panel, fixed title and independent
-`LazyColumn` with Material 3 `ListItem`. A message uses up to two lines
-of summary and supporting type/attachment count. A schedule uses its
-type and workflow name. Use a 24dp supporting leading icon and 24dp
-trailing Close in a 48 × 48dp target whose name specifies item and action.
+`LazyColumn` with Material 3 `ListItem`. A trigger shows its workflow name
+or summary on up to two lines with its type. Use a 24dp schedule icon and
+24dp trailing Close in a 48 × 48dp target naming the trigger and Skip action.
 Announce the full summary. Keep panel height as rows are added or
 removed. Empty copy `No queued items` uses supporting text. Back restores Queue
 focus or the message region if the entry disappeared.
@@ -480,8 +480,8 @@ hides that button while events continue. Coalesce repeat actions and
 use bounded retry for a recoverable, safely repeatable failure.
 On failure or unknown result restore the original active Stop or the
 still-queued row by latest server position and show `Couldn’t stop the task.`,
-`Couldn’t withdraw the message.` or `Couldn’t skip the automation.` in the originating pane/panel. If the
-item delivered or run ended, adopt that result. Keep draft and history
+`Couldn’t skip the automation.` in the corresponding pane or panel. If the
+trigger was delivered or the run ended, adopt that result. Keep draft and history
 position throughout.
 
 ## Acceptance scenarios
@@ -578,10 +578,10 @@ position throughout.
   submission. Check that an active task keeps its launch settings. For a
   computer-access change made on another client, compare new runs prepared
   before and after that change is saved.
-- Hold a send receipt, deliver queue state first, and then release
-  receipt and history. Verify one bubble and scoped count. Withdraw
-  or skip and fail it with the panel open and closed. Confirm no
-  duplicate delivery and stable anchors.
+- Hold a send receipt, deliver queue status first, and then release
+  receipt and history. Verify one transcript bubble and a Queue count
+  scoped to automation. Skip a trigger successfully and exercise failure
+  with the panel open and closed. Confirm stable focus and reading anchors.
 - Share plain text, a link with a subject, a single photo/file, combined text
   and media, and multiple files from Android's share flow into both an empty
   and a non-empty workspace new-chat draft, on cold start and warm start.

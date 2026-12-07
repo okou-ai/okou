@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
-import { cn } from "@okouai/ui";
+import { cn, surfaceVariants } from "@okouai/ui";
 import {
   useGet,
   useLastLoadable,
@@ -65,9 +65,6 @@ interface ToolToggleRowProps {
   readonly title: string;
   readonly description: string;
   readonly grouped?: boolean;
-  /** Cards layout: extra controls shown inline after the description. */
-  readonly extra?: ReactNode;
-  readonly extraStatus?: ReactNode;
 }
 
 function ToolToggleRow(props: ToolToggleRowProps) {
@@ -121,16 +118,12 @@ function ToolTogglePreferenceRow({
   );
 }
 
-function ToolToggleCard({
-  tool,
-  icon: Icon,
-  title,
-  description,
-  extra,
-  extraStatus,
-}: ToolToggleRowProps) {
+/** Cards layout: save and error states shown in the card footer. */
+function useToolCardFooter(
+  toggle: ReturnType<typeof useToolToggle>,
+  extraStatus?: ReactNode,
+): ReactNode {
   const { t } = useTranslation();
-  const toggle = useToolToggle(tool);
   const status = toggle.pending ? (
     <p role="status" className="text-xs text-muted-foreground">
       {t(($) => {
@@ -144,29 +137,30 @@ function ToolToggleCard({
       })}
     </p>
   ) : null;
-  const footer =
-    status || extraStatus ? (
-      <div className="flex flex-col gap-2">
-        {status}
-        {extraStatus}
-      </div>
-    ) : undefined;
+  return status || extraStatus ? (
+    <div className="flex flex-col gap-2">
+      {status}
+      {extraStatus}
+    </div>
+  ) : undefined;
+}
+
+function ToolToggleCard({
+  tool,
+  icon: Icon,
+  title,
+  description,
+}: ToolToggleRowProps) {
+  const toggle = useToolToggle(tool);
+  const footer = useToolCardFooter(toggle);
   // Same card as the connector directory; the switch takes the indicator slot.
   return (
     <ConnectorEntryCard
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
-      description={
-        extra ? (
-          <>
-            {description} {extra}
-          </>
-        ) : (
-          description
-        )
-      }
+      description={description}
       showDescription
-      relaxedDescription
+      insetDescription
       interactive={false}
       action={null}
       indicator={
@@ -283,7 +277,7 @@ function useImageModelPicker(
       </p>
     </div>
   ) : null;
-  return { label, preferred, onSelect: submit, disabled, toolOn, status };
+  return { label, preferred, onSelect: submit, disabled, status };
 }
 
 function ImageModelRow({
@@ -336,7 +330,12 @@ function ImageGenerationRows({
   );
 }
 
-/** Cards layout: the model picker follows the description as a pill; its save status uses the card footer. */
+/**
+ * Cards layout: a full-width row with the text on the left and the standard
+ * model select before the switch. Below `sm` the select wraps to its own line.
+ * Spacing matches the connector-style cards so the title and description line
+ * up with the grid below.
+ */
 function ImageGenerationCard({
   tool,
   imageModel,
@@ -345,44 +344,57 @@ function ImageGenerationCard({
   readonly imageModel: ImageModelSettings;
 }) {
   const { t } = useTranslation();
+  const toggle = useToolToggle(tool);
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  // No negative margin: the description's line clamp would clip the trigger's border.
-  const pill = (
-    <span className="inline-block align-middle">
-      <ImageModelPicker
-        preferred={picker.preferred}
-        label={picker.label}
-        disabled={picker.disabled}
-        onSelect={picker.onSelect}
-        upgrade={imageModel.upgrade}
-        trigger={{
-          className:
-            "inline-flex h-6 w-auto max-w-44 gap-1.5 rounded-full border-border/80 bg-white px-2 py-0 text-[11px] font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3",
-          leadingIcon: (
-            <span
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                picker.toolOn ? "bg-primary-400" : "bg-muted-foreground/40",
-              )}
-            />
-          ),
-        }}
-      />
-    </span>
-  );
+  const footer = useToolCardFooter(toggle, picker.status);
+  const Icon = getToolCapabilityIcon(tool.toolId);
+  const title = t(($) => {
+    return $.settings.paidTools.tools[tool.toolId].name;
+  });
   return (
-    <ToolToggleCard
-      tool={tool}
-      icon={getToolCapabilityIcon(tool.toolId)}
-      title={t(($) => {
-        return $.settings.paidTools.tools[tool.toolId].name;
-      })}
-      description={t(($) => {
-        return $.settings.paidTools.tools[tool.toolId].description;
-      })}
-      extra={pill}
-      extraStatus={picker.status}
-    />
+    <div
+      className={cn(
+        surfaceVariants({ interactive: false }),
+        "flex flex-col overflow-hidden text-left",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+            <Icon size={18} className="text-muted-foreground" />
+          </span>
+          <div className="flex min-w-0 flex-col gap-2">
+            <span className="truncate text-sm font-medium text-foreground">
+              {title}
+            </span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">
+              {t(($) => {
+                return $.settings.paidTools.tools[tool.toolId].description;
+              })}
+            </span>
+          </div>
+        </div>
+        <div className="order-last w-full sm:order-none sm:w-56">
+          <ImageModelPicker
+            preferred={picker.preferred}
+            label={picker.label}
+            disabled={picker.disabled}
+            onSelect={picker.onSelect}
+            upgrade={imageModel.upgrade}
+          />
+        </div>
+        <Switch
+          size="compact"
+          aria-label={title}
+          checked={toggle.checked}
+          disabled={toggle.disabled}
+          onCheckedChange={toggle.toggle}
+        />
+      </div>
+      {footer ? (
+        <div className="border-t border-border/50 px-5 py-3">{footer}</div>
+      ) : null}
+    </div>
   );
 }
 
@@ -422,10 +434,13 @@ function PaidToolsCards({
   }
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <ImageGenerationCard
-        tool={settings.imageGeneration}
-        imageModel={settings.imageModel}
-      />
+      {/* The only tool with its own setting gets a full-width row. */}
+      <div className="sm:col-span-2">
+        <ImageGenerationCard
+          tool={settings.imageGeneration}
+          imageModel={settings.imageModel}
+        />
+      </div>
       <PaidToolRow tool={settings.webSearch} />
       <DataFamilyRows settings={settings} />
     </div>

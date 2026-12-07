@@ -17,8 +17,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -419,11 +417,7 @@ class PersonalInstructionsSettingsTest {
         )
         compose.onNodeWithText("Cancel").performClick()
         discard.assertIsDisplayed()
-        compose
-            .onNode(
-                hasText("Cancel") and hasAnyAncestor(hasAnyDescendant(hasText("Discard changes"))),
-            )
-            .performClick()
+        compose.onNodeWithText("Keep editing").performClick()
         discard.assertDoesNotExist()
         input.assertIsFocused()
         assertEquals(
@@ -468,7 +462,7 @@ class PersonalInstructionsSettingsTest {
         awaitRead(InstructionsRead.Failed)
         val failureNode =
             compose
-                .onNodeWithTag("instructions_read_failure")
+                .onNodeWithText(app.getString(R.string.instructions_load_failed))
                 .assertIsDisplayed()
                 .assertTextEquals(app.getString(R.string.instructions_load_failed))
         val failureLayouts = mutableListOf<TextLayoutResult>()

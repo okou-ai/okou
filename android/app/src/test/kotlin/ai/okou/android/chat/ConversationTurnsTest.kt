@@ -91,17 +91,28 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun aDeliveredSteerEndsThePreviousSummaryAndStartsItsOwnTurn() {
+    fun steerSplitsTheWorkAtSubmissionBeforeAndAfterClaimWhileAutomationWaits() {
         val queued = row(1, "input.prompt", run = null, time = "10:00:00")
         val delivered = row(2, "input.prompt", time = "10:01:00", revoke = queued.id)
         val first = row(3, time = "10:01:20")
         val second = row(4, time = "10:01:30")
-        val steer = row(5, "input.prompt", time = "10:01:46")
-        val firstTurn = content(queued, delivered, first, second, steer)
+        val automation = row(5, "input.automation", run = null)
+        val payload =
+            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt 6"}]}}"""
+        val steer = row(6, "input.prompt", payload, run = null, time = "10:01:46")
+        val claimed = row(7, "input.prompt", payload, time = "10:01:49", revoke = steer.id)
+        val local =
+            ComposerMessagePreview(steer.id, CHAT_PERSONAL, "Prompt 6", TextDisposition.Queued)
+        val preview =
+            content(queued, delivered, first, second, automation, previews = listOf(local))
+        val firstTurn =
+            content(queued, delivered, first, second, automation, steer, previews = listOf(local))
         assertEquals(
             listOf(delivered.id, second.id, steer.id),
             firstTurn.messages.map { it.message.id },
         )
+        assertEquals(preview.messages.map { it.key }, firstTurn.messages.map { it.key })
+        assertEquals(listOf(automation.id), firstTurn.queue.map { it.message.id })
         val earlier = firstTurn.messages[1]
         assertEquals(first.id, earlier.key)
         assertEquals(listOf(first.id), earlier.earlier.map { it.id })
@@ -109,11 +120,31 @@ class ConversationTurnsTest {
         assertEquals(46_000L, earlier.summary?.elapsedMillis(0L))
         assertNull(firstTurn.messages.last().summary)
 
-        val nextReply = row(6, time = "10:02:00")
-        val current = content(queued, delivered, first, second, steer, nextReply)
+        val nextReply = row(8, time = "10:02:00")
+        val completed = row(9, "run.completed", time = "10:02:05")
+        val current =
+            content(queued, delivered, first, second, automation, steer, claimed, nextReply)
         assertEquals(first.id, current.messages[1].key)
+        assertEquals(earlier.summary, current.messages[1].summary)
+        assertEquals(steer.id, current.messages[2].key)
+        assertEquals(claimed.id, current.messages[2].message.id)
+        assertTrue(current.messages[2].includes(steer.id))
         assertEquals(ReplyPhase.Replying, current.messages.last().summary?.phase)
         assertTrue(current.messages.last().earlier.isEmpty())
+        assertEquals(listOf(automation.id), current.queue.map { it.message.id })
+        val finished =
+            content(
+                queued,
+                delivered,
+                first,
+                second,
+                automation,
+                steer,
+                claimed,
+                nextReply,
+                completed,
+            )
+        assertEquals(19_000L, finished.messages.last().summary?.elapsedMillis(0))
     }
 
     @Test

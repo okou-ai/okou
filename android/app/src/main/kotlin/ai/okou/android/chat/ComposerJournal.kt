@@ -111,9 +111,6 @@ enum class TextDisposition {
     Revoked,
 }
 
-internal val TextDisposition.hasLeftQueue: Boolean
-    get() = this != TextDisposition.Accepted && this != TextDisposition.Queued
-
 @Serializable
 data class TextReceipt(val threadId: String, val eventId: String, val disposition: TextDisposition)
 
@@ -124,7 +121,6 @@ data class ComposerMessagePreview(
     val text: String,
     val disposition: TextDisposition? = null,
     val sending: Boolean = false,
-    val sequence: Long? = null,
     val attachments: List<ChatAttachmentReference> = emptyList(),
     val attachmentFiles: Map<String, File> = emptyMap(),
     internal val rejectedSend: PendingText? = null,
@@ -405,7 +401,6 @@ internal fun PendingText.canReplayDirection(wallMillis: Long): Boolean {
 internal fun PendingText.preview(
     disposition: TextDisposition? = null,
     sending: Boolean = false,
-    sequence: Long? = null,
 ): ComposerMessagePreview =
     ComposerMessagePreview(
         eventId,
@@ -413,7 +408,6 @@ internal fun PendingText.preview(
         displayText,
         disposition,
         sending,
-        sequence,
         resolvedAttachments,
         attachmentFiles.takeIf { sending }.orEmpty(),
         blocks = projectedBlocks,

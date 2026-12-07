@@ -130,4 +130,6 @@
     <string name="workflow_event_source">इवेंट का स्रोत</string>
     <string name="workflow_source_gmail">Gmail · ईमेल मिला</string>
     <string name="workflow_source_calendar">Google Calendar · इवेंट बनाया गया</string>
+    <string name="workflow_subject_required">विषय में खोजने के लिए टेक्स्ट डालें।</string>
+    <string name="workflow_calendar_id_required">कैलेंडर आईडी डालें।</string>
 </resources>

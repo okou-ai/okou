@@ -368,8 +368,8 @@ reconciles matching IDs, and the workspace owner releases remaining transient te
 Its external SDK observations are controlled; this is not provider-live evidence.
 
 Run controls use the same authenticated event endpoint and generated request union.
-Stop freezes the displayed run, and withdrawal or skip targets one original queue
-entry. The workspace control owner checks canonical control and target evidence
+Stop freezes the displayed run, and Skip targets one original automation trigger.
+The workspace control owner checks canonical control and target evidence
 after HTTP acceptance or an uncertain result. A recovered conversation sync can
 trigger a read-only outcome check for the original pending intent.
 Controllers of the same authorized workspace attach to one shared command owner,
@@ -824,16 +824,13 @@ ID. The first send opens the timeline with its allocated thread ID while creatio
 and list catch-up run. The same progress indicator stays visible during submit,
 readback and retry. After an ambiguous write the composer checks the original
 input, then only resends within the server's event retention window. Canonical
-history replaces the local bubble by input ID. A receipt removes progress while
-the queue state remains independently driven by input status and history.
-Status-confirmed queue entries can be withdrawn while the chat list and history
-catch up. An observed delivery or revocation also supersedes an older queued
-history row. The composer groups outstanding messages and workflow triggers in an
-independently scrolling queue, ordered by server sequence above the editor.
-Pending controls keep their feedback on the affected row while it is queued.
-Checking a withdrawal changes the request phase on that row only. A confirmed
-outcome removes the row even when the conversation still shows an older history
-checkpoint.
+history replaces the local bubble by input ID and retains that identity when a
+Run claims the prompt. A receipt removes progress. The transcript shows
+`Waiting to start` while an accepted prompt awaits a Run and running activity
+below a steer during an active Run. The independently scrolling Queue lists
+unclaimed automation triggers by server sequence. Skip checks and feedback are
+scoped to the affected trigger. Confirmed skip evidence removes the row even
+while the conversation still shows an older history checkpoint.
 Pending ordinary sends survive Activity recreation in memory. After process
 restart the app reads confirmed messages and queue entries from canonical history.
 

@@ -423,7 +423,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
-    fun revokeTargetsUnassignedManualAndAutomationInputsByCanonicalIdentity() = runTest {
+    fun skipTargetsOnlyUnassignedAutomationAndSettlesWhenItIsClaimed() = runTest {
         val manual = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
         val active = eventId("input")
         withControls(
@@ -444,28 +444,15 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 setOf(manual, automation),
                 f.history.uiState.value.transcript?.pendingInputIds,
             )
-            f.controls.skip(
-                CHAT_PERSONAL,
-                active,
-                ComposerMessagePreview(
-                    eventId = active,
-                    threadId = CHAT_PERSONAL,
-                    text = "Already delivered",
-                    disposition = TextDisposition.Queued,
-                ),
-            )
+            f.controls.skip(CHAT_PERSONAL, active)
+            f.controls.skip(CHAT_PERSONAL, manual)
             assertTrue(f.controls.uiState.value.pending.isEmpty())
             assertTrue(f.remote.posts.isEmpty())
-            f.controls.skip(CHAT_PERSONAL, manual)
             f.controls.skip(CHAT_PERSONAL, automation)
-            val accepted =
-                f.controls.uiState.first { state ->
-                    state.phases.values.count { it == RunControlPhase.Accepted } == 2
-                }
-            val manualIntent = accepted.pending.single { it.targetId == manual }
+            f.controls.uiState.first { it.phases.values.singleOrNull() == RunControlPhase.Accepted }
             assertEquals(
-                setOf(manual, automation),
-                f.remote.posts.map { it.getValue("revokesEventId").jsonPrimitive.content }.toSet(),
+                automation,
+                f.remote.posts.single().getValue("revokesEventId").jsonPrimitive.content,
             )
             assertTrue(f.remote.posts.none { "interruptsRunId" in it })
             f.remote.set(
@@ -486,34 +473,26 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     run = secondRun,
                     revoke = automation,
                 ),
-                historyEventWire(
-                    manualIntent.id,
-                    5,
-                    type = "control.revoke",
-                    payload = "null",
-                    run = null,
-                    revoke = manual,
-                ),
             )
             f.controls.check(CHAT_PERSONAL)
             f.controls.uiState.first { it.pending.isEmpty() }
-            assertEquals(2, f.remote.posts.size)
+            assertEquals(1, f.remote.posts.size)
         }
     }
 
     @Test
-    fun recoveredHistoryCanVerifyBothUncertainWithdrawalsWithoutResending() = runTest {
-        val manual = eventId("queued manual message")
+    fun recoveredHistoryCanVerifyBothUncertainSkipsWithoutResending() = runTest {
+        val earlier = eventId("earlier-automation")
         withControls(
             initial =
                 listOf(
-                    input(manual, 1, run = null),
+                    input(earlier, 1, run = null, type = "input.automation"),
                     input(automation, 2, run = null, type = "input.automation"),
                 ),
         ) { f ->
             val submitted =
                 f.accept(count = 2) {
-                    skip(CHAT_PERSONAL, manual)
+                    skip(CHAT_PERSONAL, earlier)
                     skip(CHAT_PERSONAL, automation)
                 }
             f.remote.failRows.set(true)
@@ -587,11 +566,11 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                         type = "run.completed",
                         payload = "null",
                     ),
-                    input(original, 3, run = null),
+                    input(original, 3, run = null, type = "input.automation"),
                     historyEventWire(
                         id = queued,
                         seq = 4,
-                        type = "input.prompt",
+                        type = "input.automation",
                         payload =
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Check the checklist"}]}}""",
                         run = null,

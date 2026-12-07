@@ -86,7 +86,6 @@ class ConversationFindTest {
             conversationFindResults(
                 messages,
                 rows,
-                emptySet(),
                 false,
                 emptyMap(),
                 "chosen phrase",
@@ -100,12 +99,10 @@ class ConversationFindTest {
         assertFalse(replyHit.text.contains("**"))
         val longQuery = "filler ".repeat(300).trim()
         val longMatch =
-            conversationFindResults(messages, rows, emptySet(), false, emptyMap(), longQuery)
-                .first()
+            conversationFindResults(messages, rows, false, emptyMap(), longQuery).first()
         assertTrue(longMatch.text.length <= 538)
         assertEquals(512, longMatch.matchEnd - longMatch.match)
-        val prompt =
-            conversationFindResults(messages, rows, emptySet(), false, emptyMap(), "").single()
+        val prompt = conversationFindResults(messages, rows, false, emptyMap(), "").single()
         assertEquals(older.id, prompt.id)
         assertTrue(prompt.text.length <= 513)
     }

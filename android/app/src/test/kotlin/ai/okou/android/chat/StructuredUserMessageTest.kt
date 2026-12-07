@@ -332,7 +332,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                 transcript.messages,
                 rows,
-                emptySet(),
                 false,
                 emptyMap(),
                 "",
@@ -353,7 +352,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                     transcript.messages,
                     rows,
-                    emptySet(),
                     false,
                     emptyMap(),
                     "Design Spec",
@@ -366,7 +364,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                     transcript.messages,
                     rows,
-                    emptySet(),
                     false,
                     emptyMap(),
                     "Fix save permission",
@@ -378,7 +375,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                 transcript.messages,
                 rows,
-                emptySet(),
                 false,
                 emptyMap(),
                 "Verbose internal stack trace",
@@ -389,7 +385,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                     transcript.messages,
                     rows,
-                    emptySet(),
                     false,
                     emptyMap(),
                     "Android Core",
@@ -413,7 +408,6 @@ class StructuredUserMessageTest {
             conversationFindResults(
                     listOf(projected),
                     listOf(mixed),
-                    emptySet(),
                     false,
                     emptyMap(),
                     "See Architecture",

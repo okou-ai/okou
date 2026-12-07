@@ -51,6 +51,9 @@ length limit. Use raw text in a multiline outlined field, including
 Markdown image syntax. Use the shared [edit and discard rules](../shared/state-and-feedback.md#editing-and-saving)
 and confirmed saves and sharing. An affected authorized scope
 updates only after confirmation.
+Reserve supporting space for validation. Show the field's error after
+leaving an edited field or confirming that field with the keyboard.
+Save remains disabled while the input is invalid.
 
 ## Automations
 
@@ -75,6 +78,9 @@ rule for themselves. System-managed rules are read-only.
   eligible. An existing rule needing access shows `Needs connection` and
   `View connections`. An already-enabled rule remains pauseable. Return to that
   rule and its available control.
+- A Gmail rule requires text in Subject contains. A Google Calendar
+  rule requires a Calendar ID after trimming. Show missing values in
+  the corresponding field's supporting line.
 - On failure or unknown result, keep confirmed values, input and
   actionable status. Unknown creation uses `Couldn’t confirm creation. Close the editor and check the rules before trying again.` in the editor.
   Normal sync updates the rules list.

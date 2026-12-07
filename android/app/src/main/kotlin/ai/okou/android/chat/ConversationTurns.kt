@@ -47,6 +47,93 @@ internal data class ConversationTurns(
     val completion: ConversationCompletion?,
 )
 
+internal data class ConversationContent(
+    val messages: List<ConversationMessage>,
+    val queue: List<ConversationMessage>,
+    val completion: ConversationCompletion?,
+    val waitingToStart: Boolean,
+)
+
+internal fun conversationContent(
+    transcript: HistoryTranscript?,
+    output: RunOutputState,
+    threadId: String,
+    previews: List<ComposerMessagePreview>,
+    hiddenQueueInputs: Set<String>,
+): ConversationContent {
+    val confirmed = transcript?.withOutput(output, threadId).orEmpty()
+    val retainedRunIds =
+        if (output.threadId == threadId) output.messages.mapNotNull { it.runId } else emptyList()
+    val liveRuns = transcript?.liveRunsIncluding(retainedRunIds).orEmpty().toSet()
+    if (transcript?.pendingInputIds.isNullOrEmpty() && previews.isEmpty()) {
+        val turns = conversationTurns(confirmed, liveRuns)
+        return ConversationContent(
+            turns.messages,
+            emptyList(),
+            turns.completion?.copy(followupKey = transcript?.followupKey),
+            waitingToStart = false,
+        )
+    }
+    val observed = previews.associateBy { it.eventId }
+    val local = observed.filterValues {
+        it.eventId !in transcript?.persistedIds.orEmpty() &&
+            it.disposition != TextDisposition.Revoked
+    }
+    val messages = ArrayList<HistoryMessage>(confirmed.size + local.size)
+    val queue = mutableListOf<ConversationMessage>()
+    var automationWaiting = false
+    var promptWaiting = false
+    for (message in confirmed) {
+        if (message.queued) {
+            automationWaiting = true
+            if (message.id !in hiddenQueueInputs) queue += ConversationMessage(message)
+            continue
+        }
+        if (message.isUnclaimedPrompt()) {
+            val disposition = observed[message.id]?.disposition
+            if (disposition == TextDisposition.Revoked) continue
+            if (disposition == TextDisposition.Rejected) {
+                messages += message.copy(rejected = true)
+                continue
+            }
+            promptWaiting = promptWaiting || disposition.awaitsRun
+        }
+        messages += message
+    }
+    for (preview in local.values) {
+        val awaitingRun = preview.disposition.awaitsRun
+        promptWaiting = promptWaiting || (preview.disposition != null && awaitingRun)
+        messages +=
+            HistoryMessage(
+                preview.eventId,
+                null,
+                HistoryRole.User,
+                preview.blocks
+                    ?: buildList {
+                        if (preview.text.isNotEmpty())
+                            add(HistoryBlock(HistoryBlockKind.Text, preview.text))
+                        preview.attachments.forEach { add(it.historyBlock()) }
+                    },
+                rejected = preview.disposition == TextDisposition.Rejected,
+            )
+    }
+    val turns = conversationTurns(messages, liveRuns, local)
+    return ConversationContent(
+        turns.messages,
+        queue,
+        turns.completion
+            ?.takeIf {
+                !automationWaiting &&
+                    local.values.all { it.disposition == TextDisposition.Rejected }
+            }
+            ?.copy(followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }),
+        automationWaiting || promptWaiting,
+    )
+}
+
+private val TextDisposition?.awaitsRun: Boolean
+    get() = this == null || this == TextDisposition.Accepted || this == TextDisposition.Queued
+
 internal fun HistoryMessage.isOutputReply() = status == null && hasReplyBody()
 
 internal fun HistoryMessage.isTerminalStatus() =
@@ -60,6 +147,7 @@ internal fun HistoryMessage.isTurnFeedback() = isFailureFeedback() || status == 
 internal fun conversationTurns(
     messages: List<HistoryMessage>,
     liveRunIds: Set<String>,
+    previews: Map<String, ComposerMessagePreview> = emptyMap(),
 ): ConversationTurns {
     val turns = mutableListOf<MutableList<HistoryMessage>>()
     for (message in messages) {
@@ -77,7 +165,7 @@ internal fun conversationTurns(
     val reversedMessages = buildList {
         for (turn in turns.asReversed()) {
             val runId = turn.first().runId
-            val input = turn.first().takeIf { it.isDeliveredInput() }
+            val input = turn.first().takeIf { it.startsDisplayTurn() }
             val terminal = turn.lastOrNull { it.isTerminalStatus() }
             val failure = terminal?.takeIf { it.status == "run.failed" }
             val failureEvents = failure?.let { turn.filter { it.isFailureFeedback() } }.orEmpty()
@@ -102,7 +190,6 @@ internal fun conversationTurns(
             val summary =
                 ReplySummary(
                     phase,
-                    // The delivered input timestamp excludes its time as a pending queue entry.
                     input?.occurredAtMillis,
                     when {
                         terminal == null -> nextStart
@@ -134,6 +221,7 @@ internal fun conversationTurns(
                     add(
                         ConversationMessage(
                             display,
+                            preview = previews[display.id],
                             feedbackHeaderPhase =
                                 if (message !== feedbackHeader) null
                                 else if (terminal == null) ReplyPhase.Failed else phase,

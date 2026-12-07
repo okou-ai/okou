@@ -131,4 +131,6 @@
     <string name="workflow_event_source">Origen del evento</string>
     <string name="workflow_source_gmail">Gmail · Correo recibido</string>
     <string name="workflow_source_calendar">Google Calendar · Evento creado</string>
+    <string name="workflow_subject_required">Introduce el texto que debe aparecer en el asunto.</string>
+    <string name="workflow_calendar_id_required">Introduce un ID de calendario.</string>
 </resources>

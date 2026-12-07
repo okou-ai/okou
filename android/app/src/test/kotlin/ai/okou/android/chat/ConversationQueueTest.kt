@@ -48,7 +48,7 @@ class ConversationQueueTest {
     private val size = mutableStateOf(IntSize(400, 800))
 
     @Test
-    fun queueRowGrowsWithItsTextAndKeepsTheSeparateWithdrawButton() {
+    fun queueRowGrowsWithItsTextAndKeepsTheSeparateSkipButton() {
         val multiline = "First line\nSecond line\nThird line"
         val rows =
             entries(3).mapIndexed { index, entry ->
@@ -71,9 +71,9 @@ class ConversationQueueTest {
         assertTrue(single < supporting)
         assertTrue(supporting < wrapped)
 
-        val withdraw = compose.activity.getString(R.string.conversation_revoke)
+        val skip = compose.activity.getString(R.string.conversation_skip_automation)
         compose
-            .onNodeWithContentDescription("$withdraw, $multiline")
+            .onNodeWithContentDescription("$skip, $multiline")
             .assertIsDisplayed()
             .assertIsNotEnabled()
             .assertHeightIsEqualTo(48.dp)
@@ -168,12 +168,12 @@ class ConversationQueueTest {
     }
 
     @Test
-    fun withdrawalFeedbackKeepsKeyboardFocusOnTheQueueRow() = keyboard {
+    fun skipFeedbackKeepsKeyboardFocusOnTheQueueRow() = keyboard {
         val feedback = SnackbarHostState()
         show(mutableStateOf(entries(3)), feedback)
         val row = item(1)
         row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val message = compose.activity.getString(R.string.conversation_withdraw_failed)
+        val message = compose.activity.getString(R.string.conversation_skip_failed)
         compose.runOnIdle {
             compose.activity.lifecycleScope.launch {
                 feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
@@ -237,7 +237,8 @@ class ConversationQueueTest {
                     id = "queued-$index",
                     runId = null,
                     role = HistoryRole.User,
-                    blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Waiting message $index")),
+                    blocks =
+                        listOf(HistoryBlock(HistoryBlockKind.Text, "Waiting automation $index")),
                     queued = true,
                 ),
             )
