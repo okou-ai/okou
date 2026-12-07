@@ -1,5 +1,6 @@
 import type {
   DeleteObjectsCommandInput,
+  GetObjectCommandInput,
   HeadObjectCommandInput,
   S3Client as RealS3Client,
   S3ClientConfig,
@@ -206,6 +207,7 @@ export interface ApiTestMocks {
   };
   readonly s3: {
     readonly send: AsyncMock;
+    readonly useRealGetObject: Mock<() => boolean>;
     readonly useRealHeadAndDelete: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
@@ -650,6 +652,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     clerk,
     s3: {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      useRealGetObject: vi.fn<() => boolean>(),
       useRealHeadAndDelete: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
@@ -870,9 +873,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class GetObjectCommand {
-    readonly input: unknown;
+    readonly input: GetObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: GetObjectCommandInput) {
       this.input = input;
     }
   }
@@ -952,6 +955,12 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
       apiTestMocks.s3.requestConfig(this.config);
       const [command, options] = args;
       if (
+        command instanceof GetObjectCommand &&
+        apiTestMocks.s3.useRealGetObject()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
+      if (
         (command instanceof HeadObjectCommand ||
           command instanceof DeleteObjectsCommand) &&
         apiTestMocks.s3.useRealHeadAndDelete()
@@ -962,12 +971,18 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
     }
 
     async #sendStorageHttp(
-      command: HeadObjectCommand | DeleteObjectsCommand,
+      command: GetObjectCommand | HeadObjectCommand | DeleteObjectsCommand,
       options?: RequestOptions,
     ) {
       const actual =
         await importOriginal<typeof import("@aws-sdk/client-s3")>();
       this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
+      if (command instanceof GetObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.GetObjectCommand(command.input),
+          options,
+        );
+      }
       if (command instanceof HeadObjectCommand) {
         return await this.#httpClient.send(
           new actual.HeadObjectCommand(command.input),
@@ -1708,6 +1723,7 @@ export function resetApiTestMocks(): void {
     { data: [], totalCount: 0 },
   );
   apiTestMocks.s3.send.mockReset();
+  apiTestMocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
   apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
