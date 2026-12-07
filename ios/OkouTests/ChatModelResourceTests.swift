@@ -19,7 +19,7 @@ final class ChatModelResourceTests: XCTestCase {
         body: value ? #"{"enabled":["subscriptionLinkingEntry"]}"# : #"{"enabled":[]}"#)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let resources = workspace.settingsResources
     let gate = workspace.modelStore.subscriptionLinkingEnabled
     workspace.prepareSettings()
@@ -49,19 +49,22 @@ final class ChatModelResourceTests: XCTestCase {
       })
     let pending = Task.immediate { await workspace.newModelSelection.open() }
     addTeardownBlock { @MainActor in
-      workspace.close()
+      let closing = workspace.close()
       deadline.open()
       pending.cancel()
       await pending.value
+      await closing.value
     }
     await fulfillment(of: [waiting], timeout: 3)
-    workspace.close()
+    let closing = workspace.close()
     await pending.value
     XCTAssertNil(workspace.modelStore.configuration)
     XCTAssertEqual(requests.withLock { $0 }, [:])
+    deadline.open()
+    await closing.value
 
     let next = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { next.close() }
+    defer { await next.close().value }
     await next.newModelSelection.open()
     XCTAssertEqual(next.newModelSelection.selection.model, "codex-model")
     XCTAssertTrue(next.newModelSelection.canSend)
@@ -138,7 +141,7 @@ final class ChatModelResourceTests: XCTestCase {
       return result
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.newModelSelection.open()
     changed.withLock { $0 = true }
     await workspace.refresh([.modelPreference])
@@ -193,7 +196,7 @@ final class ChatModelResourceTests: XCTestCase {
       return try ModelHTTPFixtures.response(request)
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.prepareWorkspaceComposer()
     await workspace.newModelSelection.open()
     XCTAssertEqual(workspace.newModelSelection.selection.model, "codex-model")

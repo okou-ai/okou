@@ -33,7 +33,7 @@ final class ChatComposerReturnKeyTests: XCTestCase {
   func testReturnSelectsAChatReferenceAndNewlinesPreserveItsPartsAndUndo() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }

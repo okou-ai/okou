@@ -69,7 +69,7 @@ final class ChatModelCommandTests: XCTestCase {
       return response
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.modelStore.refresh()
     let existing = ChatModelSelectionStore(models: workspace.modelStore, thread: thread())
     defer { existing.close() }
@@ -149,7 +149,7 @@ final class ChatModelCommandTests: XCTestCase {
       let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
       defer {
         gate.open()
-        workspace.close()
+        await workspace.close().value
         withExtendedLifetime(fixture) {}
       }
       await workspace.newModelSelection.open()

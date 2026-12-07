@@ -139,7 +139,7 @@ final class ChatProjectStoreTests: XCTestCase {
     let workspace = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope),
       readRetrySleep: { _ in })
-    defer { workspace.close() }
+    defer { await workspace.close().value }
     await workspace.projects.activate()
     phase.withLock { $0 = 1 }
     await workspace.projects.refresh()
@@ -200,15 +200,15 @@ final class ChatProjectStoreTests: XCTestCase {
       apiBaseURL: fixture.baseURL, userID: "project-writer", workspaceID: "project-workspace")
     let workspace = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope))
-    defer { workspace.close() }
     await workspace.projects.activate()
     server.withLock { $0.holdRead = true }
     let oldRead = Task { await workspace.projects.refresh() }
     addTeardownBlock { @MainActor in
-      workspace.close()
+      let closing = workspace.close()
       oldRead.cancel()
       gate.open()
       await oldRead.value
+      await closing.value
     }
     await fulfillment(of: [began], timeout: 3)
     let renamed = await workspace.projects.rename(Self.project, name: "Release")
@@ -283,19 +283,20 @@ final class ChatProjectStoreTests: XCTestCase {
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
     let pending = Task { await workspace.projects.activate() }
-    let original = try workspace.projects.stateStore.get(workspace.projects.listValue)
-    addTeardownBlock { @MainActor in
-      workspace.close()
+    defer {
+      let closing = workspace.close()
       pending.cancel()
       gate.open()
       await pending.value
-      _ = await original.result
+      await closing.value
     }
+    let original = try workspace.projects.stateStore.get(workspace.projects.listValue)
     await fulfillment(of: [began], timeout: 3)
-    workspace.close()
+    let closing = workspace.close()
     await fulfillment(of: [cancelled], timeout: 3)
     gate.open()
     await pending.value
+    await closing.value
     guard case .failure = await original.result else {
       return XCTFail("A retired workspace must reject late Project success")
     }
@@ -346,16 +347,16 @@ final class ChatProjectStoreTests: XCTestCase {
       }
     }
     let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { workspace.close() }
     await workspace.projects.activate()
     workspace.startNewChat(projectID: Self.project)
     workspace.newChatDraft = "Keep this draft"
     let deleting = Task { await workspace.deleteProject(Self.project) }
     addTeardownBlock { @MainActor in
-      workspace.close()
+      let closing = workspace.close()
       deleting.cancel()
       gate.open()
       await deleting.value
+      await closing.value
     }
     await fulfillment(of: [began], timeout: 3)
     workspace.startNewChat(projectID: other)
@@ -397,14 +398,14 @@ final class ChatProjectStoreTests: XCTestCase {
       workspaceID: "project-workspace")
     let workspace = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope))
-    defer { workspace.close() }
     await workspace.projects.activate()
     let leaving = Task { await workspace.projects.rename(Self.project, name: "Release") }
     addTeardownBlock { @MainActor in
-      workspace.close()
+      let closing = workspace.close()
       leaving.cancel()
       gate.open()
       _ = await leaving.value
+      await closing.value
     }
     await fulfillment(of: [began], timeout: 3)
     leaving.cancel()
@@ -432,7 +433,7 @@ final class ChatProjectStoreTests: XCTestCase {
         return projectList(name: "Confirmed project")
       }
       let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-      defer { workspace.close() }
+      defer { await workspace.close().value }
       await workspace.projects.activate()
       denied.withLock { $0 = true }
       await workspace.projects.refresh()
