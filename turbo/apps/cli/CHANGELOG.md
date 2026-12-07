@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.59.0](https://github.com/okou-ai/okou/compare/cli-v10.58.0...cli-v10.59.0) (2026-12-07)
+
+
+### Features
+
+* authenticate okou pipe relay connections ([#54822](https://github.com/okou-ai/okou/issues/54822)) ([c08a62a](https://github.com/okou-ai/okou/commit/c08a62a1c0952f5620b912dab0015fe57be7b905))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.171.0
+    * @okouai/core bumped to 8.919.0
+    * @okouai/pi-agent-runtime bumped to 1.53.5
+
 ## [10.58.0](https://github.com/okou-ai/okou/compare/cli-v10.57.3...cli-v10.58.0) (2026-12-07)
 
 

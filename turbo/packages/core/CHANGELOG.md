@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.919.0](https://github.com/okou-ai/okou/compare/core-v8.918.0...core-v8.919.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.0
+
 ## [8.918.0](https://github.com/okou-ai/okou/compare/core-v8.917.3...core-v8.918.0) (2026-12-07)
 
 
