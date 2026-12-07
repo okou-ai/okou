@@ -39,7 +39,7 @@ const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
   "You may assist with non-graphic news, medical, educational, historical, safety, moderation, or ordinary fictional contexts. When a request crosses these boundaries, refuse briefly and offer a safe, non-explicit or non-graphic alternative.",
 ].join("\n");
 
-function builtInImageModelPrompt(model: ImageModel): string {
+export function builtInImageModelPrompt(model: ImageModel): string {
   const alias = IMAGE_MODEL_CONFIGS[model].alias;
   return [
     "# Built-in image model",

@@ -18,7 +18,8 @@ const context = testContext();
 const {
   api,
   chat,
-  entitledNativeChatActor,
+  entitledChatActor,
+  configureSubscriptionPiModel,
   sendChatRun,
   sendWaitingChatInput,
   cancelChatRun: cancelAndAcknowledge,
@@ -33,7 +34,8 @@ async function cancelChatRun(actor: ApiTestUser, runId: string) {
 
 describe("CHAT-02: composer image model", () => {
   it("uses a queued image model choice in the run prompt and provider request", async () => {
-    const { actor } = await entitledNativeChatActor();
+    const { actor } = await entitledChatActor();
+    await configureSubscriptionPiModel(actor, {}, "gpt-6-astra");
     if (!actor.orgId) {
       throw new Error("An image model selection requires a workspace");
     }
@@ -54,7 +56,7 @@ describe("CHAT-02: composer image model", () => {
     });
     await chat.updateUserModelPreference(
       actor,
-      "claude-fable-5-1",
+      "gpt-6-astra",
       "google/nano-banana-2-lite",
     );
     await cancelChatRun(actor, blocker.runId);
@@ -64,6 +66,10 @@ describe("CHAT-02: composer image model", () => {
     expect(execution.appendSystemPrompt).toContain(
       "Built-in image generation uses `ideogram-4` for this run.",
     );
+    expect(execution.cliAgentType).toBe("codex");
+    expect(
+      execution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_INSTRUCTION,
+    ).toContain("Built-in image generation uses `ideogram-4` for this run.");
     let ideogramCalls = 0;
     server.use(
       http.post("https://queue.fal.run/ideogram/v4", () => {

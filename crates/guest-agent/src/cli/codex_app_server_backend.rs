@@ -349,6 +349,30 @@ async fn run_codex_app_server(
             notification_state.thread_started_emitted = true;
         }
 
+        // A restored Codex thread keeps its earlier developer prompt in history.
+        if native_resumed
+            && let Some(instruction) = runtime.user_env.get("OKOU_CODEX_IMAGE_MODEL_INSTRUCTION")
+        {
+            let text = format!(
+                "Current run image model update. Image model instructions from earlier runs are historical.\n\n{instruction}"
+            );
+            race_with_heartbeat(
+                client.request_value(
+                    "thread/inject_items",
+                    json!({
+                        "threadId": thread_identity.wire_id,
+                        "items": [{
+                            "type": "message",
+                            "role": "developer",
+                            "content": [{ "type": "input_text", "text": text }],
+                        }],
+                    }),
+                ),
+                heartbeat_monitor,
+            )
+            .await?;
+        }
+
         let turn_response = race_with_heartbeat(
             client.request_value(
                 "turn/start",

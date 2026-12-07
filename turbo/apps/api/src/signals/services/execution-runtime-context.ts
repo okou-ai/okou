@@ -3,6 +3,7 @@ import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
+import type { ImageModel } from "@okouai/core/image-model-catalog";
 import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
 import { monotonicNow } from "../../lib/time";
@@ -31,6 +32,7 @@ import {
   modelProviderEnvironment,
   paidToolPlatformEnvironment,
 } from "./thread-environment.signals";
+import { builtInImageModelPrompt } from "./thread-run-prompt/runtime";
 
 /** Captured inputs for one admitted Thread Run. */
 export type ExecutionContextRun = Pick<
@@ -46,6 +48,7 @@ export type ExecutionContextRun = Pick<
 > & {
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
+  readonly selectedImageModel: ImageModel | null;
   readonly chatThreadId: string;
   readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
   readonly vars: Record<string, string>;
@@ -89,6 +92,14 @@ function executionPlatform({ run, facts }: ExecutionInput) {
         : {}),
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
+        : {}),
+      ...(framework === "codex"
+        ? {
+            OKOU_CODEX_IMAGE_MODEL_INSTRUCTION:
+              run.selectedImageModel === null
+                ? "The built-in image generation tool is disabled for this run."
+                : builtInImageModelPrompt(run.selectedImageModel),
+          }
         : {}),
     },
   };

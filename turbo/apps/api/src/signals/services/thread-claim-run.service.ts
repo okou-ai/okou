@@ -3824,6 +3824,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,
       selectedModel: rows.modelSelection.selectedModel,
+      selectedImageModel: rows.selectedImageModel,
       modelUsageProvider: metadata.modelUsageProvider,
       modelLongContextMinTotalInputTokens:
         metadata.modelLongContextMinTotalInputTokens,
