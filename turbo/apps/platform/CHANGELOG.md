@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1233.1](https://github.com/okou-ai/okou/compare/app-v0.1233.0...app-v0.1233.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **platform:** refine the composer voice recording tray ([#54796](https://github.com/okou-ai/okou/issues/54796)) ([effea32](https://github.com/okou-ai/okou/commit/effea32f957034ba806bef4252f2d2a805739bc8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.3
+    * @okouai/core bumped to 8.917.3
+    * @okouai/ui bumped to 1.26.1
+
 ## [0.1233.0](https://github.com/okou-ai/okou/compare/app-v0.1232.0...app-v0.1233.0) (2026-12-07)
 
 

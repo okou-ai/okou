@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.143...codex-mock-v0.13.0) (2026-12-07)
+
+
+### Features
+
+* **guest-agent:** stream codex and claude code text deltas ([#54749](https://github.com/okou-ai/okou/issues/54749)) ([ea8a74b](https://github.com/okou-ai/okou/commit/ea8a74bb72fda1d115a6c8fbc5169cdb844973f0))
+
 ## [0.12.143](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.142...codex-mock-v0.12.143) (2026-12-07)
 
 ## [0.12.142](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.141...codex-mock-v0.12.142) (2026-12-07)

@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.57.3](https://github.com/okou-ai/okou/compare/cli-v10.57.2...cli-v10.57.3) (2026-12-07)
+
+
+### Refactoring
+
+* retire legacy antigravity dedicated-worker paths and ci env ([#54791](https://github.com/okou-ai/okou/issues/54791)) ([212502b](https://github.com/okou-ai/okou/commit/212502bbc38294a6df38af11afb9ed3d17d6145d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.3
+    * @okouai/core bumped to 8.917.3
+    * @okouai/pi-agent-runtime bumped to 1.53.3
+
 ## [10.57.2](https://github.com/okou-ai/okou/compare/cli-v10.57.1...cli-v10.57.2) (2026-12-07)
 
 
