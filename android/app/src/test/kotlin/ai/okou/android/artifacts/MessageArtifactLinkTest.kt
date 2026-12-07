@@ -56,10 +56,26 @@ class MessageArtifactLinkTest {
         assertEquals(ArtifactKind.Video, hex24?.kind)
 
         val cdnAudio =
-            parseMessageArtifact("https://cdn.okou.io/artifacts/user_1/dir/clip.mp3")
+            parseMessageArtifact(
+                "https://cdn.okou.io/artifacts/user_1/dir/clip.mp3",
+                webOrigin = "https://staging-app.vm7.ai",
+                apiOrigin = "https://staging-api.vm7.ai",
+            )
                 as? MessageArtifact.PublishedFile
         assertEquals(ArtifactKind.Audio, cdnAudio?.kind)
-        assertEquals("https://cdn.vm0.io/artifacts/user_1/dir/clip.mp3", cdnAudio?.canonicalLink)
+        assertEquals("https://cdn.okou.io/artifacts/user_1/dir/clip.mp3", cdnAudio?.canonicalLink)
+
+        val appLegacyArtifact =
+            parseMessageArtifact(
+                "https://app.okou.ai/artifacts/user_1/dir/clip.mp3",
+                webOrigin = "https://app.okou.ai",
+                apiOrigin = "https://api.okou.ai",
+            )
+                as? MessageArtifact.PublishedFile
+        assertEquals(
+            "https://cdn.vm0.io/artifacts/user_1/dir/clip.mp3",
+            appLegacyArtifact?.canonicalLink,
+        )
 
         // Reject userinfo or non-443 port on short origin
         assertNull(parseMessageArtifact("https://user@a.okou.io/j0cekeay38.png"))
@@ -115,6 +131,18 @@ class MessageArtifactLinkTest {
         assertEquals("file-456", onApi?.fileId)
         assertEquals("File", onApi?.defaultTitle)
 
+        val formPlusName =
+            parseMessageArtifact(
+                "/api/web/file-url?file_id=file-789&filename=Quarterly+Chart+%2B+Notes.png",
+            )
+                as? MessageArtifact.AuthenticatedFile
+        assertEquals("Quarterly Chart + Notes.png", formPlusName?.filename)
+        assertEquals(
+            "/api/web/file-url?file_id=file-789&filename=Quarterly%20Chart%20%2B%20Notes.png",
+            formPlusName?.canonicalLink,
+        )
+
+        assertNull(parseMessageArtifact("/api/web/file-url?file_id=+&filename=only.png"))
         assertNull(parseMessageArtifact("https://evil.example/api/web/file-url?file_id=file-123"))
         assertNull(
             parseMessageArtifact(
@@ -193,8 +221,12 @@ class MessageArtifactLinkTest {
             inlineImageSource("/f/reader/id/photo.png"),
         )
         assertEquals(
-            "external-image:https://cdn.vm0.io/artifacts/user_1/dir/photo.png",
+            "external-image:https://cdn.okou.io/artifacts/user_1/dir/photo.png",
             inlineImageSource("https://cdn.okou.io/artifacts/user_1/dir/photo.png"),
+        )
+        assertEquals(
+            "external-image:https://cdn.vm0.io/artifacts/user_1/dir/photo.png",
+            inlineImageSource("https://app.okou.ai/artifacts/user_1/dir/photo.png"),
         )
         assertEquals(
             "/api/web/file-url?file_id=file-1&filename=photo.png",

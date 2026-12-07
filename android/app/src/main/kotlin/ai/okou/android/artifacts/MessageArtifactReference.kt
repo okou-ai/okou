@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.chat.withFormQuerySpaces
 import java.net.URLEncoder
 import java.util.Locale
 import okhttp3.HttpUrl
@@ -160,8 +161,9 @@ internal fun parseMessageArtifact(
 
     // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
     if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi) {
-        val fileId = url.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
-        val filename = url.queryParameter("filename")?.takeIf { it.isNotBlank() }
+        val searchUrl = url.withFormQuerySpaces()
+        val fileId = searchUrl.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
+        val filename = searchUrl.queryParameter("filename")?.takeIf { it.isNotBlank() }
         val displayName = filename ?: "File"
         val identity = "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?file_id=${urlEncode(fileId)}"
         val canonical =
@@ -301,8 +303,10 @@ private fun normalizedLegacyArtifactUrl(url: HttpUrl, webOrigin: String): HttpUr
         if (user == "user" || user.startsWith("user_") || user.startsWith("user-")) user
         else "user_$user"
     val pathUser = if (prefix == "f") storageUser else user
+    val existingHost = url.host.lowercase(Locale.ROOT)
     val cdnHost =
-        if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) "cdn.vm0.io" else "cdn.vm7.io"
+        if (existingHost in platformFileCdnHosts) existingHost
+        else if (TrustedPlatformUrls.isProductionOrigin(webOrigin)) "cdn.vm0.io" else "cdn.vm7.io"
     val encodedPath = "/artifacts/$pathUser/${segments[2]}/${segments[3]}"
     return HttpUrl.Builder()
         .scheme("https")

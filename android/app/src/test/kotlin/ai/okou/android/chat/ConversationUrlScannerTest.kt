@@ -95,6 +95,9 @@ class ConversationUrlScannerTest {
         val wallet = "https://login.link.com/auth?scope=payment_methods.agentic&state=sig_abc_123_"
         assertEquals(wallet, trimCandidateUrl("$wallet."))
         assertEquals(wallet, trimCandidateUrl("$wallet）"))
+        val multiScopeWallet =
+            "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
+        assertEquals(multiScopeWallet, trimCandidateUrl("$multiScopeWallet."))
     }
 
     @Test
@@ -121,7 +124,9 @@ class ConversationUrlScannerTest {
                 "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId",
                 "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees",
                 "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
                 "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH+access",
                 "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
                 "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
@@ -174,8 +179,14 @@ class ConversationUrlScannerTest {
                 "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
                 // Missing idempotencyKey on subscription reset
                 "/subscriptions/$accountId/reset",
-                // Blank reason on banking access
+                // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner
                 "/banking/access?reason=%20%20&threadId=$threadId&callbackPrompt=Continue",
+                "/banking/access?reason=+++&threadId=$threadId&callbackPrompt=Continue",
+                "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=+",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
                 // Extra query param or bad token on browser user action
                 "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue&extra=1",

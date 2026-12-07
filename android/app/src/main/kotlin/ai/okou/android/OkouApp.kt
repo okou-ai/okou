@@ -449,6 +449,24 @@ internal fun OkouApp(
                 resourcesId == null &&
                 (listWidth != null || !searchActive)
         }
+    val lostInMemoryArtifactPreview =
+        thread != null &&
+            chatArtifacts != null &&
+            when (navigation.chatArtifactLink) {
+                RetainedExternalImagePreview -> chatArtifacts.retainedExternalImageId() == null
+                MermaidChatImageSource ->
+                    chatArtifacts.previewVisit?.initialLink != MermaidChatImageSource
+                else -> false
+            }
+    if (lostInMemoryArtifactPreview) {
+        val savedFocus = navigation.chatArtifactFocusKey
+        if (savedFocus == null || savedFocus.startsWith("link/")) {
+            LaunchedEffect(navigation.chatArtifactLink, savedFocus) {
+                if (savedFocus != null) linkFocusKey = savedFocus.removePrefix("link/")
+                navigation = navigation.copy(chatArtifactLink = null, chatArtifactFocusKey = null)
+            }
+        }
+    }
     val showChatArtifactPane =
         !showingConnectors && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {

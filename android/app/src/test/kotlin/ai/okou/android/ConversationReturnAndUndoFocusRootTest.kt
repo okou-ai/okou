@@ -313,6 +313,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                 | Artifact |
                 | --- |
                 | /artifacts/artifacts2.md |
+                | https://pv-demo.okou.app/ |
                 """
                     .trimIndent()
             val rows =
@@ -358,6 +359,16 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText("/artifacts/artifacts2.md")
             compose.onNode(tableLink, useUnmergedTree = true).assertIsFocused()
+
+            val capabilityLink =
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                    hasAnyAncestor(hasText("https://pv-demo.okou.app/"))
+            compose.onNodeWithText("https://pv-demo.okou.app/").performFirstLinkClick()
+            awaitText("pv-demo.okou.app")
+            compose.runOnIdle { ready.chatArtifacts.select(null) }
+            compose.activityRule.scenario.recreate()
+            awaitText("https://pv-demo.okou.app/")
+            compose.onNode(capabilityLink, useUnmergedTree = true).assertIsFocused()
         }
 
     private fun installArchiveUndoHandler() {

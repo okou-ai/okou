@@ -373,7 +373,7 @@ internal fun isWalletActionUrl(value: String): Boolean {
     return when (host) {
         "login.link.com" ->
             path == "/auth" &&
-                url.queryParameter("scope")?.split(Regex("\\s+"))?.any {
+                url.withFormQuerySpaces().queryParameter("scope")?.split(Regex("\\s+"))?.any {
                     it in walletConnectScopes
                 } == true
         "app.link.com" -> true
@@ -382,10 +382,16 @@ internal fun isWalletActionUrl(value: String): Boolean {
     }
 }
 
+internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
+    val rawQuery = encodedQuery ?: return this
+    if ('+' !in rawQuery) return this
+    return newBuilder().encodedQuery(rawQuery.replace("+", "%20")).build()
+}
+
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
     return remoteDeviceApprovalPath.matches(path) &&
-        url.queryParameterNames.contains("remoteDeviceApproval")
+        url.withFormQuerySpaces().queryParameterNames.contains("remoteDeviceApproval")
 }
 
 private val strictUuidPattern =
@@ -480,12 +486,13 @@ internal fun classifyConversationActionUrl(
     if (context == null) return null
     val url =
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
     val invalid = ConversationActionBlock.Unavailable(value)
 
     subscriptionResetPath.matchEntire(path)?.let { match ->
         val accountId = match.groupValues[1]
-        val keys = url.queryParameterValues("idempotencyKey")
+        val keys = searchUrl.queryParameterValues("idempotencyKey")
         val valid = isStrictUuid(accountId) && keys.size == 1 && isStrictUuid(keys[0])
         return if (valid) null else invalid
     }
@@ -493,22 +500,22 @@ internal fun classifyConversationActionUrl(
     connectorAccountActionPath.matchEntire(path)?.let { match ->
         if (match.groupValues[2] != "member-approval") return invalid
         val connectionId = match.groupValues[1]
-        val kind = url.queryParameter("kind")
-        val connectorSlug = url.queryParameter("connectorSlug")
-        val customConnectorId = url.queryParameter("customConnectorId")
+        val kind = searchUrl.queryParameter("kind")
+        val connectorSlug = searchUrl.queryParameter("connectorSlug")
+        val customConnectorId = searchUrl.queryParameter("customConnectorId")
         val validTarget =
             when (kind) {
                 "builtin" -> isValidConnectorSlug(connectorSlug) && customConnectorId == null
                 "custom" -> isStrictUuid(customConnectorId) && connectorSlug == null
                 else -> false
             }
-        val requestId = url.queryParameter("requestId")
+        val requestId = searchUrl.queryParameter("requestId")
         val valid =
-            url.querySize == url.queryParameterNames.size &&
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
                 isStrictUuid(connectionId) &&
                 validTarget &&
                 isStrictUuid(requestId) &&
-                isValidRequiredCallback(url, context)
+                isValidRequiredCallback(searchUrl, context)
         return if (valid) null else invalid
     }
 
@@ -517,13 +524,13 @@ internal fun classifyConversationActionUrl(
         val slug = match.groupValues[1].lowercase(Locale.ROOT)
         val action = match.groupValues[2]
         val connectionId = match.groupValues[3].takeIf { it.isNotEmpty() }
-        val threadId = url.queryParameter("threadId")
+        val threadId = searchUrl.queryParameter("threadId")
         val validCallback =
-            url.querySize == url.queryParameterNames.size &&
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
                 threadId != null &&
                 chatActionIdMatches(threadId, context.threadId) &&
-                (!url.queryParameterNames.contains("callbackPrompt") ||
-                    isValidRequiredCallback(url, context))
+                (!searchUrl.queryParameterNames.contains("callbackPrompt") ||
+                    isValidRequiredCallback(searchUrl, context))
         if (!validCallback) return invalid
         val valid =
             if (connectionId != null) {
@@ -538,27 +545,29 @@ internal fun classifyConversationActionUrl(
 
     if (isRemoteDeviceApprovalUrl(url)) {
         val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
-        val deviceId = url.queryParameter("remoteDeviceApproval")
-        val actionId = url.queryParameter("actionId")
-        val reason = url.queryParameter("reason")?.trim().orEmpty()
+        val deviceId = searchUrl.queryParameter("remoteDeviceApproval")
+        val actionId = searchUrl.queryParameter("actionId")
+        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
         val valid =
             chatActionIdMatches(threadId, context.threadId) &&
                 isStrictUuid(deviceId) &&
                 isStrictUuid(actionId) &&
                 reason.length in 1..MaxReasonLength &&
-                isValidOptionalCallback(url, context)
+                isValidOptionalCallback(searchUrl, context)
         return if (valid) null else invalid
     }
 
     if (path == PermissionBatchPath) {
-        return if (isValidPermissionBatchUrl(value, url, context)) null else invalid
+        return if (isValidPermissionBatchUrl(value, url, searchUrl, context)) null else invalid
     }
 
     if (path == PermissionSinglePath) {
-        val connectorSlug = url.queryParameter("connectorSlug")
-        val permission = url.queryParameter("permission")
-        val action = url.queryParameter("action") ?: "allow"
-        val expiresIn = url.queryParameter("expiresIn")
+        // Historical permission links may use ref from before CLI 9.270.1.
+        val connectorSlug =
+            searchUrl.queryParameter("connectorSlug") ?: searchUrl.queryParameter("ref")
+        val permission = searchUrl.queryParameter("permission")
+        val action = searchUrl.queryParameter("action") ?: "allow"
+        val expiresIn = searchUrl.queryParameter("expiresIn")
         val validExpiresIn =
             when (action) {
                 "allow" -> expiresIn == null || expiresIn in permissionExpiresInValues
@@ -566,27 +575,28 @@ internal fun classifyConversationActionUrl(
                 else -> false
             }
         val valid =
-            url.querySize == url.queryParameterNames.size &&
-                isValidMemberOwner(url, context) &&
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                isValidMemberOwner(searchUrl, context) &&
                 isValidConnectorSlug(connectorSlug) &&
                 permission != null &&
                 permission.length in 1..MaxPermissionLength &&
                 validExpiresIn &&
-                isValidOptionalCallback(url, context)
+                isValidOptionalCallback(searchUrl, context)
         return if (valid) null else invalid
     }
 
     if (path == BankingAccessPath) {
-        val reason = url.queryParameter("reason")?.trim().orEmpty()
-        val valid = reason.length in 1..MaxReasonLength && isValidRequiredCallback(url, context)
+        val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val valid =
+            reason.length in 1..MaxReasonLength && isValidRequiredCallback(searchUrl, context)
         return if (valid) null else invalid
     }
 
     if (path.startsWith("/browser/actions/")) {
         val token = browserUserActionPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
-        val queryNames = url.queryParameterNames
-        val threadIds = url.queryParameterValues("threadId")
-        val prompts = url.queryParameterValues("callbackPrompt")
+        val queryNames = searchUrl.queryParameterNames
+        val threadIds = searchUrl.queryParameterValues("threadId")
+        val prompts = searchUrl.queryParameterValues("callbackPrompt")
         val prompt = prompts.singleOrNull().orEmpty()
         val valid =
             url.fragment == null &&
@@ -606,6 +616,7 @@ internal fun classifyConversationActionUrl(
 private fun isValidPermissionBatchUrl(
     value: String,
     url: HttpUrl,
+    searchUrl: HttpUrl,
     context: ConversationActionContext,
 ): Boolean {
     if (
@@ -621,16 +632,16 @@ private fun isValidPermissionBatchUrl(
         return false
     }
     val seen = mutableSetOf<String>()
-    for (index in 0 until url.querySize) {
-        val key = url.queryParameterName(index)
+    for (index in 0 until searchUrl.querySize) {
+        val key = searchUrl.queryParameterName(index)
         if (key !in permissionBatchAllowedParams || !seen.add(key)) return false
     }
-    if (!isValidMemberOwner(url, context)) return false
-    if (url.queryParameter("action") != "allow") return false
-    val expiresIn = url.queryParameter("expiresIn")
+    if (!isValidMemberOwner(searchUrl, context)) return false
+    if (searchUrl.queryParameter("action") != "allow") return false
+    val expiresIn = searchUrl.queryParameter("expiresIn")
     if (expiresIn != null && expiresIn !in permissionExpiresInValues) return false
-    if (!isValidOptionalCallback(url, context)) return false
-    return hasValidPermissionBatchItems(url.queryParameter("items"))
+    if (!isValidOptionalCallback(searchUrl, context)) return false
+    return hasValidPermissionBatchItems(searchUrl.queryParameter("items"))
 }
 
 private fun hasValidPercentEncoding(value: String): Boolean {
