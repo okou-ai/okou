@@ -4,105 +4,19 @@ import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequestNotificationsItem
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
-import android.app.NotificationManager
-import android.content.Context
-import android.os.Build
-import android.service.notification.StatusBarNotification
+import ai.okou.android.auth.NativeSession
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
-data class ActiveChatNotification(
-    val tag: String,
-    val userId: String?,
-    val threadId: String?,
-    val runId: String?,
-)
-
-interface ActiveNotificationTray {
-    fun activeChatNotifications(): List<ActiveChatNotification>
-
-    fun cancel(tags: Collection<String>)
-
-    fun cancelAllChatNotifications(canCancel: () -> Boolean)
-}
-
-internal class SystemActiveNotificationTray(context: Context) : ActiveNotificationTray {
-    private val appContext = context.applicationContext
-
-    private fun manager(): NotificationManager? =
-        appContext.getSystemService(NotificationManager::class.java)
-
-    private fun NotificationManager.activeChatRuns(): List<StatusBarNotification> =
-        try {
-            activeNotifications.filter { entry ->
-                entry.id == PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN &&
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        entry.notification.channelId ==
-                            PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS
-                    } else {
-                        entry.tag != null &&
-                            entry.notification.extras?.getString(
-                                PushNotificationRenderer.EXTRA_NOTIFICATION_ID,
-                            ) == entry.tag
-                    }
-            }
-        } catch (_: RuntimeException) {
-            emptyList()
-        }
-
-    override fun activeChatNotifications(): List<ActiveChatNotification> {
-        val manager = manager() ?: return emptyList()
-        return manager.activeChatRuns().mapNotNull { statusBarNotification ->
-            val tag =
-                statusBarNotification.tag?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val extras = statusBarNotification.notification?.extras
-            ActiveChatNotification(
-                tag = tag,
-                userId = extras?.getString(PushNotificationRenderer.EXTRA_USER_ID),
-                threadId = extras?.getString(PushNotificationRenderer.EXTRA_THREAD_ID),
-                runId = extras?.getString(PushNotificationRenderer.EXTRA_RUN_ID),
-            )
-        }
-    }
-
-    override fun cancel(tags: Collection<String>) {
-        if (tags.isEmpty()) return
-        val manager = manager() ?: return
-        for (tag in tags) {
-            try {
-                manager.cancel(tag, PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN)
-            } catch (_: RuntimeException) {
-                // Best-effort cancellation on OEM NotificationManager quirks.
-            }
-        }
-    }
-
-    override fun cancelAllChatNotifications(canCancel: () -> Boolean) {
-        val manager = manager() ?: return
-        val active = manager.activeChatRuns()
-        if (!canCancel()) return
-        for (statusBarNotification in active) {
-            try {
-                manager.cancel(statusBarNotification.tag, statusBarNotification.id)
-            } catch (_: RuntimeException) {
-                // Best-effort cancellation.
-            }
-        }
-    }
-}
-
-private data class ReconcileAuthKey(
+internal data class ReconcileAuthKey(
     val initialized: Boolean,
     val failed: Boolean,
     val complete: Boolean,
@@ -111,7 +25,7 @@ private data class ReconcileAuthKey(
     val active: Boolean,
 )
 
-private fun AuthenticationState.reconcileKey(): ReconcileAuthKey =
+internal fun AuthenticationState.reconcileKey(): ReconcileAuthKey =
     ReconcileAuthKey(
         initialized = initialized,
         failed = failed,
@@ -130,9 +44,8 @@ class AndroidNotificationReconciler
 internal constructor(
     private val authentication: Authentication,
     private val service: AndroidPushService,
-    private val tray: ActiveNotificationTray,
+    private val tray: AndroidNotificationTray,
     private val scope: CoroutineScope,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val started = AtomicBoolean(false)
     private val reconcileMutex = Mutex()
@@ -151,12 +64,11 @@ internal constructor(
                     val session = snapshot.session
                     when {
                         !snapshot.initialized || snapshot.failed -> cancelPendingWork()
-                        session == null -> clearAllLocal(snapshot.reconcileKey())
-                        snapshot.complete && session.active ->
+                        snapshot.complete && session?.active == true ->
                             requestReconcile(debounceMillis = 0L, cancelInFlight = true)
                         else -> {
                             cancelPendingWork()
-                            clearOutsideUser(snapshot.reconcileKey())
+                            tray.clearOutsideSession(snapshot)
                         }
                     }
                 }
@@ -174,14 +86,7 @@ internal constructor(
         previous?.cancel()
     }
 
-    suspend fun clearAllLocal() = clearAllLocal(authentication.state.value.reconcileKey())
-
-    private suspend fun clearAllLocal(authKey: ReconcileAuthKey) {
-        cancelPendingWork()
-        withContext(ioDispatcher) {
-            tray.cancelAllChatNotifications { authentication.state.value.reconcileKey() == authKey }
-        }
-    }
+    internal suspend fun clearSession(session: NativeSession) = tray.clearSession(session)
 
     fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job {
         val delayMs = debounceMillis.coerceAtLeast(0L)
@@ -260,21 +165,6 @@ internal constructor(
         return launched
     }
 
-    private suspend fun clearOutsideUser(authKey: ReconcileAuthKey) {
-        withContext(ioDispatcher) {
-            if (authentication.state.value.reconcileKey() != authKey) return@withContext
-            val staleTags =
-                tray.activeChatNotifications().filter { it.userId != authKey.userId }.map { it.tag }
-            cancelIfCurrent(authKey, staleTags)
-        }
-    }
-
-    private fun cancelIfCurrent(authKey: ReconcileAuthKey, tags: Collection<String>) {
-        if (tags.isNotEmpty() && authentication.state.value.reconcileKey() == authKey) {
-            tray.cancel(tags)
-        }
-    }
-
     internal suspend fun reconcileNow() {
         reconcileMutex.withLock {
             val snapshot = authentication.state.value
@@ -282,22 +172,12 @@ internal constructor(
             val session = snapshot.session?.takeIf { it.active } ?: return
             val authKey = snapshot.reconcileKey()
 
-            val active = withContext(ioDispatcher) { tray.activeChatNotifications() }
-            if (active.isEmpty() || authentication.state.value.reconcileKey() != authKey) return
-
-            val foreignTags = active.filter { it.userId != session.userId }.map { it.tag }
-            if (foreignTags.isNotEmpty()) {
-                withContext(ioDispatcher) { cancelIfCurrent(authKey, foreignTags) }
-            }
-
-            val candidates = active.filter { item ->
-                item.userId == session.userId &&
-                    item.tag.length in 1..MAX_NOTIFICATION_IDENTIFIER_LENGTH &&
-                    item.threadId != null &&
-                    PushUuidPattern.matches(item.threadId) &&
-                    item.runId != null &&
-                    PushUuidPattern.matches(item.runId)
-            }
+            val candidates =
+                tray.snapshot(session).filter { item ->
+                    item.notificationId.length in 1..MAX_NOTIFICATION_IDENTIFIER_LENGTH &&
+                        PushUuidPattern.matches(item.threadId) &&
+                        PushUuidPattern.matches(item.runId)
+                }
             if (candidates.isEmpty()) return
 
             for (batch in candidates.chunked(MAX_RECONCILE_BATCH_SIZE)) {
@@ -307,9 +187,9 @@ internal constructor(
                         notifications =
                             batch.map { item ->
                                 ReconcileAndroidNotificationsRequestNotificationsItem(
-                                    identifier = item.tag,
-                                    threadId = checkNotNull(item.threadId),
-                                    runId = checkNotNull(item.runId),
+                                    identifier = item.notificationId,
+                                    threadId = item.threadId,
+                                    runId = item.runId,
                                 )
                             },
                     )
@@ -322,10 +202,9 @@ internal constructor(
                         return
                     }
                 if (authentication.state.value.reconcileKey() != authKey) return
-                val submittedTags = batch.mapTo(HashSet(batch.size)) { it.tag }
-                val toRemove = response.removeIdentifiers.filter { it in submittedTags }.distinct()
+                val toRemove = response.removeIdentifiers.toHashSet()
                 if (toRemove.isNotEmpty()) {
-                    withContext(ioDispatcher) { cancelIfCurrent(authKey, toRemove) }
+                    tray.removeReconciled(session, batch.filter { it.notificationId in toRemove })
                 }
             }
         }

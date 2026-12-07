@@ -47,7 +47,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -197,90 +196,91 @@ class NotificationTapRoutingTest {
     }
 
     @Test
-    fun rendererAttachesDistinctTapExtrasAndExtractionRejectsHistoryReplayAndMalformedExtras() {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val nm = app.getSystemService(NotificationManager::class.java)
-        shadowOf(nm).setNotificationsEnabled(true)
+    fun rendererAttachesDistinctTapExtrasAndExtractionRejectsHistoryReplayAndMalformedExtras() =
+        kotlinx.coroutines.test.runTest {
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val nm = app.getSystemService(NotificationManager::class.java)
+            shadowOf(nm).setNotificationsEnabled(true)
 
-        val payload1 =
-            AndroidPushPayload(
-                version = 1,
-                userId = "user-a",
-                workspaceId = "org-a",
-                threadId = THREAD_A,
-                runId = RUN_A,
-                status = AndroidPushRunStatus.Completed,
-                notificationId = "$RUN_A:completed",
-                title = "Okou",
-                body = "Run A finished",
-            )
-        val payload2 =
-            AndroidPushPayload(
-                version = 1,
-                userId = "user-a",
-                workspaceId = "org-b",
-                threadId = THREAD_B,
-                runId = RUN_B,
-                status = AndroidPushRunStatus.Completed,
-                notificationId = "$RUN_B:completed",
-                title = "Okou",
-                body = "Run B finished",
-            )
-        assertEquals(payload1.notificationId.hashCode(), payload2.notificationId.hashCode())
-        assertTrue(PushNotificationRenderer.showRunNotification(app, payload1))
-        assertTrue(PushNotificationRenderer.showRunNotification(app, payload2))
-
-        val n1 =
-            shadowOf(nm)
-                .getNotification(
-                    "$RUN_A:completed",
-                    PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            val payload1 =
+                AndroidPushPayload(
+                    version = 1,
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = THREAD_A,
+                    runId = RUN_A,
+                    status = AndroidPushRunStatus.Completed,
+                    notificationId = "$RUN_A:completed",
+                    title = "Okou",
+                    body = "Run A finished",
                 )
-        val n2 =
-            shadowOf(nm)
-                .getNotification(
-                    payload2.notificationId,
-                    PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            val payload2 =
+                AndroidPushPayload(
+                    version = 1,
+                    userId = "user-a",
+                    workspaceId = "org-b",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                    status = AndroidPushRunStatus.Completed,
+                    notificationId = "$RUN_B:completed",
+                    title = "Okou",
+                    body = "Run B finished",
                 )
-        val intent1 = shadowOf(n1.contentIntent).savedIntent
-        val intent2 = shadowOf(n2.contentIntent).savedIntent
+            assertEquals(payload1.notificationId.hashCode(), payload2.notificationId.hashCode())
+            assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload1))
+            assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload2))
 
-        val dest1 = extractNotificationDestination(intent1)
-        val dest2 = extractNotificationDestination(intent2)
-        assertNotNull(dest1)
-        assertNotNull(dest2)
-        assertEquals(THREAD_A, dest1?.threadId)
-        assertEquals(RUN_A, dest1?.runId)
-        assertEquals("org-b", dest2?.workspaceId)
-        assertEquals(THREAD_B, dest2?.threadId)
+            val n1 =
+                shadowOf(nm)
+                    .getNotification(
+                        notificationTag("user-a", "$RUN_A:completed"),
+                        PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                    )
+            val n2 =
+                shadowOf(nm)
+                    .getNotification(
+                        notificationTag("user-a", payload2.notificationId),
+                        PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                    )
+            val intent1 = shadowOf(n1.contentIntent).savedIntent
+            val intent2 = shadowOf(n2.contentIntent).savedIntent
 
-        // Recents relaunch flag must be rejected.
-        val fromHistory = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-        assertNull(extractNotificationDestination(fromHistory))
+            val dest1 = extractNotificationDestination(intent1)
+            val dest2 = extractNotificationDestination(intent2)
+            assertNotNull(dest1)
+            assertNotNull(dest2)
+            assertEquals(THREAD_A, dest1?.threadId)
+            assertEquals(RUN_A, dest1?.runId)
+            assertEquals("org-b", dest2?.workspaceId)
+            assertEquals(THREAD_B, dest2?.threadId)
 
-        // Non-UUID threadId or runId must be rejected.
-        val badUuid =
-            Intent(intent1).apply {
-                putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, "not-a-uuid")
-            }
-        assertNull(extractNotificationDestination(badUuid))
+            // Recents relaunch flag must be rejected.
+            val fromHistory = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+            assertNull(extractNotificationDestination(fromHistory))
 
-        // Oversized untrusted userId or workspaceId extras must be rejected.
-        val oversizedUser =
-            Intent(intent1).apply {
-                putExtra(PushNotificationRenderer.EXTRA_USER_ID, "u".repeat(513))
-            }
-        assertNull(extractNotificationDestination(oversizedUser))
-        val oversizedWorkspace =
-            Intent(intent1).apply {
-                putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "w".repeat(513))
-            }
-        assertNull(extractNotificationDestination(oversizedWorkspace))
+            // Non-UUID threadId or runId must be rejected.
+            val badUuid =
+                Intent(intent1).apply {
+                    putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, "not-a-uuid")
+                }
+            assertNull(extractNotificationDestination(badUuid))
 
-        // Clearing extras strips all notification keys.
-        clearNotificationDestinationExtras(intent1)
-        assertNull(extractNotificationDestination(intent1))
-    }
+            // Oversized untrusted userId or workspaceId extras must be rejected.
+            val oversizedUser =
+                Intent(intent1).apply {
+                    putExtra(PushNotificationRenderer.EXTRA_USER_ID, "u".repeat(513))
+                }
+            assertNull(extractNotificationDestination(oversizedUser))
+            val oversizedWorkspace =
+                Intent(intent1).apply {
+                    putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "w".repeat(513))
+                }
+            assertNull(extractNotificationDestination(oversizedWorkspace))
+
+            // Clearing extras strips all notification keys.
+            clearNotificationDestinationExtras(intent1)
+            assertNull(extractNotificationDestination(intent1))
+        }
 
     @Test
     fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay() {

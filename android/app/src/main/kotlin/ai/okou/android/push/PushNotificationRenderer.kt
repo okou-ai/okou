@@ -3,6 +3,7 @@ package ai.okou.android.push
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -25,6 +26,8 @@ object PushNotificationRenderer {
     const val EXTRA_THREAD_ID = "ai.okou.android.push.THREAD_ID"
     const val EXTRA_RUN_ID = "ai.okou.android.push.RUN_ID"
     const val EXTRA_STATUS = "ai.okou.android.push.STATUS"
+    internal const val EXTRA_SESSION_ID = "ai.okou.android.push.SESSION_ID"
+    internal const val EXTRA_INSTANCE_ID = "ai.okou.android.push.INSTANCE_ID"
     const val EXTRA_NOTIFICATION_ID = "ai.okou.android.push.NOTIFICATION_ID"
 
     fun ensureChatRunsChannel(context: Context) {
@@ -69,16 +72,15 @@ object PushNotificationRenderer {
         return true
     }
 
-    fun showRunNotification(context: Context, payload: AndroidPushPayload): Boolean {
-        if (!canPostNotifications(context)) return false
-        val manager = NotificationManagerCompat.from(context)
-
-        ensureChatRunsChannel(context)
-
+    internal fun render(
+        context: Context,
+        payload: AndroidPushPayload,
+        entry: ActiveChatNotification,
+    ): Notification {
         val launchIntent =
             Intent(context, MainActivity::class.java).apply {
                 // PendingIntent identity excludes extras. Keep the full notification tag distinct.
-                data = Uri.fromParts("okou-notification", payload.notificationId, null)
+                data = Uri.fromParts("okou-notification", entry.tag, null)
                 flags =
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -92,7 +94,7 @@ object PushNotificationRenderer {
         val contentIntent =
             PendingIntent.getActivity(
                 context,
-                payload.notificationId.hashCode(),
+                entry.tag.hashCode(),
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -102,27 +104,22 @@ object PushNotificationRenderer {
                 putString(EXTRA_WORKSPACE_ID, payload.workspaceId)
                 putString(EXTRA_THREAD_ID, payload.threadId)
                 putString(EXTRA_RUN_ID, payload.runId)
+                putString(EXTRA_SESSION_ID, entry.sessionId)
+                putString(EXTRA_INSTANCE_ID, entry.instanceId)
                 putString(EXTRA_STATUS, payload.status.wireValue)
                 putString(EXTRA_NOTIFICATION_ID, payload.notificationId)
             }
-        val notification =
-            NotificationCompat.Builder(context, CHANNEL_ID_CHAT_RUNS)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(payload.title)
-                .setContentText(payload.body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setContentIntent(contentIntent)
-                .addExtras(extras)
-                .build()
-        return try {
-            manager.notify(payload.notificationId, NOTIFICATION_ID_CHAT_RUN, notification)
-            true
-        } catch (_: SecurityException) {
-            false
-        }
+        return NotificationCompat.Builder(context, CHANNEL_ID_CHAT_RUNS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(payload.title)
+            .setContentText(payload.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setContentIntent(contentIntent)
+            .addExtras(extras)
+            .build()
     }
 }

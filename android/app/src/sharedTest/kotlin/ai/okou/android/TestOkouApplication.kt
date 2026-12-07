@@ -38,7 +38,6 @@ import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushService
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.PushTokenResult
-import ai.okou.android.push.SystemActiveNotificationTray
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -163,7 +162,7 @@ open class TestOkouApplication : OkouApplication() {
         AndroidNotificationReconciler(
             authentication = authentication,
             service = testPushService,
-            tray = SystemActiveNotificationTray(this),
+            tray = notificationTray,
             scope = ensureTestPushScope(),
         )
 

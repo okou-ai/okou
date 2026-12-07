@@ -16,6 +16,7 @@ import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.push.AndroidNotificationReconciler
+import ai.okou.android.push.AndroidNotificationTray
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.CanonicalAndroidPushService
@@ -24,7 +25,7 @@ import ai.okou.android.push.FirebasePushTokenProvider
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.push.PushNotificationRenderer
-import ai.okou.android.push.SystemActiveNotificationTray
+import ai.okou.android.push.SystemNotificationTrayStore
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
@@ -170,6 +171,9 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         )
     }
     open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
+    internal val notificationTray by lazy {
+        AndroidNotificationTray(authentication, SystemNotificationTrayStore(this), pushForeground)
+    }
     open val notificationReconciler: AndroidNotificationReconciler by lazy {
         createNotificationReconciler()
     }
@@ -199,7 +203,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         AndroidNotificationReconciler(
             authentication = authentication,
             service = pushService,
-            tray = SystemActiveNotificationTray(this),
+            tray = notificationTray,
             scope = applicationScope,
         )
 

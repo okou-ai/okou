@@ -65,34 +65,62 @@ class AndroidNotificationReconcilerTest {
         Dispatchers.resetMain()
     }
 
+    private fun entry(
+        tag: String,
+        userId: String,
+        threadId: String,
+        runId: String,
+        sessionId: String = "sess-${userId.substringAfterLast('-')}",
+    ) =
+        ActiveChatNotification(
+            tag,
+            userId,
+            threadId,
+            runId,
+            tag,
+            sessionId,
+            UUID.randomUUID().toString(),
+        )
+
     private class FakeNotificationTray(
         initial: List<ActiveChatNotification> = emptyList(),
-        private val beforeClearAll: (MutableList<ActiveChatNotification>) -> Unit = {},
-    ) : ActiveNotificationTray {
+        private val beforeRead: (MutableList<ActiveChatNotification>) -> Unit = {},
+    ) : NotificationTrayStore {
         val items = initial.toMutableList()
         val cancelledTags = mutableListOf<String>()
-        var cancelAllCalls = 0
         var reads = 0
 
-        override fun activeChatNotifications(): List<ActiveChatNotification> {
+        override fun active(): List<ActiveChatNotification> {
+            beforeRead(items)
             reads++
             return items.toList()
         }
 
-        override fun cancel(tags: Collection<String>) {
-            cancelledTags += tags
-            val tagSet = tags.toSet()
-            items.removeAll { it.tag in tagSet }
+        override fun post(payload: AndroidPushPayload, entry: ActiveChatNotification): Boolean {
+            items.removeAll { it.tag == entry.tag }
+            items += entry
+            return true
         }
 
-        override fun cancelAllChatNotifications(canCancel: () -> Boolean) {
-            beforeClearAll(items)
-            if (!canCancel()) return
-            cancelAllCalls++
-            cancelledTags += items.map { it.tag }
-            items.clear()
+        override fun cancel(entries: Collection<ActiveChatNotification>) {
+            cancelledTags += entries.map { it.tag }
+            items.removeAll(entries.toSet())
         }
     }
+
+    private fun reconciler(
+        auth: TestAuthentication,
+        service: FakeReconcileService,
+        store: NotificationTrayStore,
+        scope: kotlinx.coroutines.CoroutineScope,
+        dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+    ) =
+        AndroidNotificationReconciler(
+            auth,
+            service,
+            AndroidNotificationTray(auth, store, PushForegroundTracker(), dispatcher),
+            scope,
+        )
 
     private class FakeReconcileService : TestAndroidPushService() {
         val requests = mutableListOf<Pair<NativeSession, ReconcileAndroidNotificationsRequest>>()
@@ -120,33 +148,26 @@ class AndroidNotificationReconcilerTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = FakeReconcileService()
         val tray = FakeNotificationTray()
-        val reconciler =
-            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        val reconciler = reconciler(auth, service, tray, backgroundScope, dispatcher)
 
         reconciler.reconcileNow()
         assertTrue(service.requests.isEmpty())
 
         tray.items +=
             listOf(
-                ActiveChatNotification(
+                entry(
                     tag = "foreign-1",
                     userId = "user-b",
                     threadId = UUID.randomUUID().toString(),
                     runId = UUID.randomUUID().toString(),
                 ),
-                ActiveChatNotification(
-                    tag = "ownerless",
-                    userId = null,
-                    threadId = null,
-                    runId = null,
-                ),
-                ActiveChatNotification(
+                entry(
                     tag = "malformed-1",
                     userId = "user-a",
                     threadId = "not-a-uuid",
                     runId = "also-bad",
                 ),
-                ActiveChatNotification(
+                entry(
                     tag = "invalid-variant",
                     userId = "user-a",
                     threadId = "11111111-1111-4111-1111-111111111111",
@@ -155,7 +176,7 @@ class AndroidNotificationReconcilerTest {
             )
         reconciler.reconcileNow()
         assertTrue(service.requests.isEmpty())
-        assertEquals(listOf("foreign-1", "ownerless"), tray.cancelledTags)
+        assertEquals(listOf("foreign-1"), tray.cancelledTags)
         assertEquals(listOf("malformed-1", "invalid-variant"), tray.items.map { it.tag })
     }
 
@@ -166,7 +187,7 @@ class AndroidNotificationReconcilerTest {
         val service = FakeReconcileService()
         val items =
             (1..502).map { index ->
-                ActiveChatNotification(
+                entry(
                     tag = "notif-$index",
                     userId = "user-a",
                     threadId = UUID.randomUUID().toString(),
@@ -180,8 +201,7 @@ class AndroidNotificationReconcilerTest {
                 removeIdentifiers = listOf(firstTag, firstTag, "unsubmitted-injected-tag"),
             )
         }
-        val reconciler =
-            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        val reconciler = reconciler(auth, service, tray, backgroundScope, dispatcher)
 
         reconciler.reconcileNow()
 
@@ -200,13 +220,13 @@ class AndroidNotificationReconcilerTest {
         val tray =
             FakeNotificationTray(
                 listOf(
-                    ActiveChatNotification(
+                    entry(
                         tag = "user-a-1",
                         userId = "user-a",
                         threadId = UUID.randomUUID().toString(),
                         runId = UUID.randomUUID().toString(),
                     ),
-                    ActiveChatNotification(
+                    entry(
                         tag = "user-b-1",
                         userId = "user-b",
                         threadId = UUID.randomUUID().toString(),
@@ -214,8 +234,7 @@ class AndroidNotificationReconcilerTest {
                     ),
                 ),
             )
-        val reconciler =
-            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        val reconciler = reconciler(auth, service, tray, backgroundScope, dispatcher)
         reconciler.start()
         runCurrent()
 
@@ -231,7 +250,6 @@ class AndroidNotificationReconcilerTest {
         // Signing out clears remaining tray notifications locally with zero extra HTTP.
         auth.state.value = AuthenticationState(initialized = true, session = null, complete = false)
         runCurrent()
-        assertEquals(1, tray.cancelAllCalls)
         assertTrue(tray.items.isEmpty())
         assertEquals(1, service.requests.size)
 
@@ -251,9 +269,10 @@ class AndroidNotificationReconcilerTest {
             ReconcileAndroidNotificationsResponse(emptyList())
         }
         tray.items +=
-            ActiveChatNotification(
+            entry(
                 tag = "stale-a",
                 userId = "user-a",
+                sessionId = "sess-a2",
                 threadId = UUID.randomUUID().toString(),
                 runId = UUID.randomUUID().toString(),
             )
@@ -262,7 +281,7 @@ class AndroidNotificationReconcilerTest {
         assertTrue(inFlightEntered.isCompleted)
 
         tray.items +=
-            ActiveChatNotification(
+            entry(
                 tag = "active-b",
                 userId = "user-b",
                 threadId = UUID.randomUUID().toString(),
@@ -307,26 +326,27 @@ class AndroidNotificationReconcilerTest {
         val auth = TestAuthentication(previous)
         val service = FakeReconcileService()
         val oldNotification =
-            ActiveChatNotification(
+            entry(
                 tag = "stale-a",
                 userId = "user-a",
                 threadId = UUID.randomUUID().toString(),
                 runId = UUID.randomUUID().toString(),
             )
-        val newNotification = oldNotification.copy(tag = "active-b", userId = "user-b")
-        val tray = FakeNotificationTray(listOf(oldNotification))
-        val switchingTray =
-            object : ActiveNotificationTray by tray {
-                override fun activeChatNotifications(): List<ActiveChatNotification> {
-                    if (auth.state.value == previous) {
-                        auth.state.value = current
-                        tray.items += newNotification
-                    }
-                    return tray.activeChatNotifications()
+        val newNotification =
+            oldNotification.copy(
+                tag = "active-b",
+                userId = "user-b",
+                sessionId = "sess-b",
+                notificationId = "active-b",
+            )
+        val tray =
+            FakeNotificationTray(listOf(oldNotification)) { items ->
+                if (auth.state.value == previous) {
+                    auth.state.value = current
+                    items += newNotification
                 }
             }
-        AndroidNotificationReconciler(auth, service, switchingTray, backgroundScope, dispatcher)
-            .start()
+        reconciler(auth, service, tray, backgroundScope, dispatcher).start()
         runCurrent()
 
         assertEquals(listOf(oldNotification.tag), tray.cancelledTags)
@@ -340,19 +360,27 @@ class AndroidNotificationReconcilerTest {
         val auth = TestAuthentication(AuthenticationState(initialized = true))
         val service = FakeReconcileService()
         val oldNotification =
-            ActiveChatNotification(
+            entry(
                 tag = "stale-a",
                 userId = "user-a",
                 threadId = UUID.randomUUID().toString(),
                 runId = UUID.randomUUID().toString(),
             )
-        val newNotification = oldNotification.copy(tag = "active-b", userId = "user-b")
+        val newNotification =
+            oldNotification.copy(
+                tag = "active-b",
+                userId = "user-b",
+                sessionId = "sess-b",
+                notificationId = "active-b",
+            )
         val tray =
             FakeNotificationTray(listOf(oldNotification)) { items ->
-                auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
-                items += newNotification
+                if (auth.state.value.session == null) {
+                    auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
+                    items += newNotification
+                }
             }
-        AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher).start()
+        reconciler(auth, service, tray, backgroundScope, dispatcher).start()
         runCurrent()
 
         assertEquals(listOf(oldNotification.tag), tray.cancelledTags)
@@ -361,11 +389,104 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
+    fun delayedReconcileRemovesOriginalsAndKeepsRedeliveredInstance() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val store = FakeNotificationTray()
+        val tray = AndroidNotificationTray(auth, store, PushForegroundTracker(), dispatcher)
+        val first = runPayload("first")
+        val second = runPayload("second")
+        assertEquals(NotificationPostResult.Posted, tray.post(first))
+        assertEquals(NotificationPostResult.Posted, tray.post(second))
+        val firstInstance = store.items.first().instanceId
+        val service = FakeReconcileService()
+        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        service.reconcileAction = { _, _ -> response.await() }
+        val coordinator = AndroidNotificationReconciler(auth, service, tray, backgroundScope)
+        val job = coordinator.requestReconcile()
+        runCurrent()
+        assertEquals(1, service.requests.size)
+
+        assertEquals(NotificationPostResult.Posted, tray.post(first))
+        response.complete(
+            ReconcileAndroidNotificationsResponse(
+                listOf(first.notificationId, second.notificationId),
+            ),
+        )
+        job.join()
+
+        assertEquals(listOf(first.notificationId), store.items.map { it.notificationId })
+        assertTrue(firstInstance != store.items.single().instanceId)
+    }
+
+    @Test
+    fun previousAccountsReconcileResponseCannotRemoveCurrentAccountsNotification() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val store = FakeNotificationTray()
+        val tray = AndroidNotificationTray(auth, store, PushForegroundTracker(), dispatcher)
+        val previous = checkNotNull(auth.state.value.session)
+        val payload = runPayload("shared-id")
+        assertEquals(NotificationPostResult.Posted, tray.post(payload))
+        val service = FakeReconcileService()
+        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        service.reconcileAction = { _, _ -> response.await() }
+        val coordinator = AndroidNotificationReconciler(auth, service, tray, backgroundScope)
+        val job = coordinator.requestReconcile()
+        runCurrent()
+        assertEquals(1, service.requests.size)
+
+        auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
+        assertEquals(
+            NotificationPostResult.Posted,
+            tray.post(payload.copy(userId = "user-b", workspaceId = "org-b")),
+        )
+        tray.clearSession(previous)
+        response.complete(ReconcileAndroidNotificationsResponse(listOf(payload.notificationId)))
+        job.join()
+
+        assertEquals("user-b", store.items.single().userId)
+        assertEquals(payload.notificationId, store.items.single().notificationId)
+    }
+
+    @Test
+    fun delayedExplicitClearKeepsReplacementSessionEvenForTheSameAccount() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val store = FakeNotificationTray()
+        val tray = AndroidNotificationTray(auth, store, PushForegroundTracker(), dispatcher)
+        val previous = checkNotNull(auth.state.value.session)
+        val repeated = runPayload("repeat")
+        assertEquals(NotificationPostResult.Posted, tray.post(runPayload("old-only")))
+        assertEquals(NotificationPostResult.Posted, tray.post(repeated))
+
+        auth.state.value = testAuthenticationState("user-a", "sess-a2", "org-a")
+        assertEquals(NotificationPostResult.Posted, tray.post(repeated))
+        tray.clearSession(previous)
+
+        assertEquals(listOf(repeated.notificationId), store.items.map { it.notificationId })
+        assertEquals("sess-a2", store.items.single().sessionId)
+    }
+
+    private fun runPayload(id: String) =
+        AndroidPushPayload(
+            version = 1,
+            userId = "user-a",
+            workspaceId = "org-a",
+            threadId = UUID.randomUUID().toString(),
+            runId = UUID.randomUUID().toString(),
+            status = AndroidPushRunStatus.Completed,
+            notificationId = id,
+            title = "Okou",
+            body = "Run finished",
+        )
+
+    @Test
     fun failedAuthenticationKeepsNotificationsWhenAnEarlierResponseArrives() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val item =
-            ActiveChatNotification(
+            entry(
                 "notification-a",
                 "user-a",
                 UUID.randomUUID().toString(),
@@ -375,8 +496,7 @@ class AndroidNotificationReconcilerTest {
         val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
         val service =
             FakeReconcileService().apply { reconcileAction = { _, _ -> response.await() } }
-        val reconciler =
-            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        val reconciler = reconciler(auth, service, tray, backgroundScope, dispatcher)
         reconciler.start()
         runCurrent()
         assertEquals(1, service.requests.size)
@@ -395,7 +515,7 @@ class AndroidNotificationReconcilerTest {
         val tray =
             FakeNotificationTray(
                 listOf(
-                    ActiveChatNotification(
+                    entry(
                         tag = "n-1",
                         userId = "user-a",
                         threadId = UUID.randomUUID().toString(),
@@ -403,8 +523,7 @@ class AndroidNotificationReconcilerTest {
                     ),
                 ),
             )
-        val reconciler =
-            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        val reconciler = reconciler(auth, service, tray, backgroundScope, dispatcher)
 
         // Multiple debounced Ably requests collapse into one HTTP call after 350ms.
         reconciler.requestReconcile(350L)
@@ -620,7 +739,7 @@ class AndroidNotificationReconcilerTest {
 
     @Test
     @Config(sdk = [24, 35])
-    fun systemActiveNotificationTrayReadsPostedChatRunsAndCancelsByTagOrAll() {
+    fun systemTrayRecoversNotificationInstancesAfterRecreation() = runTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -648,9 +767,9 @@ class AndroidNotificationReconcilerTest {
         val threadId = "11111111-1111-4111-8111-111111111111"
         val run1 = "22222222-2222-4222-8222-222222222222"
         val run2 = "33333333-3333-4333-8333-333333333333"
-        assertTrue(
-            PushNotificationRenderer.showRunNotification(
-                app,
+        assertEquals(
+            NotificationPostResult.Posted,
+            app.notificationTray.post(
                 AndroidPushPayload(
                     version = 1,
                     userId = "user-a",
@@ -664,9 +783,9 @@ class AndroidNotificationReconcilerTest {
                 ),
             ),
         )
-        assertTrue(
-            PushNotificationRenderer.showRunNotification(
-                app,
+        assertEquals(
+            NotificationPostResult.Posted,
+            app.notificationTray.post(
                 AndroidPushPayload(
                     version = 1,
                     userId = "user-a",
@@ -681,20 +800,25 @@ class AndroidNotificationReconcilerTest {
             ),
         )
 
-        val tray = SystemActiveNotificationTray(app)
-        val active = tray.activeChatNotifications()
-        assertEquals(2, active.size)
-        assertEquals(setOf("$run1:completed", "$run2:failed"), active.map { it.tag }.toSet())
-        assertTrue(active.all { it.userId == "user-a" && it.threadId == threadId })
+        val recreated =
+            AndroidNotificationTray(
+                app.authentication,
+                SystemNotificationTrayStore(app),
+                PushForegroundTracker(),
+                StandardTestDispatcher(testScheduler),
+            )
+        val session = checkNotNull(app.authentication.state.value.session)
+        val active = recreated.snapshot(session)
+        assertEquals(
+            setOf("$run1:completed", "$run2:failed"),
+            active.map { it.notificationId }.toSet(),
+        )
+        assertTrue(active.all { it.belongsTo(session) && it.threadId == threadId })
 
-        tray.cancel(listOf("$run1:completed"))
-        assertEquals(listOf("$run2:failed"), tray.activeChatNotifications().map { it.tag })
-
-        tray.cancelAllChatNotifications { false }
-        assertEquals(listOf("$run2:failed"), tray.activeChatNotifications().map { it.tag })
-
-        tray.cancelAllChatNotifications { true }
-        assertTrue(tray.activeChatNotifications().isEmpty())
+        recreated.removeReconciled(session, active.filter { it.runId == run1 })
+        assertEquals(listOf("$run2:failed"), recreated.snapshot(session).map { it.notificationId })
+        recreated.clearSession(session)
+        assertTrue(recreated.snapshot(session).isEmpty())
         assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
     }
 }

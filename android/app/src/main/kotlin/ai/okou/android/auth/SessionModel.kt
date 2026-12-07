@@ -1505,7 +1505,7 @@ class SessionModel(
                 try {
                     cancelNotificationSwitch()
                     notificationTaps?.clear()
-                    notificationReconciler?.clearAllLocal()
+                    if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
                     currentCoroutineContext().ensureActive()
                     authentication.signOut()

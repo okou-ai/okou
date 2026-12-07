@@ -339,7 +339,9 @@ and briefly highlights the target run, and returns to the workspace list on
 Back. Active status-bar notifications are reconciled against the server on
 foreground resume, local read/mute/archive/delete confirmations, and debounced
 realtime updates, and prior-account tray notifications are cleared locally on
-sign-out or account switch.
+sign-out or account switch. Publishing and deleting local run notifications
+share one application-owned component. Reconciliation removes only the same
+notification instance observed for the initiating session.
 
 ## Developer options
 
