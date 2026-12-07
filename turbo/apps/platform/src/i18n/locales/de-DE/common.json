@@ -2558,6 +2558,7 @@
         "documentPlaceholder": "Was möchtest du in deinem Dokument festhalten?",
         "imagePlaceholder": "Beschreibe das gewünschte Bild…",
         "presentationPlaceholder": "Worum geht es in deiner Präsentation?",
+        "reportPrompt": "Beschreibe das Thema, die Zielgruppe und die Quellen für deinen Bericht.",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
@@ -3308,6 +3309,7 @@
         "document": "Dokument",
         "image": "Bild",
         "presentation": "Folien",
+        "report": "Bericht",
         "visualization": "Visualisierung",
         "website": "Website",
         "workflow": "Workflow"

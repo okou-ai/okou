@@ -364,7 +364,7 @@ export function ComposerTaskTemplates({
   selected,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<ComposerTask, "workflow">;
+  readonly selected: Exclude<ComposerTask, "workflow" | "report">;
 }) {
   if (selected === "presentation") {
     return <ComposerPresentationRecommendations signals={signals} />;

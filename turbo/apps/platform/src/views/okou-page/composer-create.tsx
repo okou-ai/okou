@@ -4,14 +4,7 @@ import { ComposerVisualizationPreferences } from "./composer-visualization-prefe
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import {
-  ChartNoAxesCombined,
-  Globe,
-  Route,
-  Telescope,
-  UserRoundSearch,
-  X,
-} from "lucide-react";
+import { Route, Telescope, UserRoundSearch, X } from "lucide-react";
 import { Button } from "@okouai/ui";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { HomeExploreKind } from "../../signals/okou-page/composer-home.ts";
@@ -42,8 +35,6 @@ const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
   workflow: Route,
-  website: Globe,
-  visualization: ChartNoAxesCombined,
   search: UserRoundSearch,
   research: Telescope,
 } as const;

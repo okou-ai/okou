@@ -12,7 +12,12 @@ import {
   takePresentationCheckoutReturn$,
 } from "./presentation-checkout-return.ts";
 
-const COMPOSER_CREATE_MODES = ["presentation", "document", "image"] as const;
+const COMPOSER_CREATE_MODES = [
+  "presentation",
+  "document",
+  "image",
+  "report",
+] as const;
 
 export const PRESENTATION_SLIDE_COUNTS = [
   "auto",
@@ -46,6 +51,11 @@ export function composerCreatePlaceholder(mode: ComposerCreateMode): string {
     case "image": {
       return i18n.t(($) => {
         return $.chat.composer.create.imagePlaceholder;
+      });
+    }
+    case "report": {
+      return i18n.t(($) => {
+        return $.workflows.composer.placeholder;
       });
     }
     case "presentation": {

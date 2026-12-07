@@ -14,7 +14,7 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
-/** Create's choices and Workflow's kinds, in the order the home and its tray offer them. */
+/** Create's choices on the home card. */
 export const CREATE_TASKS = [
   { task: "presentation" },
   { task: "image" },
@@ -22,6 +22,8 @@ export const CREATE_TASKS = [
   { task: "website" },
   { task: "visualization" },
 ] as const;
+export const CREATE_TABS = [...CREATE_TASKS, { task: "report" }] as const;
+
 export const WORKFLOW_KINDS = [
   { kind: "scheduled" },
   { kind: "triggers" },
