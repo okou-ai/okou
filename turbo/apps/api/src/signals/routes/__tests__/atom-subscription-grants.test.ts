@@ -608,4 +608,103 @@ describe("Atom subscription grants", () => {
 
     await expect(listProviders()).resolves.toStrictEqual([]);
   });
+
+  it("atom-subscription-grants-025 delivers and cancels an Antigravity (Google AI) grant idempotently", async () => {
+    const { atom, recipient, listProviders } = setup();
+    server.use(
+      http.post("https://daily-cloudcode-pa.googleapis.com/*", () => {
+        return HttpResponse.json({}, { status: 503 });
+      }),
+    );
+    const grantId = randomUUID();
+    const refreshToken = "antigravity-refresh-token";
+    const accessToken = "antigravity-access-token";
+    const grant = {
+      grantId,
+      orgId: recipient.orgId,
+      userId: recipient.userId,
+      tokens: {
+        provider: "antigravity" as const,
+        refreshToken,
+        accessToken,
+        expiresAt: new Date(now() + 3600_000).toISOString(),
+        externalAccountId: `google-${randomUUID()}`,
+        accountEmail: "gemini.user@example.com",
+      },
+    };
+
+    const first = await accept(
+      atom.deliver({ headers: atomHeaders, body: grant }),
+      [200],
+    );
+    const second = await accept(
+      atom.deliver({ headers: atomHeaders, body: grant }),
+      [200],
+    );
+
+    expect(first.body).toStrictEqual({ grantId, status: "delivered" });
+    expect(second.body).toStrictEqual({ grantId, status: "delivered" });
+    const list = await listProviders();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      type: "antigravity",
+      accountEmail: "gemini.user@example.com",
+      isActive: true,
+    });
+    expect(JSON.stringify(list)).not.toContain(refreshToken);
+    expect(JSON.stringify(list)).not.toContain(accessToken);
+
+    await accept(
+      atom.deliver({
+        headers: atomHeaders,
+        body: { ...grant, userId: `user_${randomUUID()}` },
+      }),
+      [409],
+    );
+
+    await accept(
+      atom.cancel({
+        headers: atomHeaders,
+        params: { grantId },
+        body: {
+          orgId: recipient.orgId,
+          userId: recipient.userId,
+          provider: "antigravity",
+        },
+      }),
+      [200],
+    );
+    await expect(listProviders()).resolves.toStrictEqual([]);
+  });
+
+  it("atom-subscription-grants-026 delivers an Antigravity grant when the cached access token has expired", async () => {
+    const { atom, recipient, listProviders } = setup();
+    const grantId = randomUUID();
+    const grant = {
+      grantId,
+      orgId: recipient.orgId,
+      userId: recipient.userId,
+      tokens: {
+        provider: "antigravity" as const,
+        refreshToken: "antigravity-refresh-only",
+        accessToken: "expired-access-token",
+        expiresAt: new Date(now() - 60_000).toISOString(),
+        externalAccountId: `google-${randomUUID()}`,
+        accountEmail: "gemini.delayed@example.com",
+      },
+    };
+
+    const delivered = await accept(
+      atom.deliver({ headers: atomHeaders, body: grant }),
+      [200],
+    );
+    expect(delivered.body).toStrictEqual({ grantId, status: "delivered" });
+    const list = await listProviders();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      type: "antigravity",
+      accountEmail: "gemini.delayed@example.com",
+      isActive: true,
+    });
+  });
 });
