@@ -3258,7 +3258,6 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
     chatThreadId: args.chatThreadId,
     apiStartedAt: new Date(args.apiStartTime),
     firstAssistantEventAcknowledgedAt: null,
-    summary: null,
   });
 }
 
