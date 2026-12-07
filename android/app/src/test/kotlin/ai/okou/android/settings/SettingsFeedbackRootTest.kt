@@ -198,17 +198,28 @@ class SettingsFeedbackRootTest {
         app.settings.onlyGoogleAi = true
         app.settings.resetRemainingWeekByAccount[SettingsApiFixture.primaryGoogleAiAccount] = 0
         app.settings.resetRemainingWeekByAccount[SettingsApiFixture.alternateGoogleAiAccount] = 0
+        val selectedPersonal =
+            chatEventWire()
+                .replace(
+                    """"selectedModel":null""",
+                    """"selectedModel":"gemini-4-neon"""",
+                )
+        val modelSelectedEvent =
+            chatEventWire(
+                    id = "88888888-8888-4888-8888-888888888888",
+                    seq = 24,
+                    kind = "model_selection_updated",
+                )
+                .replace(
+                    """"selectedModel":null""",
+                    """"selectedModel":"gemini-4-neon"""",
+                )
         app.transport.events = { request ->
-            if (request.requestUrl?.queryParameter("sinceSeqId") != null) {
-                jsonResponse("""{"events":[],"hasMore":false}""")
-            } else {
-                val selectedPersonal =
-                    chatEventWire()
-                        .replace(
-                            """"selectedModel":null""",
-                            """"selectedModel":"gemini-4-neon"""",
-                        )
-                jsonResponse("""{"events":[$selectedPersonal],"hasMore":false}""")
+            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong()
+            when {
+                since == null -> jsonResponse("""{"events":[$selectedPersonal],"hasMore":false}""")
+                since < 24L -> jsonResponse("""{"events":[$modelSelectedEvent],"hasMore":false}""")
+                else -> jsonResponse("""{"events":[],"hasMore":false}""")
             }
         }
         val previousCommand = app.transport.commandResponse
@@ -228,6 +239,28 @@ class SettingsFeedbackRootTest {
         )
         compose.activityRule.scenario.recreate()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.runOnIdle {
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+                .uiState
+                .value
+                .ready
+                ?.chats
+                ?.refresh()
+        }
+        compose.waitUntil("Selected model synced on Personal chat", 10_000) {
+            compose.runOnIdle {
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.chats
+                    ?.uiState
+                    ?.value
+                    ?.threads
+                    ?.firstOrNull { it.id == CHAT_PERSONAL }
+                    ?.selectedModel == "gemini-4-neon"
+            }
+        }
         compose.onNodeWithText("Personal chat").performClick()
         compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)
         compose.onNodeWithText("google-work@example.com").assertDoesNotExist()

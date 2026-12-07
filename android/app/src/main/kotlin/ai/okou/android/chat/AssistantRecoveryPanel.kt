@@ -48,8 +48,18 @@ fun AssistantRecoveryPanel(
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
     onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
 ) {
-    val initialClassification = classifyRunFailure(failure.failureReason)
-    val canClassifyFromModel = failure.status == "output.error" && failure.failureReason == null
+    val initialClassification =
+        if (failure.status == "output.error") {
+            failure.blocks
+                .firstOrNull { it.kind == HistoryBlockKind.Error }
+                ?.text
+                ?.let { classifyOutputFailure(it, null) }
+                ?: classifyRunFailure(failure.failureReason)
+        } else {
+            classifyRunFailure(failure.failureReason)
+        }
+    val canClassifyFromModel =
+        failure.status == "output.error" && initialClassification.kind == FailureKind.Unknown
     val initialOpenModelAccounts = onOpenModelAccounts.takeIf {
         initialClassification.kind == FailureKind.Settings
     }
@@ -64,6 +74,10 @@ fun AssistantRecoveryPanel(
     }
     val read by model.uiState.collectAsStateWithLifecycle()
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
+        ConversationFailureCard(failure)
+        return
+    }
+    if (canClassifyFromModel && read.selection?.model == null) {
         ConversationFailureCard(failure)
         return
     }

@@ -1341,6 +1341,7 @@ class ConversationTurnFeedbackTest {
                     .onNodeWithText("No model provider is available for this run")
                     .performScrollTo()
                     .assertIsDisplayed()
+                compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
                 compose.onNodeWithText("Retry").assertDoesNotExist()
                 compose
                     .onNodeWithText("Open Model accounts")

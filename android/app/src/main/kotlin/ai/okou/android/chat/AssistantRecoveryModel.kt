@@ -132,35 +132,7 @@ class AssistantRecoveryModel(
                 if (selected == null) ChatReadPhase.Idle else ChatReadPhase.Loading,
             )
         if (selected == null) return
-        job = viewModelScope.launch {
-            try {
-                val checkpoint =
-                    history.checkpoint(selected.threadId) ?: throw RecoveryUnavailable()
-                val data =
-                    ChatDependencyRetry().read(
-                        isCurrent = {
-                            !closed &&
-                                authorized() &&
-                                ticket == readTicket &&
-                                generation == revision
-                        },
-                    ) {
-                        requireCurrent(selected, generation)
-                        resources(selected, checkpoint)
-                    }
-                requireCurrent(selected, generation)
-                if (ticket == readTicket)
-                    mutable.value = FailureRecoveryState(selected, ChatReadPhase.Ready, data)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (selection() == selected && ticket == readTicket && generation == revision) {
-                    report(error)
-                    if (selection() == selected && ticket == readTicket && generation == revision)
-                        mutable.value = FailureRecoveryState(selected, ChatReadPhase.Failed)
-                }
-            }
-        }
+        launchRead(selected, generation, ticket, reportFailureState = true)
     }
 
     private fun refreshInPlace() {
@@ -176,6 +148,15 @@ class AssistantRecoveryModel(
         val generation = revision
         val ticket = ++readTicket
         job?.cancel()
+        launchRead(selected, generation, ticket, reportFailureState = false)
+    }
+
+    private fun launchRead(
+        selected: RecoverySelection,
+        generation: Long,
+        ticket: Long,
+        reportFailureState: Boolean,
+    ) {
         job = viewModelScope.launch {
             try {
                 val checkpoint =
@@ -200,6 +181,13 @@ class AssistantRecoveryModel(
             } catch (error: Exception) {
                 if (selection() == selected && ticket == readTicket && generation == revision) {
                     report(error)
+                    if (
+                        reportFailureState &&
+                            selection() == selected &&
+                            ticket == readTicket &&
+                            generation == revision
+                    )
+                        mutable.value = FailureRecoveryState(selected, ChatReadPhase.Failed)
                 }
             }
         }

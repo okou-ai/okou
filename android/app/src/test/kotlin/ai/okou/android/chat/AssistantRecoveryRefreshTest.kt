@@ -298,11 +298,10 @@ class AssistantRecoveryRefreshTest {
         withRecovery { f ->
             val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
-            val originalSend = f.remote.send
-            f.remote.send = { body ->
-                entered.complete(Unit)
-                release.await()
-                originalSend(body)
+            val originalDetail = f.api.historyDetail
+            f.api.historyDetail = {
+                if (entered.complete(Unit)) release.await()
+                originalDetail()
             }
             try {
                 val initialGeneration = f.recovery.generation
