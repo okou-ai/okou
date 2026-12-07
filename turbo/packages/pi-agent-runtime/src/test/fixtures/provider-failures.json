@@ -684,6 +684,22 @@
     "reason": "response_connection_lost"
   },
   {
+    "message": "terminated: other side closed (UND_ERR_SOCKET)",
+    "reason": "response_connection_lost"
+  },
+  {
+    "message": "terminated: Response body length does not match content-length header (UND_ERR_RES_CONTENT_LENGTH_MISMATCH)",
+    "reason": "response_connection_lost"
+  },
+  {
+    "message": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)",
+    "reason": null
+  },
+  {
+    "message": "terminated: the provider ended this conversation",
+    "reason": null
+  },
+  {
     "message": "Codex SSE response body timed out after 30000ms",
     "reason": "provider_stream_timeout"
   },

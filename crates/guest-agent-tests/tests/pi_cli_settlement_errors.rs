@@ -326,7 +326,7 @@ fi
                 serde_json::to_value(request.transport_failure)?,
                 serde_json::json!({
                     "phase": "response_body", "signalAborted": false,
-                    "errorName": "TypeError", "causeCode": "UND_ERR_RES_CONTENT_LENGTH_MISMATCH"
+                    "errorName": "TypeError", "causeCode": "UND_ERR_SOCKET"
                 })
             );
         }
@@ -877,13 +877,14 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         &original_directory,
     )
     .await?;
+    // The real Auto-route result for a stream its peer closed mid-body.
     let terminated: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
     ))?;
     run_settlement_case(
         "00000000-0000-4000-8000-000000000145",
         &[terminated],
-        ExpectedTerminalResult::Exact("terminated"),
+        ExpectedTerminalResult::Exact("terminated: other side closed (UND_ERR_SOCKET)"),
         Some(FailureReason::ResponseConnectionLost),
         None,
         &base_path,

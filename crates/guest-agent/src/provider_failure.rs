@@ -108,7 +108,7 @@ fn text_failure_reason(message: &str) -> Option<FailureReason> {
     {
         return Some(FailureReason::InvalidCredentials);
     }
-    if normalized == "terminated" {
+    if normalized == "terminated" || is_undici_connection_termination(normalized) {
         return Some(FailureReason::ResponseConnectionLost);
     }
     if normalized
@@ -148,6 +148,24 @@ fn text_failure_reason(message: &str) -> Option<FailureReason> {
         return Some(FailureReason::ContextWindowExceeded);
     }
     None
+}
+
+/// undici rejects a response body its connection cut off as `terminated`, and
+/// Pi's public adapters append the deepest cause and code, e.g.
+/// `terminated: other side closed (UND_ERR_SOCKET)`. Match only that complete
+/// rendering of a connection cause, never prose that starts with "terminated".
+fn is_undici_connection_termination(message: &str) -> bool {
+    message.strip_prefix("terminated: ").is_some_and(|detail| {
+        ["und_err_socket", "und_err_res_content_length_mismatch"]
+            .iter()
+            .any(|code| {
+                detail
+                    .strip_suffix(')')
+                    .and_then(|detail| detail.strip_suffix(code))
+                    .and_then(|detail| detail.strip_suffix(" ("))
+                    .is_some_and(|cause| !cause.is_empty())
+            })
+    })
 }
 
 fn is_request_processing_failure(message: &str) -> bool {

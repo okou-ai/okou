@@ -1,11 +1,11 @@
 {
   "role": "assistant",
-  "api": "openai-responses",
+  "api": "openai-completions",
   "provider": "openrouter",
-  "model": "gpt-6-luna",
+  "model": "@preset/okou-1-0",
   "content": [],
   "stopReason": "error",
-  "errorMessage": "terminated",
+  "errorMessage": "terminated: other side closed (UND_ERR_SOCKET)",
   "diagnostics": [
     {
       "type": "okou_model_request",
@@ -17,7 +17,7 @@
           "phase": "response_body",
           "signalAborted": false,
           "errorName": "TypeError",
-          "causeCode": "UND_ERR_RES_CONTENT_LENGTH_MISMATCH"
+          "causeCode": "UND_ERR_SOCKET"
         }
       }
     }

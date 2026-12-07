@@ -125,7 +125,8 @@ function providerTextFailureReason(
     )
   )
     return "usage_limit";
-  if (normalized === "terminated") return "response_connection_lost";
+  if (normalized === "terminated" || isUndiciConnectionTermination(normalized))
+    return "response_connection_lost";
   if (
     /^codex sse response (?:headers|body) timed out after \d+ms$/u.test(
       normalized,
@@ -151,6 +152,24 @@ function providerTextFailureReason(
     return "context_window_exceeded";
   }
   return undefined;
+}
+
+/**
+ * undici rejects a response body its connection cut off as `terminated`, and
+ * Pi's public adapters append the deepest cause and code, e.g.
+ * `terminated: other side closed (UND_ERR_SOCKET)`. Match only that complete
+ * rendering of a connection cause, never prose that starts with "terminated".
+ */
+function isUndiciConnectionTermination(message: string): boolean {
+  const prefix = "terminated: ";
+  if (!message.startsWith(prefix)) return false;
+  const detail = message.slice(prefix.length);
+  return ["und_err_socket", "und_err_res_content_length_mismatch"].some(
+    (code) => {
+      const suffix = ` (${code})`;
+      return detail.length > suffix.length && detail.endsWith(suffix);
+    },
+  );
 }
 
 function isRequestProcessingFailure(message: string): boolean {
