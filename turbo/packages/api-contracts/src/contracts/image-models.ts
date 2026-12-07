@@ -3,7 +3,27 @@
  */
 import { enum as zEnum } from "zod";
 
+export const OPENROUTER_IMAGE_MODELS = [
+  "recraft/recraft-v4.1-vector",
+  "bytedance-seed/seedream-5-5",
+  "krea/krea-2-large",
+  "google/gemini-nano-banana-2.1",
+  "black-forest-labs/flux-3-1-image",
+  "openai/gpt-image-2.6-sunburst",
+] as const;
+
+export type OpenRouterImageModel = (typeof OPENROUTER_IMAGE_MODELS)[number];
+
+export function isOpenRouterImageModel(
+  model: string,
+): model is OpenRouterImageModel {
+  return OPENROUTER_IMAGE_MODELS.some((id) => {
+    return id === model;
+  });
+}
+
 export const IMAGE_MODEL_IDS = [
+  ...OPENROUTER_IMAGE_MODELS,
   "gpt-image-2",
   "gpt-image-2.5-flare",
   "gpt-image-2.5-sunburst",
@@ -39,6 +59,27 @@ interface ImageModelConfig {
 }
 
 export const IMAGE_MODEL_CONFIGS = {
+  "recraft/recraft-v4.1-vector": {
+    alias: "recraft-v4.1-vector",
+    label: "Recraft V4.1 Vector",
+  },
+  "bytedance-seed/seedream-5-5": {
+    alias: "seedream-5.5",
+    label: "Seedream 5.5",
+  },
+  "krea/krea-2-large": { alias: "krea-2-large", label: "Krea 2 Large" },
+  "google/gemini-nano-banana-2.1": {
+    alias: "nano-banana-2.1",
+    label: "Nano Banana 2.1",
+  },
+  "black-forest-labs/flux-3-1-image": {
+    alias: "flux-3.1-image",
+    label: "FLUX 3.1 Image",
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    alias: "gpt-image-2.6-sunburst",
+    label: "GPT Image 2.6 Sunburst",
+  },
   "gpt-image-2": {
     alias: "gpt-image-2",
     label: "GPT Image 2",

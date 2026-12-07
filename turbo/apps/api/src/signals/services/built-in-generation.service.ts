@@ -41,7 +41,7 @@ interface CreateImageGenerationJobArgs {
 interface BuiltInGenerationRequestInternal {
   readonly privateArtifacts?: boolean;
   readonly admissionId?: string;
-  readonly provider?: "openai" | "fal" | "minimax" | "joggai";
+  readonly provider?: "openai" | "openrouter" | "fal" | "minimax" | "joggai";
   readonly providerJobId?: string;
   readonly providerStatusUrl?: string;
   readonly providerResponseUrl?: string;
@@ -134,6 +134,7 @@ export function readBuiltInGenerationRequestInternal(
       typeof value.admissionId === "string" ? value.admissionId : undefined,
     provider:
       value.provider === "openai" ||
+      value.provider === "openrouter" ||
       value.provider === "fal" ||
       value.provider === "minimax" ||
       value.provider === "joggai"

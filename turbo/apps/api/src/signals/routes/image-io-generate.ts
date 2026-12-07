@@ -6,7 +6,14 @@ import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-i
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
+import {
+  DEFAULT_IMAGE_MODEL,
+  isOpenRouterImageModel,
+} from "@okouai/core/image-model-catalog";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { submitOpenRouterImageJob$ } from "../services/openrouter-image-generation.service";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -232,6 +239,45 @@ const startImageProviderJob$ = command(
     if (args.options.provider === "openai") {
       return await set(submitOpenAiImageJob$, args.generationId, signal);
     }
+    if (isOpenRouterImageModel(args.options.model)) {
+      const references = await set(
+        resolveImageProviderReferences$,
+        args,
+        signal,
+      );
+      if ("status" in references) {
+        await set(
+          failBuiltInGenerationJob$,
+          {
+            generationId: args.generationId,
+            error: references.body.error,
+          },
+          signal,
+        );
+        return references;
+      }
+      const completed = await set(
+        submitOpenRouterImageJob$,
+        {
+          generationId: args.generationId,
+          model: args.options.model,
+          options: args.options,
+          references,
+        },
+        signal,
+      );
+      return completed
+        ? null
+        : {
+            status: 502,
+            body: {
+              error: {
+                code: "IMAGE_GENERATION_FAILED",
+                message: "OpenRouter could not complete image generation.",
+              },
+            },
+          };
+    }
     return await set(submitImageProviderWebhookJob$, args, signal);
   },
 );
@@ -297,6 +343,35 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return options;
   }
 
+  if (options.provider === "openrouter") {
+    const enabled = isFeatureEnabled(
+      FeatureSwitchKey.OpenRouterImageModels,
+      await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+    );
+    if (!enabled || !env("OPENROUTER_IMAGE_API_KEY")) {
+      return serviceUnavailable(
+        "OpenRouter image generation is unavailable in this workspace",
+        "NOT_CONFIGURED",
+      );
+    }
+    if (
+      isImageModelRestrictedForPlan(options.model, null) &&
+      isImageModelRestrictedForPlan(
+        options.model,
+        (await set(loadOrgPlanCapabilities$, orgId, signal))?.planKey ?? null,
+      )
+    ) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "FORBIDDEN",
+            message: "This image model requires a paid plan.",
+          },
+        },
+      };
+    }
+  }
   return { auth, runId, options };
 });
 
@@ -410,6 +485,10 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return submitError;
   }
 
+  if (options.provider === "openrouter") {
+    await set(completeRunBuiltInAdmission$, { admission, status: "completed" });
+    signal.throwIfAborted();
+  }
   return acceptedImageResponse(
     generationId,
     realtime,

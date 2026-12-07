@@ -13326,6 +13326,12 @@ data class UpdateDefaultModelPreferenceModelSettingsPatch(
 @Serializable
 enum class UpdateDefaultModelPreferenceSelectedImageModel {
     @SerialName("gpt-image-1") GPT_IMAGE_1,
+    @SerialName("recraft/recraft-v4.1-vector") RECRAFT_RECRAFT_V4_1_VECTOR,
+    @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
+    @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
+    @SerialName("google/gemini-nano-banana-2.1") GOOGLE_GEMINI_NANO_BANANA_2_1,
+    @SerialName("black-forest-labs/flux-3-1-image") BLACK_FOREST_LABS_FLUX_3_1_IMAGE,
+    @SerialName("openai/gpt-image-2.6-sunburst") OPENAI_GPT_IMAGE_2_6_SUNBURST,
     @SerialName("gpt-image-2") GPT_IMAGE_2,
     @SerialName("gpt-image-2.5-flare") GPT_IMAGE_2_5_FLARE,
     @SerialName("gpt-image-2.5-sunburst") GPT_IMAGE_2_5_SUNBURST,
@@ -13352,6 +13358,12 @@ data class UpdateDefaultModelPreference(
 @Serializable
 enum class UpdateImageModelPreferenceSelectedImageModel {
     @SerialName("gpt-image-1") GPT_IMAGE_1,
+    @SerialName("recraft/recraft-v4.1-vector") RECRAFT_RECRAFT_V4_1_VECTOR,
+    @SerialName("bytedance-seed/seedream-5-5") BYTEDANCE_SEED_SEEDREAM_5_5,
+    @SerialName("krea/krea-2-large") KREA_KREA_2_LARGE,
+    @SerialName("google/gemini-nano-banana-2.1") GOOGLE_GEMINI_NANO_BANANA_2_1,
+    @SerialName("black-forest-labs/flux-3-1-image") BLACK_FOREST_LABS_FLUX_3_1_IMAGE,
+    @SerialName("openai/gpt-image-2.6-sunburst") OPENAI_GPT_IMAGE_2_6_SUNBURST,
     @SerialName("gpt-image-2") GPT_IMAGE_2,
     @SerialName("gpt-image-2.5-flare") GPT_IMAGE_2_5_FLARE,
     @SerialName("gpt-image-2.5-sunburst") GPT_IMAGE_2_5_SUNBURST,

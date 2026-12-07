@@ -51,6 +51,7 @@ function coreEnvSchema() {
     OFFICIAL_RUNNER_SECRET: string().length(64),
     OPENAI_API_KEY: string().min(1),
     FAL_KEY: string().min(1).optional(),
+    OPENROUTER_IMAGE_API_KEY: string().min(1).optional(),
     // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),
     GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: string().optional(),

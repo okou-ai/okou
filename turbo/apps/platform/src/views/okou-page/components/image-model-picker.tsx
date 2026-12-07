@@ -7,6 +7,8 @@ import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   PUBLIC_IMAGE_MODELS,
+  OPENROUTER_IMAGE_MODELS,
+  isOpenRouterImageModel,
   resolveImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -25,6 +27,8 @@ import {
   SelectValue,
 } from "@okouai/ui/components/ui/select";
 import { useGet, useLoadable, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../signals/external/feature-switch.ts";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { billingStatusAsync$ } from "../../../signals/okou-page/billing.ts";
@@ -40,8 +44,13 @@ import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
 /** Preserve the label of a stored model even if the public catalog stops offering it. */
-function imageModelOptions(current: ImageModel | null) {
-  const models: readonly ImageModel[] = PUBLIC_IMAGE_MODELS;
+function imageModelOptions(
+  current: ImageModel | null,
+  openRouterEnabled: boolean,
+) {
+  const models: readonly ImageModel[] = openRouterEnabled
+    ? [...PUBLIC_IMAGE_MODELS, ...OPENROUTER_IMAGE_MODELS]
+    : PUBLIC_IMAGE_MODELS;
   const options =
     current && !models.includes(current) ? [...models, current] : models;
   return options.map((value) => {
@@ -117,9 +126,17 @@ export function ImageModelPicker({
   const isRestricted = (model: ImageModel) => {
     return isImageModelRestrictedForPlan(model, planKey);
   };
+  const switches = useLoadable(featureSwitches$);
+  const openRouterEnabled =
+    switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.OpenRouterImageModels];
   const current =
-    preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
-  const options = imageModelOptions(current);
+    preferred &&
+    (isRestricted(preferred) ||
+      (!openRouterEnabled && isOpenRouterImageModel(preferred)))
+      ? DEFAULT_IMAGE_MODEL
+      : preferred;
+  const options = imageModelOptions(current, openRouterEnabled);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
   const handleChange = (

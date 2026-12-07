@@ -24,11 +24,14 @@ import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const chatModel = "GPT 5.6 Sol, Max";
 
-function openHome(enabled = true) {
+function openHome(enabled = true, openRouterEnabled = false) {
   return setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ComposerImageModelPicker]: enabled },
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageModelPicker]: enabled,
+      [FeatureSwitchKey.OpenRouterImageModels]: openRouterEnabled,
+    },
   });
 }
 
@@ -87,6 +90,32 @@ test("The composer retains its chat model label in Image mode when the switch is
     "GPT 5.6 Sol",
   );
 });
+
+test.each([false, true])(
+  "The OpenRouter switch controls catalog visibility (%s)",
+  async (enabled) => {
+    configureChatModel();
+    await openHome(true, enabled);
+    click(await findFastControl("button", "Image"));
+    const picker = await imageModelPicker();
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+    });
+    click(picker);
+    await screen.findByRole("option", { name: /^Ideogram 4/u });
+    const seedream = screen.queryByRole("option", { name: /^Seedream 5\.5/u });
+    const recraft = screen.queryByRole("option", {
+      name: /^Recraft V4\.1 Vector/u,
+    });
+    if (enabled) {
+      expect(seedream).toHaveTextContent("$");
+      expect(recraft).toHaveTextContent("$$$");
+    } else {
+      expect(seedream).toBeNull();
+      expect(recraft).toBeNull();
+    }
+  },
+);
 
 async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
   const held = context.mocks.deferred<void>();

@@ -91,12 +91,16 @@ const IMAGE_PRICING_CATEGORIES = [
   ...FLUX_2_PRO_PRICING_CATEGORIES,
   ...IDEOGRAM_4_PRICING_CATEGORIES,
   ...OPENAI_IMAGE_PRICING_CATEGORIES,
+  "openrouter.cost_microusd",
 ] as const;
+
+export const OPENROUTER_IMAGE_COST_CATEGORY = "openrouter.cost_microusd";
 
 const IMAGE_QUALITIES = ["low", "medium", "high", "auto"] as const;
 const OPENAI_IMAGE_QUALITIES = [...IMAGE_QUALITIES, "xhigh", "max"] as const;
 const IMAGE_BACKGROUNDS = ["auto", "opaque", "transparent"] as const;
 const IMAGE_OUTPUT_FORMATS = ["png", "webp", "jpeg"] as const;
+const IMAGE_ARTIFACT_FORMATS = [...IMAGE_OUTPUT_FORMATS, "svg"] as const;
 const IMAGE_MODERATIONS = ["auto", "low"] as const;
 const IMAGE_SAFETY_TOLERANCES = ["1", "2", "3", "4", "5", "6"] as const;
 const IMAGE_INPUT_FIDELITIES = ["low", "high"] as const;
@@ -134,7 +138,57 @@ const OPENAI_IMAGE_MODEL_CONFIG = {
   supportsImagePromptStrength: false,
 } as const;
 
+const OPENROUTER_IMAGE_MODEL_CONFIG = {
+  ...OPENAI_IMAGE_MODEL_CONFIG,
+  provider: "openrouter",
+  pricingCategories: [OPENROUTER_IMAGE_COST_CATEGORY],
+  billingMode: "openrouter_cost",
+  supportsModeration: false,
+  supportsMaskImage: false,
+  supportsQuality: false,
+  supportsBackground: false,
+  supportsOutputCompression: false,
+  supportsTransparentBackground: false,
+} as const;
+
 const IMAGE_MODEL_CONFIGS = {
+  "recraft/recraft-v4.1-vector": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "recraft-v4.1-vector",
+    sourceImageInput: "image_url",
+    outputFormats: ["svg"],
+  },
+  "bytedance-seed/seedream-5-5": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "seedream-5.5",
+    outputFormats: ["png", "jpeg"],
+    supportsBackground: true,
+    supportsTransparentBackground: true,
+  },
+  "krea/krea-2-large": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "krea-2-large",
+    sourceImageInput: "image_url",
+    outputFormats: ["png"],
+  },
+  "google/gemini-nano-banana-2.1": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "nano-banana-2.1",
+    outputFormats: ["png"],
+  },
+  "black-forest-labs/flux-3-1-image": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "flux-3.1-image",
+    outputFormats: ["png", "jpeg"],
+    supportsQuality: true,
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    ...OPENROUTER_IMAGE_MODEL_CONFIG,
+    alias: "gpt-image-2.6-sunburst",
+    supportsQuality: true,
+    supportsBackground: true,
+    supportsTransparentBackground: true,
+  },
   "gpt-image-2.5-flare": {
     ...OPENAI_IMAGE_MODEL_CONFIG,
     alias: "gpt-image-2.5-flare",
@@ -352,13 +406,13 @@ const L = logger("ImageGeneration");
 
 type ImageQuality = (typeof OPENAI_IMAGE_QUALITIES)[number];
 type ImageBackground = (typeof IMAGE_BACKGROUNDS)[number];
-type ImageOutputFormat = (typeof IMAGE_OUTPUT_FORMATS)[number];
+type ImageOutputFormat = (typeof IMAGE_ARTIFACT_FORMATS)[number];
 type ImageModeration = (typeof IMAGE_MODERATIONS)[number];
 type ImageSafetyTolerance = (typeof IMAGE_SAFETY_TOLERANCES)[number];
 type ImageInputFidelity = (typeof IMAGE_INPUT_FIDELITIES)[number];
 type ImagePricingCategory = (typeof IMAGE_PRICING_CATEGORIES)[number];
 export type ImageModel = keyof typeof IMAGE_MODEL_CONFIGS;
-export type ImageProvider = "fal" | "openai";
+export type ImageProvider = "fal" | "openai" | "openrouter";
 type ImageModelConfig = (typeof IMAGE_MODEL_CONFIGS)[ImageModel];
 
 type ErrorStatus = 400 | 402 | 500 | 502 | 503;
@@ -744,7 +798,8 @@ function parseImageQuality(
 ): ImageQuality | ErrorResponse {
   const quality = readString(body, "quality", "medium");
   const qualities =
-    modelConfig.provider === "openai"
+    modelConfig.provider === "openai" ||
+    modelConfig.alias === "gpt-image-2.6-sunburst"
       ? OPENAI_IMAGE_QUALITIES
       : IMAGE_QUALITIES;
   if (!includesString(qualities, quality)) {
@@ -779,8 +834,14 @@ function parseImageOutputOptions(
   modelConfig: ImageModelConfig,
   background: ImageBackground,
 ): ImageOutputOptions | ErrorResponse {
-  const outputFormat = readString(body, "outputFormat", "png");
-  if (!includesString(IMAGE_OUTPUT_FORMATS, outputFormat)) {
+  const defaultFormat =
+    modelConfig.alias === "recraft-v4.1-vector" ? "svg" : "png";
+  const requestedFormat = readString(body, "outputFormat", defaultFormat);
+  const outputFormat =
+    defaultFormat === "svg" && requestedFormat === "png"
+      ? defaultFormat
+      : requestedFormat;
+  if (!includesString(IMAGE_ARTIFACT_FORMATS, outputFormat)) {
     return badRequest(`Unsupported image output format: ${outputFormat}`);
   }
   if (!hasString(modelConfig.outputFormats, outputFormat)) {
@@ -928,10 +989,12 @@ function parseSourceImageUrls(
     return sourceImageUrls;
   }
   const maxSourceImageUrls =
-    modelConfig.provider === "openai"
+    modelConfig.provider === "openai" ||
+    modelConfig.alias === "gpt-image-2.6-sunburst"
       ? 16
       : modelConfig.alias === "nano-banana-2" ||
-          modelConfig.alias === "nano-banana-2-lite"
+          modelConfig.alias === "nano-banana-2-lite" ||
+          modelConfig.alias === "nano-banana-2.1"
         ? NANO_BANANA_2_MAX_SOURCE_IMAGE_URLS
         : modelConfig.alias === "flux-2-pro"
           ? FLUX_2_PRO_MAX_SOURCE_IMAGE_URLS
@@ -1211,6 +1274,9 @@ function readNumber(value: unknown): number | undefined {
 }
 
 function contentTypeForFormat(format: ImageOutputFormat): string {
+  if (format === "svg") {
+    return "image/svg+xml";
+  }
   if (format === "webp") {
     return "image/webp";
   }
@@ -1440,6 +1506,9 @@ function falImageInput(
 
 function falImageEndpointId(options: ImageOptions): string {
   const modelConfig = IMAGE_MODEL_CONFIGS[options.model];
+  if (modelConfig.provider !== "fal") {
+    throw new Error("Expected a Fal image model");
+  }
   return options.sourceImageUrls.length > 0
     ? modelConfig.imageToImageEndpointId
     : modelConfig.endpointId;
@@ -1989,7 +2058,10 @@ function recordedImage(
     // Models such as seedream4 only emit PNG. Serving the stored object
     // through Cloudflare Image Resizing negotiates AVIF/WebP per request, so
     // pages embedding this image download a fraction of the PNG bytes.
-    embedUrl: artifact.isPrivate ? undefined : r2ImageTransformUrl(url, {}),
+    embedUrl:
+      artifact.isPrivate || params.generation.outputFormat === "svg"
+        ? undefined
+        : r2ImageTransformUrl(url, {}),
     creditsCharged: chargeCredits
       ? estimateImageCredits(
           params.generation.model,

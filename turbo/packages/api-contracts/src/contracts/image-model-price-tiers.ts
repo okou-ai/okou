@@ -12,6 +12,12 @@ import type { ModelPriceTier } from "./model-price-tiers";
 export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
   Record<ImageModelId, ModelPriceTier>
 >({
+  "recraft/recraft-v4.1-vector": "$$$",
+  "bytedance-seed/seedream-5-5": "$",
+  "krea/krea-2-large": "$$$",
+  "google/gemini-nano-banana-2.1": "$$",
+  "black-forest-labs/flux-3-1-image": "$$",
+  "openai/gpt-image-2.6-sunburst": "$$$",
   "gpt-image-2": "$$$",
   "gpt-image-2.5-flare": "$$$",
   "gpt-image-2.5-sunburst": "$$$",

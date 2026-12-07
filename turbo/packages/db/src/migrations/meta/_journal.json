@@ -4313,6 +4313,13 @@
       "when": 1796592616429,
       "tag": "1694_drop_retired_compatibility_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 1695,
+      "version": "7",
+      "when": 1796613926892,
+      "tag": "1695_openrouter_image_usage_pricing",
+      "breakpoints": true
     }
   ]
 }

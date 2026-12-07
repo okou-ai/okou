@@ -1,3 +1,6 @@
+import { Buffer } from "node:buffer";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { randomUUID } from "node:crypto";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
@@ -27,6 +30,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { imageIoGenerateRoutes } from "../image-io-generate";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
@@ -356,6 +360,83 @@ function expectShortArtifactPathname(url: string, extension: string): void {
 }
 
 describe("POST /api/image-io/generate", () => {
+  it("requires the OpenRouter model switch before submitting an image", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "recraft/recraft-v4.1-vector",
+    });
+    mockEnv("OPENROUTER_IMAGE_API_KEY", "test-openrouter-key");
+    const response = await accept(
+      generateClient(admin).post({
+        headers,
+        body: { prompt: "An icon" },
+      }),
+      [503],
+    );
+    expect(response.body.error.code).toBe("NOT_CONFIGURED");
+    await expect(readBalance(admin)).resolves.toBe(1000);
+  });
+
+  it("stores the Recraft vector and settles the reported OpenRouter cost", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "recraft/recraft-v4.1-vector",
+    });
+    mockEnv("OPENROUTER_IMAGE_API_KEY", "test-openrouter-key");
+    await accept(
+      setupApp({ context, routes: featureSwitchesRoutes })(
+        featureSwitchesContract,
+      ).update({
+        headers: signIn(admin),
+        body: { switches: { [FeatureSwitchKey.OpenRouterImageModels]: true } },
+      }),
+      [200],
+    );
+    const storage = installStorageTracker();
+    server.use(
+      http.post("https://openrouter.ai/api/v1/images", async ({ request }) => {
+        expect(request.headers.get("authorization")).toBe(
+          "Bearer test-openrouter-key",
+        );
+        await expect(request.json()).resolves.toMatchObject({
+          model: "recraft/recraft-v4.1-vector",
+          output_format: "svg",
+        });
+        return HttpResponse.json({
+          data: [
+            {
+              media_type: "image/svg+xml",
+              b64_json: Buffer.from(
+                '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg>',
+              ).toString("base64"),
+            },
+          ],
+          usage: { cost: 0.08 },
+        });
+      }),
+    );
+    const response = await accept(
+      generateClient(admin).post({
+        headers,
+        body: { prompt: "An icon" },
+      }),
+      [202],
+    );
+    const generation = parseCompletedResult(
+      await readGeneration(admin, response.body.generationId),
+    );
+    expect(generation).toMatchObject({
+      model: "recraft/recraft-v4.1-vector",
+      provider: "openrouter",
+      contentType: "image/svg+xml",
+      creditsCharged: 80,
+    });
+    expect(storage.putKeys.filter((key) => key.endsWith(".svg"))).toHaveLength(
+      1,
+    );
+    await expect(readBalance(admin)).resolves.toBe(920);
+  });
+
   it("image-io-generate-001 returns 401 when not authenticated", async () => {
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
