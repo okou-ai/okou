@@ -41,7 +41,6 @@ export function ConnectorEntryCard({
   icon,
   label,
   description,
-  descriptionDetail,
   showDescription,
   indicator,
   status,
@@ -54,8 +53,6 @@ export function ConnectorEntryCard({
   readonly icon: ReactNode;
   readonly label: string;
   readonly description: ReactNode;
-  /** Shown on its own line under the description, outside the line clamp. */
-  readonly descriptionDetail?: ReactNode;
   readonly showDescription: boolean;
   readonly indicator?: ReactNode;
   readonly status?: ReactNode;
@@ -87,7 +84,7 @@ export function ConnectorEntryCard({
         </span>
         <span
           data-testid="connector-card-label"
-          className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+          className="min-w-0 flex-auto truncate text-sm font-medium text-foreground"
         >
           {label}
         </span>
@@ -107,9 +104,6 @@ export function ConnectorEntryCard({
           >
             {description}
           </div>
-          {descriptionDetail ? (
-            <div className="relative z-20 mt-2.5 flex">{descriptionDetail}</div>
-          ) : null}
         </div>
       ) : (
         <div className="flex h-11 items-center gap-2 border-t border-border/50 pl-5 pr-2">

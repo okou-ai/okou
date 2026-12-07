@@ -64,8 +64,8 @@ interface ToolToggleRowProps {
   readonly title: string;
   readonly description: string;
   readonly grouped?: boolean;
-  /** Cards layout: a control on its own line under the description. */
-  readonly descriptionAction?: ReactNode;
+  /** Cards layout: a control in the title row, before the switch. */
+  readonly headerAction?: ReactNode;
   readonly extraStatus?: ReactNode;
 }
 
@@ -125,7 +125,7 @@ function ToolToggleCard({
   icon: Icon,
   title,
   description,
-  descriptionAction,
+  headerAction,
   extraStatus,
 }: ToolToggleRowProps) {
   const { t } = useTranslation();
@@ -156,19 +156,21 @@ function ToolToggleCard({
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
       description={description}
-      descriptionDetail={descriptionAction}
       showDescription
       insetDescription
       interactive={false}
       action={null}
       indicator={
-        <Switch
-          size="compact"
-          aria-label={title}
-          checked={toggle.checked}
-          disabled={toggle.disabled}
-          onCheckedChange={toggle.toggle}
-        />
+        <div className="flex min-w-0 items-center gap-3">
+          {headerAction}
+          <Switch
+            size="compact"
+            aria-label={title}
+            checked={toggle.checked}
+            disabled={toggle.disabled}
+            onCheckedChange={toggle.toggle}
+          />
+        </div>
       }
       footer={footer}
     />
@@ -328,7 +330,7 @@ function ImageGenerationRows({
   );
 }
 
-/** Cards layout: the model picker sits under the description; its save status uses the card footer. */
+/** Cards layout: the model picker sits in the title row before the switch; its save status uses the card footer. */
 function ImageGenerationCard({
   tool,
   imageModel,
@@ -338,7 +340,8 @@ function ImageGenerationCard({
 }) {
   const { t } = useTranslation();
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  // A filled chip on its own line, aligned with the description text.
+  // -my-0.5 keeps the 24px chip inside the 20px title row, so this card stays
+  // the same height as the others.
   const modelPicker = (
     <ImageModelPicker
       preferred={picker.preferred}
@@ -348,7 +351,7 @@ function ImageGenerationCard({
       upgrade={imageModel.upgrade}
       trigger={{
         className:
-          "inline-flex h-7 w-auto max-w-full gap-1.5 rounded-md border-border bg-muted/50 py-0 pl-2.5 pr-2 text-xs font-medium text-foreground transition-colors hover:bg-state-hover [&_[data-slot=select-icon]_svg]:size-3.5",
+          "-my-0.5 inline-flex h-6 w-auto min-w-0 max-w-44 gap-1.5 rounded-md border-border bg-muted/50 py-0 pl-2.5 pr-2 text-xs font-medium text-foreground transition-colors hover:bg-state-hover [&_[data-slot=select-icon]_svg]:size-3.5",
         leadingIcon: null,
       }}
     />
@@ -363,7 +366,7 @@ function ImageGenerationCard({
       description={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].description;
       })}
-      descriptionAction={modelPicker}
+      headerAction={modelPicker}
       extraStatus={picker.status}
     />
   );
