@@ -138,4 +138,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">Actualizaciones de chat</string>
     <string name="push_channel_chat_runs_description">Respuestas completadas y fallidas</string>
+    <string name="conversation_action_unavailable_title">Acción no disponible</string>
+    <string name="conversation_action_unavailable_description">Esta acción no pertenece a este chat o ya no es válida.</string>
 </resources>

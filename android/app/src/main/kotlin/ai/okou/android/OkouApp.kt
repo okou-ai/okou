@@ -260,6 +260,8 @@ internal fun OkouApp(
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
     pendingNotification: NotificationDestination? = null,
     notificationTaps: NotificationTapInbox? = null,
     dismissHostOverlays: () -> Unit = {},
@@ -470,6 +472,26 @@ internal fun OkouApp(
                 resourcesId == null &&
                 (listWidth != null || !searchActive)
         }
+    val lostInMemoryArtifactPreview =
+        chatArtifacts != null &&
+            when (navigation.chatArtifactLink) {
+                RetainedExternalImagePreview -> chatArtifacts.retainedExternalImageId() == null
+                MermaidChatImageSource ->
+                    chatArtifacts.previewVisit?.initialLink != MermaidChatImageSource
+                else -> false
+            }
+    if (lostInMemoryArtifactPreview) {
+        val savedFocus = navigation.chatArtifactFocusKey
+        LaunchedEffect(navigation.chatArtifactLink, savedFocus) {
+            val inlineFocus = savedFocus?.takeIf { it.startsWith("link/") }?.removePrefix("link/")
+            if (inlineFocus != null) linkFocusKey = inlineFocus
+            navigation =
+                navigation.copy(
+                    chatArtifactLink = null,
+                    chatArtifactFocusKey = if (inlineFocus != null) null else savedFocus,
+                )
+        }
+    }
     val showChatArtifactPane =
         !showingConnectors && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
@@ -701,10 +723,14 @@ internal fun OkouApp(
     ) {
         composer?.showDraftImages(null)
         if (navigation.chatArtifactLink != null) {
+            val savedFocus = navigation.chatArtifactFocusKey.takeIf { returnToCard }
+            val inlineLinkFocus =
+                savedFocus?.takeIf { it.startsWith("link/") }?.removePrefix("link/")
+            if (inlineLinkFocus != null) linkFocusKey = inlineLinkFocus
             navigation =
                 navigation.copy(
                     chatArtifactLink = null,
-                    chatArtifactFocusKey = navigation.chatArtifactFocusKey.takeIf { returnToCard },
+                    chatArtifactFocusKey = if (inlineLinkFocus != null) null else savedFocus,
                 )
             if (!preservePage) {
                 chatArtifacts?.select(null)
@@ -1052,7 +1078,17 @@ internal fun OkouApp(
                 openWorkflows(link.workflowId, WorkflowTab.Automations, triggerSource = source)
             }
             is ConversationLink.Web -> {
-                if (!openConversationWebLink(context, link)) {
+                val artifactLink =
+                    if (
+                        !fromArtifact &&
+                            navigation.chatResourcesId == null &&
+                            triggerFocusMessage(source.key) == null
+                    ) {
+                        chatArtifacts?.parseArtifactLink(link.url.toString())
+                    } else null
+                if (artifactLink != null) {
+                    openChatArtifact(artifactLink, "link/${source.key}")
+                } else if (!openConversationWebLink(context, link)) {
                     (target as? WorkspaceTarget.Chat)?.let {
                         showConversationNavigationError(it.id, browserUnavailable)
                     }
@@ -1630,7 +1666,14 @@ internal fun OkouApp(
             ?.collectAsStateWithLifecycle()
     val findHistoryTranscript =
         historyState?.value?.takeIf { it.thread?.id == findVisit?.threadId }?.transcript
-    LaunchedEffect(findVisit, findHistoryTranscript, listOwner, chatArtifacts) {
+    LaunchedEffect(
+        findVisit,
+        findHistoryTranscript,
+        listOwner,
+        chatArtifacts,
+        actionOrgId,
+        actionUserId,
+    ) {
         val active = findVisit
         if (
             active != null &&
@@ -1643,6 +1686,8 @@ internal fun OkouApp(
                 listOwner.history.checkpoint(active.threadId)?.rows.orEmpty(),
                 chatArtifacts != null,
                 chatArtifacts?.inlineImages?.names(active.threadId),
+                actionOrgId = actionOrgId,
+                actionUserId = actionUserId,
             )
         }
     }
@@ -2239,6 +2284,8 @@ internal fun OkouApp(
                                         restoreFocus,
                                         chatArtifacts?.inlineImages?.names(selected.id),
                                         threadId = selected.id,
+                                        actionOrgId = actionOrgId,
+                                        actionUserId = actionUserId,
                                     )
                             }
                         }
@@ -2633,6 +2680,7 @@ internal fun OkouApp(
                                             inlineArtifactLink,
                                             listWidth != null,
                                             onClose = close,
+                                            threadId = thread?.id ?: provisionalId,
                                             threads = list.threads,
                                             onSource = ::showArtifactSource,
                                         )
@@ -2782,6 +2830,8 @@ internal fun OkouApp(
                                                         ?.collectAsStateWithLifecycle()
                                                         ?.value
                                                         ?.options,
+                                                actionOrgId = actionOrgId,
+                                                actionUserId = actionUserId,
                                                 onFollowup =
                                                     if (hasComposer && confirmedTarget != null) {
                                                         { prompt -> followup = prompt }
@@ -2891,6 +2941,8 @@ internal fun OkouApp(
                                                                 ?.collectAsStateWithLifecycle()
                                                                 ?.value
                                                                 ?.options,
+                                                        actionOrgId = actionOrgId,
+                                                        actionUserId = actionUserId,
                                                         stopPlacement = stopPlacement,
                                                         feedback =
                                                             conversationSnackbar.takeIf {

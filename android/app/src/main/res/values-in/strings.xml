@@ -136,4 +136,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">Pembaruan obrolan</string>
     <string name="push_channel_chat_runs_description">Balasan yang selesai dan gagal</string>
+    <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
+    <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
 </resources>

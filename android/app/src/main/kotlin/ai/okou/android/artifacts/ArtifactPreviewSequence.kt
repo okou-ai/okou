@@ -485,8 +485,11 @@ private fun rememberEntryOpeningThumbnail(
         threadId != null &&
             (entry.item == null || isChatAttachmentVisual(id) || entry.item.thumbnail == null)
     ) {
-        remember(model, threadId, id) { model.inlineImages.observeThumbnail(threadId, id) }
-            .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, id))
+        val thumbnailSource = remember(id) { inlineImageSource(id) ?: id }
+        remember(model, threadId, thumbnailSource) {
+                model.inlineImages.observeThumbnail(threadId, thumbnailSource)
+            }
+            .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
             .value
     } else {
         val url = entry.item?.thumbnail

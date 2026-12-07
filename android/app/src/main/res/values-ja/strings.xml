@@ -136,4 +136,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">チャットの更新</string>
     <string name="push_channel_chat_runs_description">完了または失敗した返信</string>
+    <string name="conversation_action_unavailable_title">アクションを利用できません</string>
+    <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
 </resources>

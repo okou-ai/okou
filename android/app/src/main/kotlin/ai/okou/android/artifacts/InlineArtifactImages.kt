@@ -9,8 +9,17 @@ internal const val ExternalImagePreviewPrefix = "external-image:"
 private const val MaxRecentImages = 256
 
 internal fun inlineImageSource(destination: String): String? =
-    messageArtifactLink(destination)?.takeIf { it.startsWith("/artifacts/") }
-        ?: artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+    when (val artifact = parseMessageArtifact(destination)) {
+        is MessageArtifact.Reference ->
+            artifact.canonicalLink.takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.AuthenticatedFile ->
+            artifact.canonicalLink.takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.PublishedFile ->
+            "$ExternalImagePreviewPrefix${artifact.url}".takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.PublishedSite,
+        is MessageArtifact.HostedSite -> null
+        null -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+    }
 
 internal data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
 
@@ -250,15 +259,27 @@ internal class InlineArtifactImages(
             }
         }
 
+    fun knownVisualKind(source: String, threadId: String? = null): ArtifactKind? {
+        if (
+            isExternalVideoSource(source) ||
+                isChatAttachmentVideo(source) ||
+                parseMessageArtifact(source)?.kind == ArtifactKind.Video
+        ) {
+            return ArtifactKind.Video
+        }
+        val grant =
+            entries.firstNotNullOfOrNull { (request, slot) ->
+                slot.value?.state?.grant?.takeIf {
+                    (threadId == null || request.threadId == threadId) &&
+                        request.source == source &&
+                        source !in denied.value
+                }
+            } ?: return null
+        return if (grant.isVideo) ArtifactKind.Video else ArtifactKind.Image
+    }
+
     fun isKnownVideo(threadId: String, source: String): Boolean =
-        isExternalVideoSource(source) ||
-            isChatAttachmentVideo(source) ||
-            entries.any { (request, slot) ->
-                request.threadId == threadId &&
-                    request.source == source &&
-                    source !in denied.value &&
-                    slot.value?.state?.grant?.isVideo == true
-            }
+        knownVisualKind(source, threadId) == ArtifactKind.Video
 
     fun names(threadId: String) =
         entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()

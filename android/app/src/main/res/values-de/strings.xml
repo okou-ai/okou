@@ -137,4 +137,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">Chat-Updates</string>
     <string name="push_channel_chat_runs_description">Abgeschlossene und fehlgeschlagene Antworten</string>
+    <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
+    <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
 </resources>

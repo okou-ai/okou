@@ -85,7 +85,11 @@ internal class ArtifactThumbnailRead(
 private val ApiFailure.Http.forbiddenOrMissing: Boolean
     get() = status == 403 || status == 404
 
-internal data class HostedArtifactPreviewDetails(val url: HttpUrl, val coverUrl: String?)
+internal data class HostedArtifactPreviewDetails(
+    val url: HttpUrl,
+    val coverUrl: String?,
+    val expiresAt: String? = null,
+)
 
 internal data class ArtifactSave(
     val reference: String,
@@ -203,7 +207,7 @@ class ArtifactService
 internal constructor(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
-    apiOrigin: String,
+    private val apiOrigin: String,
     imageContext: () -> Context,
 ) {
     internal val links = ArtifactLinkAccess(api)
@@ -301,6 +305,9 @@ internal constructor(
         }
     }
 
+    internal fun parseArtifact(id: String): MessageArtifact? =
+        parseMessageArtifact(id, BuildConfig.WEB_ORIGIN, apiOrigin)
+
     internal suspend fun info(id: String): ArtifactInfo {
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)
         chatAttachment(id)?.let { file ->
@@ -321,52 +328,103 @@ internal constructor(
                 resolvedAccess = access,
             )
         }
-        val link = messageArtifactLink(id)
-        if (link != null) {
-            val reference = artifactReference(link)
-            if (reference != null) {
-                val resolved = api.resolveArtifactReference(reference)
-                if (resolved.target.kind == ArtifactReferenceTargetKind.HTML) {
-                    val url =
-                        artifactHttpsUrl(resolved.url) ?: throw ApiFailure.IncompatibleResponse()
-                    return ArtifactInfo(
-                        ArtifactItem(
-                            id,
-                            resolved.filename,
-                            ArtifactKind.Website,
+        parseArtifact(id)?.let { artifact ->
+            return when (artifact) {
+                is MessageArtifact.Reference -> {
+                    val resolved = api.resolveArtifactReference(artifact.reference)
+                    if (resolved.target.kind == ArtifactReferenceTargetKind.HTML) {
+                        val baseUrl =
+                            artifactHttpsUrl(resolved.url)
+                                ?: throw ApiFailure.IncompatibleResponse()
+                        val url =
+                            if (artifact.encodedFragment != null) {
+                                baseUrl
+                                    .newBuilder()
+                                    .encodedFragment(artifact.encodedFragment)
+                                    .build()
+                            } else baseUrl
+                        ArtifactInfo(
+                            ArtifactItem(
+                                id,
+                                resolved.filename,
+                                ArtifactKind.Website,
+                                null,
+                                resolved.previewImageUrl,
+                            ),
                             null,
-                            resolved.previewImageUrl,
-                        ),
+                            ArtifactResource.ResolvedHtml(url),
+                            browserUrl = url,
+                            linkSource =
+                                if (resolved.sharedThreadSnapshot == null)
+                                    ArtifactLinkSource.LegacyDeployment(resolved.target.id)
+                                else null,
+                        )
+                    } else {
+                        val file =
+                            ArtifactResource.File(
+                                artifact.canonicalLink,
+                                resolved.filename,
+                                resolved.contentType,
+                                resolved.previewImageUrl,
+                            )
+                        val access = resolvedFileAccess(artifact.reference, file, resolved)
+                        ArtifactInfo(
+                            ArtifactItem(
+                                id,
+                                resolved.filename,
+                                fileArtifactKind(resolved.contentType, resolved.filename),
+                                null,
+                            ),
+                            null,
+                            file,
+                            resolvedAccess = access,
+                        )
+                    }
+                }
+                is MessageArtifact.AuthenticatedFile -> {
+                    val grant =
+                        resolveChatUpload(
+                            ChatAttachmentReference(
+                                artifact.fileId,
+                                artifact.defaultTitle,
+                                "application/octet-stream",
+                            ),
+                        )
+                    val previewUrl = artifactHttpsUrl(grant.url)
+                    val filename =
+                        artifact.filenameWithExtension
+                            ?: grant.publicUrl?.let(::artifactHttpsUrl)?.filenameWithExtension()
+                            ?: previewUrl?.filenameWithExtension()
+                            ?: artifact.defaultTitle
+                    val displayName = artifact.filename ?: filename
+                    val contentType =
+                        artifactFileType("application/octet-stream", filename.fileExtension())
+                    val kind = fileArtifactKind(contentType, filename)
+                    val access =
+                        ArtifactAccess(
+                            previewUrl,
+                            contentType,
+                            filename,
+                            save = ArtifactSave(artifact.canonicalLink, displayName, contentType),
+                            fileId = artifact.fileId,
+                        )
+                    ArtifactInfo(
+                        ArtifactItem(id, displayName, kind, null),
                         null,
-                        ArtifactResource.ResolvedHtml(url),
-                        browserUrl = url,
-                        linkSource =
-                            if (resolved.sharedThreadSnapshot == null)
-                                ArtifactLinkSource.LegacyDeployment(resolved.target.id)
-                            else null,
+                        ArtifactResource.File(
+                            artifact.canonicalLink,
+                            filename,
+                            contentType,
+                            grant.previewImageUrl,
+                            artifact.fileId,
+                        ),
+                        resolvedAccess = access,
                     )
                 }
-                val file =
-                    ArtifactResource.File(
-                        link,
-                        resolved.filename,
-                        resolved.contentType,
-                        resolved.previewImageUrl,
-                    )
-                val access = resolvedFileAccess(reference, file, resolved)
-                return ArtifactInfo(
-                    ArtifactItem(
-                        id,
-                        resolved.filename,
-                        fileArtifactKind(resolved.contentType, resolved.filename),
-                        null,
-                    ),
-                    null,
-                    file,
-                    resolvedAccess = access,
-                )
+                is MessageArtifact.PublishedFile -> publishedFileInfo(id, artifact)
+                is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
+                is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
             }
-            return messageSiteInfo(id, checkNotNull(artifactHttpsUrl(link)))
         }
         return api.artifactDetail(id).toInfo().also {
             if (it.item.id != id) throw ApiFailure.IncompatibleResponse()
@@ -429,7 +487,22 @@ internal constructor(
         val mediaKey = access.version ?: imageVersion("url", url)
         val poster = file.cover?.takeUnless { isOriginal(it, file.url, url) }
         return when {
-            type.startsWith("image/") && type != "image/svg+xml" ->
+            type == "image/svg+xml" -> {
+                val coverImage = poster?.let {
+                    try {
+                        resolveCover(it, url, access.version)?.let { cover ->
+                            readImage(cover, 1440)
+                        }
+                    } catch (error: ApiFailure.Http) {
+                        if (!error.forbiddenOrMissing) throw error
+                        null
+                    }
+                }
+                coverImage
+                    ?: readImage(ImageDelivery(url, access.version), 1440)
+                    ?: ArtifactContent.Unsupported
+            }
+            type.startsWith("image/") ->
                 readImage(ImageDelivery(url, access.version), 1440) ?: ArtifactContent.Unsupported
             type.startsWith("video/") ->
                 ArtifactContent.Media(url, video = true, cacheKey = mediaKey, posterUrl = poster)
@@ -457,7 +530,7 @@ internal constructor(
         val url = site.url
         val preview = api.artifactSitePreview(url.host.substringBefore('.'), url.host)
         val previewUrl = artifactHttpsUrl(preview.url) ?: throw ApiFailure.IncompatibleResponse()
-        return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl)
+        return HostedArtifactPreviewDetails(previewUrl, preview.previewImageUrl, preview.expiresAt)
     }
 
     internal suspend fun thumbnail(
@@ -570,9 +643,15 @@ internal constructor(
                 )
                 return null
             }
+            val resized = url.inlineThumbnail(width, info.resolvedAccess.type)
+            val deliveryVersion =
+                info.resolvedAccess.version?.let {
+                    if (resized != null) "$it/thumb/$width" else it
+                }
             val bitmap =
-                images.bitmap(url, null, width, onCached) ?: throw ApiFailure.IncompatibleResponse()
-            onAuthorized(InlineImageGrant(source, info.item.title))
+                images.bitmap(resized ?: url, deliveryVersion, width, onCached)
+                    ?: throw ApiFailure.IncompatibleResponse()
+            onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
             return bitmap
         }
         val image = authorizeInlineImage(source)
@@ -587,15 +666,27 @@ internal constructor(
 
     private suspend fun authorizeInlineImage(source: String): AuthorizedInlineImage {
         val attachment = chatAttachment(source)
+        val authenticatedFile =
+            if (attachment == null) parseArtifact(source) as? MessageArtifact.AuthenticatedFile
+            else null
         val id =
-            if (attachment != null) {
-                val kind = fileArtifactKind(attachment.contentType, attachment.filename)
-                if (kind != ArtifactKind.Image && kind != ArtifactKind.Video)
-                    throw ApiFailure.IncompatibleResponse()
-                source
-            } else {
-                val reference = artifactReference(source) ?: throw ApiFailure.IncompatibleResponse()
-                "/artifacts/$reference"
+            when {
+                attachment != null -> {
+                    val kind = fileArtifactKind(attachment.contentType, attachment.filename)
+                    if (kind != ArtifactKind.Image && kind != ArtifactKind.Video)
+                        throw ApiFailure.IncompatibleResponse()
+                    source
+                }
+                authenticatedFile != null -> {
+                    if (!authenticatedFile.mayRenderInlineMedia)
+                        throw ApiFailure.IncompatibleResponse()
+                    authenticatedFile.canonicalLink
+                }
+                else -> {
+                    val reference =
+                        artifactReference(source) ?: throw ApiFailure.IncompatibleResponse()
+                    "/artifacts/$reference"
+                }
             }
         val info = info(id)
         val access = info.resolvedAccess ?: throw ApiFailure.IncompatibleResponse()
@@ -605,7 +696,8 @@ internal constructor(
         if (!isImage && !isVideo) throw ApiFailure.IncompatibleResponse()
         val original = access.url ?: throw ApiFailure.IncompatibleResponse()
         val version = checkNotNull(access.version)
-        val originalGrant = InlineImageGrant(source, access.name, version, isVideo = isVideo)
+        val displayName = authenticatedFile?.filename ?: access.name
+        val originalGrant = InlineImageGrant(source, displayName, version, isVideo = isVideo)
         val cover =
             try {
                 independentThumbnailUrl(info, original)?.let { resolveCover(it, original, version) }
@@ -628,23 +720,62 @@ internal constructor(
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
                     }
-                if (bitmap != null || attachment == null || isVideo)
+                if (bitmap != null || (attachment == null && authenticatedFile == null) || isVideo)
                     return@AuthorizedInlineImage bitmap
             }
             if (isVideo) return@AuthorizedInlineImage null
             val resized = original.inlineThumbnail(width, access.type)
             when {
                 resized != null -> images.bitmap(resized, "$version/thumb/$width", width, onCached)
-                attachment != null -> images.bitmap(original, version, width, onCached)
+                attachment != null || authenticatedFile != null ->
+                    images.bitmap(original, version, width, onCached)
                 else -> null
             }
         }
     }
 
+    private fun publishedFileInfo(
+        id: String,
+        artifact: MessageArtifact.PublishedFile,
+    ): ArtifactInfo {
+        val resolvedType =
+            artifactFileType(
+                    artifact.contentType ?: "application/octet-stream",
+                    artifact.filename.fileExtension(),
+                )
+                .ifEmpty { "application/octet-stream" }
+        val access =
+            ArtifactAccess(
+                artifact.url,
+                resolvedType,
+                artifact.filename,
+                save =
+                    ArtifactSave(
+                        artifact.canonicalLink,
+                        artifact.filename,
+                        resolvedType,
+                    ),
+                version = imageVersion("url", artifact.url),
+            )
+        return ArtifactInfo(
+            ArtifactItem(id, artifact.filename, artifact.kind, null),
+            null,
+            ArtifactResource.File(
+                artifact.url.toString(),
+                artifact.filename,
+                resolvedType,
+                null,
+            ),
+            resolvedAccess = access,
+        )
+    }
+
     private fun externalImageInfo(id: String): ArtifactInfo {
-        val url =
-            artifactHttpsUrl(id.removePrefix(ExternalImagePreviewPrefix))
-                ?: throw ApiFailure.IncompatibleResponse()
+        val raw = id.removePrefix(ExternalImagePreviewPrefix)
+        (parseArtifact(raw) as? MessageArtifact.PublishedFile)?.let {
+            return publishedFileInfo(id, it)
+        }
+        val url = artifactHttpsUrl(raw) ?: throw ApiFailure.IncompatibleResponse()
         val filename = url.pathSegments.last().ifBlank { url.host }
         val videoType = externalVideoMimeType(url)
         val kind = if (videoType != null) ArtifactKind.Video else ArtifactKind.Image
@@ -665,23 +796,26 @@ internal constructor(
     }
 
     // These are the policy-checked delivery and signed R2 transform paths used by Web.
-    private fun HttpUrl.inlineThumbnail(width: Int, contentType: String): HttpUrl? {
+    internal fun HttpUrl.inlineThumbnail(width: Int, contentType: String): HttpUrl? {
         if (
             port != 443 ||
                 contentType.substringBefore(';').trim().lowercase(Locale.ROOT) !in
                     thumbnailImageTypes
         )
             return null
-        val height = (width * 9 / 10).coerceAtLeast(1)
         if (host in artifactDeliveryHosts && artifactDeliveryPath.matches(encodedPath)) {
+            if (queryParameter("thumbnail") != null) return this
+            val clampedWidth = width.coerceIn(1, 2048)
+            val clampedHeight = (width * 9 / 10).coerceIn(1, 2048)
             return newBuilder()
                 .setQueryParameter("thumbnail", "1")
-                .setQueryParameter("width", width.toString())
-                .setQueryParameter("height", height.toString())
+                .setQueryParameter("width", clampedWidth.toString())
+                .setQueryParameter("height", clampedHeight.toString())
                 .setQueryParameter("fit", "scale-down")
                 .setQueryParameter("quality", "85")
                 .build()
         }
+        val height = (width * 9 / 10).coerceAtLeast(1)
         val transform =
             "/cdn-cgi/image/width=$width,height=$height,fit=scale-down,format=auto,quality=85,metadata=none"
         if (
@@ -701,10 +835,24 @@ internal constructor(
         val reference =
             if (attachment != null) resolveChatUpload(attachment).downloadUrl
             else {
-                val grant =
-                    api.artifactDownload(file.reference) as? ArtifactDownloadVariant1
-                        ?: throw ApiFailure.IncompatibleResponse()
-                grant.url
+                when (val artifact = parseArtifact(file.reference)) {
+                    is MessageArtifact.AuthenticatedFile ->
+                        resolveChatUpload(
+                                ChatAttachmentReference(
+                                    artifact.fileId,
+                                    file.filename,
+                                    file.contentType,
+                                ),
+                            )
+                            .downloadUrl
+                    is MessageArtifact.PublishedFile -> artifact.url.toString()
+                    else -> {
+                        val grant =
+                            api.artifactDownload(file.reference) as? ArtifactDownloadVariant1
+                                ?: throw ApiFailure.IncompatibleResponse()
+                        grant.url
+                    }
+                }
             }
         val url = artifactHttpsUrl(reference) ?: throw ApiFailure.IncompatibleResponse()
         transfers.download(url) { source -> destination().use { output -> source.copyTo(output) } }
@@ -767,41 +915,27 @@ internal fun chatAttachment(value: String): ChatAttachmentReference? {
 private val artifactReferencePath =
     Regex("/artifacts/((?:[a-f0-9]{32}|[a-z0-9]{10})(?:\\.[a-z0-9]{1,12})?)")
 
-private val messageArtifactOrigins =
-    listOf(BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN).mapNotNull { it.toHttpUrlOrNull() }
-private val hostedArtifactHost =
-    Regex("[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.(?:okou\\.app|sites\\.vm[07]\\.io)")
-
-internal fun messageArtifactLink(value: String): String? {
-    val path = value.substringBefore('#')
-    if (artifactReferencePath.matches(path)) return path
-    val url = artifactHttpsUrl(value) ?: return null
-    if (
-        messageArtifactOrigins.any { it.host == url.host && it.port == url.port } &&
-            url.query == null &&
-            artifactReferencePath.matches(url.encodedPath)
-    )
-        return url.encodedPath
-    return url.takeIf {
-            it.port == 443 && it.host != "files.sites.vm7.io" && hostedArtifactHost.matches(it.host)
-        }
-        ?.newBuilder()
-        ?.encodedPath("/")
-        ?.query(null)
-        ?.fragment(null)
-        ?.build()
-        ?.toString()
-}
-
 internal fun knownMessageSiteInfo(id: String): ArtifactInfo? =
-    messageArtifactLink(id)?.let(::artifactHttpsUrl)?.let { messageSiteInfo(id, it) }
+    when (val artifact = parseMessageArtifact(id)) {
+        is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
+        is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
+        else -> null
+    }
 
-private fun messageSiteInfo(id: String, site: HttpUrl): ArtifactInfo =
+private fun messageSiteInfo(id: String, site: MessageArtifact.HostedSite): ArtifactInfo =
     ArtifactInfo(
-        ArtifactItem(id, site.host, ArtifactKind.Website, null),
+        ArtifactItem(id, site.defaultTitle, ArtifactKind.Website, null),
         null,
-        ArtifactResource.Site(site),
-        linkSource = ArtifactLinkSource.Website(site),
+        ArtifactResource.Site(site.url),
+        linkSource = ArtifactLinkSource.Website(site.rootUrl),
+    )
+
+private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): ArtifactInfo =
+    ArtifactInfo(
+        ArtifactItem(id, site.defaultTitle, ArtifactKind.Website, null, site.coverUrl),
+        null,
+        ArtifactResource.ResolvedHtml(site.url),
+        browserUrl = site.url,
     )
 
 internal const val MAX_IMAGE_BYTES = 16L * 1024 * 1024
@@ -838,6 +972,16 @@ internal fun parseArtifactTimestamp(value: String): Long = chatTime(value)
 
 private val mediaExtensionTypes =
     mapOf(
+        "png" to "image/png",
+        "jpg" to "image/jpeg",
+        "jpeg" to "image/jpeg",
+        "webp" to "image/webp",
+        "gif" to "image/gif",
+        "avif" to "image/avif",
+        "bmp" to "image/bmp",
+        "heic" to "image/heic",
+        "heif" to "image/heif",
+        "svg" to "image/svg+xml",
         "mp4" to "video/mp4",
         "m4v" to "video/mp4",
         "webm" to "video/webm",
@@ -866,13 +1010,18 @@ internal fun isExternalVideoSource(source: String): Boolean {
 
 private fun String.fileExtension(): String = substringAfterLast('.', "").lowercase(Locale.ROOT)
 
+private fun HttpUrl.filenameWithExtension(): String? =
+    pathSegments.lastOrNull()?.takeIf(String::hasFileExtension)
+
 internal fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
     return mediaExtensionTypes[extension]
-        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)?.takeIf {
-            it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
-        }
+        ?: runCatching { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(extension) }
+            .getOrNull()
+            ?.takeIf {
+                it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
+            }
         ?: type
 }
 

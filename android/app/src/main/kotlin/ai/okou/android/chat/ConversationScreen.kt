@@ -142,6 +142,8 @@ internal fun ConversationRoute(
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
+    actionOrgId: String? = null,
+    actionUserId: String? = null,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -719,13 +721,19 @@ internal fun ConversationRoute(
         val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
-        val returnMessage = imageReply ?: attachmentMessage ?: triggerFocusMessage(linkFocusKey)
+        val returnMessage =
+            imageReply
+                ?: attachmentMessage
+                ?: artifactCardFocusTurn(sourceFocus)
+                ?: triggerFocusMessage(linkFocusKey)
+                ?: markdownLinkFocusReply(linkFocusKey)
         if (returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {
                     it is ConversationMessage && it.includes(returnMessage)
                 }
-                if (index < 0 && timelineFocus.requestFocus()) {
+                val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
                     if (artifactActions?.restoreKey != null) artifactActions.restored()
                     else onLinkFocusRestored()
                 } else if (
@@ -747,7 +755,9 @@ internal fun ConversationRoute(
                     it is ConversationMessage && it.includes(returningCode.target.messageId)
                 }
                 if (index < 0) {
-                    if (timelineFocus.requestFocus()) codeReading.restored(returningCode)
+                    val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                    if (!keyboardMode || timelineFocus.requestFocus())
+                        codeReading.restored(returningCode)
                 } else if (
                     position.layoutInfo.visibleItemsInfo.none { it.key == timeline[index].key }
                 ) {
@@ -915,6 +925,14 @@ internal fun ConversationRoute(
                                             Modifier.padding(bottom = 12.dp),
                                         )
                                     }
+                                    val rowActionContext =
+                                        remember(threadId, actionOrgId, actionUserId) {
+                                            ConversationActionContext(
+                                                threadId = threadId,
+                                                orgId = actionOrgId,
+                                                userId = actionUserId,
+                                            )
+                                        }
                                     ConversationMessageRow(
                                         entry,
                                         artifactActions = visibleArtifacts,
@@ -932,6 +950,7 @@ internal fun ConversationRoute(
                                         findHighlight = highlight,
                                         links = links,
                                         code = code,
+                                        actionContext = rowActionContext,
                                         animateAvatarIn =
                                             avatarViewport.takeIf {
                                                 entry.message.id == animatedReplyId

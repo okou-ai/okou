@@ -138,4 +138,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">Chat updates</string>
     <string name="push_channel_chat_runs_description">Completed and failed agent replies</string>
+    <string name="conversation_action_unavailable_title">Action unavailable</string>
+    <string name="conversation_action_unavailable_description">This action does not belong to this chat or is no longer valid.</string>
 </resources>

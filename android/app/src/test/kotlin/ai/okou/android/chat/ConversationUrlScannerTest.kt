@@ -1,0 +1,399 @@
+package ai.okou.android.chat
+
+import org.commonmark.node.Link
+import org.commonmark.node.Node
+import org.commonmark.node.StrongEmphasis
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConversationUrlScannerTest {
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+    private val actionId = "22222222-2222-4222-8222-222222222222"
+    private val accountId = "33333333-3333-4333-8333-333333333333"
+    private val requestId = "44444444-4444-4444-8444-444444444444"
+    private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+
+    private fun markdownNodes(source: String): List<Node> {
+        fun descend(parent: Node): Sequence<Node> =
+            sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
+        return descend(parseConversationMarkdownWithLinks(source)).toList()
+    }
+
+    private fun bareLinks(source: String): List<BareConversationLink> =
+        markdownNodes(source).filterIsInstance<BareConversationLink>()
+
+    @Test
+    fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
+        val destination = "https://example.com/a*b*c?name=_value_&page=2"
+        val source =
+            """
+            $destination **after**
+
+            [Read $destination][ref]
+
+            `$destination`
+
+            | Link |
+            | --- |
+            | escaped \| pipe $destination |
+
+            [ref]: https://example.org/reference
+            """
+                .trimIndent()
+        val nodes = markdownNodes(source)
+        val bareLinks = nodes.filterIsInstance<BareConversationLink>()
+        assertEquals(List(3) { destination }, bareLinks.map { it.destination })
+        assertEquals(
+            "https://example.org/reference",
+            nodes.filterIsInstance<Link>().single().destination,
+        )
+        assertEquals(1, nodes.filterIsInstance<StrongEmphasis>().size)
+        val span = bareLinks.first().sourceSpans.single()
+        assertEquals(destination, source.substring(span.inputIndex, span.inputIndex + span.length))
+    }
+
+    @Test
+    fun streamingTableLinkRecognizesAClosingSpaceAfterAnEscapedPipe() {
+        val source = "| Link |\n| --- |\n| A \\| B https://example.com/file"
+        assertFalse(bareLinks(source).single().terminated)
+        assertTrue(bareLinks("$source ").single().terminated)
+
+        val adjacent = "$source。https://example.org/next"
+        assertEquals(listOf(false, false), bareLinks(adjacent).map { it.terminated })
+        assertEquals(listOf(false, true), bareLinks("$adjacent ").map { it.terminated })
+        assertEquals(listOf(false, true), bareLinks("$adjacent|").map { it.terminated })
+    }
+
+    @Test
+    fun bareUrlKeepsLiteralMarkdownCharactersInItsDestination() {
+        for (url in
+            listOf(
+                "https://example.com/archive.zip_backup/part",
+                "https://example.com/report.md_2026",
+                "https://example.com/report.md*production",
+                "https://example.com/report.md*production*",
+                "https://example.com/report.md*production*version",
+                "https://example.com/site/~",
+                "https://example.com/path_(section)/photo.jpg",
+                "https://example.com/files/Quarterly_(2026).pdf",
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Confirm_file_",
+            )) {
+            val source = "Open ($url) next."
+            val link = bareLinks(source).single()
+            assertEquals(url, link.destination)
+            assertTrue(url, link.terminated)
+            val span = link.sourceSpans.single()
+            assertEquals(url, source.substring(span.inputIndex, span.inputIndex + span.length))
+        }
+    }
+
+    @Test
+    fun enclosingMarkdownEmphasisLeavesLiteralUrlSuffixesIntact() {
+        val url = "https://example.com/report.md_"
+        val source = "**Read $url**\n\n| Link |\n| --- |\n| A \\| B **$url**|"
+        val nodes = markdownNodes(source)
+        assertEquals(
+            listOf(url, url),
+            nodes.filterIsInstance<BareConversationLink>().map { it.destination },
+        )
+        assertEquals(2, nodes.filterIsInstance<StrongEmphasis>().size)
+    }
+
+    @Test
+    fun adjacentWrappedUrlsKeepInternalBracketsAndIndependentBoundaries() {
+        val url = "https://[2001:db8::1]/report.md?filter=items[0]"
+        val inputs = listOf("[$url]", "{$url}", "【$url】", "「$url」", "[**$url**]")
+        val source = inputs.joinToString("").repeat(32)
+        val destinations = bareLinks(source)
+        assertEquals(List(160) { url }, destinations.map { it.destination })
+        assertTrue(destinations.all { it.terminated })
+    }
+
+    @Test
+    fun incompleteInlineHtmlKeepsQuotedValuesLiteralAcrossSoftBreaks() {
+        val visible = "https://example.com/visible"
+        val source =
+            """
+            Example <a title="https://example.com/title >
+            /artifacts/inside.png" href='/artifacts/second.png'
+            After $visible
+            """
+                .trimIndent()
+        assertEquals(listOf(visible), bareLinks(source).map { it.destination })
+        assertEquals(
+            listOf(visible),
+            bareLinks("Compare <10, then $visible").map { it.destination },
+        )
+        assertEquals(
+            listOf(visible),
+            bareLinks("Write `<a title=\"https://example.com/example` before $visible").map {
+                it.destination
+            },
+        )
+        assertEquals(
+            listOf(visible),
+            bareLinks("Write \\<a title=\"text before $visible").map { it.destination },
+        )
+    }
+
+    @Test
+    fun trustedPlatformOriginsMatchConfiguredVariantsAndPreviewHosts() {
+        val web = "https://staging-app.example.test"
+        val api = "https://staging-api.example.test"
+        for (url in
+            listOf(
+                "https://staging-app.example.test/connectors/github/connect",
+                "https://staging-api.example.test/connectors/github/connect",
+                "https://staging-platform.example.test/connectors/github/connect",
+                "https://staging-www.example.test/connectors/github/connect",
+                "https://app.okou.ai/connectors/github/connect",
+                "https://pr-42-app.vm7.ai/connectors/github/connect",
+                "https://pr-42-platform.vm6.ai/connectors/github/connect",
+                "/connectors/github/connect",
+            )) {
+            assertNotNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
+        }
+        for (url in
+            listOf(
+                "https://app.okou.ai.evil.com/connectors/github/connect",
+                "https://evil.vm7.ai/connectors/github/connect",
+                "http://app.okou.ai/connectors/github/connect",
+                "https://app.okou.ai:8443/connectors/github/connect",
+                "http://pr-42-app.vm7.ai/connectors/github/connect",
+                "/foo/../connectors/github/connect",
+                "https://user@app.okou.ai/connectors/github/connect",
+                "//app.okou.ai/connectors/github/connect",
+                "javascript:alert(1)",
+            )) {
+            assertNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
+        }
+    }
+
+    @Test
+    fun bareUrlBoundariesAcceptUnicodeDelimitersAndRejectEmbeddedPrefixes() {
+        val url = "https://a.okou.io/abc1234567.png"
+        val flag = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7F"
+        for (source in
+            listOf(
+                "链接：$url。",
+                "1\uFE0F\u20E3$url",
+                "❤️$url",
+                "$flag$url",
+                "```kotlin\nif (a <b) return\n```\n\n$url",
+                "For <p90: $url",
+                "When a <b and $url",
+                "When a <b then \"$url\"",
+            )) {
+            assertEquals(source, listOf(url), bareLinks(source).map { it.destination })
+        }
+        assertEquals(url, markdownNodes("<$url>").filterIsInstance<Link>().single().destination)
+        assertEquals(
+            "/artifacts/abc1234567.png",
+            bareLinks("「/artifacts/abc1234567.png」").single().destination,
+        )
+        val permission = "/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
+        assertEquals(permission, bareLinks("Latency (<p90)\n\n$permission").single().destination)
+
+        for (embedded in
+            listOf(
+                "prefix$url",
+                "foo/artifacts/abc1234567.png",
+                "url=$url",
+                "foo_$url",
+                "e\u0301$url",
+                "<a href=\"$url\"",
+                "<iframe title=\"a>b\" src='/artifacts/abc1234567.png'",
+            )) {
+            assertTrue(embedded, bareLinks(embedded).isEmpty())
+        }
+    }
+
+    @Test
+    fun bareUrlDestinationsStripProsePunctuationWhilePreservingWalletSignatures() {
+        fun destination(value: String) = bareLinks(value).single().destination
+
+        assertEquals(
+            "https://a.okou.io/abc1234567.png",
+            destination("https://a.okou.io/abc1234567.png。**"),
+        )
+        assertEquals(
+            "https://app.okou.ai/connectors/github/connect?threadId=$threadId",
+            destination("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
+        )
+        val wallet = "https://login.link.com/auth?scope=payment_methods.agentic&state=sig_abc_123_"
+        assertEquals(wallet, destination("$wallet."))
+        assertEquals(wallet, destination("$wallet）"))
+        val multiScopeWallet =
+            "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
+        assertEquals(multiScopeWallet, destination("$multiScopeWallet."))
+
+        val batchWithPunctuatedTitle = "/mail/drafts/batch?ids=$actionId&title=Q4+Update."
+        assertEquals(batchWithPunctuatedTitle, destination(batchWithPunctuatedTitle))
+        val batchWithStarTitle = "https://app.okou.ai/mail/drafts/batch?ids=$actionId&title=Hot*"
+        assertEquals(batchWithStarTitle, destination(batchWithStarTitle))
+        val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
+        assertEquals("/mail/drafts/batch?ids=$actionId", destination(batchWithoutTitlePeriod))
+        assertFalse(
+            isMailDraftBatchUrl(
+                "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
+            ),
+        )
+        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title=+++"))
+        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId#frag"))
+    }
+
+    @Test
+    fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
+        val raw = "Open https://a.okou.io/abc1234567.png"
+        assertFalse(hasStreamingUrlBoundary(raw, raw.length))
+        assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw ", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw\n", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw)", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw）", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw】", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw. Next", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw。 ", raw.length))
+
+        val first = "https://[2001:db8::1]/images?size[]=small"
+        val second = "https://example.com/?filter=items[0]"
+        val wrapped = "[$first]{$second}Next"
+        assertEquals(
+            listOf(first, second),
+            bareLinks(wrapped).map { it.destination },
+        )
+    }
+
+    @Test
+    fun validFutureSliceActionUrlsRemainPortableLinksInSliceOne() {
+        val validBatchItems = """[{"connectorSlug":"github","permission":"repo:read"}]"""
+        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
+        val validUrls =
+            listOf(
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/_my-conn/connect?threadId=$threadId",
+                "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId",
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees",
+                "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
+                "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH+access",
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
+                "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
+                "/ssh/authorize/$requestId",
+                "/vnc/authorize/$requestId",
+                // Non-app service origins stay ordinary links on /connectors/:slug/connect
+                "https://api.okou.ai/connectors/github/connect",
+                "https://www.okou.ai/connectors/github/connect",
+            )
+        for (url in validUrls) {
+            assertNull(
+                "Expected valid action URL to stay clickable: $url",
+                classifyConversationActionUrl(url, context),
+            )
+        }
+        assertEquals(
+            listOf("/ssh/authorize/$requestId", "/vnc/authorize/$requestId"),
+            bareLinks("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId").map {
+                it.destination
+            },
+        )
+        assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
+        assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
+    }
+
+    @Test
+    fun retiredCrossChatCrossMemberAndMalformedActionUrlsBecomeUnavailable() {
+        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
+        val invalidUrls =
+            listOf(
+                // Retired connector account select
+                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
+                // Cross-chat member-approval
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$otherThreadId&callbackPrompt=Continue",
+                // Missing required threadId or duplicate query keys on connector connect
+                "/connectors/github/connect",
+                "/connectors/github/connect?threadId=$threadId&threadId=$threadId",
+                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&connectorSlug=slack&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
+                // Cross-member single permission
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_other&userId=user_1",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_other",
+                // Malformed single permission action, slug, expiry, or duplicate query keys
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=grant",
+                "/connectors/permissions?connectorSlug=Bad_Slug&permission=read&orgId=org_1&userId=user_1",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=deny&expiresIn=1h",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
+                "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
+                "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
+                // Cross-chat remote device approval
+                "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
+                // Missing idempotencyKey on subscription reset
+                "/subscriptions/$accountId/reset",
+                // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner
+                "/banking/access?reason=%20%20&threadId=$threadId&callbackPrompt=Continue",
+                "/banking/access?reason=+++&threadId=$threadId&callbackPrompt=Continue",
+                "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
+                "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=+",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
+                // Extra query param or bad token on browser user action
+                "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",
+                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue&extra=1",
+                "/browser/actions/$validToken/nested?threadId=$threadId&callbackPrompt=Continue",
+            )
+        for (url in invalidUrls) {
+            assertEquals(
+                "Expected unavailable action card for: $url",
+                ConversationActionBlock.Unavailable(url),
+                classifyConversationActionUrl(url, context),
+            )
+        }
+    }
+
+    @Test
+    fun permissionBatchRejectsOversizedBadUtf8ExtraFieldsAndMalformedItems() {
+        val base =
+            "/connectors/permissions/batch?action=allow&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Go"
+        val invalidBatchUrls =
+            listOf(
+                // Malformed UTF-8 percent-encoding
+                "$base&items=%FF",
+                // Unknown query key
+                "$base&items=%5B%7B%22connectorSlug%22%3A%22github%22%2C%22permission%22%3A%22read%22%7D%5D&foo=bar",
+                // Extra property inside batch item
+                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read","extra":1}]""", "UTF-8")}",
+                // Invalid expiresIn
+                "$base&expiresIn=30d&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}",
+                // Hash present
+                "$base&items=${java.net.URLEncoder.encode("""[{"connectorSlug":"github","permission":"read"}]""", "UTF-8")}#frag",
+                // Over 8192 bytes
+                "$base&items=${"a".repeat(8200)}",
+            )
+        for (url in invalidBatchUrls) {
+            assertEquals(
+                "Expected invalid batch URL: ${url.take(80)}",
+                ConversationActionBlock.Unavailable(url),
+                classifyConversationActionUrl(url, context),
+            )
+        }
+    }
+
+    @Test
+    fun nullActionContextDisablesActionCardClassification() {
+        assertNull(
+            classifyConversationActionUrl(
+                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
+                context = null,
+            ),
+        )
+    }
+}

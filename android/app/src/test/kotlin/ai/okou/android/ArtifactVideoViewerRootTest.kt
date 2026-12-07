@@ -82,7 +82,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
         val videoDownloads = AtomicInteger()
-        val ref = "0123456789abcdef0123456789abcdef"
+        val ref = "0123456789ab4def8123456789abcdef"
         val posterUrl = app.fixture.server.url("/artifact-bytes/video-poster.png").toString()
         val videoUrl =
             app.fixture.server.url("/artifact-bytes/demo-video?X-Amz-Signature=1").toString()
@@ -136,7 +136,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun inlineVideoWithoutPosterAndPublicHttpsVideoOpenPlayableWithoutThumbnailError() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
-        val ref = "fedcba9876543210fedcba9876543210"
+        val ref = "fedcba98765442108edcba9876543210"
         val privateVideoUrl = app.fixture.server.url("/artifact-bytes/no-poster.mp4").toString()
         val externalVideoUrl = "https://cdn.example.test/demos/launch.mp4"
         val videoDownloads = AtomicInteger()

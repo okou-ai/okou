@@ -136,4 +136,6 @@
     </plurals>
     <string name="push_channel_chat_runs_name">채팅 업데이트</string>
     <string name="push_channel_chat_runs_description">완료되거나 실패한 응답</string>
+    <string name="conversation_action_unavailable_title">작업을 사용할 수 없음</string>
+    <string name="conversation_action_unavailable_description">이 작업은 이 채팅에 속하지 않거나 더 이상 유효하지 않습니다.</string>
 </resources>

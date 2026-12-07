@@ -103,6 +103,9 @@ describe("selected Kotlin wire generation", () => {
       "@Body body: InitializePreferencesRequest",
     );
     expect(files.get("ApiHeaders.kt")).toContain('CLIENT_TYPE = "Android"');
+    expect(files.get("ApiHeaders.kt")).toContain(
+      'CHAT_UPLOADED_FILE_PATH = "/api/web/file-url"',
+    );
     expect(files.get("ApiModels.kt")).toContain(
       'SerialName("ANDROID_UPDATE_REQUIRED")',
     );

@@ -6,6 +6,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
@@ -64,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -71,6 +73,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -131,6 +134,7 @@ internal fun ConversationMessageRow(
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
+    actionContext: ConversationActionContext? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
@@ -181,6 +185,7 @@ internal fun ConversationMessageRow(
                     }
                     val returningReply =
                         imageFocusReply(artifactActions?.restoreKey ?: links?.restoreKey)
+                            ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
                         LaunchedEffect(returningReply, entry.earlier) {
@@ -207,6 +212,7 @@ internal fun ConversationMessageRow(
                                             links = links,
                                             beforeParsedLayout = beforeEarlierRepliesResize,
                                             code = codeActions,
+                                            actionContext = actionContext,
                                         )
                                     }
                                 }
@@ -216,6 +222,16 @@ internal fun ConversationMessageRow(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+                var restoreTurnCardOnLatest by
+                    remember(entry.key, artifactActions?.restoreKey) { mutableStateOf(false) }
+                val expectsEarlierTurnCard =
+                    artifactActions != null &&
+                        artifactActions.openPreview != null &&
+                        artifactActions.images != null &&
+                        artifactCardFocusTurn(artifactActions.restoreKey) == entry.key
+                if (expectsEarlierTurnCard && entry.earlier.isEmpty()) {
+                    LaunchedEffect(artifactActions.restoreKey) { restoreTurnCardOnLatest = true }
+                }
                 MessageBody(
                     message,
                     artifactActions = artifactActions,
@@ -223,9 +239,19 @@ internal fun ConversationMessageRow(
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
                     code = codeActions,
+                    actionContext = actionContext,
+                    restoreTurnCardFocus = restoreTurnCardOnLatest,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
-                    EarlierReplyArtifacts(entry, artifactActions, interactiveLinks = links != null)
+                    EarlierReplyArtifacts(
+                        entry,
+                        artifactActions,
+                        interactiveLinks = links != null,
+                        actionContext = actionContext,
+                        onMissingRestoreFocus = {
+                            if (expectsEarlierTurnCard) restoreTurnCardOnLatest = true
+                        },
+                    )
                 }
             }
         else ->
@@ -269,6 +295,7 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, entry.key, index)
                 }
+        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         val messageFocus = remember { FocusRequester() }
         Surface(
             modifier =
@@ -281,7 +308,8 @@ private fun OutgoingMessageBubble(
                     .then(
                         if (missingAttachment)
                             Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (messageFocus.requestFocus()) artifactActions?.restored?.invoke()
+                                if (!keyboardMode || messageFocus.requestFocus())
+                                    artifactActions?.restored?.invoke()
                             }
                         else Modifier,
                     ),
@@ -319,20 +347,56 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private data class EarlierReplyLayoutInput(
+    val earlier: List<ReplyArtifact>,
+    val blocks: List<HistoryBlock>,
+    val interactiveLinks: Boolean,
+    val requireUrlTerminator: Boolean,
+    val actionContext: ConversationActionContext?,
+)
+
 @Composable
 private fun EarlierReplyArtifacts(
     entry: ConversationMessage,
     actions: ChatArtifactActions,
     interactiveLinks: Boolean,
+    actionContext: ConversationActionContext?,
+    onMissingRestoreFocus: () -> Unit = {},
 ) {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
     val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
-    if (candidates.isEmpty()) return
-    val group =
-        rememberMarkdownLayout(Triple(candidates, entry.message.blocks, interactiveLinks)) {
-            (earlier, blocks, links) ->
-            earlier.afterLatestReply(blocks, links)
+    val restoreKey = actions.restoreKey?.takeIf { it.startsWith("${entry.key}/artifact/") }
+    if (candidates.isEmpty()) {
+        if (restoreKey != null) {
+            LaunchedEffect(restoreKey) { onMissingRestoreFocus() }
         }
+        return
+    }
+    val (group, groupCurrent) =
+        rememberCurrentMarkdownLayout(
+            EarlierReplyLayoutInput(
+                candidates,
+                entry.message.blocks,
+                interactiveLinks,
+                entry.message.streaming,
+                actionContext,
+            ),
+        ) { input ->
+            input.earlier.afterLatestReply(
+                input.blocks,
+                input.interactiveLinks,
+                input.requireUrlTerminator,
+                input.actionContext,
+            )
+        }
+    if (restoreKey != null && groupCurrent) {
+        LaunchedEffect(restoreKey, group.cards) {
+            if (group.cards.none { "${entry.key}/artifact/${it.link.hashCode()}" == restoreKey }) {
+                onMissingRestoreFocus()
+            }
+        }
+    }
+    val renderedActions = if (groupCurrent) actions else actions.copy(restoreKey = null)
     if (group.cards.isNotEmpty()) {
         val spacing =
             if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
@@ -342,7 +406,7 @@ private fun EarlierReplyArtifacts(
         ) {
             for (card in group.cards) {
                 key(card.link) {
-                    MessageArtifactCard(card.title, card.link, entry.key, actions)
+                    MessageArtifactCard(card.title, card.link, entry.key, renderedActions)
                 }
             }
         }
@@ -587,6 +651,8 @@ private fun MessageBody(
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
+    actionContext: ConversationActionContext? = null,
+    restoreTurnCardFocus: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -594,11 +660,13 @@ private fun MessageBody(
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
+    val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
+    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {
-        if (code != null && codeRestore != null && replyFocus.requestFocus()) {
+        if (code != null && codeRestore != null && (!keyboardMode || replyFocus.requestFocus())) {
             code.restored(codeRestore)
         }
     }
@@ -611,13 +679,44 @@ private fun MessageBody(
                 restoreCodeReply()
         }
     }
+    val restoreLinkReply: () -> Unit = {
+        if (links != null && linkRestore && (!keyboardMode || replyFocus.requestFocus())) {
+            links.restored()
+        }
+    }
+    if (linkRestore) {
+        LaunchedEffect(links?.restoreKey, message.blocks) {
+            val section =
+                links
+                    ?.restoreKey
+                    ?.substringAfter("${message.id}/", "")
+                    ?.substringBefore('/')
+                    ?.toIntOrNull()
+            if (
+                section == null ||
+                    message.role != HistoryRole.Assistant ||
+                    message.blocks.getOrNull(section)?.kind != HistoryBlockKind.Text
+            ) {
+                restoreLinkReply()
+            }
+        }
+    }
+    if (restoreTurnCardFocus) {
+        LaunchedEffect(restoreTurnCardFocus, artifactActions?.restoreKey) {
+            if (
+                artifactActions?.restoreKey != null && (!keyboardMode || replyFocus.requestFocus())
+            ) {
+                artifactActions.restored()
+            }
+        }
+    }
     val returnActions =
         if (!imageRestore) artifactActions
         else
             artifactActions?.let { actions ->
                 actions.copy(
                     restoreReply = {
-                        if (replyFocus.requestFocus()) {
+                        if (!keyboardMode || replyFocus.requestFocus()) {
                             if (actions.restoreKey != null) actions.restored()
                             else links?.restored?.invoke()
                         }
@@ -654,15 +753,25 @@ private fun MessageBody(
         val threadId = returnActions.threadId
         val interactiveLinks = links != null
         val showCode = code != null
-        LaunchedEffect(message, imageRequest, images, threadId, interactiveLinks, showCode) {
+        LaunchedEffect(
+            message,
+            imageRequest,
+            images,
+            threadId,
+            interactiveLinks,
+            showCode,
+            actionContext,
+        ) {
             val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode)
+                    message.replyPreviewPages(interactiveLinks, showCode, actionContext)
                 }
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
-                focus == key || page.source !in unavailable
+                focus == key ||
+                    (page.source !in unavailable &&
+                        (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
             val start = pages.indexOfFirst { (focus, page) ->
                 focus == key && page.source == source
@@ -712,7 +821,13 @@ private fun MessageBody(
             multiQuoteSizing
                 .conversationFindHighlight(bodyHighlight)
                 .then(
-                    if (imageRestore || codeRestore != null || restoredReplyFocus)
+                    if (
+                        imageRestore ||
+                            linkRestore ||
+                            restoreTurnCardFocus ||
+                            codeRestore != null ||
+                            restoredReplyFocus
+                    )
                         Modifier.focusRequester(replyFocus)
                             .onFocusChanged { restoredReplyFocus = it.isFocused }
                             .focusable()
@@ -769,6 +884,9 @@ private fun MessageBody(
                                                 restoreCodeReply,
                                             )
                                         },
+                                    requireUrlTerminator = message.streaming,
+                                    actionContext = actionContext,
+                                    restoreLinkReply = restoreLinkReply,
                                 )
                             else Text(block.text, style = style, color = foreground)
                     }
@@ -1052,7 +1170,10 @@ internal fun ConversationFailureCard(
 private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
-    FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
+    FailureFeedbackCard(
+        title = copy?.title ?: R.string.history_run_failed,
+        description = description,
+    ) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
         }

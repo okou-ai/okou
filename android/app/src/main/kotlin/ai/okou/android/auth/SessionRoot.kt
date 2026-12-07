@@ -263,6 +263,8 @@ internal fun SessionRoot(
                             avatarDismissToken++
                             dismissHostOverlays()
                         },
+                        actionOrgId = identity.workspaceId,
+                        actionUserId = identity.userId,
                     )
                 }
                 if (!state.signingOut) {

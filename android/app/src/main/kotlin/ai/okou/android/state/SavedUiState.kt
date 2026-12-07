@@ -7,7 +7,8 @@ import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
+import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
@@ -631,9 +632,10 @@ internal data class WorkspaceNavigation(
 
 internal const val RetainedExternalImagePreview = "external-image"
 
-// Only the in-memory preview owner retains the external URL across recreation.
+// Only the in-memory preview owner retains external, capability, or oversized URLs across
+// recreation.
 private fun String.restorableArtifactLink() =
-    if (startsWith(ExternalImagePreviewPrefix)) RetainedExternalImagePreview else this
+    if (isInMemoryOnlyArtifactLink()) RetainedExternalImagePreview else this
 
 internal data class ArtifactsDestination(
     val sourceId: String? = null,
@@ -681,7 +683,7 @@ private fun WorkspaceNavigation.savedFields(): List<Any> {
         artifacts?.sourceId.orEmpty(),
         chatResourcesId.orEmpty(),
         chatArtifactLink?.restorableArtifactLink().orEmpty(),
-        chatArtifactFocusKey.orEmpty(),
+        chatArtifactFocusKey?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS }.orEmpty(),
         searchMessageAnchor?.sequence ?: 0L,
         artifacts?.searchResultId.orEmpty(),
         searchMessageAnchor?.range?.first ?: -1,
@@ -731,7 +733,9 @@ private fun restoreWorkspaceNavigation(fields: List<Any?>): WorkspaceNavigation 
         artifacts,
         (fields.getOrNull(6) as? String)?.ifEmpty { null },
         (fields.getOrNull(7) as? String)?.ifEmpty { null }?.restorableArtifactLink(),
-        (fields.getOrNull(8) as? String)?.ifEmpty { null },
+        (fields.getOrNull(8) as? String)
+            ?.ifEmpty { null }
+            ?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         searchMessageAnchor,
         (fields.getOrNull(13) as? String)?.ifEmpty { null },
         fields.getOrNull(15) == true,
