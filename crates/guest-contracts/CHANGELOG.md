@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.5](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.4...guest-contracts-v0.36.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
 ## [0.36.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.3...guest-contracts-v0.36.4) (2026-12-07)
 
 

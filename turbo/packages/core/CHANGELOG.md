@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.917.2](https://github.com/okou-ai/okou/compare/core-v8.917.1...core-v8.917.2) (2026-12-07)
+
+
+### Refactoring
+
+* **billing:** retire app redemption flows ([#54141](https://github.com/okou-ai/okou/issues/54141)) ([090d33a](https://github.com/okou-ai/okou/commit/090d33a6e2aec11a9e44cf129633364a555e92bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.2
+
 ## [8.917.1](https://github.com/okou-ai/okou/compare/core-v8.917.0...core-v8.917.1) (2026-12-07)
 
 

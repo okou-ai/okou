@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.257.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.6...runner-rs-v0.257.7) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+* **python:** own usage delivery shutdown in one place ([#54773](https://github.com/okou-ai/okou/issues/54773)) ([1f1c998](https://github.com/okou-ai/okou/commit/1f1c9985db26156ab15227902c4b3c3c13af14f5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.257.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.5...runner-rs-v0.257.6) (2026-12-07)
 
 ### Release Dependencies

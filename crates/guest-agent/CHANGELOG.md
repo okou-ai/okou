@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.9](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.8...guest-agent-v0.117.9) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
 ## [0.117.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.7...guest-agent-v0.117.8) (2026-12-07)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.4...runner-executor-v0.29.5) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-agent:** remove output secret masking ([#54764](https://github.com/okou-ai/okou/issues/54764)) ([7eccc37](https://github.com/okou-ai/okou/commit/7eccc37b728d027930aec326f0dd4559576ad772))
+
 ## [0.29.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.3...runner-executor-v0.29.4) (2026-12-07)
 
 

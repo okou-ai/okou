@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.94.0](https://github.com/okou-ai/okou/compare/android-v0.93.2...android-v0.94.0) (2026-12-07)
+
+
+### Features
+
+* **android:** integrate fcm messaging, session-bound token registration, and notification rendering ([#54676](https://github.com/okou-ai/okou/issues/54676)) ([aa1f195](https://github.com/okou-ai/okou/commit/aa1f1956a0afa83b2645842f021b0d0c2211757c))
+
 ## [0.93.2](https://github.com/okou-ai/okou/compare/android-v0.93.1...android-v0.93.2) (2026-12-07)
 
 
