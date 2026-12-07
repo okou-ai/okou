@@ -42,6 +42,7 @@ export const IMAGE_MODEL_IDS = [
 ] as const;
 
 export type ImageModelId = (typeof IMAGE_MODEL_IDS)[number];
+export const imageModelIdSchema = zEnum(IMAGE_MODEL_IDS);
 
 const IMAGE_MODEL_ID_SET: ReadonlySet<string> = new Set(IMAGE_MODEL_IDS);
 

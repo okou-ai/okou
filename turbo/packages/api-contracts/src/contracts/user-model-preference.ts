@@ -2,7 +2,7 @@ import { object, string, enum as zEnum, type infer as zInfer } from "zod";
 
 import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
-import { IMAGE_MODEL_IDS, imageModelPreferenceFields } from "./image-models";
+import { imageModelIdSchema, imageModelPreferenceFields } from "./image-models";
 import { runModelIdSchema } from "./run-model-id";
 import {
   modelSettingsPatchSchema,
@@ -16,7 +16,7 @@ const defaultServiceTierSchema = zEnum(["priority"]).nullable();
 // old Web, iOS and Android request shapes (okou-ai/okou#44294).
 const imageModelPreferenceInputSchema = zEnum([
   "gpt-image-1",
-  ...IMAGE_MODEL_IDS,
+  ...imageModelIdSchema.options,
 ]);
 
 export const userModelPreferenceResponseSchema = object({
