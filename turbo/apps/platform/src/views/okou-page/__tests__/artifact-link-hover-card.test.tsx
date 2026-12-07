@@ -11,6 +11,7 @@ import {
   artifactFile,
   findNamedMenuItem,
   mockAttachmentChat,
+  mockMessageArtifactDetails,
 } from "./chat-attachment-test-helpers.ts";
 import {
   assistantRow,
@@ -37,9 +38,18 @@ async function hoverCardConversation(
   config?: {
     readonly orgId?: string;
     readonly featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
+    /** Holds artifact metadata back until it resolves. */
+    readonly metadata?: Promise<void>;
   },
 ) {
   mockAttachmentChat(context, options);
+  const metadata = config?.metadata;
+  if (metadata) {
+    mockMessageArtifactDetails(context, async () => {
+      await metadata;
+      return options.artifacts ?? [];
+    });
+  }
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
@@ -82,6 +92,11 @@ test("artifact-link-hover-card-001 hovering an image link opens an upward card w
     expect(src).toContain("/cdn-cgi/image/width=640,height=400,");
     expect(src).toContain(new URL(image.url).pathname);
   });
+  // The thumbnail already says "image": the subtitle is format, size and time.
+  await expect(
+    within(card).findByText(/^PNG · .+ · .+$/),
+  ).resolves.toBeVisible();
+  expect(card).not.toHaveTextContent("Generated");
 
   click(await findAction("button", "Copy link", card));
   await waitFor(() => {
@@ -210,6 +225,40 @@ test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, c
     ]);
   });
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+});
+
+test("artifact-link-hover-card-005 names the card with the link text until metadata arrives", async () => {
+  const user = userEvent.setup();
+  const notes = attachment("launch-notes.md", "text/markdown");
+  serveReference(context, notes);
+  const metadata = context.mocks.deferred<void>();
+  await hoverCardConversation(
+    {
+      chatEvents: [assistantRow("[Launch notes](" + notes.path + ")")],
+      artifacts: [
+        artifactFile(notes.filename, {
+          id: notes.id,
+          url: notes.path,
+          contentType: notes.contentType,
+        }),
+      ],
+    },
+    { metadata: metadata.promise },
+  );
+
+  await user.hover(await findAction("link", "Launch notes"));
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  expect(within(card).getByText("Launch notes")).toBeVisible();
+  expect(
+    within(card).getByTestId("artifact-hover-card-subtitle-pending"),
+  ).toBeInTheDocument();
+
+  metadata.resolve();
+  await expect(within(card).findByText(notes.filename)).resolves.toBeVisible();
+  expect(within(card).getByText(/^MD · .+ · .+$/)).toBeVisible();
+  expect(
+    within(card).queryByTestId("artifact-hover-card-subtitle-pending"),
+  ).toBeNull();
 });
 
 test.each([

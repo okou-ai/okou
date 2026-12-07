@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { Check, Download, ExternalLink, Eye, Link2 } from "lucide-react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,10 @@ import {
   cn,
 } from "@okouai/ui";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
-import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
+import {
+  emptyPreviewItem$,
+  type ChatArtifactPreviewItem,
+} from "../../signals/chat-page/chat-artifact-preview.ts";
 import { isShareableArtifactReference } from "../../signals/artifact-sharing.ts";
 import {
   activeArtifactHoverCardKey$,
@@ -43,8 +46,9 @@ import {
   artifactSidebarSyncTarget,
 } from "./artifact-actions.tsx";
 import {
+  artifactCompactSubtitle,
   artifactFallbackSubtitle,
-  artifactTitleSubtitle,
+  type ArtifactSubtitleFormats,
 } from "./artifact-display.ts";
 import { publicAttachmentUrl } from "./attachment-url.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
@@ -97,24 +101,34 @@ function ArtifactHoverCardImageThumbnail({
         { filename: title },
       )}
       data-testid="artifact-hover-card-thumbnail"
-      className="block aspect-[16/10] w-full overflow-hidden rounded-t-xl border-b border-border/60 bg-muted/30 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="relative m-1 mb-0 block aspect-[16/10] overflow-hidden rounded-lg bg-nested-fill text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {thumbnail.state === "hasData" ? (
+      {thumbnail.state === "hasData" && (
         <img
           src={attachmentThumbnailUrl(
             thumbnail.data,
             HOVER_CARD_THUMBNAIL_SIZE,
           )}
           alt={title}
-          className="block h-full w-full object-cover"
+          className="peer absolute inset-0 h-full w-full object-contain opacity-0 data-[loaded=true]:opacity-100 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out"
+          onLoad={(event) => {
+            event.currentTarget.dataset.loaded = "true";
+          }}
+          onError={(event) => {
+            // Stop the skeleton; the browser's broken-image state takes over.
+            event.currentTarget.dataset.loaded = "true";
+          }}
         />
-      ) : (
-        <Skeleton className="h-full w-full rounded-none" />
       )}
+      {/* Kept until the image has decoded, so the preview never goes blank. */}
+      <Skeleton className="absolute inset-0 rounded-none peer-data-[loaded=true]:hidden" />
     </button>
   );
 }
 
+// The identity row is inset to the action row below it: the icon tile or title
+// starts on the primary action's glyph and the title ends on the last icon's
+// glyph, so the card has one left and one right edge.
 function ArtifactHoverCardHeader({
   filename,
   title,
@@ -124,12 +138,17 @@ function ArtifactHoverCardHeader({
 }: {
   readonly filename: string;
   readonly title: string;
-  readonly subtitle: string;
+  readonly subtitle: string | null;
   readonly contentType?: string;
   readonly showIcon: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2.5 px-3 py-2.5">
+    <div
+      className={cn(
+        "flex items-center gap-2.5 pl-3.5 pr-2.5",
+        showIcon ? "pb-1.5 pt-3" : "pb-1 pt-2.5",
+      )}
+    >
       {showIcon && (
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
           <FilePreviewIcon
@@ -143,10 +162,19 @@ function ArtifactHoverCardHeader({
         <div className="truncate text-sm font-medium text-foreground">
           {title}
         </div>
-        {subtitle && (
-          <div className="truncate text-xs text-muted-foreground">
-            {subtitle}
+        {subtitle === null ? (
+          <div
+            data-testid="artifact-hover-card-subtitle-pending"
+            className="flex h-4 items-center"
+          >
+            <Skeleton className="h-2.5 w-28 rounded-full" />
           </div>
+        ) : (
+          subtitle && (
+            <div className="truncate text-xs text-muted-foreground">
+              {subtitle}
+            </div>
+          )
         )}
       </div>
     </div>
@@ -176,12 +204,9 @@ function ArtifactHoverCardPrimaryAction({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onClose}
-        className={cn(
-          buttonVariants({ variant: "quiet", size: "sm" }),
-          "h-7 gap-1.5 px-2 text-xs",
-        )}
+        className={buttonVariants({ variant: "quiet", size: "xs" })}
       >
-        <ExternalLink size={14} />
+        <ExternalLink size={16} />
         {t(($) => {
           return $.artifacts.actions.openNewTab;
         })}
@@ -190,14 +215,8 @@ function ArtifactHoverCardPrimaryAction({
   }
   if (previewable) {
     return (
-      <Button
-        type="button"
-        variant="quiet"
-        size="sm"
-        className="h-7 gap-1.5 px-2 text-xs"
-        onClick={onOpenPreview}
-      >
-        <Eye size={14} />
+      <Button type="button" variant="quiet" size="xs" onClick={onOpenPreview}>
+        <Eye size={16} />
         {t(($) => {
           return $.artifacts.preview.badge;
         })}
@@ -205,14 +224,8 @@ function ArtifactHoverCardPrimaryAction({
     );
   }
   return (
-    <Button
-      type="button"
-      variant="quiet"
-      size="sm"
-      className="h-7 gap-1.5 px-2 text-xs"
-      onClick={onDirectDownload}
-    >
-      <Download size={14} />
+    <Button type="button" variant="quiet" size="xs" onClick={onDirectDownload}>
+      <Download size={16} />
       {t(($) => {
         return $.artifacts.actions.download;
       })}
@@ -240,10 +253,10 @@ function ArtifactHoverCardCopyButton({
   return (
     <Button
       showTooltip
-      tooltipSide="top"
+      tooltipSide="bottom"
       type="button"
       variant="quiet"
-      size="icon-sm"
+      size="icon-xs"
       aria-label={label}
       onClick={() => {
         detach(
@@ -258,18 +271,113 @@ function ArtifactHoverCardCopyButton({
   );
 }
 
+// Icon-only actions at 28px, one height with the primary action beside them.
+function ArtifactHoverCardTrailingActions({
+  copyTarget,
+  shareUrl,
+  url,
+  artifactKind,
+  contentType,
+  previewKind,
+  filename,
+  syncTarget,
+}: {
+  readonly copyTarget: string | null;
+  readonly shareUrl: string | null | undefined;
+  readonly url: string;
+  readonly artifactKind: ComponentProps<
+    typeof ArtifactDownloadMenu
+  >["artifactKind"];
+  readonly contentType: string | undefined;
+  readonly previewKind: ArtifactMarkdownCard["signals"]["kind"];
+  readonly filename: string;
+  readonly syncTarget: ComponentProps<
+    typeof ArtifactDownloadMenu
+  >["syncTarget"];
+}) {
+  const { t } = useTranslation();
+  const setSubmenuOpen = useSet(setArtifactHoverCardSubmenuOpen$);
+  return (
+    <div className="flex shrink-0 items-center">
+      {copyTarget !== null && (
+        <ArtifactHoverCardCopyButton copyTarget={copyTarget} />
+      )}
+      <ArtifactShareButton
+        surface="hover-card"
+        className="size-7"
+        shareUrl={shareUrl}
+        url={url}
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.shareArtifact;
+        })}
+        onOpenChange={(open) => {
+          setSubmenuOpen("share", open);
+        }}
+      />
+      <ArtifactDownloadMenu
+        surface="hover_card"
+        className="size-7"
+        ariaLabel={t(($) => {
+          return $.artifacts.actions.downloadArtifact;
+        })}
+        artifactKind={artifactKind}
+        contentType={contentType}
+        previewKind={previewKind}
+        filename={filename}
+        syncTarget={syncTarget}
+        url={url}
+        onOpenChange={(open) => {
+          setSubmenuOpen("download", open);
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Before metadata arrives the descriptor only knows the storage name, so the
+ * card names the artifact the way the message already does and holds the
+ * subtitle as a skeleton (`null`).
+ */
+function hoverCardIdentity({
+  kind,
+  item,
+  filename,
+  label,
+  loading,
+  formats,
+}: {
+  readonly kind: ArtifactMarkdownCard["signals"]["kind"];
+  readonly item: ChatArtifactPreviewItem | undefined;
+  readonly filename: string;
+  readonly label: string | undefined;
+  readonly loading: boolean;
+  readonly formats: ArtifactSubtitleFormats;
+}): { readonly title: string; readonly subtitle: string | null } {
+  if (item) {
+    return {
+      title: item.file.title ?? filename,
+      subtitle: artifactCompactSubtitle(kind, item.file, formats),
+    };
+  }
+  return {
+    title: label ?? filename,
+    subtitle: loading ? null : artifactFallbackSubtitle(kind, filename),
+  };
+}
+
 function ArtifactLinkHoverCardBody({
   card,
   hoverCardKey,
+  label,
 }: {
   readonly card: ArtifactMarkdownCard;
   readonly hoverCardKey: string;
+  readonly label?: string;
 }) {
-  const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
-  const setSubmenuOpen = useSet(setArtifactHoverCardSubmenuOpen$);
   const downloadAttachment = useSet(downloadAttachment$);
   const urlChanges = useGet(hostedSiteUrlChanges$);
   const byteFormats = useGet(byteFormats$);
@@ -284,15 +392,16 @@ function ArtifactLinkHoverCardBody({
   const shareUrl = useLastResolved(signals.shareUrl$);
 
   const filename = item?.file.filename ?? display.filename;
-  const title = item?.file.title ?? filename;
+  const { title, subtitle } = hoverCardIdentity({
+    kind: display.kind,
+    item,
+    filename,
+    label,
+    loading: itemLoadable.state === "loading",
+    formats: { bytes: byteFormats, generatedTime: generatedTimeFormat },
+  });
   const contentType = item?.file.contentType ?? display.contentType;
   const artifactKind = item?.file.artifactKind;
-  const subtitle = item
-    ? artifactTitleSubtitle(display.kind, item.file, {
-        bytes: byteFormats,
-        generatedTime: generatedTimeFormat,
-      })
-    : artifactFallbackSubtitle(display.kind, filename);
   const syncTarget = item
     ? artifactSidebarSyncTarget({ threadId, file: item.file })
     : undefined;
@@ -341,7 +450,7 @@ function ArtifactLinkHoverCardBody({
         contentType={contentType}
         showIcon={!showImageThumbnail}
       />
-      <div className="flex items-center justify-between gap-1 rounded-b-xl border-t border-border/60 bg-muted/20 px-2 py-1.5">
+      <div className="flex items-center justify-between gap-1 p-1">
         <ArtifactHoverCardPrimaryAction
           kind={display.kind}
           previewable={previewable}
@@ -355,37 +464,16 @@ function ArtifactLinkHoverCardBody({
           onOpenPreview={handleOpenPreview}
           onDirectDownload={handleDirectDownload}
         />
-        <div className="flex shrink-0 items-center gap-0.5">
-          {copyTarget !== null && (
-            <ArtifactHoverCardCopyButton copyTarget={copyTarget} />
-          )}
-          <ArtifactShareButton
-            surface="hover-card"
-            shareUrl={shareUrl}
-            url={signals.url}
-            ariaLabel={t(($) => {
-              return $.artifacts.actions.shareArtifact;
-            })}
-            onOpenChange={(open) => {
-              setSubmenuOpen("share", open);
-            }}
-          />
-          <ArtifactDownloadMenu
-            surface="hover_card"
-            ariaLabel={t(($) => {
-              return $.artifacts.actions.downloadArtifact;
-            })}
-            artifactKind={artifactKind}
-            contentType={contentType}
-            previewKind={display.kind}
-            filename={filename}
-            syncTarget={syncTarget}
-            url={signals.url}
-            onOpenChange={(open) => {
-              setSubmenuOpen("download", open);
-            }}
-          />
-        </div>
+        <ArtifactHoverCardTrailingActions
+          copyTarget={copyTarget}
+          shareUrl={shareUrl}
+          url={signals.url}
+          artifactKind={artifactKind}
+          contentType={contentType}
+          previewKind={display.kind}
+          filename={filename}
+          syncTarget={syncTarget}
+        />
       </div>
     </div>
   );
@@ -394,10 +482,13 @@ function ArtifactLinkHoverCardBody({
 export function ArtifactLinkHoverCard({
   card,
   hoverCardKey,
+  label,
   trigger,
 }: {
   readonly card: ArtifactMarkdownCard;
   readonly hoverCardKey: string;
+  /** The link's own text in the message. */
+  readonly label?: string;
   readonly trigger: ReactElement;
 }) {
   const pageSignal = useGet(pageSignal$);
@@ -429,10 +520,15 @@ export function ArtifactLinkHoverCard({
         side="top"
         align="start"
         sideOffset={8}
-        className="w-[304px] p-0"
+        // The shared popup shadow has no dark variant; this is DropdownMenu's.
+        className="w-[304px] p-0 dark:shadow-[0_8px_40px_-8px_rgba(0,0,0,0.6)]"
       >
         {isOpen && (
-          <ArtifactLinkHoverCardBody card={card} hoverCardKey={hoverCardKey} />
+          <ArtifactLinkHoverCardBody
+            card={card}
+            hoverCardKey={hoverCardKey}
+            label={label}
+          />
         )}
       </HoverCardContent>
     </HoverCard>
