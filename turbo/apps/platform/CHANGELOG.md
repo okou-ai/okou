@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1233.0](https://github.com/okou-ai/okou/compare/app-v0.1232.0...app-v0.1233.0) (2026-12-07)
+
+
+### Features
+
+* **app:** refine the artifact link hover card layout ([#54771](https://github.com/okou-ai/okou/issues/54771)) ([334df06](https://github.com/okou-ai/okou/commit/334df0696fb529479c23923cba02b8a90f85978b))
+
+
+### Bug Fixes
+
+* **app:** land fork references on one line above the draft ([#54761](https://github.com/okou-ai/okou/issues/54761)) ([1af9221](https://github.com/okou-ai/okou/commit/1af9221d4a237530b3c161f3daa4341ba5cfbb30))
+* **platform:** keep the chat list viewport from taking focus ([#54759](https://github.com/okou-ai/okou/issues/54759)) ([a3ab547](https://github.com/okou-ai/okou/commit/a3ab5479a042d468359eeb487bd9db6edb6cc627))
+
+
+### Refactoring
+
+* **billing:** retire app redemption flows ([#54141](https://github.com/okou-ai/okou/issues/54141)) ([090d33a](https://github.com/okou-ai/okou/commit/090d33a6e2aec11a9e44cf129633364a555e92bc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.2
+    * @okouai/core bumped to 8.917.2
+    * @okouai/ui bumped to 1.26.0
+
 ## [0.1232.0](https://github.com/okou-ai/okou/compare/app-v0.1231.0...app-v0.1232.0) (2026-12-07)
 
 
