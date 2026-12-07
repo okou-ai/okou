@@ -1,4 +1,5 @@
 use guest_contracts::diagnostics::FailureReason;
+use runner_provider::http::HttpClient;
 use sandbox::{
     GuestProcessControlHandle, GuestProcessHandle, GuestProcessWaiter, ProcessControlAck,
     ProcessControlOutcome,
@@ -7,6 +8,7 @@ use serde_json::json;
 
 use super::*;
 use crate::executor::ExecutionFailure;
+use crate::executor::tests::support::{test_executor_config_with_http, test_executor_http_client};
 
 fn reconnect_entry(method: &str, url: &str) -> serde_json::Value {
     json!({
@@ -34,13 +36,14 @@ fn jsonl(entry: &serde_json::Value) -> Vec<u8> {
 }
 
 async fn run_antigravity_failure(
+    http: &HttpClient,
     network_log: Option<&[u8]>,
     framework: AgentFramework,
     reason: Option<FailureReason>,
     error: &str,
 ) -> ExecutionFailure {
     let dir = tempfile::tempdir().unwrap();
-    let config = test_executor_config(dir.path()).await;
+    let config = test_executor_config_with_http(dir.path(), http.clone()).await;
     let context = antigravity_oauth_context();
     if let Some(bytes) = network_log {
         tokio::fs::write(config.log_paths.network_log(context.run_id), bytes)
@@ -91,6 +94,7 @@ async fn run_antigravity_failure(
 
 #[tokio::test]
 async fn antigravity_reconnect_enriches_bootstrap_credential_and_mid_run_502_failures() {
+    let http = test_executor_http_client();
     for (method, url, initial_reason, error) in [
         (
             "POST",
@@ -124,6 +128,7 @@ async fn antigravity_reconnect_enriches_bootstrap_credential_and_mid_run_502_fai
         ),
     ] {
         let failure = run_antigravity_failure(
+            &http,
             Some(&jsonl(&reconnect_entry(method, url))),
             AgentFramework::Antigravity,
             initial_reason,
@@ -143,6 +148,7 @@ async fn antigravity_reconnect_enriches_bootstrap_credential_and_mid_run_502_fai
 
 #[tokio::test]
 async fn antigravity_reconnect_ignores_subsequent_denied_refresh_and_unlisted_paths() {
+    let http = test_executor_http_client();
     let mut bytes = jsonl(&load_code_assist_reconnect());
     bytes.extend_from_slice(&jsonl(&json!({
         "type": "http",
@@ -162,6 +168,7 @@ async fn antigravity_reconnect_ignores_subsequent_denied_refresh_and_unlisted_pa
     })));
 
     let failure = run_antigravity_failure(
+        &http,
         Some(&bytes),
         AgentFramework::Antigravity,
         None,
@@ -179,6 +186,7 @@ async fn antigravity_reconnect_ignores_subsequent_denied_refresh_and_unlisted_pa
 
 #[tokio::test]
 async fn antigravity_reconnect_requires_managed_auth_evidence() {
+    let http = test_executor_http_client();
     let original = load_code_assist_reconnect();
     let mut cases = Vec::new();
     for (field, value) in [
@@ -212,6 +220,7 @@ async fn antigravity_reconnect_requires_managed_auth_evidence() {
 
     for bytes in &cases {
         let failure = run_antigravity_failure(
+            &http,
             Some(bytes),
             AgentFramework::Antigravity,
             None,
@@ -224,6 +233,7 @@ async fn antigravity_reconnect_requires_managed_auth_evidence() {
 
 #[tokio::test]
 async fn antigravity_reconnect_preserves_unrelated_confirmed_reasons_and_other_frameworks() {
+    let http = test_executor_http_client();
     let bytes = jsonl(&load_code_assist_reconnect());
     for (framework, reason) in [
         (AgentFramework::Antigravity, Some(FailureReason::UsageLimit)),
@@ -235,6 +245,7 @@ async fn antigravity_reconnect_preserves_unrelated_confirmed_reasons_and_other_f
         (AgentFramework::Codex, None),
     ] {
         let failure = run_antigravity_failure(
+            &http,
             Some(&bytes),
             framework,
             reason,
@@ -252,6 +263,7 @@ async fn antigravity_reconnect_preserves_unrelated_confirmed_reasons_and_other_f
 
 #[tokio::test]
 async fn antigravity_reconnect_discards_evidence_superseded_by_later_provider_response() {
+    let http = test_executor_http_client();
     for latest in [
         json!({
             "type": "http",
@@ -282,6 +294,7 @@ async fn antigravity_reconnect_discards_evidence_superseded_by_later_provider_re
         let mut bytes = jsonl(&load_code_assist_reconnect());
         bytes.extend_from_slice(&jsonl(&latest));
         let failure = run_antigravity_failure(
+            &http,
             Some(&bytes),
             AgentFramework::Antigravity,
             None,
