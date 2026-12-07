@@ -208,8 +208,8 @@ function createSharedPromptSources(
         : catalogQuery.cacheOutcome === "hit"
           ? "cache_hit"
           : catalogQuery.cacheOutcome === "partial"
-            ? "partial_read"
-            : "read";
+            ? "folded_partial_read"
+            : "folded_read";
     timing.recordDuration(
       "api_dispatch_prepare_prompt_connector_catalog_query",
       "nested",
@@ -227,7 +227,6 @@ function createSharedPromptSources(
             prompt_connector_catalog_cache_miss_slugs:
               catalogQuery.cacheMissSlugCount,
             prompt_connector_catalog_materialize_ms: catalogQuery.materializeMs,
-            ...catalogQuery.databaseTiming,
           }
         : { prompt_connector_catalog_query: "none" },
     );
