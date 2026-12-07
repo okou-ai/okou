@@ -16,6 +16,14 @@ from progress_report_fixture import foreground_heartbeat, joined_observer
 _BOOTSTRAP_CASE = "FixedRestore-capture-drop-fresh"
 
 
+def frame(kind, payload=b"", sequence=2):
+    """Build a Guest frame and bind its exact bytes to the fixture receipt."""
+    raw = struct.pack(">IBI", 5 + len(payload), kind, sequence) + payload
+    return dict(
+        message_type=kind, sequence=sequence, raw_hex=raw.hex(), sha256=hashlib.sha256(raw).hexdigest()
+    )
+
+
 def prepare(test):
     """Build fresh original data and select the common bootstrap case."""
     report_test.prepare_native_report_fixture(test, cases={_BOOTSTRAP_CASE})
@@ -80,16 +88,10 @@ def prepare(test):
             phase=phase, monotonic_ns=at(n), unix_ns=at(n) + 1000, evidence=value
         )
 
-    def wire(kind, data):
-        raw = struct.pack(">IBI", 5 + len(data), kind, 2) + data
-        return dict(
-            message_type=kind, sequence=2, raw_hex=raw.hex(), sha256=hashlib.sha256(raw).hexdigest()
-        )
-
-    test.request = wire(
+    test.request = frame(
         0x1A, struct.pack(">IQIBH", 300000, 10, 5500000, 2, 3) + b"UTC" + bytes(range(256))
     )
-    test.response = wire(
+    test.response = frame(
         0x1B,
         bytes(5) + struct.pack(">I", 3) + b"\x01\0" + bytes(4) + b"\x01\0" + bytes(4) + bytes(2),
     )
