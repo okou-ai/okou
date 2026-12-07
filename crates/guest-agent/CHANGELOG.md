@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.118.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.0...guest-agent-v0.118.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** settle orphaned antigravity steered prompts after terminal errors ([#54793](https://github.com/okou-ai/okou/issues/54793)) ([44db4cc](https://github.com/okou-ai/okou/commit/44db4cc00bf5214f4d2ef054cc30d070269f6bc1))
+
 ## [0.118.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.9...guest-agent-v0.118.0) (2026-12-07)
 
 

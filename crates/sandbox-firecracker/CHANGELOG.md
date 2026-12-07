@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.30](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.29...sandbox-firecracker-v0.54.30) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
 ## [0.54.29](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.28...sandbox-firecracker-v0.54.29) (2026-12-07)
 
 ## [0.54.28](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.27...sandbox-firecracker-v0.54.28) (2026-12-07)

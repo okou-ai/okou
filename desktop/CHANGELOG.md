@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0](https://github.com/okou-ai/okou/compare/desktop-v0.58.6...desktop-v0.59.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
 ## [0.58.6](https://github.com/okou-ai/okou/compare/desktop-v0.58.5...desktop-v0.58.6) (2026-12-04)
 
 

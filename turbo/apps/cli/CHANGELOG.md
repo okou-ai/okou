@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.58.0](https://github.com/okou-ai/okou/compare/cli-v10.57.3...cli-v10.58.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.4
+    * @okouai/core bumped to 8.918.0
+    * @okouai/pi-agent-runtime bumped to 1.53.4
+
 ## [10.57.3](https://github.com/okou-ai/okou/compare/cli-v10.57.2...cli-v10.57.3) (2026-12-07)
 
 
