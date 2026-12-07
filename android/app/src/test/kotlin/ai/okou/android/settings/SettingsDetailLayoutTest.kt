@@ -95,7 +95,7 @@ class SettingsDetailLayoutTest {
     }
 
     @Test
-    fun settingsRowsAndModelAccountsStackAtTheCardWidthAndFontBoundaries() {
+    fun settingsValuesAdaptWhileModelAccountStatusStaysBelowTheName() {
         val width = mutableIntStateOf(311)
         val fontScale = mutableFloatStateOf(1.3f)
         val account =
@@ -155,7 +155,7 @@ class SettingsDetailLayoutTest {
 
         compose.runOnIdle { width.intValue = 312 }
         assertPlacement("Language", "English", stacked = false)
-        assertPlacement("test@example.com", "Currently in use", stacked = false)
+        assertPlacement("test@example.com", "Currently in use", stacked = true)
         assertPlacement("Stacked override", "Below", stacked = true)
 
         compose.runOnIdle { fontScale.floatValue = 1.31f }
