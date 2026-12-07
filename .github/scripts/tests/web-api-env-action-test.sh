@@ -818,6 +818,25 @@ for kms_secret in PREVIEW_KMS_KEY_ID PREVIEW_KMS_ACCESS_KEY_ID PREVIEW_KMS_SECRE
   fi
 done
 
+# Staging verifies Clerk's own deliveries, so it must not deploy without the
+# signing key. PR previews overwrite the rendered key with a run-scoped one.
+assert_env_value "$success_env_file" CLERK_WEBHOOK_SIGNING_SECRET ""
+clerk_staging_missing_dir="$(mktemp -d)"
+TEMP_DIRS+=("$clerk_staging_missing_dir")
+status=0
+clerk_staging_missing_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_missing_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": null}' staging 2>&1)" || status=$?
+if [[ "$status" -eq 0 ]]; then
+  fail "staging must reject a missing Clerk webhook signing secret"
+fi
+assert_contains "$clerk_staging_missing_output" "CLERK_WEBHOOK_SIGNING_SECRET is missing from GitHub secrets"
+assert_no_fixture_secret_values "$clerk_staging_missing_output"
+clerk_staging_dir="$(mktemp -d)"
+TEMP_DIRS+=("$clerk_staging_dir")
+clerk_staging_output="$(run_action "$BASE_DOPPLER_SECRETS_JSON" "$clerk_staging_dir" api preview "" '{"CLERK_WEBHOOK_SIGNING_SECRET": "github-clerk-webhook-signing-secret"}' staging 2>&1)" ||
+  fail "staging must render a configured Clerk webhook signing secret"
+assert_no_fixture_secret_values "$clerk_staging_output"
+assert_env_value "${clerk_staging_dir}/web-api-api-preview.env" CLERK_WEBHOOK_SIGNING_SECRET "github-clerk-webhook-signing-secret"
+
 # Both default API renders have no Doppler Discord config.
 for discord_env_file in "$success_env_file" "$production_api_env_file"; do
   for discord_key in DISCORD_APPLICATION_ID DISCORD_PUBLIC_KEY DISCORD_BOT_TOKEN DISCORD_GATEWAY_SECRET DISCORD_OAUTH_CLIENT_SECRET; do
