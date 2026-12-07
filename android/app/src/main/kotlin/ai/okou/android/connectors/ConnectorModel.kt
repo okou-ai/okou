@@ -24,8 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -38,6 +40,8 @@ import okhttp3.HttpUrl
 internal const val CONNECTOR_ACCOUNT_NAME_LIMIT = 255
 internal const val CONNECTOR_EXTERNAL_CODE_LIMIT = 4096
 private const val RECENT_READ_LIMIT = 8
+
+private class ReceiptAccountReadSuperseded : CancellationException()
 
 internal data class ConnectorBrowseFilter(val keyword: String?, val category: String?) {
     companion object {
@@ -217,6 +221,7 @@ class ConnectorModel(
     private var permissionJob: Job? = null
     private var impactJob: Job? = null
     private var actionJob: Job? = null
+    private var receiptAccountRead: Job? = null
     private var deviceJob: Job? = null
     private var verificationJob: Job? = null
     private var verificationFailures = 0
@@ -565,13 +570,9 @@ class ConnectorModel(
                 { it.accounts },
                 { state, read -> state.copy(accounts = read) },
             ) {
-                val callerJob = currentCoroutineContext().job
                 load({ readAccounts(slug) }) { read ->
                     if (read.data != null) publishAccounts(slug, read.data)
-                    else if (read.failure == ConnectorReadFailure.Unavailable) {
-                        evictServiceAccounts(slug, callerJob)
-                        chatOptions.discardServiceAccounts(slug)
-                    } else {
+                    else if (read.failure != ConnectorReadFailure.Unavailable) {
                         mutableState.update { state ->
                             state.copy(accounts = read.retaining(state.accounts))
                         }
@@ -583,9 +584,20 @@ class ConnectorModel(
 
     private suspend fun readAccounts(slug: String): List<ConnectorSavedAccount> {
         val callerJob = currentCoroutineContext().job
-        return service.accounts(slug) {
-            evictServicePolicies(slug, callerJob)
-            chatOptions.discardServicePolicies(slug)
+        try {
+            return service.accounts(slug) {
+                if (authorized()) {
+                    evictServicePolicies(slug, callerJob)
+                    chatOptions.discardServicePolicies(slug)
+                }
+            }
+        } catch (error: ApiFailure.Http) {
+            currentCoroutineContext().ensureActive()
+            if (error.status in 403..404 && authorized()) {
+                evictServiceAccounts(slug, callerJob)
+                chatOptions.discardServiceAccounts(slug)
+            }
+            throw error
         }
     }
 
@@ -1043,7 +1055,7 @@ class ConnectorModel(
             it.copy(authorization = authorization)
         }
         val connected = service.accountIsConnected(target.slug, receipt)
-        val accounts = readAccounts(target.slug)
+        val accounts = readReceiptAccounts(target.slug)
         if (!authorized()) return
         if (
             !connected ||
@@ -1065,6 +1077,32 @@ class ConnectorModel(
         if (open) {
             refreshDirectory()
             refreshDetail()
+        }
+    }
+
+    private suspend fun readReceiptAccounts(slug: String): List<ConnectorSavedAccount> {
+        while (true) {
+            try {
+                return coroutineScope {
+                    val job = coroutineContext.job
+                    receiptAccountRead = job
+                    try {
+                        readAccounts(slug)
+                    } finally {
+                        if (receiptAccountRead === job) receiptAccountRead = null
+                    }
+                }
+            } catch (_: ReceiptAccountReadSuperseded) {
+                // The grant already completed. Only its account read needs to run again.
+                currentCoroutineContext().ensureActive()
+            }
+        }
+    }
+
+    private fun invalidateReceiptAccountRead(slug: String, callerJob: Job? = null) {
+        val read = receiptAccountRead ?: return
+        if (read !== callerJob && mutableState.value.action?.target?.slug == slug) {
+            read.cancel(ReceiptAccountReadSuperseded())
         }
     }
 
@@ -1171,6 +1209,7 @@ class ConnectorModel(
     ) {
         if (!authorized()) return
         val slug = target.slug
+        invalidateReceiptAccountRead(slug)
         fun update(accounts: List<ConnectorSavedAccount>) = accounts.mapNotNull {
             if (it.id == id) replace(it) else it
         }
@@ -1409,6 +1448,7 @@ class ConnectorModel(
     }
 
     private fun evictServiceAccounts(slug: String, callerJob: Job? = null) {
+        invalidateReceiptAccountRead(slug, callerJob)
         invalidateRename(slug)
         if (connectedJob?.isActive == true) accountsDeniedDuringOverview += slug
         val denied =
@@ -1433,6 +1473,7 @@ class ConnectorModel(
     }
 
     private fun evictServicePolicies(slug: String, callerJob: Job? = null) {
+        invalidateReceiptAccountRead(slug, callerJob)
         fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
             if (it.policy == null) it else it.copy(policy = null)
         }

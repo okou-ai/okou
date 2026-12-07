@@ -93,6 +93,7 @@ internal class ConnectorApiFixture(
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     @Volatile var accountsReplyGate: CountDownLatch? = null
+    @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -300,6 +301,8 @@ internal class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        onAccountListReply?.invoke()
                     if (url.encodedPath == "/api/connector-account-access") {
                         val gate = overviewReplyGate
                         overviewReplyStarted?.countDown()
