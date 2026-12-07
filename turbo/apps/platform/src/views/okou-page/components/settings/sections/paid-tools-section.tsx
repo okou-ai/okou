@@ -64,8 +64,8 @@ interface ToolToggleRowProps {
   readonly title: string;
   readonly description: string;
   readonly grouped?: boolean;
-  /** Cards layout: a control in the title row, before the switch. */
-  readonly headerAction?: ReactNode;
+  /** Cards layout: a control that continues the description line. */
+  readonly descriptionAction?: ReactNode;
   readonly extraStatus?: ReactNode;
 }
 
@@ -125,7 +125,7 @@ function ToolToggleCard({
   icon: Icon,
   title,
   description,
-  headerAction,
+  descriptionAction,
   extraStatus,
 }: ToolToggleRowProps) {
   const { t } = useTranslation();
@@ -150,34 +150,39 @@ function ToolToggleCard({
         {extraStatus}
       </div>
     ) : undefined;
-  const toolSwitch = (
-    <Switch
-      size="compact"
-      aria-label={title}
-      checked={toggle.checked}
-      disabled={toggle.disabled}
-      onCheckedChange={toggle.toggle}
-    />
-  );
   // Same card as the connector directory; the switch takes the indicator slot.
   return (
     <ConnectorEntryCard
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
-      description={description}
+      description={
+        descriptionAction ? (
+          <>
+            {description}
+            <span
+              aria-hidden="true"
+              className="mx-1.5 text-muted-foreground/50"
+            >
+              ·
+            </span>
+            {descriptionAction}
+          </>
+        ) : (
+          description
+        )
+      }
       showDescription
       insetDescription
       interactive={false}
       action={null}
       indicator={
-        headerAction ? (
-          <div className="flex min-w-0 shrink items-center gap-3">
-            {headerAction}
-            {toolSwitch}
-          </div>
-        ) : (
-          toolSwitch
-        )
+        <Switch
+          size="compact"
+          aria-label={title}
+          checked={toggle.checked}
+          disabled={toggle.disabled}
+          onCheckedChange={toggle.toggle}
+        />
       }
       footer={footer}
     />
@@ -337,7 +342,7 @@ function ImageGenerationRows({
   );
 }
 
-/** Cards layout: the model picker sits in the title row before the switch; its save status uses the card footer. */
+/** Cards layout: the model picker reads as part of the description; its save status uses the card footer. */
 function ImageGenerationCard({
   tool,
   imageModel,
@@ -347,9 +352,10 @@ function ImageGenerationCard({
 }) {
   const { t } = useTranslation();
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  // The switch already shows on/off, so the pill carries no status dot.
-  // -my-0.5 keeps the 24px pill inside the 20px title row, so row heights match.
-  const pill = (
+  // Borderless text trigger, so it sits on the description's line without
+  // changing its height. The line clamp would clip a focus ring, so focus
+  // shows as an underline instead.
+  const modelPicker = (
     <ImageModelPicker
       preferred={picker.preferred}
       label={picker.label}
@@ -358,7 +364,7 @@ function ImageGenerationCard({
       upgrade={imageModel.upgrade}
       trigger={{
         className:
-          "-my-0.5 inline-flex h-6 w-auto min-w-0 max-w-44 gap-1 rounded-full border-border/80 bg-white pl-2.5 pr-2 py-0 text-xs font-medium leading-none text-foreground/70 shadow-[0_0_2px_rgba(0,0,0,0.06)] transition-colors hover:border-border hover:bg-state-hover hover:text-foreground [&_[data-slot=select-icon]_svg]:size-3",
+          "inline-flex h-4 w-auto max-w-full gap-0.5 rounded-none border-0 bg-transparent p-0 align-top text-xs font-medium leading-4 text-foreground/80 underline-offset-2 transition-colors hover:text-foreground focus-visible:underline focus-visible:ring-0 focus-visible:ring-offset-0 [&_[data-slot=select-icon]_svg]:size-3",
         leadingIcon: null,
       }}
     />
@@ -373,7 +379,7 @@ function ImageGenerationCard({
       description={t(($) => {
         return $.settings.paidTools.tools[tool.toolId].description;
       })}
-      headerAction={pill}
+      descriptionAction={modelPicker}
       extraStatus={picker.status}
     />
   );
