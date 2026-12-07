@@ -1,5 +1,12 @@
 # Changelog
 
+## [10.57.0](https://github.com/okou-ai/okou/compare/cli-v10.56.8...cli-v10.57.0) (2026-12-07)
+
+
+### Features
+
+* **cli:** add okou pipe tcp tunnel to desktop computers ([#54696](https://github.com/okou-ai/okou/issues/54696)) ([b0a3f5d](https://github.com/okou-ai/okou/commit/b0a3f5d72d2a0487e23e2d18cf4c96ed712978e8))
+
 ## [10.56.8](https://github.com/okou-ai/okou/compare/cli-v10.56.7...cli-v10.56.8) (2026-12-07)
 
 
