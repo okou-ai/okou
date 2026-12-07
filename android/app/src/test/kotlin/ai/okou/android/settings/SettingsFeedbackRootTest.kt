@@ -270,7 +270,9 @@ class SettingsFeedbackRootTest {
         compose.waitUntilExactlyOneExists(hasText("google-work@example.com"), 10_000)
         compose.onNodeWithText("google-work@example.com").assertIsEnabled().performClick()
         compose.waitUntil("Google AI account switch confirmed", 10_000) {
-            app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
+            compose.runOnIdle {
+                app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
+            }
         }
 
         compose.onNodeWithContentDescription("Back").performClick()

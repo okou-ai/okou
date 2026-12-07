@@ -48,26 +48,26 @@ fun AssistantRecoveryPanel(
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
     onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
 ) {
-    val initialClassification =
+    val outputError =
         if (failure.status == "output.error") {
             failure.blocks
                 .firstOrNull { it.kind == HistoryBlockKind.Error }
                 ?.text
-                ?.let { classifyOutputFailure(it, null) }
-                ?: classifyRunFailure(failure.failureReason)
-        } else {
-            classifyRunFailure(failure.failureReason)
-        }
+                ?.takeIf { it.isNotEmpty() }
+        } else null
+    val initialClassification =
+        if (outputError != null) classifyOutputFailure(outputError, null)
+        else classifyRunFailure(failure.failureReason)
     val canClassifyFromModel =
-        failure.status == "output.error" && initialClassification.kind == FailureKind.Unknown
-    val initialOpenModelAccounts = onOpenModelAccounts.takeIf {
+        outputError != null && initialClassification.kind == FailureKind.Unknown
+    val openModelAccounts = onOpenModelAccounts.takeIf {
         initialClassification.kind == FailureKind.Settings
     }
     if (
         !canClassifyFromModel &&
             !initialClassification.canContinue &&
             initialClassification.kind != FailureKind.Billing &&
-            initialOpenModelAccounts == null
+            openModelAccounts == null
     ) {
         ConversationFailureCard(failure)
         return
@@ -81,11 +81,6 @@ fun AssistantRecoveryPanel(
         ConversationFailureCard(failure)
         return
     }
-    val openModelAccounts =
-        initialOpenModelAccounts
-            ?: onOpenModelAccounts.takeIf {
-                read.data?.classification?.kind == FailureKind.Settings
-            }
     if (openModelAccounts != null) {
         val openFocus = remember { FocusRequester() }
         var openFocused by remember { mutableStateOf(false) }

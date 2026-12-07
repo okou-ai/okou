@@ -171,7 +171,7 @@ class AssistantRecoveryModel(
                         },
                     ) {
                         requireCurrent(selected, generation)
-                        resources(selected, checkpoint)
+                        resources(selected, checkpoint, generation)
                     }
                 requireCurrent(selected, generation)
                 if (ticket == readTicket)
@@ -193,7 +193,7 @@ class AssistantRecoveryModel(
         }
     }
 
-    internal suspend fun requireCurrent(selected: RecoverySelection, generation: Long = revision) {
+    private suspend fun requireCurrent(selected: RecoverySelection, generation: Long) {
         currentCoroutineContext().ensureActive()
         if (selection() != selected || revision != generation) throw RecoveryUnavailable()
     }
@@ -224,12 +224,15 @@ class AssistantRecoveryModel(
             requireCurrent(selected, generation)
             if (detail.cancellationRecoveryPending) throw RecoveryUnavailable()
             requireWritable(selected, generation)
-            resources(selected, checkpoint).also { requireWritable(selected, generation) }
+            resources(selected, checkpoint, generation).also {
+                requireWritable(selected, generation)
+            }
         }
 
     private suspend fun resources(
         selected: RecoverySelection,
         checkpoint: HistoryCheckpoint,
+        generation: Long,
     ): FailureRecoveryData {
         val failure =
             withContext(dispatcher) { latestAssistantFailure(checkpoint) }
@@ -250,7 +253,7 @@ class AssistantRecoveryModel(
         )
             return FailureRecoveryData(selected, failure, initial)
         val userModels = service.userModels()
-        requireCurrent(selected)
+        requireCurrent(selected, generation)
         val route =
             selected.model?.let { selectedModel ->
                 userModels.models.firstOrNull { it.id == selectedModel }?.provider
@@ -293,7 +296,7 @@ class AssistantRecoveryModel(
                         }
                 }
             } else null
-        requireCurrent(selected)
+        requireCurrent(selected, generation)
         val usage = account?.subscriptionUsage
         val five = usage?.fiveHour
         val week = usage?.weekly

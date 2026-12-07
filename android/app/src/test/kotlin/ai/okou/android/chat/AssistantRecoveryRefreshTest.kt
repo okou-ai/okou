@@ -33,7 +33,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -304,14 +303,20 @@ class AssistantRecoveryRefreshTest {
                 originalDetail()
             }
             try {
+                assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
                 val initialGeneration = f.recovery.generation
                 f.composer.recover(target, RecoveryApiFixture.FAILURE)
                 entered.await()
 
+                f.remote.credits = 1
                 f.recovery.showConversation(false)
                 runCurrent()
                 f.recovery.showConversation(true)
-                runCurrent()
+                val refreshedMidRecover =
+                    f.recovery.uiState.first {
+                        it.data?.account?.subscriptionResetCredits == 1L
+                    }
+                assertEquals(ChatReadPhase.Ready, refreshedMidRecover.phase)
                 assertEquals(initialGeneration, f.recovery.generation)
 
                 release.countDown()
@@ -319,7 +324,7 @@ class AssistantRecoveryRefreshTest {
                     target.key !in it.busy && it.persistence != ComposerPersistence.Pending
                 }
                 assertEquals(1, f.remote.inputs.size)
-                assertNotNull(f.recovery.uiState.value.data)
+                assertEquals(1L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
             } finally {
                 release.countDown()
             }
