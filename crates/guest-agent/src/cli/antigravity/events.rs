@@ -123,6 +123,12 @@ impl UsageTotals {
     }
 }
 
+pub(super) struct LatchedOrphanedNotice {
+    pub(super) events: Vec<Value>,
+    pub(super) reason: Option<FailureReason>,
+    pub(super) message: &'static str,
+}
+
 pub(super) struct ProjectedNotification {
     pub(super) events: Vec<Value>,
     /// True when the notification carries active non-error turn progress for
@@ -131,6 +137,9 @@ pub(super) struct ProjectedNotification {
     /// a tool call started in the current prompt). Async session metadata and
     /// updates for tool calls inherited from already-settled prompts stay false.
     pub(super) turn_progress: bool,
+    /// True when a non-empty `agent_message_chunk` delta leaves a complete,
+    /// recognized terminal prompt notice buffered in the projector.
+    pub(super) notice_text_appended: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -222,12 +231,14 @@ impl<'a> EventProjector<'a> {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         }
         let Some(params) = notification.params.as_ref().and_then(Value::as_object) else {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
         if let Some(expected) = self.session_id.as_deref()
@@ -242,27 +253,34 @@ impl<'a> EventProjector<'a> {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
         let Some(kind) = update.get("sessionUpdate").and_then(Value::as_str) else {
             return Ok(ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             });
         };
 
         let projected = match kind {
             "agent_message_chunk" => {
                 let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
+                let mut non_empty_delta = false;
                 if let Some(delta) = extract_text_chunk(update) {
+                    non_empty_delta = !delta.is_empty();
                     self.project_text_delta(delta)?;
                 }
                 let turn_progress = self.active_text.as_ref().is_some_and(|active| {
                     active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
                 });
+                let notice_text_appended =
+                    non_empty_delta && self.pending_terminal_notice_failure().is_some();
                 ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
+                    notice_text_appended,
                 }
             }
             "agent_thought_chunk" => {
@@ -274,6 +292,7 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             "tool_call" => {
@@ -281,6 +300,7 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events,
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             "tool_call_update" => {
@@ -288,11 +308,13 @@ impl<'a> EventProjector<'a> {
                 ProjectedNotification {
                     events,
                     turn_progress,
+                    notice_text_appended: false,
                 }
             }
             _ => ProjectedNotification {
                 events: Vec::new(),
                 turn_progress: false,
+                notice_text_appended: false,
             },
         };
         if projected.turn_progress {
@@ -335,6 +357,60 @@ impl<'a> EventProjector<'a> {
 
     pub(super) fn has_terminal_prompt_failure(&self) -> bool {
         self.settled_prompt_failure.is_some()
+    }
+
+    /// Return the classified failure when the projector currently holds a
+    /// complete recognized terminal notice awaiting a prompt response (either a
+    /// `\n`-terminated `"\n⚠ ..."` prompt error in `pending_notice`, or a
+    /// standalone `"⚠ ..."` quota/credit notice in `active_text`).
+    pub(super) fn pending_terminal_notice_failure(
+        &self,
+    ) -> Option<(Option<FailureReason>, &'static str)> {
+        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
+            return Some(classify_executor_error(detail));
+        }
+        if self.pending_notice.is_empty() {
+            return self
+                .active_text
+                .as_ref()
+                .and_then(|active| standalone_quota_or_credit_failure(&active.text));
+        }
+        None
+    }
+
+    /// Latch a buffered complete terminal notice when an orphaned steered
+    /// `session/prompt` did not receive its JSON-RPC response, dropping raw
+    /// `"\n⚠ ..."` notice text while flushing any safe preceding prose (or a
+    /// standalone quota/credit notice) and preserving any earlier unrecovered
+    /// prompt failure.
+    pub(super) fn latch_orphaned_terminal_notice(&mut self) -> Option<LatchedOrphanedNotice> {
+        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
+            let classified = classify_executor_error(detail);
+            let (reason, message) = *self.settled_prompt_failure.get_or_insert(classified);
+            self.pending_notice.clear();
+            let events = self.flush_active_text().into_iter().collect();
+            return Some(LatchedOrphanedNotice {
+                events,
+                reason,
+                message,
+            });
+        }
+        if self.pending_notice.is_empty()
+            && self
+                .active_text
+                .as_ref()
+                .and_then(|active| standalone_quota_or_credit_failure(&active.text))
+                .is_some()
+        {
+            let events = self.flush_active_text().into_iter().collect();
+            let (reason, message) = self.settled_prompt_failure?;
+            return Some(LatchedOrphanedNotice {
+                events,
+                reason,
+                message,
+            });
+        }
+        None
     }
 
     fn clear_terminal_prompt_failure(&mut self) {
@@ -381,15 +457,23 @@ impl<'a> EventProjector<'a> {
         self.flush_active_text().into_iter().collect()
     }
 
+    pub(super) fn finish_failure(
+        &mut self,
+        reason: Option<FailureReason>,
+        safe_message: &'static str,
+    ) -> (Vec<Value>, CliFailureDiagnostic) {
+        let mut events = self.flush_after_rpc_error();
+        let (result, diagnostic) = self.error_result(reason, safe_message);
+        events.push(result);
+        (events, diagnostic)
+    }
+
     pub(super) fn finish_rpc_error(
         &mut self,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        let mut events = self.flush_after_rpc_error();
         let (reason, safe_message) = classify_rpc_error(error);
-        let (result, diagnostic) = self.error_result(reason, safe_message);
-        events.push(result);
-        (events, diagnostic)
+        self.finish_failure(reason, safe_message)
     }
 
     fn error_result(

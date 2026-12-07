@@ -42,6 +42,35 @@ def send_update(session_id, update):
     )
 
 
+def sync_peer_consumed(sync_id):
+    # `AntigravityAcpClient::next_incoming` replies to `session/request_permission`
+    # synchronously inside the event loop, so awaiting its reply proves the Guest
+    # already processed every earlier stdout notification and re-entered
+    # `next_acp_run_event` with any updated deadline armed.
+    send_msg(
+        {
+            "jsonrpc": "2.0",
+            "id": sync_id,
+            "method": "session/request_permission",
+            "params": {},
+        }
+    )
+    reply = read_msg()
+    assert reply is not None and reply.get("id") == sync_id, reply
+    assert reply["result"]["outcome"]["outcome"] == "cancelled", reply
+
+
+def wait_for_release_socket(release_sock_path, marker_path, marker_text):
+    release_sock_path.unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(release_sock_path))
+        listener.listen(1)
+        marker_path.write_text(marker_text)
+        conn, _ = listener.accept()
+        conn.close()
+    release_sock_path.unlink(missing_ok=True)
+
+
 def expect_resume(session_id, append):
     req = read_msg()
     assert req["method"] == "session/resume"
@@ -1280,6 +1309,166 @@ if mode == "steer-session-change-error":
         },
     )
     read_msg()
+    sys.exit(0)
+
+if mode == "steer-orphaned-401":
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    # Match live `agy 1.5.25`: resolve P1 with `end_turn` on steer handoff,
+    # emit safe partial text + terminal error notice + async title metadata,
+    # and withhold `steer_req`'s JSON-RPC response until `session/cancel`.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial before orphan.\n"
+                    "⚠ agent executor error: generating and executing: Error 401, "
+                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "session_info_update",
+            "title": "Async title after error",
+        },
+    )
+    sync_peer_consumed("sync-orphan-401")
+    (directory / "notice-armed").write_text("notice-armed\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    send_result(
+        steer_req["id"],
+        {
+            "stopReason": "cancelled",
+            "usage": {"inputTokens": 20, "outputTokens": 5, "totalTokens": 25},
+        },
+    )
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-orphaned-multi-quota":
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_1 = read_msg()
+    steer_2 = read_msg()
+    assert steer_1["method"] == "session/prompt"
+    assert steer_2["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    # Match live `agy 1.5.25` multi-steer handoff: both P1 and S1 settle early
+    # with `end_turn`, then the active HTTP request fails with a 429 quota
+    # error and leaves S2 orphaned until `session/cancel`.
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_result(steer_1["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "\n⚠ agent executor error: generating and executing: Error 429, "
+                    "Message: 5-hour usage limit reached. Resets in 2h15m., "
+                    "Status: RESOURCE_EXHAUSTED, Details: []\n"
+                ),
+            },
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "session_info_update",
+            "title": "Async title after multi-steer quota",
+        },
+    )
+    sync_peer_consumed("sync-orphan-multi")
+    (directory / "notice-armed").write_text("notice-armed\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    send_result(steer_2["id"], {"stopReason": "cancelled"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-quoted-notice-slow-prose":
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": "For example:\n⚠ agent executor error: demo\n",
+            },
+        },
+    )
+    sync_peer_consumed("sync-quoted-1")
+    wait_for_release_socket(
+        directory / "r1.sock", directory / "notice-armed", "notice-armed\n"
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "This is only an example."},
+        },
+    )
+    sync_peer_consumed("sync-quoted-2")
+    wait_for_release_socket(
+        directory / "r2.sock", directory / "prose-resumed", "prose-resumed\n"
+    )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "steer-orphaned-cancel-timeout":
+    (directory / "peer-pid").write_text(str(os.getpid()))
+    (directory / "ready").write_text("ready\n")
+    steer_req = read_msg()
+    assert steer_req["method"] == "session/prompt"
+    (directory / "steer-received").write_text("steer-received\n")
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
+                "text": (
+                    "Partial before hung orphan cancel.\n"
+                    "⚠ agent executor error: generating and executing: Error 500, "
+                    "Message: provider-private-marker, Status: INTERNAL, Details: []\n"
+                ),
+            },
+        },
+    )
+    sync_peer_consumed("sync-orphan-timeout")
+    (directory / "notice-armed").write_text("notice-armed\n")
+    cancel_msg = read_msg()
+    assert cancel_msg["method"] == "session/cancel"
+    assert cancel_msg["params"] == {"sessionId": session}
+    (directory / "cancel-received").write_text("cancel-received\n")
+    # Withhold the cancel response so CANCEL_GRACE expires; if the Guest
+    # erroneously sends session/close anyway, record it so the test fails loudly.
+    next_msg = read_msg()
+    if next_msg is not None and next_msg.get("method") == "session/close":
+        send_result(next_msg["id"], {})
+        (directory / "checkpointed-session").write_text(session)
     sys.exit(0)
 
 if mode == "terminal-tool-call":

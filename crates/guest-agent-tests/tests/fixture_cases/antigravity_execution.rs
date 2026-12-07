@@ -1601,3 +1601,362 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
 }
+
+// Exceeds guest-agent's ORPHANED_TERMINAL_NOTICE_GRACE (10s) to trigger
+// post-handoff orphaned-prompt recovery in virtual time.
+const ORPHANED_NOTICE_ADVANCE: Duration = Duration::from_secs(10);
+
+struct VirtualTimeSteerOutcome {
+    result: guest_agent::cli::CliExecutionResult,
+    controller: guest_agent::active_input::ActiveInputController,
+    runtime: GuestRuntime,
+    steer_calls: Vec<usize>,
+}
+
+fn run_virtual_time_steer_case(
+    mode: &str,
+    steers: &[(&str, &str)],
+    checkpoints: &[common::VirtualTimeCheckpoint<'_>],
+    root: &Path,
+) -> Result<VirtualTimeSteerOutcome, Box<dyn std::error::Error>> {
+    use httpmock::prelude::*;
+    use serde_json::json;
+
+    let server = MockServer::start();
+    let mocks: Vec<_> = steers
+        .iter()
+        .map(|(event_id, _)| {
+            server.mock(|when, then| {
+                when.method(POST).path(format!(
+                    "/api/runners/runs/{RUN}/steerable-inputs/{event_id}/steered"
+                ));
+                then.status(200)
+                    .header("Content-Type", "application/json")
+                    .json_body(json!({ "outcome": "steered" }));
+            })
+        })
+        .collect();
+    let masker = SecretMasker::from_raw("");
+    let runtime = runtime(root, "", mode, None)?;
+    let dir = root.join(mode);
+    let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let steer_http =
+        HttpClient::with_api_config(server.base_url(), "fixture-token", RUN, Duration::ZERO)?;
+    let active_input = receipt_runtime.block_on(async {
+        ActiveInputRuntime::new(&runtime.config.run_id, &runtime.config.prompt, steer_http)
+    });
+    let controller = active_input.controller();
+    let payloads: Vec<Vec<u8>> = steers
+        .iter()
+        .map(|(id, text)| guest_contracts::active_input::encode_active_input(id, text))
+        .collect::<Result<_, _>>()?;
+
+    let test_runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = test_runtime.block_on(async {
+        let execute = common::execute_with_virtual_time_checkpoints(
+            execute_cli_with_controls_for_config_started_at(
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                runtime.http.clone(),
+                CliExecutionControls::new(
+                    active_input.into_writer(),
+                    CancellationToken::new(),
+                    None,
+                ),
+                &runtime.config,
+                &runtime.paths,
+                Instant::now(),
+            ),
+            checkpoints,
+        );
+        let feed_steers = async {
+            common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
+            for payload in &payloads {
+                assert_eq!(
+                    controller.handle_control_payload(payload),
+                    ActiveInputControlOutcome::Accepted,
+                    "{mode}"
+                );
+            }
+            common::wait_for_path(&dir.join("steer-received"), Duration::from_secs(5)).await?;
+            controller
+                .wait_for_sink_idle()
+                .await
+                .map_err(|err| std::io::Error::other(err.to_string()))?;
+            Ok::<_, std::io::Error>(())
+        };
+        let (executed, fed) = tokio::time::timeout(Duration::from_secs(60), async {
+            tokio::join!(execute, feed_steers)
+        })
+        .await?;
+        fed?;
+        Ok::<_, Box<dyn std::error::Error>>(executed??)
+    })?;
+
+    let steer_calls = mocks.iter().map(|mock| mock.calls()).collect();
+    Ok(VirtualTimeSteerOutcome {
+        result,
+        controller,
+        runtime,
+        steer_calls,
+    })
+}
+
+#[test]
+fn antigravity_acp_recovers_orphaned_steered_prompt_after_terminal_notice_silence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    // 1. Single-steer orphaned HTTP 401 with safe partial prose, async metadata,
+    //    and accumulated usage returned on the `session/cancel` response.
+    let mode = "steer-orphaned-401";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let checkpoints = [common::VirtualTimeCheckpoint::new(
+        notice_armed.to_str().ok_or("non-UTF-8 path")?,
+        "notice-armed",
+        ORPHANED_NOTICE_ADVANCE,
+    )];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        runtime,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Steer arriving during failing HTTP call.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert!(result.control_error.is_none());
+    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    assert_eq!(steer_calls, vec![0]);
+    assert!(!controller.sink_in_flight());
+    assert!(
+        dir.join("checkpointed-session").exists(),
+        "orphaned recovery settled via session/cancel must checkpoint cleanly"
+    );
+    let events = read_agent_log_events(&runtime)?;
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before orphan.")
+        }),
+        "safe partial prose must be preserved: {events:?}"
+    );
+    let terminal = events.last().unwrap();
+    assert_eq!(terminal["type"], "result");
+    assert_eq!(terminal["subtype"], "error");
+    assert_eq!(terminal["failureReason"], "invalid_credentials");
+    assert_eq!(terminal["usage"]["total_tokens"], 25);
+    let raw_log = fs::read_to_string(runtime.paths.agent_log_file())?;
+    assert!(!raw_log.contains("provider-private-marker"));
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+
+    // 2. Multi-steer chain (P1 -> S1 -> S2) orphaned by a 429 quota error must
+    //    fail both handed-off S1 and pending S2 while reporting UsageLimit.
+    let mode = "steer-orphaned-multi-quota";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let checkpoints = [common::VirtualTimeCheckpoint::new(
+        notice_armed.to_str().ok_or("non-UTF-8 path")?,
+        "notice-armed",
+        ORPHANED_NOTICE_ADVANCE,
+    )];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        steer_calls,
+        ..
+    } = run_virtual_time_steer_case(
+        mode,
+        &[
+            (STEER_EVENT_ID, "First steer handed off."),
+            (STEER_EVENT_ID_2, "Second steer orphaned on 429 quota."),
+        ],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert_eq!(
+        result.failure_diagnostic.as_ref().unwrap().failure_reason,
+        Some(FailureReason::UsageLimit)
+    );
+    assert_eq!(steer_calls, vec![0, 0]);
+    assert!(!controller.sink_in_flight());
+    assert!(dir.join("checkpointed-session").exists());
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn antigravity_acp_does_not_misclassify_slow_quoted_notice_prose_after_steer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    let mode = "steer-quoted-notice-slow-prose";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let prose_resumed = dir.join("prose-resumed");
+    let r1 = dir.join("r1.sock");
+    let r2 = dir.join("r2.sock");
+    let checkpoints = [
+        // Pause 5s (< 10s grace) after quoted notice line: must NOT cancel yet.
+        common::VirtualTimeCheckpoint::new(
+            notice_armed.to_str().ok_or("non-UTF-8 path")?,
+            "notice-armed",
+            Duration::from_secs(5),
+        )
+        .release_after_advance(&r1),
+        // After follow-up prose arrives, advance 15s (> 10s grace): timer must
+        // stay disarmed until end_turn settles cleanly.
+        common::VirtualTimeCheckpoint::new(
+            prose_resumed.to_str().ok_or("non-UTF-8 path")?,
+            "prose-resumed",
+            Duration::from_secs(15),
+        )
+        .release_after_advance(&r2),
+    ];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        runtime,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Ask for an error example.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 0);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Success
+    );
+    assert!(result.failure_diagnostic.is_none());
+    assert!(result.control_error.is_none());
+    assert_eq!(steer_calls, vec![1]);
+    assert!(!controller.sink_in_flight());
+    assert!(dir.join("checkpointed-session").exists());
+    let events = read_agent_log_events(&runtime)?;
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("For example:\n⚠ agent executor error: demo\nThis is only an example.")
+        }),
+        "full quoted prose must be preserved: {events:?}"
+    );
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn antigravity_acp_terminates_child_when_orphaned_notice_cancel_times_out()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let peer = root.path().join("agy-peer");
+    fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
+    fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
+
+    let mode = "steer-orphaned-cancel-timeout";
+    let dir = root.path().join(mode);
+    let notice_armed = dir.join("notice-armed");
+    let cancel_received = dir.join("cancel-received");
+    let checkpoints = [
+        common::VirtualTimeCheckpoint::new(
+            notice_armed.to_str().ok_or("non-UTF-8 path")?,
+            "notice-armed",
+            ORPHANED_NOTICE_ADVANCE,
+        ),
+        common::VirtualTimeCheckpoint::new(
+            cancel_received.to_str().ok_or("non-UTF-8 path")?,
+            "cancel-received",
+            Duration::from_secs(8) + Duration::from_millis(100),
+        ),
+    ];
+    let VirtualTimeSteerOutcome {
+        result,
+        controller,
+        runtime,
+        steer_calls,
+    } = run_virtual_time_steer_case(
+        mode,
+        &[(STEER_EVENT_ID, "Steer orphaned with hung cancel.")],
+        &checkpoints,
+        root.path(),
+    )?;
+
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        result.jsonl_result.as_ref().unwrap().status,
+        JsonlResultStatus::Error
+    );
+    assert!(result.control_error.is_none());
+    let diagnostic = result.failure_diagnostic.as_ref().unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::ProviderServerError)
+    );
+    assert_eq!(
+        diagnostic.source,
+        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+    );
+    assert_eq!(steer_calls, vec![0]);
+    assert!(!controller.sink_in_flight());
+    assert!(
+        !dir.join("checkpointed-session").exists(),
+        "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
+    );
+    let events = read_agent_log_events(&runtime)?;
+    assert!(
+        events.iter().any(|event| {
+            event.get("type").and_then(Value::as_str) == Some("assistant")
+                && event
+                    .pointer("/message/content/0/text")
+                    .and_then(Value::as_str)
+                    == Some("Partial before hung orphan cancel.")
+        }),
+        "safe partial prose must be preserved: {events:?}"
+    );
+    let raw_log = fs::read_to_string(runtime.paths.agent_log_file())?;
+    assert!(!raw_log.contains("provider-private-marker"));
+    assert_peer_exited_and_cleaned_agents(&dir)?;
+    Ok(())
+}
