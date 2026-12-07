@@ -83,7 +83,7 @@ export async function wakeDesktopHost(
   });
   let output = "";
   let sessionId: string | undefined;
-  // The formatter returns no text: stdout may be rsync's protocol channel.
+  // Report nothing on stdout; the command's output is its own.
   await waitForComputerUseCommand(
     created,
     40,

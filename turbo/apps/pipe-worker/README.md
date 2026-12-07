@@ -9,9 +9,10 @@ verbatim.
 
 The relay does not authenticate either side. The pipe ID is 32 random bytes
 created by the sandbox and delivered to the computer only through Desktop
-Shell, which already checks that the Run may use that computer. The host side
-of the CLI enforces what a stream may reach (`rsync --server` and loopback TCP
-ports). Multiplexing, flow control and reliability live in the CLI
+Shell, which already checks that the Run may use that computer. A pipe only
+carries TCP streams to the computer's loopback interface; servers behind it
+(an rsync daemon, a dev server) are started separately, for example through
+Desktop Shell. Multiplexing, flow control and reliability live in the CLI
 (`turbo/apps/cli/src/lib/pipe`); the relay never parses binary frames.
 
 ## Reconnects

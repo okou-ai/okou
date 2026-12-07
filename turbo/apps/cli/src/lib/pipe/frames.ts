@@ -41,13 +41,11 @@ export const FRAME = {
   WINDOW: 0x04,
   END: 0x05,
   RST: 0x06,
-  STDERR: 0x08,
-  EXIT: 0x09,
   // Unsequenced: the number of sequenced frames received so far.
-  ACK: 0x0a,
+  ACK: 0x07,
   // Unsequenced: sent after every (re)pairing; asks the peer to replay its
   // unacknowledged frames starting at the given count.
-  RESUME: 0x0b,
+  RESUME: 0x08,
 } as const;
 
 export type FrameType = (typeof FRAME)[keyof typeof FRAME];
@@ -108,21 +106,14 @@ export function decodeUint32(payload: Uint8Array): number | null {
   ).getUint32(0, false);
 }
 
-export type OpenRequest =
-  | { readonly v: number; readonly service: "exec"; readonly argv: string[] }
-  | { readonly v: number; readonly service: "tcp"; readonly port: number };
+/** Opens a stream to a TCP port on the other end's loopback interface. */
+export interface OpenRequest {
+  readonly v: number;
+  readonly port: number;
+}
 
 export function encodeOpenRequest(request: OpenRequest): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(request));
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => {
-      return typeof item === "string";
-    })
-  );
 }
 
 export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
@@ -134,20 +125,16 @@ export function decodeOpenRequest(payload: Uint8Array): OpenRequest | null {
   }
   if (typeof parsed !== "object" || parsed === null) return null;
   const record = parsed as Record<string, unknown>;
-  if (typeof record.v !== "number") return null;
-  if (record.service === "exec" && isStringArray(record.argv)) {
-    return { v: record.v, service: "exec", argv: record.argv };
-  }
   if (
-    record.service === "tcp" &&
-    typeof record.port === "number" &&
-    Number.isInteger(record.port) &&
-    record.port >= 1 &&
-    record.port <= 65_535
+    typeof record.v !== "number" ||
+    typeof record.port !== "number" ||
+    !Number.isInteger(record.port) ||
+    record.port < 1 ||
+    record.port > 65_535
   ) {
-    return { v: record.v, service: "tcp", port: record.port };
+    return null;
   }
-  return null;
+  return { v: record.v, port: record.port };
 }
 
 export function encodeReset(message: string): Uint8Array {

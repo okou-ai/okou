@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   createConnection,
   createServer,
@@ -8,19 +8,13 @@ import {
 } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
 import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
-import {
-  connectPipe,
-  createPipeUrl,
-  runRemoteExec,
-  serveForward,
-} from "../client";
+import { connectPipe, createPipeUrl, serveForward } from "../client";
 import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
 
@@ -248,16 +242,6 @@ function exchange(port: number, payload: Buffer): Promise<Buffer> {
   });
 }
 
-function collect(stream: PassThrough): () => Buffer {
-  const chunks: Buffer[] = [];
-  stream.on("data", (chunk: Buffer) => {
-    chunks.push(chunk);
-  });
-  return () => {
-    return Buffer.concat(chunks);
-  };
-}
-
 describe("okou pipe", () => {
   it("forwards a sandbox port to the host's loopback, larger than the windows", async () => {
     // Echo server standing in for a development server on the computer.
@@ -433,36 +417,6 @@ describe("okou pipe", () => {
     responder.close();
   });
 
-  it("runs rsync's server side with stdio, stderr and exit status", async () => {
-    // A stand-in `rsync` that echoes its arguments and input, then fails.
-    const rsync = join(directory, "rsync");
-    await writeFile(
-      rsync,
-      `#!/bin/sh\necho "args:$*"\ncat\necho "warning" >&2\nexit 3\n`,
-    );
-    await chmod(rsync, 0o755);
-    const pipe = await connectToInProcessHost();
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const stderr = new PassThrough();
-    const output = collect(stdout);
-    const errors = collect(stderr);
-
-    const exit = runRemoteExec(pipe, [rsync, "--server", "-a", "~/dest"], {
-      stdin,
-      stdout,
-      stderr,
-    });
-    stdin.end("payload");
-
-    await expect(exit).resolves.toBe(3);
-    const home = process.env.HOME ?? "";
-    expect(output().toString()).toBe(
-      `args:--server -a ${join(home, "dest")}\npayload`,
-    );
-    expect(errors().toString()).toBe("warning\n");
-  });
-
   it("ends the host when the client closes the pipe", async () => {
     const pipe = await connectToInProcessHost();
 
@@ -473,22 +427,6 @@ describe("okou pipe", () => {
         return hostLog.at(-1);
       })
       .toBe("host closed: Done");
-  });
-
-  it("refuses commands other than rsync's server side", async () => {
-    const pipe = await connectToInProcessHost();
-    const stdio = {
-      stdin: new PassThrough(),
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-    };
-
-    await expect(
-      runRemoteExec(pipe, ["sh", "-c", "echo pwned"], stdio),
-    ).rejects.toThrow("This computer only runs `rsync --server`");
-    await expect(
-      runRemoteExec(pipe, ["rsync", "--daemon"], stdio),
-    ).rejects.toThrow("This computer only runs `rsync --server`");
   });
 
   it("reports an unreachable loopback port when a forwarded connection opens", async () => {
@@ -504,9 +442,9 @@ describe("okou pipe", () => {
     });
     const pipe = await connectToInProcessHost();
 
-    await expect(
-      pipe.openStream({ v: 1, service: "tcp", port: unusedPort }),
-    ).rejects.toThrow(`Could not connect to localhost:${unusedPort}`);
+    await expect(pipe.openStream({ v: 1, port: unusedPort })).rejects.toThrow(
+      `Could not connect to localhost:${unusedPort}`,
+    );
   });
 });
 

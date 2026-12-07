@@ -1,10 +1,6 @@
 import { Command, InvalidArgumentError } from "commander";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import {
-  connectPipe,
-  runRemoteExec,
-  serveForward,
-} from "../../lib/pipe/client";
+import { connectPipe, serveForward } from "../../lib/pipe/client";
 import { runPipeHost } from "../../lib/pipe/host";
 import { addRemoteConnectionOption } from "../remote-connection-option";
 import { wakeDesktopHost } from "./wake";
@@ -25,65 +21,6 @@ function log(message: string): void {
   console.error(`okou pipe: ${message}`);
 }
 
-const rshCommand = addRemoteConnectionOption(new Command("rsh"), "Desktop")
-  .description(
-    "Remote-shell transport for rsync -e: runs rsync's server side on a Desktop computer",
-  )
-  .argument("<host>", "Host label from the rsync path (for example mac)")
-  .argument("<command...>", "Remote rsync server command supplied by rsync")
-  // rsync appends its own server options after the host label.
-  .allowUnknownOption()
-  .addHelpText(
-    "after",
-    `
-Examples:
-  Push sandbox files to the Mac:
-    rsync -av -e "okou pipe rsh --connection-id <id>" ./out/ mac:~/project/out/
-
-  Pull Mac files into the sandbox:
-    rsync -av -e "okou pipe rsh --connection-id <id>" mac:~/project/ ./project/
-
-Notes:
-  Requires Desktop Shell access and Node.js 22+ on the computer. Remote paths
-  are relative to the Mac home directory. Each rsync run opens its own pipe,
-  which reconnects and resumes on its own if the network drops for up to a
-  minute.`,
-  )
-  .action(
-    withErrorHandler(
-      async (_host: string, command: string[], options: ConnectionOptions) => {
-        const connection = await connectPipe(
-          (pipeUrl) => {
-            return wakeDesktopHost(options.connectionId, pipeUrl);
-          },
-          { log },
-        );
-        // Close the pipe explicitly when rsync goes away; otherwise the relay
-        // treats the silence as a drop and holds the computer's end open
-        // while waiting for a reconnect.
-        const stop = (reason: string) => {
-          return () => {
-            connection.close(reason);
-          };
-        };
-        process.stdout.on("error", stop("rsync closed the transport"));
-        process.once("SIGINT", stop("Interrupted"));
-        process.once("SIGTERM", stop("Terminated"));
-        process.once("SIGHUP", stop("Hung up"));
-        try {
-          process.exitCode = await runRemoteExec(connection, command, {
-            stdin: process.stdin,
-            stdout: process.stdout,
-            stderr: process.stderr,
-          });
-        } finally {
-          connection.close();
-          process.stdin.destroy();
-        }
-      },
-    ),
-  );
-
 const forwardCommand = addRemoteConnectionOption(
   new Command("forward"),
   "Desktop",
@@ -102,12 +39,19 @@ const forwardCommand = addRemoteConnectionOption(
     `
 Examples:
   Reach the Mac's dev server at localhost:3000 from the sandbox:
-    okou pipe forward 3000 --connection-id <id>
+    okou pipe forward 3000 --connection-id <id> &
     curl http://127.0.0.1:3000/
 
+  Sync with an rsync daemon started on the Mac through Desktop Shell:
+    okou pipe forward 8730 --connection-id <id> &
+    rsync -a ./out/ rsync://127.0.0.1:8730/<module>/
+
 Notes:
-  Runs until interrupted or the pipe closes. Only the computer's loopback
-  addresses are reachable.`,
+  Start the server on the computer first, for example with
+  "okou computer-use shell cmd". Only the computer's loopback addresses are
+  reachable. Requires Desktop Shell access and Node.js 22+ on the computer.
+  Runs until interrupted or the pipe closes, and reconnects on its own if the
+  network drops for up to a minute.`,
   )
   .action(
     withErrorHandler(
@@ -140,7 +84,7 @@ Notes:
 
 const hostCommand = new Command("host")
   .description(
-    "Serve the computer end of a pipe (started on the computer by rsh/forward)",
+    "Serve the computer end of a pipe (started on the computer by forward)",
   )
   .argument("<url>", "Pipe relay URL")
   .action(
@@ -151,9 +95,6 @@ const hostCommand = new Command("host")
   );
 
 export const pipeCommand = new Command("pipe")
-  .description(
-    "Stream files and ports between the sandbox and a Desktop computer",
-  )
-  .addCommand(rshCommand)
+  .description("Forward sandbox ports to servers on a Desktop computer")
   .addCommand(forwardCommand)
   .addCommand(hostCommand, { hidden: true });

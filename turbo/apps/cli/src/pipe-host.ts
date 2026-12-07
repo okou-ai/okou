@@ -1,6 +1,6 @@
-// Self-contained `okou pipe` host for a user's computer. `okou pipe rsh` and
-// `okou pipe forward` copy this bundle through Desktop Shell and start it with
-// the pipe URL; it needs only Node.js 22+ and exits when the pipe closes.
+// Self-contained `okou pipe` host for a user's computer. `okou pipe forward`
+// copies this bundle through Desktop Shell and starts it with the pipe URL; it
+// needs only Node.js 22+ and exits when the pipe closes.
 import { runPipeHost } from "./lib/pipe/host";
 
 function log(message: string): void {

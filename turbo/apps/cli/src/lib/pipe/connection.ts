@@ -31,8 +31,6 @@ export interface PipeStreamHandlers {
   readonly onData: (chunk: Uint8Array) => void;
   readonly onEnd: () => void;
   readonly onReset: (message: string) => void;
-  readonly onStderr?: (chunk: Uint8Array) => void;
-  readonly onExit?: (code: number) => void;
 }
 
 export class PipeStream {
@@ -102,28 +100,6 @@ export class PipeStream {
     this.finishIfDone();
   }
 
-  sendStderr(chunk: Uint8Array): void {
-    if (this.closedState) return;
-    for (
-      let offset = 0;
-      offset < chunk.byteLength;
-      offset += MAX_FRAME_PAYLOAD_BYTES
-    ) {
-      this.connection.send(
-        encodeFrame(
-          FRAME.STDERR,
-          this.id,
-          chunk.subarray(offset, offset + MAX_FRAME_PAYLOAD_BYTES),
-        ),
-      );
-    }
-  }
-
-  sendExit(code: number): void {
-    if (this.closedState) return;
-    this.connection.send(encodeFrame(FRAME.EXIT, this.id, encodeUint32(code)));
-  }
-
   reset(message: string): void {
     if (this.closedState) return;
     this.connection.send(encodeFrame(FRAME.RST, this.id, encodeReset(message)));
@@ -150,14 +126,6 @@ export class PipeStream {
         this.handlers?.onEnd();
         this.finishIfDone();
         return;
-      case FRAME.STDERR:
-        this.handlers?.onStderr?.(frame.payload);
-        return;
-      case FRAME.EXIT: {
-        const code = decodeUint32(frame.payload);
-        this.handlers?.onExit?.(code ?? 1);
-        return;
-      }
       case FRAME.RST:
         this.close(decodeReset(frame.payload), true);
         return;

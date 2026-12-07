@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
-import type { Readable, Writable } from "node:stream";
 import {
   PipeConnection,
   type PipeConnectionOptions,
@@ -43,44 +42,6 @@ export async function connectPipe(
   return connection;
 }
 
-export interface ExecStdio {
-  readonly stdin: Readable;
-  readonly stdout: Writable;
-  readonly stderr: Writable;
-}
-
-/** Runs a remote command over the pipe and resolves with its exit status. */
-export async function runRemoteExec(
-  connection: PipeConnection,
-  argv: string[],
-  stdio: ExecStdio,
-): Promise<number> {
-  const stream = await connection.openStream({
-    v: PIPE_PROTOCOL_VERSION,
-    service: "exec",
-    argv,
-  });
-  const exit = new Promise<number>((resolve, reject) => {
-    stream.handlers = {
-      onData: deliverTo(stdio.stdout, stream),
-      onEnd: () => {
-        // stdout of the remote command ended; EXIT carries completion.
-      },
-      onStderr: (chunk) => {
-        stdio.stderr.write(chunk);
-      },
-      onExit: resolve,
-      onReset: (message) => {
-        reject(new Error(message));
-      },
-    };
-  });
-  void pumpToStream(stdio.stdin, stream).catch(() => {
-    // The stream closed while forwarding input; the exit status reports why.
-  });
-  return exit;
-}
-
 function forwardSocket(
   connection: PipeConnection,
   socket: Socket,
@@ -94,37 +55,35 @@ function forwardSocket(
     stream?.reset(error.message);
     socket.destroy();
   });
-  connection
-    .openStream({ v: PIPE_PROTOCOL_VERSION, service: "tcp", port: remotePort })
-    .then(
-      (opened) => {
-        if (socket.destroyed) {
-          opened.reset("The local connection closed");
-          return;
-        }
-        stream = opened;
-        opened.handlers = {
-          onData: deliverTo(socket, opened),
-          onEnd: () => {
-            socket.end();
-          },
-          onReset: (message) => {
-            log(`connection reset: ${message}`);
-            socket.destroy();
-          },
-        };
-        socket.resume();
-        void pumpToStream(socket, opened).catch(() => {
+  connection.openStream({ v: PIPE_PROTOCOL_VERSION, port: remotePort }).then(
+    (opened) => {
+      if (socket.destroyed) {
+        opened.reset("The local connection closed");
+        return;
+      }
+      stream = opened;
+      opened.handlers = {
+        onData: deliverTo(socket, opened),
+        onEnd: () => {
+          socket.end();
+        },
+        onReset: (message) => {
+          log(`connection reset: ${message}`);
           socket.destroy();
-        });
-      },
-      (error: unknown) => {
-        log(
-          `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        },
+      };
+      socket.resume();
+      void pumpToStream(socket, opened).catch(() => {
         socket.destroy();
-      },
-    );
+      });
+    },
+    (error: unknown) => {
+      log(
+        `could not open remote port ${remotePort}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      socket.destroy();
+    },
+  );
 }
 
 /** Listens on a sandbox loopback port and forwards each connection. */
