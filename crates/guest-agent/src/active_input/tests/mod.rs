@@ -1032,3 +1032,93 @@ async fn sink_in_flight_remains_true_until_all_overlapping_writing_frames_settle
         "sink_in_flight must clear once every writing frame settles"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn mark_written_pending_confirmation_clears_sink_in_flight_until_final_settlement() {
+    let runtime = enabled_runtime();
+    let controller = runtime.controller();
+    let mut writer = runtime.into_writer();
+
+    let first_payload = active_input_payload(1, "first");
+    let second_payload = active_input_payload(2, "second");
+    assert_eq!(
+        controller.handle_control_payload(&first_payload),
+        ActiveInputControlOutcome::Accepted
+    );
+    assert_eq!(
+        controller.handle_control_payload(&second_payload),
+        ActiveInputControlOutcome::Accepted
+    );
+    let first = writer.next_frame().await.expect("first frame queued");
+    let second = writer.next_frame().await.expect("second frame queued");
+
+    // Non-writing UUIDs are ignored without regressing state.
+    writer.mark_written_pending_confirmation(&first.uuid);
+    writer.mark_written_pending_confirmation("00000000-0000-4000-8000-000000000000");
+    assert!(!controller.sink_in_flight());
+
+    // Overlapping writes keep sink_in_flight true until each write finishes.
+    writer.mark_writing(&first.uuid);
+    writer.mark_writing(&second.uuid);
+    assert!(controller.sink_in_flight());
+
+    writer.mark_written_pending_confirmation(&first.uuid);
+    assert!(
+        controller.sink_in_flight(),
+        "second writing frame must keep sink_in_flight active"
+    );
+
+    writer.mark_written_pending_confirmation(&second.uuid);
+    assert!(
+        !controller.sink_in_flight(),
+        "sink_in_flight must clear once writes finish awaiting confirmation"
+    );
+
+    // Frames awaiting confirmation remain pending (for queue capacity) and
+    // deduplicate retries without enqueueing duplicates.
+    assert_pending(&controller, &first.uuid);
+    assert_pending(&controller, &second.uuid);
+    assert_eq!(
+        controller.handle_control_payload(&first_payload),
+        ActiveInputControlOutcome::Accepted
+    );
+    assert!(writer.try_next_frame().is_none());
+    assert!(matches!(
+        controller.handle_control_payload(&active_input_payload(1, "mutated")),
+        ActiveInputControlOutcome::Rejected { .. }
+    ));
+
+    // Final settlement still transitions cleanly to Accepted or Failed.
+    writer
+        .mark_backend_accepted_without_replay(&first)
+        .expect("first frame acceptance recorded");
+    assert_not_pending(&controller, &first.uuid);
+    assert_eq!(
+        controller.handle_control_payload(&first_payload),
+        ActiveInputControlOutcome::Accepted
+    );
+    // Calling again after Accepted must not regress delivery state.
+    writer.mark_written_pending_confirmation(&first.uuid);
+    assert_eq!(
+        controller.handle_control_payload(&first_payload),
+        ActiveInputControlOutcome::Accepted
+    );
+
+    writer.mark_backend_failed(&second);
+    assert_not_pending(&controller, &second.uuid);
+    assert!(matches!(
+        controller.handle_control_payload(&second_payload),
+        ActiveInputControlOutcome::Rejected { .. }
+    ));
+    // Calling again after Failed must not regress delivery state.
+    writer.mark_written_pending_confirmation(&second.uuid);
+    assert!(matches!(
+        controller.handle_control_payload(&second_payload),
+        ActiveInputControlOutcome::Rejected { .. }
+    ));
+
+    controller
+        .finalize_steered_declarations()
+        .await
+        .expect("finalization must succeed when no sink write is in flight");
+}

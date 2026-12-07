@@ -307,11 +307,13 @@ pub(super) async fn run_with_execution_deadline(
     active_input.close_terminal();
     if active_input.sink_in_flight() {
         // Let an in-flight sink settle while retaining the selected stop reason.
+        // Poll sink-idle first so clearing `sink_in_flight` and yielding exits
+        // immediately without driving another run iteration after stop fired.
         let settle = async {
             tokio::select! {
                 biased;
-                _ = &mut run => {}
                 _ = active_input.wait_for_sink_idle() => {}
+                _ = &mut run => {}
             }
         };
         let _ = tokio::time::timeout(
