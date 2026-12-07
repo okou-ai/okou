@@ -1,0 +1,264 @@
+package ai.okou.android.chat
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+
+private const val EntranceMillis = 150
+private const val PlacementMillis = 200
+private val EnterEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
+internal val ConversationJumpEnter = tween<Float>(EntranceMillis, easing = EnterEasing)
+internal val ConversationJumpExit =
+    tween<Float>(EntranceMillis, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
+private val RoomForArrival =
+    tween<IntOffset>(PlacementMillis, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+private val ImmediatePlacement = snap<IntOffset>()
+
+internal enum class ConversationEntrance {
+    Row,
+    ReplyBelowHeader,
+    LatestBody,
+}
+
+internal data class ConversationRowArrival(
+    val entrance: ConversationEntrance,
+    val messageId: String? = null,
+    val terminalSequence: Long? = null,
+)
+
+internal data class ConversationArrivals(
+    val rows: Map<String, ConversationRowArrival>,
+    val followupKey: String?,
+) {
+    val movesRows = rows.values.any { it.entrance != ConversationEntrance.LatestBody }
+}
+
+internal data class ConversationMotionFrame(
+    val timeline: List<ConversationTimelineRow>,
+    val transcript: HistoryTranscript?,
+    val liveHistoryAfter: Long?,
+    val output: RunOutputState,
+    val previewId: String?,
+    val followupKey: String?,
+    val hasFollowup: Boolean,
+) {
+    fun arrivalsAfter(
+        previous: ConversationMotionFrame,
+        optimisticIds: Set<String>,
+    ): ConversationArrivals? {
+        val liveAfter = liveHistoryAfter.takeIf { transcript !== previous.transcript }
+        val sent = previewId.takeUnless { it == previous.previewId }
+        val starts =
+            if (output.phase == RunOutputPhase.Live && output.messages !== previous.output.messages)
+                output.messages.mapNotNullTo(hashSetOf()) {
+                    it.id.takeUnless(optimisticIds::contains)
+                }
+            else emptySet()
+        val lateFollowup = followupKey.takeIf {
+            it == previous.followupKey && hasFollowup && !previous.hasFollowup
+        }
+        val newRows =
+            if (liveAfter != null || sent != null || starts.isNotEmpty())
+                rowArrivals(previous, liveAfter, sent, starts, optimisticIds)
+            else emptyMap()
+        return if (newRows.isEmpty() && lateFollowup == null) null
+        else ConversationArrivals(newRows, lateFollowup)
+    }
+
+    private fun rowArrivals(
+        previous: ConversationMotionFrame,
+        liveAfter: Long?,
+        sent: String?,
+        starts: Set<String>,
+        optimisticIds: Set<String>,
+    ): Map<String, ConversationRowArrival> {
+        val oldByKey = previous.timeline.associateBy { it.key }
+        val oldActivity = previous.timeline.firstNotNullOfOrNull { it as? ConversationActivityRow }
+        val activity = timeline.firstNotNullOfOrNull { it as? ConversationActivityRow }
+        return buildMap {
+            for (row in timeline) {
+                val old = oldByKey[row.key]
+                val arrival =
+                    when (row) {
+                        is ConversationMessage ->
+                            row.arrival(
+                                old as? ConversationMessage,
+                                oldActivity,
+                                activity,
+                                liveAfter,
+                                sent,
+                                starts,
+                                optimisticIds,
+                                previous.transcript?.persistedIds.orEmpty(),
+                            )
+                        is ConversationActivityRow ->
+                            ConversationRowArrival(ConversationEntrance.Row).takeIf { old == null }
+                        is ConversationCompletion ->
+                            ConversationRowArrival(
+                                    ConversationEntrance.Row,
+                                    terminalSequence = row.terminalSequence,
+                                )
+                                .takeIf {
+                                    row.terminalSequence.unseenAfter(liveAfter) &&
+                                        row.terminalSequence !=
+                                            (old as? ConversationCompletion)?.terminalSequence
+                                }
+                    }
+                if (arrival != null) put(row.key, arrival)
+            }
+        }
+    }
+}
+
+private fun Long?.unseenAfter(boundary: Long?): Boolean =
+    this != null && boundary != null && this > boundary
+
+private fun ConversationMessage.arrival(
+    old: ConversationMessage?,
+    oldActivity: ConversationActivityRow?,
+    activity: ConversationActivityRow?,
+    liveAfter: Long?,
+    sent: String?,
+    starts: Set<String>,
+    optimisticIds: Set<String>,
+    knownHistory: Set<String>,
+): ConversationRowArrival? {
+    val id = message.id
+    val reply = message.hasReplyBody()
+    val live =
+        message.sourceSeqId.unseenAfter(liveAfter) && (reply || message.role == HistoryRole.User)
+    val localSend = preview != null && id == sent
+    val streamStart = message.streaming && id in starts
+    if (!live && !localSend && !streamStart) return null
+    // Persistence and optimistic removal may reach composition in different frames.
+    if (old?.includes(id) == true || id in optimisticIds) return null
+    val origin = message.inputOriginId
+    if (origin != null && (origin in optimisticIds || origin in knownHistory)) return null
+    val entrance =
+        when {
+            old != null && reply && old.message.hasReplyBody() -> ConversationEntrance.LatestBody
+            old != null -> return null
+            reply &&
+                oldActivity?.showHeader == true &&
+                (oldActivity.runId == message.runId ||
+                    oldActivity.runId == null && activity?.showHeader != true) ->
+                ConversationEntrance.ReplyBelowHeader
+            else -> ConversationEntrance.Row
+        }
+    return ConversationRowArrival(entrance, id)
+}
+
+internal class ConversationArrivalAnimation(
+    val arrivals: ConversationArrivals,
+    val placementTimeline: List<ConversationTimelineRow>?,
+) {
+    private val progress = Animatable(0f)
+    private val duration = if (placementTimeline != null) PlacementMillis else EntranceMillis
+
+    suspend fun play() {
+        progress.animateTo(1f, tween(duration, easing = LinearEasing))
+    }
+
+    fun layer(lift: Boolean): Modifier = Modifier.graphicsLayer {
+        val entered =
+            EnterEasing.transform((progress.value * duration / EntranceMillis).coerceAtMost(1f))
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        alpha = entered
+        if (lift) translationY = (1f - entered) * 10.dp.toPx()
+    }
+}
+
+internal class ConversationMotion(
+    private val playing: List<ConversationArrivalAnimation>,
+    val placement: FiniteAnimationSpec<IntOffset>?,
+) {
+    fun entrance(row: ConversationTimelineRow, part: ConversationEntrance): Modifier {
+        for (animation in playing.asReversed()) {
+            val arrival = animation.arrivals.rows[row.key] ?: continue
+            if (arrival.entrance != part) return Modifier
+            if (
+                row is ConversationMessage &&
+                    arrival.messageId != row.message.id &&
+                    arrival.messageId != row.message.inputOriginId
+            )
+                return Modifier
+            if (row is ConversationCompletion && row.terminalSequence != arrival.terminalSequence)
+                return Modifier
+            return animation.layer(lift = part != ConversationEntrance.LatestBody)
+        }
+        return Modifier
+    }
+
+    fun followup(key: String?): Modifier =
+        if (key == null) Modifier
+        else playing.lastOrNull { it.arrivals.followupKey == key }?.layer(lift = false) ?: Modifier
+
+    companion object {
+        val Immediate = ConversationMotion(emptyList(), null)
+    }
+}
+
+internal class PresentedConversation {
+    private var previous: ConversationMotionFrame? = null
+    private val optimisticIds = mutableSetOf<String>()
+
+    fun arrivals(frame: ConversationMotionFrame): ConversationArrivals? = previous?.let {
+        frame.arrivalsAfter(it, optimisticIds)
+    }
+
+    fun record(frame: ConversationMotionFrame) {
+        previous = frame
+        frame.previewId?.let(optimisticIds::add)
+        for (message in frame.output.messages) optimisticIds.add(message.id)
+        val confirmed = frame.transcript?.persistedIds.orEmpty()
+        optimisticIds.removeAll { it in confirmed }
+    }
+}
+
+@Composable
+internal fun rememberConversationMotion(
+    frame: ConversationMotionFrame,
+    following: Boolean,
+): ConversationMotion {
+    val presented = remember { PresentedConversation() }
+    val playing = remember { mutableStateListOf<ConversationArrivalAnimation>() }
+    val starting =
+        if (following) {
+            presented.arrivals(frame)?.let { arrivals ->
+                ConversationArrivalAnimation(arrivals, frame.timeline.takeIf { arrivals.movesRows })
+            }
+        } else null
+    SideEffect {
+        presented.record(frame)
+        if (!following) playing.clear() else if (starting != null) playing.add(starting)
+    }
+    if (!following) return ConversationMotion.Immediate
+    val visible = if (starting == null) playing.toList() else playing.toList() + starting
+    for (animation in visible) {
+        key(animation) {
+            LaunchedEffect(animation) {
+                animation.play()
+                playing.remove(animation)
+            }
+        }
+    }
+    // Snap registers existing row offsets. Only the arrival's own timeline can start a tween.
+    val placement =
+        if (visible.any { it.placementTimeline === frame.timeline }) RoomForArrival
+        else ImmediatePlacement
+    return ConversationMotion(visible, placement)
+}

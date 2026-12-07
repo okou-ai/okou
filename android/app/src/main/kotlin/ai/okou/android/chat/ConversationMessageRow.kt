@@ -139,6 +139,8 @@ internal fun ConversationMessageRow(
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
+    replyEntrance: Modifier = Modifier,
+    latestBodyEntrance: Modifier = Modifier,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -192,7 +194,12 @@ internal fun ConversationMessageRow(
                             if (entry.earlier.any { it.id == returningReply }) expanded = true
                         }
                     }
-                    ConversationReplySummary(entry.summary, entry.earlier.size, expanded) {
+                    ConversationReplySummary(
+                        entry.summary,
+                        entry.earlier.size,
+                        expanded,
+                        replyEntrance,
+                    ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
                     }
@@ -241,6 +248,7 @@ internal fun ConversationMessageRow(
                     code = codeActions,
                     actionContext = actionContext,
                     restoreTurnCardFocus = restoreTurnCardOnLatest,
+                    modifier = replyEntrance.then(latestBodyEntrance),
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(
@@ -653,6 +661,7 @@ private fun MessageBody(
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
     restoreTurnCardFocus: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -818,7 +827,8 @@ private fun MessageBody(
         } else Modifier
     SelectionContainer {
         Column(
-            multiQuoteSizing
+            modifier
+                .then(multiQuoteSizing)
                 .conversationFindHighlight(bodyHighlight)
                 .then(
                     if (

@@ -1310,7 +1310,7 @@ class ConversationRouteTest {
 
     private fun receiveFirstReply(model: ChatListModel, received: AtomicInteger) {
         received.incrementAndGet()
-        compose.runOnIdle { model.history.refresh() }
+        compose.runOnIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
         compose.waitUntilExactlyOneExists(
             hasTestTag("conversation_jump") and
                 hasContentDescription(compose.activity.getString(R.string.conversation_new_reply)),

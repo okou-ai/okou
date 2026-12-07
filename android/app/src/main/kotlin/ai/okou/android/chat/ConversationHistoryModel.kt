@@ -47,6 +47,8 @@ data class ConversationUiState(
     val refreshStartedStale: Boolean = false,
     val consecutiveReadFailures: Int = 0,
     val readRound: TimeMark? = null,
+    /** Exclusive sequence boundary of an incremental realtime publication in this visit. */
+    internal val liveHistoryAfter: Long? = null,
 )
 
 /** A completed network read, distinct from both selection identity and the event cursor. */
@@ -157,8 +159,22 @@ class ConversationHistoryModel(
     // Confirmed access loss survives navigation until a successful history read. A new cache
     // commit waits for the workspace-owned eviction of the denied history.
     private val accessEvictions = mutableMapOf<String, Job>()
-    private val invalidations = Channel<Long>(Channel.CONFLATED)
-    private val invalidationJob = scope.launch { for (ticket in invalidations) catchUp(ticket) }
+
+    private data class HistoryInvalidation(
+        val generation: Long,
+        val liveVisit: ConversationReadSession?,
+    )
+
+    private var pendingHistory: HistoryInvalidation? = null
+    private var resyncRevision = 0L
+    private val invalidations = Channel<Unit>(Channel.CONFLATED)
+    private val invalidationJob = scope.launch {
+        for (ignored in invalidations) {
+            val request = pendingHistory ?: continue
+            pendingHistory = null
+            catchUp(request)
+        }
+    }
     private val detailInvalidations = Channel<Long>(Channel.CONFLATED)
     private val detailInvalidationJob = scope.launch {
         for (ticket in detailInvalidations) {
@@ -286,11 +302,16 @@ class ConversationHistoryModel(
         refreshDetail()
     }
 
-    private fun refreshHistory() {
+    private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
         val state = mutable.value
         val thread = state.thread ?: return
         if (retired || !authorized() || job?.isActive == true) return
         val ticket = generation
+        val resyncAtStart = resyncRevision
+        val liveBaseline =
+            confirmed?.history?.checkpoint?.takeIf {
+                liveVisit != null && liveVisit === visit && state.phase == HistoryPhase.Ready
+            }
         val eviction = accessEvictions[thread.id]
         val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
         val startedAt = wallMillis()
@@ -355,11 +376,8 @@ class ConversationHistoryModel(
                 )
             }
             try {
-                var next =
-                    CachedHistory(
-                        readWithRetry(thread.id, saved?.checkpoint, ticket),
-                        wallMillis(),
-                    )
+                val fetched = readWithRetry(thread.id, saved?.checkpoint, ticket)
+                var next = CachedHistory(fetched.checkpoint, wallMillis())
                 eviction?.join()
                 requireCurrent(ticket)
                 dirty[thread.id] = next
@@ -410,6 +428,17 @@ class ConversationHistoryModel(
                         // Equal rows still complete a new read; StateFlow may conflate phases.
                         confirmation = networkConfirmation,
                         cachedConfirmation = null,
+                        liveHistoryAfter =
+                            liveBaseline
+                                ?.takeIf {
+                                    visit === liveVisit &&
+                                        resyncRevision == resyncAtStart &&
+                                        saved?.checkpoint === it &&
+                                        fetched.appendedInSinglePage &&
+                                        next.checkpoint === fetched.checkpoint
+                                }
+                                ?.cursor
+                                ?.seqId,
                     ),
                 )
             } catch (cancelled: CancellationException) {
@@ -468,11 +497,12 @@ class ConversationHistoryModel(
         threadId: String,
         checkpoint: HistoryCheckpoint?,
         ticket: Long,
-    ): HistoryCheckpoint {
+    ): HistorySyncResult {
         var failures = 0
         while (true) {
             try {
-                return sync.synchronize(threadId, checkpoint)
+                val result = sync.read(threadId, checkpoint)
+                return if (failures == 0) result else result.copy(appendedInSinglePage = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -574,10 +604,21 @@ class ConversationHistoryModel(
         invalidateDetail(threadId)
     }
 
-    fun invalidate(threadId: String? = null) {
+    fun invalidate(threadId: String? = null) = invalidateHistory(threadId, live = false)
+
+    internal fun invalidateLive(threadId: String) = invalidateHistory(threadId, live = true)
+
+    private fun invalidateHistory(threadId: String?, live: Boolean) {
         val selected = mutable.value.thread ?: return
-        if (!retired && authorized() && (threadId == null || threadId == selected.id))
-            invalidations.trySend(generation)
+        if (retired || !authorized() || threadId != null && threadId != selected.id) return
+        if (threadId == null) resyncRevision++
+        // A pending ordinary catch-up owns the next read even if a notification arrives behind it.
+        val pendingOrdinary =
+            pendingHistory?.let {
+                it.generation == generation && it.liveVisit == null
+            } == true
+        pendingHistory = HistoryInvalidation(generation, visit.takeIf { live && !pendingOrdinary })
+        invalidations.trySend(Unit)
     }
 
     fun invalidateDetail(threadId: String? = null) {
@@ -586,11 +627,15 @@ class ConversationHistoryModel(
             detailInvalidations.trySend(generation)
     }
 
-    private suspend fun catchUp(ticket: Long) {
-        if (!current(ticket)) return
+    private suspend fun catchUp(request: HistoryInvalidation) {
+        if (!current(request.generation)) return
         job?.join()
-        if (current(ticket)) {
-            refreshHistory()
+        if (current(request.generation)) {
+            val ordinaryQueued =
+                pendingHistory?.let {
+                    it.generation == request.generation && it.liveVisit == null
+                } == true
+            refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
             job?.join()
         }
     }
@@ -636,6 +681,7 @@ class ConversationHistoryModel(
         output.close()
         invalidationJob.cancel()
         invalidations.close()
+        pendingHistory = null
         detailInvalidationJob.cancel()
         detailInvalidations.close()
         generation++

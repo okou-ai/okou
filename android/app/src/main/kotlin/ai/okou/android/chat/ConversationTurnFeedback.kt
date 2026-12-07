@@ -70,6 +70,7 @@ internal fun ConversationReplySummary(
     summary: ReplySummary,
     steps: Int,
     expanded: Boolean,
+    modifier: Modifier = Modifier,
     onToggle: () -> Unit,
 ) {
     val locales = LocalConfiguration.current.locales
@@ -131,7 +132,7 @@ internal fun ConversationReplySummary(
             ReplyPhase.Stopped -> R.drawable.ic_stop to R.string.history_cancelled
         }
     val phaseLabel = stringResource(phaseLabelId)
-    val summaryTag = Modifier.testTag("conversation_reply_summary")
+    val summaryTag = modifier.testTag("conversation_reply_summary")
     if (steps > 0) {
         val disclosure =
             stringResource(
@@ -238,6 +239,7 @@ internal fun ConversationCompletionRow(
     followup: ConversationFollowup?,
     modifier: Modifier = Modifier,
     completedAtMillis: Long? = null,
+    followupModifier: Modifier = Modifier,
     onFollowup: ((String) -> Unit)?,
 ) {
     Layout(
@@ -250,7 +252,7 @@ internal fun ConversationCompletionRow(
                     label = {
                         Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
-                    modifier = Modifier.testTag("conversation_followup"),
+                    modifier = followupModifier.testTag("conversation_followup"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     icon = {
                         Icon(

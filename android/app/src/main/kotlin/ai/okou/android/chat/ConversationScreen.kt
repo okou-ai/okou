@@ -12,6 +12,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -55,12 +56,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -76,7 +80,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
@@ -102,7 +108,7 @@ private const val TimelineActivity = "conversation_activity"
 private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 
-private data class ConversationActivityRow(
+internal data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
     val runId: String?,
@@ -781,6 +787,41 @@ internal fun ConversationRoute(
                 mermaid = reading.mermaid,
             )
         }
+        val settledForMotion =
+            visible &&
+                visit != null &&
+                !missing &&
+                showTimeline &&
+                readingReady &&
+                sourceFocus == null &&
+                returningCode == null
+        val reducedMotion = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+        val motion =
+            if (settledForMotion) {
+                key(visit) {
+                    rememberConversationMotion(
+                        ConversationMotionFrame(
+                            visibleTimeline,
+                            transcript,
+                            state.liveHistoryAfter,
+                            output,
+                            previewId,
+                            followupKey,
+                            hasFollowup = followupResult?.followup != null,
+                        ),
+                        following = !reducedMotion && atEnd && !position.isScrollInProgress,
+                    )
+                }
+            } else ConversationMotion.Immediate
+        // Let the restored viewport and its initial jump label lay out before enabling its fade.
+        var animateJump by
+            remember(visit, settledForMotion, reducedMotion) { mutableStateOf(false) }
+        LaunchedEffect(visit, settledForMotion, reducedMotion) {
+            if (settledForMotion && !reducedMotion) {
+                withFrameNanos {}
+                animateJump = true
+            }
+        }
         val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
         val avatarViewport = remember { LayoutBoundsHolder() }
         Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -826,18 +867,25 @@ internal fun ConversationRoute(
                     }
                     itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) { index, entry ->
                         val trackSize =
-                            if (index < 4)
-                                Modifier.onSizeChanged { recentSizes[entry.key] = it.height }
-                            else Modifier
+                            Modifier.animateItem(null, motion.placement, null)
+                                .then(
+                                    if (index < 4)
+                                        Modifier.onSizeChanged {
+                                            recentSizes[entry.key] = it.height
+                                        }
+                                    else Modifier,
+                                )
+                        val rowMotion = motion.entrance(entry, ConversationEntrance.Row)
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 16.dp),
+                                    trackSize.padding(top = 16.dp).then(rowMotion),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
+                                    followupModifier = motion.followup(entry.followupKey),
                                 )
                             is ConversationActivityRow ->
                                 Column(
@@ -850,7 +898,8 @@ internal fun ConversationRoute(
                                                     entry.showHeader -> 20.dp
                                                     else -> 8.dp
                                                 },
-                                        ),
+                                        )
+                                        .then(rowMotion),
                                 ) {
                                     if (entry.showHeader) {
                                         ConversationReplyHeader(
@@ -913,7 +962,8 @@ internal fun ConversationRoute(
                                         .then(
                                             if (followedByFinish) Modifier.spaceAfterFinalFrame()
                                             else Modifier,
-                                        ),
+                                        )
+                                        .then(rowMotion),
                                 ) {
                                     entry.message.modelChange?.let {
                                         ConversationModelNotice(
@@ -972,6 +1022,13 @@ internal fun ConversationRoute(
                                         },
                                         alignStoppedTail = index == 0,
                                         failureContent = recovery,
+                                        replyEntrance =
+                                            motion.entrance(
+                                                entry,
+                                                ConversationEntrance.ReplyBelowHeader,
+                                            ),
+                                        latestBodyEntrance =
+                                            motion.entrance(entry, ConversationEntrance.LatestBody),
                                     )
                                 }
                             }
@@ -1015,44 +1072,23 @@ internal fun ConversationRoute(
                     contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (jump != null) {
-                        val compactJump = isShortWindowHeight(window.height)
-                        val reportJumpPosition =
-                            stopPlacement?.let { placement ->
-                                DisposableEffect(placement) {
-                                    onDispose { placement.reportJumpBounds(null) }
-                                }
-                                Modifier.onGloballyPositioned {
-                                    placement.reportJumpBounds(it.boundsInRoot())
-                                }
-                            } ?: Modifier
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .padding(bottom = 4.dp, end = if (compactJump) 12.dp else 0.dp),
-                            contentAlignment =
-                                if (compactJump) Alignment.BottomEnd else Alignment.BottomCenter,
-                        ) {
-                            ConversationJump(
-                                jump,
-                                modifier = reportJumpPosition,
-                                onClick = {
-                                    scope.launch {
-                                        position.scrollToItem(0)
-                                        if (
-                                            jump == R.string.conversation_new_reply &&
-                                                completingReply != null &&
-                                                !latestAtReadingEdge
-                                        ) {
-                                            val replyIndex = timeline.indexOfFirst {
-                                                it.key == completingReply
-                                            }
-                                            if (replyIndex >= 0)
-                                                position.scrollToItem(replyIndex + 1)
-                                        }
-                                        timelineFocus.requestFocus()
-                                    }
-                                },
-                            )
+                    ConversationJumpOverlay(
+                        jump,
+                        animate = animateJump && stopPlacement?.workflowBounds == null,
+                        compact = isShortWindowHeight(window.height),
+                        stopPlacement = stopPlacement,
+                    ) { selected ->
+                        scope.launch {
+                            position.scrollToItem(0)
+                            if (
+                                selected == R.string.conversation_new_reply &&
+                                    completingReply != null &&
+                                    !latestAtReadingEdge
+                            ) {
+                                val replyIndex = timeline.indexOfFirst { it.key == completingReply }
+                                if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
+                            }
+                            timelineFocus.requestFocus()
                         }
                     }
                     if (feedback != null && queueFeedback == null) {
@@ -1224,22 +1260,84 @@ internal fun rememberConversationReadVisit(
 }
 
 @Composable
-private fun ConversationJump(labelId: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun ConversationJumpOverlay(
+    @StringRes labelId: Int?,
+    animate: Boolean,
+    compact: Boolean,
+    stopPlacement: ConversationStopPlacement?,
+    onClick: (Int) -> Unit,
+) {
+    val present = labelId != null
+    val layer: Modifier
+    val displayed: Int?
+    if (animate) {
+        val opacity = remember { Animatable(if (present) 1f else 0f) }
+        val hasOpacity by remember { derivedStateOf { opacity.value > 0f } }
+        var lastLabel by remember { mutableStateOf(labelId) }
+        SideEffect { if (labelId != null) lastLabel = labelId }
+        LaunchedEffect(present) {
+            val target = if (present) 1f else 0f
+            if (opacity.value != target) {
+                opacity.animateTo(
+                    target,
+                    if (present) ConversationJumpEnter else ConversationJumpExit,
+                )
+            }
+        }
+        layer = Modifier.graphicsLayer { alpha = opacity.value }
+        displayed = labelId ?: lastLabel.takeIf { hasOpacity }
+    } else {
+        layer = Modifier
+        displayed = labelId
+    }
+    if (displayed == null) return
+    val reportPosition =
+        if (present && stopPlacement != null) {
+            DisposableEffect(stopPlacement) {
+                onDispose { stopPlacement.reportJumpBounds(null) }
+            }
+            Modifier.onGloballyPositioned { stopPlacement.reportJumpBounds(it.boundsInRoot()) }
+        } else Modifier
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp, end = if (compact) 12.dp else 0.dp),
+        contentAlignment = if (compact) Alignment.BottomEnd else Alignment.BottomCenter,
+    ) {
+        ConversationJump(
+            displayed,
+            enabled = present,
+            modifier = reportPosition.then(layer),
+            onClick = { onClick(displayed) },
+        )
+    }
+}
+
+@Composable
+private fun ConversationJump(
+    labelId: Int,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
     val label = stringResource(labelId)
     val colors = MaterialTheme.colorScheme
     val iconOnly = labelId == R.string.conversation_jump_latest
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier =
             modifier
                 .heightIn(min = 48.dp)
                 .updateFocusOutline(CircleShape, colors.onSurface)
-                .semantics {
-                    contentDescription = label
-                    if (labelId == R.string.conversation_new_reply)
-                        liveRegion = LiveRegionMode.Polite
-                }
-                .testTag("conversation_jump"),
+                .then(
+                    if (enabled) {
+                        Modifier.semantics {
+                                contentDescription = label
+                                if (labelId == R.string.conversation_new_reply)
+                                    liveRegion = LiveRegionMode.Polite
+                            }
+                            .testTag("conversation_jump")
+                    } else Modifier.clearAndSetSemantics { hideFromAccessibility() },
+                ),
         shape = CircleShape,
         color = colors.surface,
         contentColor = colors.onSurface,
