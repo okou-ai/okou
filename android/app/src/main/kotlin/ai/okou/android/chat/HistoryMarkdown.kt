@@ -1264,7 +1264,9 @@ internal fun parseConversationMarkdownWithLinks(source: String): Node =
     Parser.builder()
         .extensions(historyMarkdownExtensions)
         .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
-        .customInlineContentParserFactory(ConversationMarkdownLinks(source))
+        .customInlineContentParserFactory(
+            ConversationMarkdownLinks(source) { workspaceSearchMarkdownParser.parse(source) },
+        )
         .build()
         .parse(source)
 

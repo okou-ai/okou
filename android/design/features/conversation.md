@@ -580,20 +580,22 @@ delimiters (such as `链接：https://…`) while keeping URLs embedded in
 identifiers, paths, or query syntax literal, and trim trailing prose
 punctuation without stripping Link Wallet `_` signature characters.
 
-Identify bare URLs during inline Markdown parsing. Keep path, query, and
-fragment characters within the link when they form part of its destination.
-Use a space or an explicit Markdown link to disambiguate emphasis immediately
-after a URL. Validate action destinations consistently across prose and tables.
+Identify bare URLs during inline Markdown parsing. Preserve URL characters such
+as `*`, `_`, and `~` in paths, queries, and fragments. Use a space or an explicit
+Markdown link to separate a bare URL from adjacent prose emphasis. CommonMark
+can apply matched emphasis around the link. Validate action destinations
+consistently across prose and tables.
 
 While an assistant reply is actively streaming, hold a bare URL at the stream
-tail as plain text until terminating whitespace (including Unicode spaces), a
-closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, or prose punctuation
-followed by whitespace arrives. Closed Markdown links and closed emphasis
-wrappers can promote immediately. Always re-evaluate a persisted replacement
-even when its text is unchanged so a final bare URL promotes without requiring a
-trailing boundary. Apply this rule to each reply's own stream state, including
-cards collected from earlier replies in a collapsed turn. Separate adjacent
-wrapped URLs and preserve paired brackets inside a URL, including IPv6 hosts.
+tail as plain text until terminating whitespace (including Unicode spaces), an
+unmatched closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, a closing
+table pipe, or prose punctuation followed by whitespace arrives. Closed
+Markdown links and closed emphasis wrappers can promote immediately. Always
+re-evaluate a persisted replacement even when its text is unchanged so a final
+bare URL promotes without requiring a trailing boundary. Apply this rule to
+each reply's own stream state, including cards collected from earlier replies
+in a collapsed turn. Separate adjacent wrapped URLs and keep paired brackets
+inside a URL, including parentheses in paths and square brackets in IPv6 hosts.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore

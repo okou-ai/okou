@@ -373,7 +373,7 @@ class BareUrlMarkdownLayoutTest {
     }
 
     @Test
-    fun bareUrlContainingEmphasisMarkersInQueryStaysUnbrokenWhileAdjacentProseEmphasisPreservesFormatting() {
+    fun bareUrlKeepsLiteralMarkersWhileSeparatedProseKeepsMarkdownFormatting() {
         val crossMemberWithStars =
             "https://app.okou.ai/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1&callbackPrompt=*hi*_now"
         val duplicateThreadAfterIntrawordStars =
@@ -384,6 +384,7 @@ class BareUrlMarkdownLayoutTest {
         val dotDunderUrl = "https://github.com/org/repo/blob/main/.__init__.py"
         val stemDotUnderscoreUrl = "https://github.com/org/repo/blob/main/foo._bar_.py"
         val intrawordStarPathUrl = "https://example.com/foo*bar*baz"
+        val underscorePathUrl = "https://example.com/archive.zip_backup/part"
         val hostEmphasisUrl = "https://example.com"
         val batchStarTitle =
             "https://app.okou.ai/mail/drafts/batch?ids=11111111-1111-4111-8111-111111111111&title=Very*Hot*Update"
@@ -399,13 +400,13 @@ class BareUrlMarkdownLayoutTest {
 
             $duplicateThreadAfterDotUnderscores
 
-            See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and 【https://a.okou.io/cccccccccc.png**Tag**】
+            See https://a.okou.io/j0cekeay38.png. **Important note** and https://a.okou.io/bbbbbbbbbb.png. **Summary** and 【https://a.okou.io/cccccccccc.png **Tag**】
 
-            Also https://a.okou.io/dddddddddd.png._Italic note_ and 【https://a.okou.io/eeeeeeeeee.png.__Bold note__】
+            Also https://a.okou.io/dddddddddd.png. _Italic note_ and 【https://a.okou.io/eeeeeeeeee.png. __Bold note__】
 
-            请看 https://a.okou.io/gggggggggg.png**重点**说明 以及 https://a.okou.io/hhhhhhhhhh.png.**注意**事项
+            请看 https://a.okou.io/gggggggggg.png **重点**说明 以及 https://a.okou.io/hhhhhhhhhh.png. **注意**事项
 
-            Trailing prose https://a.okou.io/iiiiiiiiii.png.**Note**s and https://a.okou.io/kkkkkkkkkk.png._Summary_—details and https://a.okou.io/mmmmmmmmmm.png*ItalicTail*
+            Trailing prose https://a.okou.io/iiiiiiiiii.png. **Note**s and https://a.okou.io/kkkkkkkkkk.png. _Summary_—details and https://a.okou.io/mmmmmmmmmm.png *ItalicTail*
 
             Code link: $dunderUrl
 
@@ -415,9 +416,11 @@ class BareUrlMarkdownLayoutTest {
 
             Star path link: $intrawordStarPathUrl
 
-            Host emphasis link: $hostEmphasisUrl*HostNote*
+            Underscore path link: $underscorePathUrl
 
-            Batch link: $batchStarTitle and https://a.okou.io/ffffffffff.png.**Next**
+            Host emphasis link: $hostEmphasisUrl *HostNote*
+
+            Batch link: $batchStarTitle and https://a.okou.io/ffffffffff.png. **Next**
 
             Wallet link: $walletDotUnderscore
             """
@@ -514,35 +517,38 @@ class BareUrlMarkdownLayoutTest {
             cardOpened,
         )
         compose
-            .onNodeWithText(".Important note and", substring = true)
+            .onNodeWithText(". Important note and", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         compose
-            .onNodeWithText(".Summary and", substring = true)
+            .onNodeWithText(". Summary and", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Tag】", substring = true).performScrollTo().assertIsDisplayed()
         compose
-            .onNodeWithText(".Italic note and", substring = true)
+            .onNodeWithText(". Italic note and", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         compose
-            .onNodeWithText(".Bold note】", substring = true)
+            .onNodeWithText(". Bold note】", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("重点说明 以及", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(".注意事项", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(".Notes and", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(". 注意事项", substring = true).performScrollTo().assertIsDisplayed()
         compose
-            .onNodeWithText(".Summary—details", substring = true)
+            .onNodeWithText(". Notes and", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose
+            .onNodeWithText(". Summary—details", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("ItalicTail", substring = true).performScrollTo().assertIsDisplayed()
         compose
-            .onNodeWithText("Host emphasis link: ${hostEmphasisUrl}HostNote", substring = true)
+            .onNodeWithText("Host emphasis link: $hostEmphasisUrl HostNote", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithText(".Next", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(". Next", substring = true).performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("*ItalicTail*", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("*HostNote*", substring = true)).assertCountEquals(0)
@@ -566,7 +572,11 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .performFirstLinkClick()
         compose
-            .onNodeWithText("Host emphasis link: ${hostEmphasisUrl}HostNote", substring = true)
+            .onNodeWithText(underscorePathUrl, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        compose
+            .onNodeWithText("Host emphasis link: $hostEmphasisUrl HostNote", substring = true)
             .performScrollTo()
             .performFirstLinkClick()
         compose
@@ -583,6 +593,7 @@ class BareUrlMarkdownLayoutTest {
                 dotDunderUrl,
                 stemDotUnderscoreUrl,
                 intrawordStarPathUrl,
+                underscorePathUrl,
                 "$hostEmphasisUrl/",
                 batchStarTitle,
                 walletDotUnderscore,

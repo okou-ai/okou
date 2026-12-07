@@ -1,7 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.hasFileExtension
+import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.CustomNode
+import org.commonmark.node.Emphasis
+import org.commonmark.node.Node
+import org.commonmark.node.StrongEmphasis
 import org.commonmark.parser.SourceLine
 import org.commonmark.parser.SourceLines
 import org.commonmark.parser.beta.InlineContentParser
@@ -13,9 +16,41 @@ import org.commonmark.parser.beta.Scanner
 internal class BareConversationLink(val destination: String, val terminated: Boolean) : CustomNode()
 
 private val inlineStart = Scanner.of(SourceLines.of(SourceLine.of("", null))).position()
-private val emphasisInUrl = Regex("(\\*{1,2}|_{1,2})(?=\\S)(.+?)(?:\\1|$)")
 
-internal class ConversationMarkdownLinks(private val source: String) : InlineContentParserFactory {
+internal class ConversationMarkdownLinks(
+    private val source: String,
+    readMarkdown: () -> Node,
+) : InlineContentParserFactory {
+    // Only consult CommonMark's delimiter pairs for candidates ending in a Markdown mark.
+    private val emphasisClosings by
+        lazy(LazyThreadSafetyMode.NONE) {
+            buildMap {
+                readMarkdown()
+                    .accept(
+                        object : AbstractVisitor() {
+                            override fun visit(node: Emphasis) {
+                                recordClosing(node, node.closingDelimiter)
+                                visitChildren(node)
+                            }
+
+                            override fun visit(node: StrongEmphasis) {
+                                recordClosing(node, node.closingDelimiter)
+                                visitChildren(node)
+                            }
+
+                            private fun recordClosing(node: Node, delimiter: String) {
+                                val first = node.sourceSpans.firstOrNull() ?: return
+                                val last = node.sourceSpans.last()
+                                put(
+                                    last.inputIndex + last.length,
+                                    EmphasisClosing(first.inputIndex, delimiter),
+                                )
+                            }
+                        },
+                    )
+            }
+        }
+
     override fun getTriggerCharacters(): Set<Char> = setOf('h', 'H', '/', '<')
 
     override fun create(): InlineContentParser {
@@ -42,7 +77,7 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
         val prefix = readUrlPrefix(scanner) ?: return ParsedInline.none()
         val prefixEnd = scanner.position()
         scanner.setPosition(start)
-        if (!hasLeadingBoundary(scanner, start)) return ParsedInline.none()
+        val openingEmphasis = readLeadingEmphasis(scanner, start) ?: return ParsedInline.none()
         scanner.setPosition(prefixEnd)
 
         if (prefix == UrlPrefix.WithBody) {
@@ -54,12 +89,50 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
         }
         val scanned = scanner.getSource(start, scanner.position())
         val raw = scanned.content
-        val destination = linkBeforeAdjacentEmphasis(raw) ?: trimBareUrlDestination(raw)
+        val destination = destination(raw, scanned, openingEmphasis)
         if (destination.isEmpty()) return ParsedInline.none()
         val terminated = hasTrailingBoundary(scanner, start, scanned, raw)
         scanner.setPosition(start)
         if (!scanner.next(destination)) return ParsedInline.none()
         return ParsedInline.of(BareConversationLink(destination, terminated), scanner.position())
+    }
+
+    private fun destination(raw: String, scanned: SourceLines, openingEmphasis: String): String {
+        if (raw.last() !in TrailingSentencePunctuation && raw.last() !in "*_") return raw
+        val bracketEnd = raw.indexOfLast { it in ")]}" } + 1
+        val withoutPunctuation = sentenceEnd(raw, raw.length, bracketEnd)
+        val unwrappedEnd =
+            directlyEnclosedUrlEnd(raw, withoutPunctuation, openingEmphasis)
+                ?: enclosingEmphasisEnd(raw, scanned, withoutPunctuation, bracketEnd)
+        val literalEnd = if (unwrappedEnd == withoutPunctuation) raw.length else unwrappedEnd
+        val trimmedEnd = sentenceEnd(raw, literalEnd, bracketEnd)
+        if (trimmedEnd == literalEnd) return raw.substring(0, literalEnd)
+        val literal = raw.substring(0, literalEnd)
+        return if (isMailDraftBatchUrl(literal)) literal else raw.substring(0, trimmedEnd)
+    }
+
+    private fun enclosingEmphasisEnd(
+        raw: String,
+        scanned: SourceLines,
+        end: Int,
+        minimum: Int,
+    ): Int {
+        if (end <= minimum || raw[end - 1] !in "*_") return end
+        val start = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return end
+        var cursor = end
+        while (cursor > minimum && raw[cursor - 1] in "*_") {
+            val closing = emphasisClosings[start + cursor] ?: break
+            val beforeClosing = cursor - closing.delimiter.length
+            if (closing.opensAt >= start || !raw.startsWith(closing.delimiter, beforeClosing)) break
+            cursor = beforeClosing
+        }
+        return cursor
+    }
+
+    private fun sentenceEnd(raw: String, end: Int, minimum: Int): Int {
+        var cursor = end
+        while (cursor > minimum && raw[cursor - 1] in TrailingSentencePunctuation) cursor--
+        return cursor
     }
 
     private fun hasTrailingBoundary(
@@ -70,7 +143,7 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
     ): Boolean {
         if (isImmediateStreamingUrlBoundary(scanner.peek())) return true
         while (isStreamingUrlPunctuation(scanner.peek())) scanner.next()
-        // CommonMark can trim whitespace at the end of a paragraph or table cell.
+        // CommonMark can consume the trailing whitespace or table separator.
         return scanner.peek().isWhitespace() ||
             (scanner.peek() == Scanner.END && hasOriginalBoundary(scanner, start, scanned, raw))
     }
@@ -83,7 +156,7 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
     ): Boolean {
         val offset = scanned.sourceSpans.firstOrNull()?.inputIndex ?: return false
         if (source.startsWith(raw, offset)) {
-            return hasStreamingUrlBoundary(source, offset + raw.length)
+            return hasStreamingUrlBoundary(source, offset + raw.length, allowTableSeparator = true)
         }
         // GFM removes escaped pipe backslashes before parsing table cells.
         val prefix = scanner.getSource(inlineStart, start).lines.lastOrNull() ?: return false
@@ -93,9 +166,11 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
             if (source.getOrNull(original) != character) return false
             original++
         }
-        return hasStreamingUrlBoundary(source, original)
+        return hasStreamingUrlBoundary(source, original, allowTableSeparator = true)
     }
 }
+
+private data class EmphasisClosing(val opensAt: Int, val delimiter: String)
 
 private enum class UrlPrefix {
     WithBody,
@@ -116,7 +191,7 @@ private fun readUrlPrefix(scanner: Scanner): UrlPrefix? {
 
     // Banking access can be a complete path or include a query.
     val pathEnd = scanner.position()
-    if (scanner.next('?') && isBareUrlCharacter(scanner.peek()) && scanner.peek() !in "]}") {
+    if (scanner.next('?') && isBareUrlCharacter(scanner.peek()) && scanner.peek() !in ")]}") {
         return UrlPrefix.WithBody
     }
     scanner.setPosition(pathEnd)
@@ -125,9 +200,10 @@ private fun readUrlPrefix(scanner: Scanner): UrlPrefix? {
     else UrlPrefix.Complete
 }
 
-private fun hasLeadingBoundary(scanner: Scanner, start: Position): Boolean {
+/** The emphasis immediately before the URL, if the URL can start at this position. */
+private fun readLeadingEmphasis(scanner: Scanner, start: Position): String? {
     val previous = scanner.peekPreviousCodePoint()
-    if (!needsUrlBoundaryContext(previous)) return isBareUrlBoundary(previous)
+    if (!needsUrlBoundaryContext(previous)) return if (isBareUrlBoundary(previous)) "" else null
 
     // findPrev also tests the current character, so skip the first character of the URL.
     var atStart = true
@@ -142,9 +218,20 @@ private fun hasLeadingBoundary(scanner: Scanner, start: Position): Boolean {
         },
         inlineStart,
     )
-    val prefix = scanner.getSource(scanner.position(), start).content.trimEnd('*', '_')
+    val prefix = scanner.getSource(scanner.position(), start).content
     scanner.setPosition(start)
-    return hasBareUrlBoundary(prefix)
+    val boundary = prefix.trimEnd('*', '_')
+    return if (hasBareUrlBoundary(boundary)) prefix.substring(boundary.length) else null
+}
+
+private fun directlyEnclosedUrlEnd(raw: String, end: Int, opening: String): Int? {
+    val marker = opening.firstOrNull() ?: return null
+    val closingStart = end - opening.length
+    if (closingStart <= 0 || raw[end - 1] != marker || opening.any { it != marker }) return null
+    // Matching runs around the whole token can be left for CommonMark immediately.
+    return closingStart.takeIf {
+        raw.startsWith(opening, it) && raw.indexOf(marker) == it && raw[it - 1] != '\\'
+    }
 }
 
 private fun readInlineHtmlTag(scanner: Scanner): InlineHtmlTag? {
@@ -202,21 +289,3 @@ private class InlineHtmlTag(private var scannedTo: Position) {
 }
 
 private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
-
-private fun linkBeforeAdjacentEmphasis(url: String): String? {
-    // Query and fragment values own their delimiters. For simple hosts and file paths,
-    // leave adjacent emphasis for CommonMark to parse.
-    if ('?' in url || '#' in url) return null
-    for (match in emphasisInUrl.findAll(url)) {
-        val prefix = url.substring(0, match.range.first)
-        val suffix = url.substring(match.range.last + 1)
-        if (suffix.startsWith('.') && "a$suffix".hasFileExtension()) {
-            continue
-        }
-        val hostOnly = "://" in prefix && '/' !in prefix.substringAfter("://")
-        if (hostOnly || prefix.trimEnd { it in TrailingSentencePunctuation }.hasFileExtension()) {
-            return prefix.trimEnd { it in TrailingSentencePunctuation }
-        }
-    }
-    return null
-}

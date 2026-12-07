@@ -191,7 +191,7 @@ internal object TrustedPlatformUrls {
 }
 
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
-private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
+private const val BareUrlExcludedDelimiters = "<>\"'（）【】《》「」『』“”‘’，。；：！？、"
 
 internal fun isBareUrlCharacter(value: Char): Boolean =
     value != '\u0000' &&
@@ -200,13 +200,19 @@ internal fun isBareUrlCharacter(value: Char): Boolean =
         value !in BareUrlExcludedDelimiters
 
 internal class BareUrlBrackets {
+    private var parenthesisDepth = 0
     private var squareDepth = 0
     private var braceDepth = 0
 
     fun accept(character: Char): Boolean {
         when (character) {
+            '(' -> parenthesisDepth++
             '[' -> squareDepth++
             '{' -> braceDepth++
+            ')' -> {
+                if (parenthesisDepth == 0) return false
+                parenthesisDepth--
+            }
             ']' -> {
                 if (squareDepth == 0) return false
                 squareDepth--
@@ -233,7 +239,6 @@ private val artifactHintRegex =
 
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
 internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
-private const val TrailingMarkdownMarks = "*_~`"
 
 internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
     codePoint == '*'.code ||
@@ -270,32 +275,6 @@ internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.cont
 
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
-
-internal fun trimBareUrlDestination(raw: String): String {
-    if (raw.last() !in TrailingSentencePunctuation && raw.last() !in TrailingMarkdownMarks) {
-        return raw
-    }
-    // The scanner stops at any unmatched closing bracket.
-    val pairedBracketEnd = raw.indexOfLast { it == ']' || it == '}' } + 1
-    var sentenceEnd = raw.length
-    while (sentenceEnd > pairedBracketEnd && raw[sentenceEnd - 1] in TrailingSentencePunctuation) {
-        sentenceEnd--
-    }
-    var trimmedEnd = sentenceEnd
-    while (
-        trimmedEnd > pairedBracketEnd &&
-            (raw[trimmedEnd - 1] in TrailingMarkdownMarks ||
-                raw[trimmedEnd - 1] in TrailingSentencePunctuation)
-    ) {
-        trimmedEnd--
-    }
-    if (trimmedEnd == raw.length || isMailDraftBatchUrl(raw)) return raw
-    if (trimmedEnd < sentenceEnd) {
-        val walletCandidate = raw.substring(0, sentenceEnd)
-        if (isWalletActionUrl(walletCandidate)) return walletCandidate
-    }
-    return raw.substring(0, trimmedEnd)
-}
 
 internal fun hasBareUrlBoundary(prefix: String): Boolean {
     if (endsWithEmojiKeycapOrFlag(prefix, prefix.length)) return true
@@ -362,52 +341,24 @@ internal fun isImmediateStreamingUrlBoundary(character: Char): Boolean =
 
 internal fun isStreamingUrlPunctuation(character: Char): Boolean = character in ".,，。；;:：!！?？"
 
-internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
+internal fun hasStreamingUrlBoundary(
+    source: String,
+    end: Int,
+    allowTableSeparator: Boolean = false,
+): Boolean {
     if (end >= source.length) return false
-    if (isImmediateStreamingUrlBoundary(source[end])) return true
+    if (
+        isImmediateStreamingUrlBoundary(source[end]) || (allowTableSeparator && source[end] == '|')
+    ) {
+        return true
+    }
     var cursor = end
     while (cursor < source.length && isStreamingUrlPunctuation(source[cursor])) {
         cursor++
     }
-    return cursor > end && cursor < source.length && source[cursor].isWhitespace()
-}
-
-private val stripeHostedPath = Regex("^/(?:redirect/authenticate|3d_secure_2/hosted)(?:/|$)")
-private val walletConnectScopes =
-    setOf(
-        "payment_methods.agentic",
-        "userinfo:read",
-        "financial_insights.transactions.read",
-    )
-
-internal fun isWalletActionUrl(value: String): Boolean {
-    if (
-        !value.startsWith("https://", ignoreCase = true) ||
-            value.any { it.isWhitespace() || it == '\\' }
-    ) {
-        return false
-    }
-    val url = value.toHttpUrlOrNull() ?: return false
-    if (
-        url.scheme != "https" ||
-            url.port != 443 ||
-            url.username.isNotEmpty() ||
-            url.password.isNotEmpty()
-    ) {
-        return false
-    }
-    val host = url.host.lowercase(Locale.ROOT)
-    val path = url.encodedPath
-    return when (host) {
-        "login.link.com" ->
-            path == "/auth" &&
-                url.withFormQuerySpaces().queryParameter("scope")?.split(Regex("\\s+"))?.any {
-                    it in walletConnectScopes
-                } == true
-        "app.link.com" -> true
-        "hooks.stripe.com" -> stripeHostedPath.containsMatchIn(path)
-        else -> false
-    }
+    return cursor > end &&
+        cursor < source.length &&
+        (source[cursor].isWhitespace() || (allowTableSeparator && source[cursor] == '|'))
 }
 
 internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {

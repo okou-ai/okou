@@ -67,6 +67,42 @@ class ConversationUrlScannerTest {
         val adjacent = "$source。https://example.org/next"
         assertEquals(listOf(false, false), bareLinks(adjacent).map { it.terminated })
         assertEquals(listOf(false, true), bareLinks("$adjacent ").map { it.terminated })
+        assertEquals(listOf(false, true), bareLinks("$adjacent|").map { it.terminated })
+    }
+
+    @Test
+    fun bareUrlKeepsLiteralMarkdownCharactersInItsDestination() {
+        for (url in
+            listOf(
+                "https://example.com/archive.zip_backup/part",
+                "https://example.com/report.md_2026",
+                "https://example.com/report.md*production",
+                "https://example.com/report.md*production*",
+                "https://example.com/report.md*production*version",
+                "https://example.com/site/~",
+                "https://example.com/path_(section)/photo.jpg",
+                "https://example.com/files/Quarterly_(2026).pdf",
+                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Confirm_file_",
+            )) {
+            val source = "Open ($url) next."
+            val link = bareLinks(source).single()
+            assertEquals(url, link.destination)
+            assertTrue(url, link.terminated)
+            val span = link.sourceSpans.single()
+            assertEquals(url, source.substring(span.inputIndex, span.inputIndex + span.length))
+        }
+    }
+
+    @Test
+    fun enclosingMarkdownEmphasisLeavesLiteralUrlSuffixesIntact() {
+        val url = "https://example.com/report.md_"
+        val source = "**Read $url**\n\n| Link |\n| --- |\n| A \\| B **$url**|"
+        val nodes = markdownNodes(source)
+        assertEquals(
+            listOf(url, url),
+            nodes.filterIsInstance<BareConversationLink>().map { it.destination },
+        )
+        assertEquals(2, nodes.filterIsInstance<StrongEmphasis>().size)
     }
 
     @Test
