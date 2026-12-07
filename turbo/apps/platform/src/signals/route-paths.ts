@@ -1,5 +1,6 @@
 import {
   CONNECTOR_PERMISSION_PATHS,
+  ELICITATION_ACTION_PATH_PREFIX,
   INTEGRATION_SETTINGS_PATHS,
 } from "@okouai/core/integration-routes";
 import {
@@ -41,6 +42,7 @@ export const ROUTES = {
   sshAuthorize: "/ssh/authorize/:sshAuthorizationId",
   desktopShellAuthorize: "/computer-use/shell/authorize/:shellAuthorizationId",
   bankingAccess: "/banking/access",
+  elicitation: `${ELICITATION_ACTION_PATH_PREFIX}/:elicitationRequestId`,
   connectorAccountMemberApproval:
     "/connectors/accounts/:approvalConnectionId/member-approval",
   bankingConnectReturn: "/banking/connect/return",

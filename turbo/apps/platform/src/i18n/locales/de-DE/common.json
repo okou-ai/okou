@@ -2697,6 +2697,19 @@
       "title": "Integrationen"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Ablehnen",
+      "declined": "Anfrage abgelehnt",
+      "defaultTitle": "Eingabe erforderlich",
+      "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
+      "openConversation": "Unterhaltung öffnen",
+      "selectPlaceholder": "Option auswählen",
+      "submit": "Absenden",
+      "submitFailed": "Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
+      "submitted": "Antwort gesendet",
+      "submitting": "Wird gesendet…"
+    },
     "errors": {
       "genericTitle": "Dieser Lauf konnte nicht abgeschlossen werden",
       "noModelProviderAction": "Abonnements verwalten",

@@ -2697,6 +2697,19 @@
       "title": "कनेक्टर्स"
     },
     "documentTitle": "चैट",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "अस्वीकार करें",
+      "declined": "अनुरोध अस्वीकार किया गया",
+      "defaultTitle": "कार्रवाई आवश्यक है",
+      "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
+      "openConversation": "वार्तालाप खोलें",
+      "selectPlaceholder": "कोई विकल्प चुनें",
+      "submit": "सबमिट करें",
+      "submitFailed": "आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।",
+      "submitted": "उत्तर सबमिट किया गया",
+      "submitting": "सबमिट हो रहा है…"
+    },
     "errors": {
       "genericTitle": "यह रन पूरा नहीं हो सका",
       "noModelProviderAction": "सब्सक्रिप्शन प्रबंधित करें",

@@ -2730,6 +2730,19 @@
       "title": "Connettori"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Rifiuta",
+      "declined": "Richiesta rifiutata",
+      "defaultTitle": "Azione richiesta",
+      "loadFailed": "Impossibile caricare questa richiesta.",
+      "openConversation": "Apri conversazione",
+      "selectPlaceholder": "Seleziona un'opzione",
+      "submit": "Invia",
+      "submitFailed": "Impossibile inviare la risposta. Riprova.",
+      "submitted": "Risposta inviata",
+      "submitting": "Invio…"
+    },
     "errors": {
       "genericTitle": "Non è stato possibile completare questa esecuzione",
       "noModelProviderAction": "Gestisci abbonamenti",

@@ -2697,6 +2697,19 @@
       "title": "Connectors"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Decline",
+      "declined": "Request declined",
+      "defaultTitle": "Action required",
+      "loadFailed": "Could not load this request.",
+      "openConversation": "Open conversation",
+      "selectPlaceholder": "Select an option",
+      "submit": "Submit",
+      "submitFailed": "Could not submit your response. Please try again.",
+      "submitted": "Response submitted",
+      "submitting": "Submitting…"
+    },
     "errors": {
       "genericTitle": "This run couldn't finish",
       "noModelProviderAction": "Manage subscriptions",

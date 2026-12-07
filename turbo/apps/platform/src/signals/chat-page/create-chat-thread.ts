@@ -146,6 +146,7 @@ import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
+import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
@@ -1486,6 +1487,9 @@ interface EventTreeRegistries {
   readonly browserUserActionCardSignals: ReturnType<
     typeof createBrowserUserActionCardSignalsRegistry
   >;
+  readonly elicitationActionCardSignals: ReturnType<
+    typeof createElicitationActionCardSignalsRegistry
+  >;
   readonly computerUseAuthorizationCardSignals: ReturnType<
     typeof createComputerUseAuthorizationCardSignalsRegistry
   >;
@@ -1614,6 +1618,73 @@ function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   );
 }
 
+type UserActionCardDescriptorBlock = Extract<
+  CardDescriptorBlock,
+  {
+    type:
+      | "banking-action"
+      | "wallet-action"
+      | "browser-user-action"
+      | "elicitation-action";
+  }
+>;
+
+function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
+  return command(
+    ({ set }, descriptor: UserActionCardDescriptorBlock): MarkdownCardRef => {
+      switch (descriptor.type) {
+        case "banking-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.bankingCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "wallet-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.walletCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "browser-user-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.browserUserActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "elicitation-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.elicitationActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+      }
+    },
+  );
+}
+
+function isUserActionCardDescriptor(
+  descriptor: CardDescriptorBlock,
+): descriptor is UserActionCardDescriptorBlock {
+  return (
+    descriptor.type === "banking-action" ||
+    descriptor.type === "wallet-action" ||
+    descriptor.type === "browser-user-action" ||
+    descriptor.type === "elicitation-action"
+  );
+}
+
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
@@ -1621,8 +1692,12 @@ function createCardRefRegistrar(
   const registerHostAuthorizationCardRef$ =
     createHostAuthorizationCardRefRegistrar(cards);
   const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
+  const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
     ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
+      if (isUserActionCardDescriptor(descriptor)) {
+        return set(registerUserActionCardRef$, descriptor);
+      }
       switch (descriptor.type) {
         case "subscription-reset": {
           return {
@@ -1659,33 +1734,6 @@ function createCardRefRegistrar(
         case "permission-action":
         case "permission-batch-action": {
           return set(registerPermissionCardRef$, descriptor);
-        }
-        case "banking-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.bankingCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.walletCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
         }
         case "unavailable-action": {
           return { kind: descriptor.type };
@@ -2096,6 +2144,8 @@ function createPagedEventResources({
   const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
+  const elicitationActionCardSignals =
+    createElicitationActionCardSignalsRegistry();
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
@@ -2123,6 +2173,7 @@ function createPagedEventResources({
       bankingCardSignals,
       walletCardSignals,
       browserUserActionCardSignals,
+      elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
       desktopShellAuthorizationCardSignals,

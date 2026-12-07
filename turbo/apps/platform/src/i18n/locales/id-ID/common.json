@@ -2688,6 +2688,19 @@
       "title": "Konektor"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Tolak",
+      "declined": "Permintaan ditolak",
+      "defaultTitle": "Tindakan diperlukan",
+      "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "openConversation": "Buka percakapan",
+      "selectPlaceholder": "Pilih opsi",
+      "submit": "Kirim",
+      "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
+      "submitted": "Respons terkirim",
+      "submitting": "Mengirim…"
+    },
     "errors": {
       "genericTitle": "Proses ini tidak dapat diselesaikan",
       "noModelProviderAction": "Kelola langganan",

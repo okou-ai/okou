@@ -16,6 +16,8 @@ export const CONNECTOR_PERMISSION_PATHS = {
   batch: "/connectors/permissions/batch",
 } as const;
 
+export const ELICITATION_ACTION_PATH_PREFIX = "/elicitation" as const;
+
 export const INTEGRATION_SETTINGS_PATHS = {
   email: "/settings/email",
   agentphone: "/settings/agentphone",

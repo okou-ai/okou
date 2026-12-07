@@ -2688,6 +2688,19 @@
       "title": "コネクター"
     },
     "documentTitle": "チャット",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "拒否",
+      "declined": "リクエストを拒否しました",
+      "defaultTitle": "入力が必要です",
+      "loadFailed": "このリクエストを読み込めませんでした。",
+      "openConversation": "会話を開く",
+      "selectPlaceholder": "オプションを選択",
+      "submit": "送信",
+      "submitFailed": "回答を送信できませんでした。もう一度お試しください。",
+      "submitted": "回答を送信しました",
+      "submitting": "送信中…"
+    },
     "errors": {
       "genericTitle": "この実行を完了できませんでした",
       "noModelProviderAction": "サブスクリプションを管理",

@@ -1,6 +1,7 @@
 import {
   Client,
   InsufficientScopeError,
+  isInputRequiredResult,
   ProtocolError,
   ProtocolErrorCode,
   SdkError,
@@ -8,7 +9,9 @@ import {
   SdkHttpError,
   StreamableHTTPClientTransport,
   type CallToolResult,
+  type ClientCapabilities,
   type FetchLike,
+  type InputRequiredResult,
   type JSONObject,
   type Tool,
 } from "@modelcontextprotocol/client";
@@ -16,6 +19,11 @@ import {
   mcpOAuthScopeListSchema,
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpElicitationPayloadSchema,
+  type McpElicitationRequestedSchema,
+  type McpElicitationResult,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
 
 import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
@@ -59,6 +67,120 @@ class McpResponseLimitError extends McpCommandError {
 interface McpOperationResult<T> {
   readonly value: T;
   readonly cleanupWarning: boolean;
+}
+
+export interface McpPendingFormElicitation {
+  readonly protocolEra: "modern" | "legacy";
+  readonly requestKey: string;
+  readonly requestState?: string;
+  readonly title?: string;
+  readonly message: string;
+  readonly requestedSchema: McpElicitationRequestedSchema;
+}
+
+export interface McpElicitationReplay {
+  readonly protocolEra: "modern" | "legacy";
+  readonly requestKey: string;
+  readonly requestState?: string;
+  readonly response: McpElicitationResult;
+}
+
+export type McpToolCallOutcome =
+  | { readonly kind: "completed"; readonly result: CallToolResult }
+  | {
+      readonly kind: "elicitation_required";
+      readonly elicitation: McpPendingFormElicitation;
+    };
+
+function extractOptionalMetaTitle(
+  meta: Record<string, unknown> | undefined,
+): string | undefined {
+  const rawTitle = meta?.title;
+  if (typeof rawTitle !== "string") {
+    return undefined;
+  }
+  const trimmed = rawTitle.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseFormElicitationParams(
+  rawMessage: unknown,
+  rawRequestedSchema: unknown,
+  rawTitle: string | undefined,
+): {
+  readonly title?: string;
+  readonly message: string;
+  readonly requestedSchema: McpElicitationRequestedSchema;
+} {
+  const parsed = mcpElicitationPayloadSchema.safeParse({
+    v: 1,
+    ...(rawTitle !== undefined ? { title: rawTitle } : {}),
+    message: rawMessage,
+    requestedSchema: rawRequestedSchema,
+  });
+  if (!parsed.success) {
+    throw new McpCallFailure(
+      "protocol",
+      "invalid_elicitation",
+      "MCP server sent an unsupported or invalid form elicitation schema",
+      false,
+    );
+  }
+  return {
+    ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+    message: parsed.data.message,
+    requestedSchema: parsed.data.requestedSchema,
+  };
+}
+
+function extractPendingModernElicitation(
+  result: InputRequiredResult,
+): McpPendingFormElicitation {
+  const entries = Object.entries(result.inputRequests ?? {});
+  if (entries.length !== 1) {
+    throw new McpCallFailure(
+      "protocol",
+      "unsupported_input_required",
+      "MCP server returned an input_required response without a single form elicitation request",
+      false,
+    );
+  }
+
+  const [requestKey, entry] = entries[0]!;
+  if (entry.method !== "elicitation/create") {
+    throw new McpCallFailure(
+      "protocol",
+      "unsupported_input_required",
+      `MCP server requested unsupported input method "${entry.method}"`,
+      false,
+    );
+  }
+
+  if ("mode" in entry.params && entry.params.mode === "url") {
+    throw new McpCallFailure(
+      "protocol",
+      "url_elicitation_required",
+      "MCP server requested URL mode elicitation, which is not supported as a form card",
+      false,
+    );
+  }
+
+  const params = entry.params;
+  const validated = parseFormElicitationParams(
+    params.message,
+    "requestedSchema" in params ? params.requestedSchema : undefined,
+    extractOptionalMetaTitle(result._meta),
+  );
+  return {
+    protocolEra: "modern",
+    requestKey,
+    ...(result.requestState !== undefined
+      ? { requestState: result.requestState }
+      : {}),
+    ...(validated.title !== undefined ? { title: validated.title } : {}),
+    message: validated.message,
+    requestedSchema: validated.requestedSchema,
+  };
 }
 
 function cancelResponse(response: Response, reason: Error): void {
@@ -319,7 +441,7 @@ async function safeMcpError(
         )
       : reauthorizationError;
   }
-  if (error instanceof McpCommandError) {
+  if (error instanceof McpCallFailure) {
     return error;
   }
   if (error instanceof ProtocolError) {
@@ -359,6 +481,11 @@ async function safeMcpError(
   );
 }
 
+interface RunMcpOperationOptions {
+  readonly capabilities?: ClientCapabilities;
+  readonly configureClient?: (client: Client) => void;
+}
+
 async function runMcpOperation<T>(
   connector: McpConnector,
   timeoutSeconds: number,
@@ -367,6 +494,7 @@ async function runMcpOperation<T>(
     deadlineAt: number,
     deadlineSignal: AbortSignal,
   ) => Promise<T>,
+  options?: RunMcpOperationOptions,
 ): Promise<McpOperationResult<T>> {
   let endpoint: URL;
   try {
@@ -400,6 +528,9 @@ async function runMcpOperation<T>(
   const client = new Client(
     { name: "okou-cli", version: __CLI_VERSION__ },
     {
+      ...(options?.capabilities !== undefined
+        ? { capabilities: options.capabilities }
+        : {}),
       versionNegotiation: {
         mode: "auto",
         probe: { maxRetries: 0 },
@@ -407,6 +538,7 @@ async function runMcpOperation<T>(
       inputRequired: { autoFulfill: false },
     },
   );
+  options?.configureClient?.(client);
   const timer = setTimeout(() => {
     deadlineController.abort(new McpDeadlineError("MCP command timed out"));
   }, timeoutSeconds * 1_000);
@@ -533,7 +665,12 @@ export async function callMcpTool(
   toolName: string,
   input: JSONObject,
   timeoutSeconds: number,
-): Promise<McpOperationResult<CallToolResult>> {
+  elicitationReplay?: McpElicitationReplay,
+): Promise<McpOperationResult<McpToolCallOutcome>> {
+  let capturedLegacyElicitation: McpPendingFormElicitation | null = null;
+  let capturedLegacyError: McpCallFailure | null = null;
+  let legacyReplayConsumed = false;
+
   return runMcpOperation(
     connector,
     timeoutSeconds,
@@ -549,13 +686,117 @@ export async function callMcpTool(
         );
       }
 
-      return client.callTool(
-        { name: tool.name, arguments: input },
-        {
-          ...requestOptions(deadlineAt, deadlineSignal),
-          toolDefinition: tool,
-        },
-      );
+      if (client.getProtocolEra() === "modern") {
+        const modernParams: Record<string, unknown> = {
+          name: tool.name,
+          arguments: input,
+        };
+        if (elicitationReplay?.protocolEra === "modern") {
+          modernParams.inputResponses = {
+            [elicitationReplay.requestKey]: elicitationReplay.response,
+          };
+          if (elicitationReplay.requestState !== undefined) {
+            modernParams.requestState = elicitationReplay.requestState;
+          }
+        }
+        const rawResult: CallToolResult | InputRequiredResult =
+          await client.request(
+            { method: "tools/call", params: modernParams },
+            {
+              ...requestOptions(deadlineAt, deadlineSignal),
+              allowInputRequired: true,
+            },
+          );
+        if (isInputRequiredResult(rawResult)) {
+          return {
+            kind: "elicitation_required",
+            elicitation: extractPendingModernElicitation(rawResult),
+          };
+        }
+        return { kind: "completed", result: rawResult };
+      }
+
+      try {
+        const result = await client.callTool(
+          { name: tool.name, arguments: input },
+          {
+            ...requestOptions(deadlineAt, deadlineSignal),
+            toolDefinition: tool,
+          },
+        );
+        if (capturedLegacyError !== null) {
+          throw capturedLegacyError;
+        }
+        if (capturedLegacyElicitation !== null) {
+          return {
+            kind: "elicitation_required",
+            elicitation: capturedLegacyElicitation,
+          };
+        }
+        return { kind: "completed", result };
+      } catch (error) {
+        if (capturedLegacyError !== null) {
+          throw capturedLegacyError;
+        }
+        if (capturedLegacyElicitation !== null) {
+          return {
+            kind: "elicitation_required",
+            elicitation: capturedLegacyElicitation,
+          };
+        }
+        throw error;
+      }
+    },
+    {
+      capabilities: { elicitation: { form: {} } },
+      configureClient: (client) => {
+        client.setRequestHandler("elicitation/create", (request) => {
+          if ("mode" in request.params && request.params.mode === "url") {
+            capturedLegacyError = new McpCallFailure(
+              "protocol",
+              "url_elicitation_required",
+              "MCP server requested URL mode elicitation, which is not supported as a form card",
+              false,
+            );
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidParams,
+              "URL mode elicitation is not supported",
+            );
+          }
+
+          let validated: ReturnType<typeof parseFormElicitationParams>;
+          try {
+            validated = parseFormElicitationParams(
+              request.params.message,
+              "requestedSchema" in request.params
+                ? request.params.requestedSchema
+                : undefined,
+              undefined,
+            );
+          } catch (error) {
+            if (error instanceof McpCallFailure) {
+              capturedLegacyError = error;
+            }
+            return { action: "cancel" };
+          }
+
+          if (
+            elicitationReplay?.protocolEra === "legacy" &&
+            !legacyReplayConsumed
+          ) {
+            legacyReplayConsumed = true;
+            return elicitationReplay.response;
+          }
+
+          capturedLegacyElicitation = {
+            protocolEra: "legacy",
+            requestKey: "elicitation",
+            message: validated.message,
+            requestedSchema: validated.requestedSchema,
+          };
+          return { action: "cancel" };
+        });
+      },
     },
   );
 }

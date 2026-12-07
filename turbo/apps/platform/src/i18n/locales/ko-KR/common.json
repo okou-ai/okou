@@ -2688,6 +2688,19 @@
       "title": "커넥터"
     },
     "documentTitle": "채팅",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "거절",
+      "declined": "요청을 거절했습니다",
+      "defaultTitle": "조치 필요",
+      "loadFailed": "이 요청을 불러올 수 없습니다.",
+      "openConversation": "대화 열기",
+      "selectPlaceholder": "옵션 선택",
+      "submit": "제출",
+      "submitFailed": "응답을 제출할 수 없습니다. 다시 시도해 주세요.",
+      "submitted": "응답을 제출했습니다",
+      "submitting": "제출 중…"
+    },
     "errors": {
       "genericTitle": "이 실행을 완료하지 못했습니다",
       "noModelProviderAction": "구독 관리",

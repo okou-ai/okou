@@ -2730,6 +2730,19 @@
       "title": "Conectores"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Rechazar",
+      "declined": "Solicitud rechazada",
+      "defaultTitle": "Acción requerida",
+      "loadFailed": "No se pudo cargar esta solicitud.",
+      "openConversation": "Abrir conversación",
+      "selectPlaceholder": "Selecciona una opción",
+      "submit": "Enviar",
+      "submitFailed": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
+      "submitted": "Respuesta enviada",
+      "submitting": "Enviando…"
+    },
     "errors": {
       "genericTitle": "No se pudo completar esta ejecución",
       "noModelProviderAction": "Gestionar suscripciones",

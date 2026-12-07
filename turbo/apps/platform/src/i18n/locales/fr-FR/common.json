@@ -2730,6 +2730,19 @@
       "title": "Connecteurs"
     },
     "documentTitle": "Discussion",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Refuser",
+      "declined": "Demande refusée",
+      "defaultTitle": "Action requise",
+      "loadFailed": "Impossible de charger cette demande.",
+      "openConversation": "Ouvrir la conversation",
+      "selectPlaceholder": "Sélectionner une option",
+      "submit": "Envoyer",
+      "submitFailed": "Impossible d’envoyer votre réponse. Veuillez réessayer.",
+      "submitted": "Réponse envoyée",
+      "submitting": "Envoi…"
+    },
     "errors": {
       "genericTitle": "Cette exécution n’a pas pu se terminer",
       "noModelProviderAction": "Gérer les abonnements",
