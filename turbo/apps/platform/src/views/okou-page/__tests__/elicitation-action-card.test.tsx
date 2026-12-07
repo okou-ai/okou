@@ -28,6 +28,12 @@ import {
 const context = testContext();
 const ORIGIN = "https://app.okou.ai";
 
+async function expectSubmitted(view: ReturnType<typeof within>) {
+  await expect(view.findByRole("status")).resolves.toHaveTextContent(
+    "Response submitted",
+  );
+}
+
 beforeEach(() => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.McpFormElicitation] });
@@ -142,7 +148,7 @@ test("inline elicitation card validates required fields and submits accept inten
   expect(receipt.prompt).toContain('"decision":"allow"');
   expect(receipt.prompt).toContain('"note":"已确认发送"');
 
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
   expect(queryButton("Submit", card)).toBeNull();
 });
 
@@ -173,7 +179,7 @@ test("inline elicitation card submits decline intent without requiring form inpu
   expect(receipt.prompt).toContain(`"elicitationId":"${requestId}"`);
   expect(receipt.prompt).toContain('"action":"decline"');
 
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
 });
 
 test("inline elicitation card supports multi-select, boolean, and integer validation", async () => {
@@ -244,7 +250,7 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   expect(receipt.prompt).toContain('"targets":["web"]');
   expect(receipt.prompt).toContain('"retries":3');
   expect(receipt.prompt).toContain('"notify":true');
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
 });
 
 test("invalid or wrong-thread elicitation URL renders unavailable action card in chat", async () => {
@@ -293,10 +299,8 @@ test("standalone elicitation page renders interactive card with conversation lin
   expect(
     screen.queryByRole("region", { name: "Chat thread" }),
   ).not.toBeInTheDocument();
-  await expect(findLink("Open conversation")).resolves.toHaveAttribute(
-    "href",
-    `/chats/${RUN_THREAD_ID}`,
-  );
+  const conversationLink = await findLink("Open conversation");
+  expect(conversationLink).toHaveAttribute("href", `/chats/${RUN_THREAD_ID}`);
 
   click(view.getByText("Don't allow"));
   click(await findEnabledButton("Submit", card));
@@ -305,11 +309,8 @@ test("standalone elicitation page renders interactive card with conversation lin
   expect(receipt.threadId).toBe(RUN_THREAD_ID);
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain('"decision":"deny"');
-  await view.findByText("Response submitted");
-  await expect(findLink("Open conversation")).resolves.toHaveAttribute(
-    "href",
-    `/chats/${RUN_THREAD_ID}`,
-  );
+  await expectSubmitted(view);
+  await expect(findLink("Open conversation")).resolves.toBe(conversationLink);
 });
 
 test("a disabled inline form cannot submit an answer", async () => {
@@ -329,6 +330,8 @@ test("a disabled inline form cannot submit an answer", async () => {
   });
   const card = await screen.findByTestId("elicitation-action-card");
   await within(card).findByText("Action unavailable");
+  expect(within(card).queryByRole("radio")).toBeNull();
+  expect(within(card).queryByRole("textbox")).toBeNull();
   expect(queryButton("Submit", card)).toBeNull();
   expect(queryButton("Decline", card)).toBeNull();
 });
@@ -383,7 +386,7 @@ test("standalone elicitation page renders read-only answered state when request 
 
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
   expect(view.getAllByRole("radio")).toHaveLength(2);
   expect(view.queryByRole("radio", { checked: true })).toBeNull();
   expect(queryButton("Submit", card)).toBeNull();
@@ -473,11 +476,12 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
   receiptGate.resolve();
   const submitButton = await findEnabledButton("Submit", frame);
   expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
+  expect(view.queryByRole("status")).toBeNull();
 
   click(view.getByText("Allow once"));
   click(submitButton);
   await sent.promise;
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
   expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
   // Submission uses the same event ID, so the opening lookup is the only receipt request.
   expect(statusCheckCount).toBe(1);
@@ -546,8 +550,8 @@ test("duplicate inline confirmation-only elicitation cards share in-flight guard
 
   sendGate.resolve();
 
-  await within(firstCard).findByText("Response submitted");
-  await within(secondCard).findByText("Response submitted");
+  await expectSubmitted(within(firstCard));
+  await expectSubmitted(within(secondCard));
   expect(sentPayloads).toHaveLength(1);
   expect(sentPayloads[0]?.clientEventId).toBe(requestId);
   expect(sentPayloads[0]?.prompt).toContain('"action":"accept"');
@@ -615,8 +619,8 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.clientEventId).toBe(requestId);
   expect(receipt.prompt).toContain('"region":"ap-northeast-1"');
   expect(receipt.prompt).toContain('"mode":"canary"');
-  await within(cards[0]!).findByText("Response submitted");
-  await secondView.findByText("Response submitted");
+  await expectSubmitted(within(cards[0]!));
+  await expectSubmitted(secondView);
 });
 
 test("inline elicitation card recovers from initial receipt load failure, ignores IME Enter keyCode 229, and keeps fields mounted when answered", async () => {
@@ -654,7 +658,7 @@ test("inline elicitation card recovers from initial receipt load failure, ignore
   expect(receipt.prompt).toContain('"decision":"allow"');
   expect(receipt.prompt).toContain('"note":"恢复提交"');
 
-  await view.findByText("Response submitted");
+  await expectSubmitted(view);
   expect(view.getByLabelText("Optional note")).toBeDisabled();
   expect(queryButton("Submit", card)).toBeNull();
 });
@@ -738,7 +742,7 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   const secondCard = cards[1]!;
 
   // First card is already answered in transcript -> rendered submitted with zero status fetch.
-  await within(firstCard).findByText("Response submitted");
+  await expectSubmitted(within(firstCard));
   expect(queryButton("Submit", firstCard)).toBeNull();
   await findEnabledButton("Submit", secondCard);
   expect(fetchedReceiptIds).toStrictEqual([pendingId]);
@@ -753,6 +757,6 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   );
   publishRunUpdate(RUN_THREAD_ID);
 
-  await within(secondCard).findByText("Response submitted");
+  await expectSubmitted(within(secondCard));
   expect(queryButton("Submit", secondCard)).toBeNull();
 });

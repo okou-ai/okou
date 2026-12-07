@@ -58,7 +58,7 @@ export function ElicitationActionCard({
       <ChatCard
         data-testid="elicitation-action-card"
         className={cn(
-          "w-full",
+          "grid w-full items-start",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
@@ -95,22 +95,24 @@ function ElicitationActionCardBody({
   const receiptLoadable = useLoadable(signals.receipt$);
   const lastReceipt = useLastLoadable(signals.receipt$);
   const receiptState = resolveReceiptViewState(receiptLoadable, lastReceipt);
-  if (receiptState === "unavailable") {
-    return (
-      <p className="text-sm text-muted-foreground" role="status">
-        {t(($) => {
-          return $.chat.actionUnavailable.title;
-        })}
-      </p>
-    );
-  }
-
   return (
-    <ElicitationCardContent
-      signals={signals}
-      variant={variant}
-      receiptState={receiptState}
-    />
+    <>
+      <ElicitationCardContent
+        signals={signals}
+        variant={variant}
+        receiptState={receiptState}
+      />
+      {receiptState === "unavailable" && (
+        <p
+          className="col-start-1 row-start-1 text-sm text-muted-foreground"
+          role="status"
+        >
+          {t(($) => {
+            return $.chat.actionUnavailable.title;
+          })}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -154,48 +156,8 @@ function ElicitationCardHeader({
   );
 }
 
-function ElicitationSubmittedFooter({
-  threadId,
-  variant,
-}: {
-  readonly threadId: string;
-  readonly variant: ElicitationActionCardVariant;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div
-      data-testid="elicitation-action-card-submitted"
-      className="flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1"
-      role="status"
-    >
-      <div className="flex items-center gap-2 text-sm text-foreground">
-        <CheckCircle2
-          className="h-4 w-4 shrink-0 text-primary"
-          aria-hidden="true"
-        />
-        <span>
-          {t(($) => {
-            return $.chat.elicitation.submitted;
-          })}
-        </span>
-      </div>
-      {variant === "standalone" && (
-        <Link
-          pathname={ROUTES.chat}
-          options={{ pathParams: { threadId } }}
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          {t(($) => {
-            return $.chat.elicitation.openConversation;
-          })}
-        </Link>
-      )}
-    </div>
-  );
-}
-
-function ElicitationFormActions({
+function ElicitationFormFooter({
+  answered,
   submitting,
   busy,
   alertKind,
@@ -203,6 +165,7 @@ function ElicitationFormActions({
   variant,
   onDecline,
 }: {
+  readonly answered: boolean;
   readonly submitting: boolean;
   readonly busy: boolean;
   readonly alertKind: "load" | "submit" | null;
@@ -212,35 +175,68 @@ function ElicitationFormActions({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
-          {submitting
-            ? t(($) => {
-                return $.chat.elicitation.submitting;
-              })
-            : t(($) => {
+    <div className="flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center">
+      <div className="flex w-full min-w-0 flex-1 flex-wrap items-center gap-2">
+        {/* Both states size the same grid cell, including when translated actions wrap. */}
+        <div className="grid min-w-0 items-center">
+          <div
+            aria-hidden={answered}
+            inert={answered}
+            className="col-start-1 row-start-1 flex flex-wrap items-center gap-2 aria-hidden:invisible"
+          >
+            <Button
+              type="submit"
+              size="sm"
+              disabled={busy}
+              pending={submitting && !answered}
+              aria-label={
+                submitting && !answered
+                  ? t(($) => {
+                      return $.chat.elicitation.submitting;
+                    })
+                  : undefined
+              }
+            >
+              {t(($) => {
                 return $.chat.elicitation.submit;
               })}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={onDecline}
-        >
-          {t(($) => {
-            return $.chat.elicitation.decline;
-          })}
-        </Button>
-        {alertKind !== null && <ElicitationFormAlert kind={alertKind} />}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={onDecline}
+            >
+              {t(($) => {
+                return $.chat.elicitation.decline;
+              })}
+            </Button>
+          </div>
+          <div
+            data-testid={
+              answered ? "elicitation-action-card-submitted" : undefined
+            }
+            role={answered ? "status" : undefined}
+            aria-hidden={!answered}
+            className="col-start-1 row-start-1 flex items-center gap-2 text-sm text-foreground aria-hidden:invisible"
+          >
+            <CheckCircle2
+              className="size-4 shrink-0 text-brand-text"
+              aria-hidden="true"
+            />
+            {t(($) => {
+              return $.chat.elicitation.submitted;
+            })}
+          </div>
+        </div>
+        <ElicitationFormAlert kind={answered ? null : alertKind} />
       </div>
       {variant === "standalone" && (
         <Link
           pathname={ROUTES.chat}
           options={{ pathParams: { threadId } }}
-          className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
         >
           {t(($) => {
             return $.chat.elicitation.openConversation;
@@ -298,25 +294,37 @@ function ElicitationFieldError({
   );
 }
 
-function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
+function ElicitationFormAlert({
+  kind,
+}: {
+  readonly kind: "load" | "submit" | null;
+}) {
   const { t } = useTranslation();
   return (
     <span
       data-testid={
         kind === "load" ? "elicitation-action-card-error" : undefined
       }
-      className="inline-flex items-center gap-1.5 text-xs text-destructive"
-      role="alert"
+      className="grid min-w-0 flex-[1_1_9rem] grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 text-xs text-destructive aria-hidden:invisible"
+      aria-hidden={kind === null}
+      role={kind === null ? undefined : "alert"}
     >
       <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>
-        {kind === "load"
-          ? t(($) => {
-              return $.chat.elicitation.loadFailed;
-            })
-          : t(($) => {
-              return $.chat.elicitation.submitFailed;
-            })}
+      <span
+        aria-hidden={kind !== "load"}
+        className="col-start-2 row-start-1 aria-hidden:invisible"
+      >
+        {t(($) => {
+          return $.chat.elicitation.loadFailed;
+        })}
+      </span>
+      <span
+        aria-hidden={kind !== "submit"}
+        className="col-start-2 row-start-1 aria-hidden:invisible"
+      >
+        {t(($) => {
+          return $.chat.elicitation.submitFailed;
+        })}
       </span>
     </span>
   );
@@ -345,7 +353,7 @@ function ElicitationCardContent({
 }: {
   readonly signals: ElicitationActionSignals;
   readonly variant: ElicitationActionCardVariant;
-  readonly receiptState: Exclude<ElicitationReceiptViewState, "unavailable">;
+  readonly receiptState: ElicitationReceiptViewState;
 }) {
   const pageSignal = useGet(pageSignal$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
@@ -367,7 +375,9 @@ function ElicitationCardContent({
     submitOp.state === "loading" ||
     declineOp.state === "loading";
   const isAnswered = answeredInTranscript || receiptState === "submitted";
-  const controlsDisabled = busy || isAnswered || receiptState === "loading";
+  const unavailable = receiptState === "unavailable";
+  const controlsDisabled =
+    busy || isAnswered || receiptState === "loading" || unavailable;
   const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
   const alertKind = failed
     ? "submit"
@@ -397,7 +407,11 @@ function ElicitationCardContent({
   };
 
   return (
-    <div className="space-y-4">
+    <div
+      className="col-start-1 row-start-1 min-w-0 space-y-4 aria-hidden:invisible"
+      aria-hidden={unavailable}
+      inert={unavailable}
+    >
       <ElicitationCardHeader
         source={payload.source}
         title={payload.title}
@@ -407,6 +421,7 @@ function ElicitationCardContent({
       <form
         onSubmit={handleSubmit}
         onKeyDown={preventComposingEnter}
+        aria-busy={receiptState === "loading" || busy}
         noValidate
         className="space-y-4"
       >
@@ -447,21 +462,15 @@ function ElicitationCardContent({
           </div>
         )}
 
-        {isAnswered ? (
-          <ElicitationSubmittedFooter
-            threadId={signals.threadId}
-            variant={variant}
-          />
-        ) : (
-          <ElicitationFormActions
-            submitting={submitting}
-            busy={controlsDisabled}
-            alertKind={alertKind}
-            threadId={signals.threadId}
-            variant={variant}
-            onDecline={handleDecline}
-          />
-        )}
+        <ElicitationFormFooter
+          answered={isAnswered}
+          submitting={submitting}
+          busy={controlsDisabled}
+          alertKind={alertKind}
+          threadId={signals.threadId}
+          variant={variant}
+          onDecline={handleDecline}
+        />
       </form>
     </div>
   );
