@@ -11,7 +11,7 @@ import type {
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { mailNotifications } from "@okouai/db/schema/mail-notification";
-import { users } from "@okouai/db/schema/user";
+import { users } from "@okouai/db/runtime/user";
 import { command, computed } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";

@@ -2,7 +2,7 @@ import { command } from "ccstate";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { users } from "@okouai/db/schema/user";
+import { users } from "@okouai/db/runtime/user";
 import { and, count, eq, gte, inArray, not, sql } from "drizzle-orm";
 
 import { env } from "../../lib/env";

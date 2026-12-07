@@ -4341,6 +4341,13 @@
       "when": 1796621864332,
       "tag": "1698_validate_agent_run_capture_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 1699,
+      "version": "7",
+      "when": 1796624246778,
+      "tag": "1699_retire_invitation_attempt_writers",
+      "breakpoints": true
     }
   ]
 }

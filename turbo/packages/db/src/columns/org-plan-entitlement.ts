@@ -30,8 +30,6 @@ export function orgPlanEntitlementColumns() {
     workflowWebhookTriggerAllowed: boolean("workflow_webhook_trigger_allowed")
       .notNull()
       .default(false),
-    // Retained for API builds that still count invitations per user.
-    memberInvitationLifetimeLimit: integer("member_invitation_lifetime_limit"),
     // Applies only while this workspace is Free, including after a downgrade.
     freeMemberLimit: integer("free_member_limit").notNull().default(3),
     // Preserve any pre-existing Clerk limit when releasing the Free policy.

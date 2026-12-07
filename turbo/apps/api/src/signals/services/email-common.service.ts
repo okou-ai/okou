@@ -14,7 +14,7 @@ import {
 } from "../../lib/agent-notification-email-renderer";
 import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { userCache } from "@okouai/db/schema/user-cache";
-import { users } from "@okouai/db/schema/user";
+import { users } from "@okouai/db/runtime/user";
 import { command } from "ccstate";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Resend } from "resend";
