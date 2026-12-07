@@ -20,10 +20,14 @@ import type { ReactNode } from "react";
  * against the root's box rather than inside the viewport, never paints past a
  * rounded corner.
  *
- * The shared viewport's inset outline stays inside the rounded clip and paints
- * above table backgrounds. Base UI keeps the viewport keyboard-focusable
- * while it overflows. Overscroll containment applies only during overflow,
- * so a swipe across a block that fits still reaches the page.
+ * The shared root paints the inset focus ring on an overlay above the viewport
+ * so neither WebKit's composited scroll contents nor opaque table fills can
+ * cover it. `focusable="native"` omits `tabindex` so pointer clicks and text
+ * selection never leave focus on the viewport, while browsers with native
+ * keyboard-focusable scrollers (Chrome 132+, Firefox) still allow Tab focus
+ * and arrow scrolling when the block overflows. Overscroll containment applies
+ * only during overflow, so a swipe across a block that fits still reaches the
+ * page.
  */
 export function MarkdownHorizontalScroll({
   className,
@@ -45,6 +49,7 @@ export function MarkdownHorizontalScroll({
     >
       <ScrollArea.Viewport
         render={host}
+        focusable="native"
         className={cn(
           display,
           "rounded-[inherit] data-has-overflow-x:overscroll-x-contain",

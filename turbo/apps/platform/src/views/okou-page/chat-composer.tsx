@@ -1612,6 +1612,7 @@ function TemplateDetailThemeList({
       </p>
       <ScrollArea.Root className="group relative mt-2 min-h-0 flex-1">
         <ScrollArea.Viewport
+          focusable={false}
           className={cn("h-full", SCROLL_FADE_Y_WHEN_OVERFLOWING)}
         >
           <ScrollArea.Content className="flex flex-col gap-2 pb-1">

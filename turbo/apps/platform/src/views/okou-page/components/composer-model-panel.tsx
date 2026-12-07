@@ -151,6 +151,7 @@ function ComposerModelPanelBody({
        */}
       <ScrollArea.Root className="group relative -mr-1 flex min-h-11 flex-col">
         <ScrollArea.Viewport
+          focusable={false}
           className={cn(
             "max-h-[284px] min-h-0 overscroll-contain pr-1",
             SCROLL_FADE_Y_WHEN_OVERFLOWING,

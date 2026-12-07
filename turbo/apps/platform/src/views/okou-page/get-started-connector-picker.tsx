@@ -262,6 +262,7 @@ export function QuestConnectorPicker({
     <div className="-mx-6" data-testid="quest-connector-picker">
       <ScrollArea.Root className="relative" data-testid="quest-connector-list">
         <ScrollArea.Viewport
+          focusable={false}
           // Every one-click connector is here, so the list scrolls rather
           // than growing the dialog past the window.
           className={cn("px-6 pb-2", SCROLL_FADE_Y_START_WHEN_OVERFLOWING)}

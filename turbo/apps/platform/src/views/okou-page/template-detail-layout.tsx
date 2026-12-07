@@ -164,6 +164,7 @@ export function TemplateDetailFilmstrip({
   return (
     <ScrollArea.Root className="group relative -mx-0.5 min-w-0 lg:col-span-2 lg:row-start-2 lg:h-full">
       <ScrollArea.Viewport
+        focusable={false}
         className={cn(SCROLL_FADE_X_WHEN_OVERFLOWING, "lg:h-full")}
       >
         <ScrollArea.Content
