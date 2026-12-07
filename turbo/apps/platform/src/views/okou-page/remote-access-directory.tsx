@@ -42,7 +42,10 @@ import {
   PrivateNetworkPanel,
   RemoteControlPanel,
 } from "./connectors-remote-panels.tsx";
-import { RemoteCredentialsPanel } from "./remote-credentials-page.tsx";
+import {
+  RemoteCredentialsPanel,
+  RemoteCredentialsToolbar,
+} from "./remote-credentials-page.tsx";
 
 function Count({ value }: { readonly value?: number }) {
   const numberFormat = useGet(numberFormat$);
@@ -260,26 +263,25 @@ function OwnerDirectory({
   const current = items.find((item) => {
     return item.value === scope;
   });
-  const tabs = <RemoteAccessTabs scope={scope} />;
   return (
     <div className="@container grid min-w-0 gap-4" ref={mountDraft}>
       <h2 id="remote-resource-heading" className="sr-only">
         {current?.label}
       </h2>
+      <div className="grid min-w-0 gap-3">
+        {scope === "credentials" ? (
+          <RemoteCredentialsToolbar />
+        ) : (
+          <ResourceControls network={scope === "private-network"} />
+        )}
+        <RemoteAccessTabs scope={scope} />
+      </div>
       {scope === "credentials" ? (
-        <RemoteCredentialsPanel tabs={tabs} />
+        <RemoteCredentialsPanel />
+      ) : scope === "private-network" ? (
+        <PrivateNetworkPanel covered={covered} />
       ) : (
-        <>
-          <div className="grid min-w-0 gap-3">
-            <ResourceControls network={scope === "private-network"} />
-            {tabs}
-          </div>
-          {scope === "private-network" ? (
-            <PrivateNetworkPanel covered={covered} />
-          ) : (
-            <RemoteControlPanel covered={covered} />
-          )}
-        </>
+        <RemoteControlPanel covered={covered} />
       )}
     </div>
   );

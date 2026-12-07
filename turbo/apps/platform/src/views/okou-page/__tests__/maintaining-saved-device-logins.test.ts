@@ -25,7 +25,10 @@ async function press(name: string | RegExp, box?: HTMLElement) {
   click(await button(name, box));
 }
 function field(name: string | RegExp, box: HTMLElement = document.body) {
-  return within(box).getByLabelText(name, { selector: "input" });
+  // Login method radios share labels with fields; their hidden inputs are radios.
+  return within(box).getByLabelText(name, {
+    selector: "input:not([type='radio'])",
+  });
 }
 function identity() {
   return {

@@ -9,8 +9,7 @@ export interface RemoteRadioOption<Value extends string> {
 /**
  * A short set of mutually exclusive form values, such as a login method. Form
  * values use radios: a SegmentControl reads as switching views, not as a value
- * the form will submit. Each radio carries its label as its accessible name,
- * because the visible text sits beside the control rather than inside it.
+ * the form will submit. The wrapping label names each radio.
  */
 export function RemoteRadioOptions<Value extends string>({
   options,
@@ -49,11 +48,7 @@ export function RemoteRadioOptions<Value extends string>({
             key={option.value}
             className="flex cursor-default items-center gap-2 text-sm has-data-disabled:text-muted-foreground"
           >
-            <Radio
-              value={option.value}
-              disabled={option.disabled}
-              aria-label={option.label}
-            />
+            <Radio value={option.value} disabled={option.disabled} />
             <span>{option.label}</span>
           </label>
         );

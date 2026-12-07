@@ -8,7 +8,6 @@ import {
   useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import type { ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -255,11 +254,79 @@ function CredentialDirectoryDialogs({
   );
 }
 
-export function RemoteCredentialsPanel({ tabs }: { readonly tabs: ReactNode }) {
+function useFirstAvailableCredential(
+  inventories: readonly CredentialInventory[],
+) {
+  // Existing protocol-specific bookmarks still open their preferred credential editor.
+  const preferred = useGet(searchParams$).get("type");
+  const available = inventories.filter((group) => {
+    return group.available;
+  });
+  return (
+    available.find((group) => {
+      return group.protocol === preferred;
+    }) ?? available[0]
+  );
+}
+
+/**
+ * The saved-login toolbar. It is rendered by the Remote access directory in the
+ * same slot as the other resources' toolbars, so the section tabs below it keep
+ * one place in the tree while the resource changes.
+ */
+export function RemoteCredentialsToolbar() {
+  const { t } = useTranslation();
+  const search = useGet(connectorsSearch$);
+  const setSearch = useSet(setConnectorsSearch$);
+  const firstAvailable = useFirstAvailableCredential(
+    useCredentialInventories(),
+  );
+  const open = useSet(openDirectoryCredential$);
+  const signal = useGet(pageSignal$);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <ConnectorDirectorySearch
+          id="connector-directory-search"
+          value={search}
+          onChange={setSearch}
+          label={t(($) => {
+            return $.remoteAccessDirectory.searchCredentials;
+          })}
+        />
+      </div>
+      <div className="ml-auto">
+        <DirectoryAddButton
+          primary
+          label={t(($) => {
+            return $.ssh.credential.add;
+          })}
+          disabled={!firstAvailable}
+          onClick={() => {
+            if (!firstAvailable) {
+              return;
+            }
+            detach(
+              open(
+                {
+                  kind: "create-credential",
+                  protocol: firstAvailable.protocol,
+                },
+                signal,
+              ),
+              Reason.DomCallback,
+            );
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function RemoteCredentialsPanel() {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteCredentialDirectory$);
   const search = useGet(connectorsSearch$);
-  const setSearch = useSet(setConnectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const inventories = useCredentialInventories();
   const groups = inventories.map((group) => {
@@ -270,15 +337,7 @@ export function RemoteCredentialsPanel({ tabs }: { readonly tabs: ReactNode }) {
       }),
     };
   });
-  // Existing protocol-specific bookmarks still open their preferred credential editor.
-  const preferred = useGet(searchParams$).get("type");
-  const available = inventories.filter((group) => {
-    return group.available;
-  });
-  const firstAvailable =
-    available.find((group) => {
-      return group.protocol === preferred;
-    }) ?? available[0];
+  const firstAvailable = useFirstAvailableCredential(inventories);
   const pending = groups.some((group) => {
     return group.state === "loading";
   });
@@ -287,49 +346,8 @@ export function RemoteCredentialsPanel({ tabs }: { readonly tabs: ReactNode }) {
     groups.every((group) => {
       return group.state === "hasData" && group.records.length === 0;
     });
-  const open = useSet(openDirectoryCredential$);
-  const signal = useGet(pageSignal$);
   return (
     <div ref={mount} className="grid min-w-0 gap-5">
-      <div className="grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <ConnectorDirectorySearch
-              id="connector-directory-search"
-              value={search}
-              onChange={setSearch}
-              label={t(($) => {
-                return $.remoteAccessDirectory.searchCredentials;
-              })}
-            />
-          </div>
-          <div className="ml-auto">
-            <DirectoryAddButton
-              primary
-              label={t(($) => {
-                return $.ssh.credential.add;
-              })}
-              disabled={!firstAvailable}
-              onClick={() => {
-                if (!firstAvailable) {
-                  return;
-                }
-                detach(
-                  open(
-                    {
-                      kind: "create-credential",
-                      protocol: firstAvailable.protocol,
-                    },
-                    signal,
-                  ),
-                  Reason.DomCallback,
-                );
-              }}
-            />
-          </div>
-        </div>
-        {tabs}
-      </div>
       {groups.map((group) => {
         return <CredentialGroup key={group.protocol} {...group} />;
       })}
