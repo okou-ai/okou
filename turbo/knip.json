@@ -10,6 +10,7 @@
     },
     "apps/cli": {
       "entry": [
+        "src/pipe-host.ts",
         "src/**/__tests__/**/*.{test,spec}.ts",
         "src/**/*.{test,spec}.ts"
       ],
@@ -151,6 +152,11 @@
       "project": ["src/**/*.ts"]
     },
     "apps/link-approval-worker": {
+      "entry": ["src/index.ts", "src/**/*.{test,spec}.ts"],
+      "project": ["src/**/*.ts", "*.config.{ts,mjs}"],
+      "ignoreDependencies": ["cloudflare"]
+    },
+    "apps/pipe-worker": {
       "entry": ["src/index.ts", "src/**/*.{test,spec}.ts"],
       "project": ["src/**/*.ts", "*.config.{ts,mjs}"],
       "ignoreDependencies": ["cloudflare"]

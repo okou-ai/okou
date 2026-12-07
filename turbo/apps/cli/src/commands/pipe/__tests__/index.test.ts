@@ -1,0 +1,448 @@
+import { createConnection, createServer, type AddressInfo } from "node:net";
+import { Command } from "commander";
+import { http, HttpResponse, ws } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
+import { server } from "../../../mocks/server";
+import { registerCommands } from "../../../okou";
+import { runPipeHost } from "../../../lib/pipe/host";
+import { createPipeCommand } from "../index";
+
+const API_BASE = "http://localhost:3000/api/computer-use";
+const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
+const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
+const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
+
+function createSandboxToken(capabilities: readonly string[]): string {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
+    "base64url",
+  );
+  const payload = Buffer.from(
+    JSON.stringify({ scope: "okou", capabilities }),
+  ).toString("base64url");
+  return `vm0_sandbox_${header}.${payload}.signature`;
+}
+
+function startLocalRelay(): Promise<{
+  readonly url: string;
+  readonly close: () => Promise<void>;
+}> {
+  const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const pipes = new Map<string, Map<"client" | "host", RelaySocket>>();
+  relayServer.on("connection", (socket, request) => {
+    const url = new URL(request.url ?? "/", "http://relay");
+    const role: "client" | "host" =
+      url.searchParams.get("role") === "host" ? "host" : "client";
+    const peers =
+      pipes.get(url.pathname) ?? new Map<"client" | "host", RelaySocket>();
+    pipes.set(url.pathname, peers);
+    peers.get(role)?.close(4409, "Replaced by a newer connection");
+    peers.set(role, socket);
+    const peerOf = () => {
+      return peers.get(role === "client" ? "host" : "client");
+    };
+    const peer = peerOf();
+    if (peer) {
+      const paired = JSON.stringify({ type: "paired" });
+      socket.send(paired);
+      peer.send(paired);
+    }
+    socket.on("message", (data, isBinary) => {
+      if (peers.get(role) !== socket) return;
+      if (!isBinary) {
+        const text = String(data);
+        if (text === "ping") {
+          socket.send("pong");
+          return;
+        }
+        const parsed: unknown = JSON.parse(text);
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          "type" in parsed &&
+          parsed.type === "close"
+        ) {
+          const reason = "reason" in parsed ? String(parsed.reason) : "";
+          for (const other of peers.values()) {
+            other.send(JSON.stringify({ type: "closed", reason }));
+            other.close(1000, reason);
+          }
+          pipes.delete(url.pathname);
+        }
+        return;
+      }
+      peerOf()?.send(data, { binary: true });
+    });
+    socket.on("close", () => {
+      if (peers.get(role) === socket) peers.delete(role);
+    });
+  });
+
+  return new Promise((resolve) => {
+    relayServer.on("listening", () => {
+      const { port } = relayServer.address() as AddressInfo;
+      resolve({
+        url: `ws://127.0.0.1:${port}`,
+        close: () => {
+          return new Promise<void>((done) => {
+            for (const client of relayServer.clients) client.terminate();
+            relayServer.close(() => {
+              done();
+            });
+          });
+        },
+      });
+    });
+  });
+}
+
+async function allocateFreePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => {
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => {
+    probe.close(() => {
+      resolve();
+    });
+  });
+  return port;
+}
+
+const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+  throw new Error("process.exit called");
+});
+
+let relay: { readonly url: string; readonly close: () => Promise<void> };
+
+beforeEach(async () => {
+  relay = await startLocalRelay();
+  server.use(
+    ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
+      return server.connect();
+    }),
+  );
+  vi.stubEnv("OKOU_TOKEN", createSandboxToken(["computer-use:shell:write"]));
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  vi.stubEnv("OKOU_PIPE_RELAY_URL", relay.url);
+  errorSpy.mockClear();
+  exitSpy.mockClear();
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await relay.close();
+});
+
+describe("okou pipe command", () => {
+  it("shows pipe in okou help only when the run token grants computer-use:shell:write", () => {
+    const allowedCli = new Command();
+    registerCommands(allowedCli);
+    expect(allowedCli.helpInformation()).toMatch(/\bpipe\b/);
+
+    vi.stubEnv("OKOU_TOKEN", createSandboxToken(["computer-use:write"]));
+    const deniedCli = new Command();
+    registerCommands(deniedCli);
+    expect(deniedCli.helpInformation()).not.toMatch(/\bpipe\b/);
+  });
+
+  it("rejects invalid ports and invalid connection IDs at argument parsing", async () => {
+    const parse = async (args: string[]) => {
+      const command = createPipeCommand({ hostScript: "" });
+      command.exitOverride();
+      command.configureOutput({ writeErr: () => {} });
+      for (const sub of command.commands) {
+        sub.exitOverride();
+        sub.configureOutput({ writeErr: () => {} });
+      }
+      await command.parseAsync(["node", "okou", ...args]);
+    };
+
+    await expect(parse(["forward", "0"])).rejects.toThrow(
+      "Expected a TCP port from 1 to 65535",
+    );
+    await expect(parse(["forward", "65536"])).rejects.toThrow(
+      "Expected a TCP port from 1 to 65535",
+    );
+    await expect(
+      parse(["forward", "3000", "--remote-port", "not-a-port"]),
+    ).rejects.toThrow("Expected a TCP port from 1 to 65535");
+    await expect(
+      parse(["forward", "3000", "--connection-id", "not-a-uuid"]),
+    ).rejects.toThrow("Expected a UUID for the Desktop connection");
+  });
+
+  it("wakes the host via Desktop Shell, releases the shell session, forwards TCP, and cleans up signal listeners", async () => {
+    const echo = createServer((socket) => {
+      socket.on("data", (chunk: Buffer) => {
+        socket.end(chunk);
+      });
+    });
+    await new Promise<void>((resolve) => {
+      echo.listen(0, "127.0.0.1", resolve);
+    });
+    const remotePort = (echo.address() as AddressInfo).port;
+    const localPort = await allocateFreePort();
+
+    const shellRequests: Array<Record<string, unknown>> = [];
+    const hostState: {
+      done?: Promise<string>;
+      pipeUrl?: string;
+    } = {};
+
+    server.use(
+      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        shellRequests.push(body);
+        if (body.kind === "shell.cmd") {
+          const match = /'(wss?:\/\/[^']+)'/.exec(String(body.command));
+          if (!match?.[1]) {
+            throw new Error(
+              "Expected pipe URL in Desktop Shell launch command",
+            );
+          }
+          hostState.pipeUrl = match[1];
+          hostState.done = runPipeHost(match[1], () => {});
+        }
+        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      }),
+      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
+        return HttpResponse.json({
+          id: SHELL_COMMAND_ID,
+          hostId: DESKTOP_CONNECTION_ID,
+          hostName: "Test Mac",
+          kind: "shell.cmd",
+          status: "completed",
+          result: {
+            outputBase64: Buffer.from("okou-pipe-host-ready-42\n").toString(
+              "base64",
+            ),
+            session: {
+              id: SHELL_SESSION_ID,
+              state: "open",
+              initialCwd: "/Users/test",
+              cwd: "/Users/test",
+              commandState: "completed",
+              exitCode: 0,
+              shellExitCode: null,
+              shellExitSignal: null,
+              closeReason: null,
+              oldestCursor: 0,
+              endCursor: 24,
+              idleRemainingSeconds: 900,
+              cols: 120,
+              rows: 40,
+            },
+          },
+          error: null,
+          createdAt: "2026-12-07T00:00:00.000Z",
+          completedAt: "2026-12-07T00:00:01.000Z",
+        });
+      }),
+    );
+
+    const sigintBefore = process.listenerCount("SIGINT");
+    const sigtermBefore = process.listenerCount("SIGTERM");
+
+    const commandPromise = createPipeCommand({
+      hostScript: 'console.log("stub");',
+    }).parseAsync([
+      "node",
+      "okou",
+      "forward",
+      String(localPort),
+      "--remote-port",
+      String(remotePort),
+      "--connection-id",
+      DESKTOP_CONNECTION_ID,
+    ]);
+
+    await vi.waitFor(() => {
+      const output = errorSpy.mock.calls.flat().join("\n");
+      expect(output).toContain(
+        `forwarding 127.0.0.1:${localPort} -> computer localhost:${remotePort}`,
+      );
+    });
+
+    const echoed = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection(localPort, "127.0.0.1");
+      const chunks: Buffer[] = [];
+      socket.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      socket.on("end", () => {
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      });
+      socket.on("error", reject);
+      socket.end("hello through okou pipe");
+    });
+
+    expect(echoed).toBe("hello through okou pipe");
+    expect(shellRequests[0]).toMatchObject({
+      kind: "shell.cmd",
+      hostId: DESKTOP_CONNECTION_ID,
+      newSession: true,
+    });
+    expect(shellRequests[1]).toMatchObject({
+      kind: "shell.close",
+      hostId: DESKTOP_CONNECTION_ID,
+      sessionId: SHELL_SESSION_ID,
+    });
+
+    expect(hostState.pipeUrl).toBeDefined();
+    const terminator = new WebSocket(`${hostState.pipeUrl}?role=host`);
+    terminator.addEventListener("open", () => {
+      terminator.send(
+        JSON.stringify({ type: "close", reason: "Remote test done" }),
+      );
+    });
+    await commandPromise;
+    await hostState.done;
+
+    expect(process.listenerCount("SIGINT")).toBe(sigintBefore);
+    expect(process.listenerCount("SIGTERM")).toBe(sigtermBefore);
+
+    echo.close();
+  });
+
+  it("fails and closes the shell session when the computer does not print the ready marker", async () => {
+    const shellKinds: string[] = [];
+    server.use(
+      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
+        const body = (await request.json()) as { kind: string };
+        shellKinds.push(body.kind);
+        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      }),
+      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
+        return HttpResponse.json({
+          id: SHELL_COMMAND_ID,
+          hostId: DESKTOP_CONNECTION_ID,
+          hostName: "Test Mac",
+          kind: "shell.cmd",
+          status: "completed",
+          result: {
+            outputBase64: Buffer.from(
+              "okou pipe: Node.js 22 or newer is required on this computer\n",
+            ).toString("base64"),
+            session: {
+              id: SHELL_SESSION_ID,
+              state: "open",
+              initialCwd: "/Users/test",
+              cwd: "/Users/test",
+              commandState: "completed",
+              exitCode: 3,
+              shellExitCode: null,
+              shellExitSignal: null,
+              closeReason: null,
+              oldestCursor: 0,
+              endCursor: 60,
+              idleRemainingSeconds: 900,
+              cols: 120,
+              rows: 40,
+            },
+          },
+          error: null,
+          createdAt: "2026-12-07T00:00:00.000Z",
+          completedAt: "2026-12-07T00:00:01.000Z",
+        });
+      }),
+    );
+
+    const localPort = await allocateFreePort();
+    await expect(
+      createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+        "node",
+        "okou",
+        "forward",
+        String(localPort),
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(shellKinds).toEqual(["shell.cmd", "shell.close"]);
+    expect(errorSpy.mock.calls.flat().join("\n")).toContain(
+      "Could not start the pipe host on the computer.",
+    );
+  });
+
+  it("closes the remote host pipe immediately when the local forward port is already in use", async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolve) => {
+      blocker.listen(0, "127.0.0.1", resolve);
+    });
+    const busyPort = (blocker.address() as AddressInfo).port;
+
+    let hostReasonPromise: Promise<string> | null = null;
+    server.use(
+      http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (body.kind === "shell.cmd") {
+          const match = /'(wss?:\/\/[^']+)'/.exec(String(body.command));
+          if (!match?.[1]) {
+            throw new Error(
+              "Expected pipe URL in Desktop Shell launch command",
+            );
+          }
+          hostReasonPromise = runPipeHost(match[1], () => {});
+        }
+        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      }),
+      http.get(`${API_BASE}/commands/${SHELL_COMMAND_ID}`, () => {
+        return HttpResponse.json({
+          id: SHELL_COMMAND_ID,
+          hostId: DESKTOP_CONNECTION_ID,
+          hostName: "Test Mac",
+          kind: "shell.cmd",
+          status: "completed",
+          result: {
+            outputBase64: Buffer.from("okou-pipe-host-ready-42\n").toString(
+              "base64",
+            ),
+            session: {
+              id: SHELL_SESSION_ID,
+              state: "open",
+              initialCwd: "/Users/test",
+              cwd: "/Users/test",
+              commandState: "completed",
+              exitCode: 0,
+              shellExitCode: null,
+              shellExitSignal: null,
+              closeReason: null,
+              oldestCursor: 0,
+              endCursor: 24,
+              idleRemainingSeconds: 900,
+              cols: 120,
+              rows: 40,
+            },
+          },
+          error: null,
+          createdAt: "2026-12-07T00:00:00.000Z",
+          completedAt: "2026-12-07T00:00:01.000Z",
+        });
+      }),
+    );
+
+    try {
+      await expect(
+        createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+          "node",
+          "okou",
+          "forward",
+          String(busyPort),
+          "--connection-id",
+          DESKTOP_CONNECTION_ID,
+        ]),
+      ).rejects.toThrow("process.exit called");
+
+      expect(hostReasonPromise).not.toBeNull();
+      await expect(hostReasonPromise).resolves.toBe(
+        "Could not bind local forward port",
+      );
+    } finally {
+      blocker.close();
+    }
+  });
+});
