@@ -28,9 +28,8 @@ use super::native_execution::{
 };
 use super::session_output::{self, AssistantTextStream, SessionOutputSender};
 use super::{
-    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction,
-    codex_runtime_config, user_env_value,
+    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliRuntimeConfig, CliStartupTiming,
+    HeartbeatMonitor, LOG_TAG, ParsedEventAction, codex_runtime_config, user_env_value,
 };
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use guest_telemetry::{log_info, log_warn};
@@ -129,7 +128,6 @@ struct EventIngestSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
     output_timing: &'a mut CodexOutputTiming,
     message_preview: &'a mut CodexMessagePreview,
-    agent_log: &'a mut BestEffortAgentLog,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
 }
@@ -281,7 +279,6 @@ async fn run_codex_app_server(
         #[cfg(feature = "test-support")]
         codex_turn_start_gate,
     } = controls;
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
     let mut ingestor = CliEventIngestor::new_with_session_metadata(
         runtime,
         CliStartupTiming {
@@ -310,7 +307,6 @@ async fn run_codex_app_server(
         ingestor: &mut ingestor,
         output_timing: &mut output_timing,
         message_preview: &mut message_preview,
-        agent_log: &mut agent_log,
         should_send_events,
         event_tx,
     };
@@ -530,9 +526,6 @@ async fn run_codex_app_server(
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
     let stderr = client.stderr_tail().to_vec();
-    // Publish buffered event-log bytes after the child is stopped and before
-    // callers observe the finished app-server execution.
-    agent_log.flush().await;
 
     run_outcome.finish(
         shutdown_result,
@@ -1208,12 +1201,7 @@ fn event_turn_id(event: &Value) -> Option<&str> {
 }
 
 async fn ingest_event(event: Value, sink: &mut EventIngestSink<'_, '_>) -> Result<(), AgentError> {
-    let raw_line = serde_json::to_vec(&event)?;
-    match sink
-        .ingestor
-        .begin_event(sink.agent_log, raw_line, &event, Framework::Codex)
-        .await
-    {
+    match sink.ingestor.begin_event(&event, Framework::Codex) {
         ParsedEventAction::Forward => {
             if let Some(text) = codex_agent_message_text(&event) {
                 println!("{text}");

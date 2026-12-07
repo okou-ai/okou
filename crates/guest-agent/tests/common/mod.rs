@@ -71,6 +71,38 @@ pub fn claude_text_event(text: impl Into<String>) -> Value {
     ]))
 }
 
+/// Deliver a runtime's events to a recording API server. Events reach the
+/// Runner debug-event channel only when the run has an API to deliver to.
+pub fn deliver_events_to_recording_server(
+    runtime: &mut guest_agent::run_context::GuestRuntime,
+    server: &RecordingServer,
+) -> Result<(), String> {
+    runtime.http = guest_agent::http::HttpClient::with_api_config(
+        &server.base_url,
+        "test-token",
+        runtime.config.run_id.clone(),
+        Duration::ZERO,
+    )
+    .map_err(|error| format!("configure recording API: {error}"))?;
+    Ok(())
+}
+
+/// Decode the canonical events a debug run offered to the Runner debug-event
+/// channel, in emission order, without the delivery-owned `sequenceNumber`.
+pub fn debug_payload_events<P: AsRef<[u8]>>(payloads: &[P]) -> Result<Vec<Value>, String> {
+    payloads
+        .iter()
+        .map(|payload| {
+            let mut event: Value = serde_json::from_slice(payload.as_ref())
+                .map_err(|error| format!("parse debug event payload: {error}"))?;
+            if let Some(event) = event.as_object_mut() {
+                event.remove("sequenceNumber");
+            }
+            Ok(event)
+        })
+        .collect()
+}
+
 pub fn webhook_event_sequences(requests: &[RecordedRequest]) -> Result<Vec<u32>, String> {
     let mut sequences = Vec::new();
     for request in requests
@@ -94,6 +126,10 @@ pub const SIGKILL_EXIT: i32 = 137;
 pub const CLEAN_EXIT: i32 = 0;
 
 pub const MOCK_TERMINATION_READY_EVENT: &str = "claude_mock_termination_ready";
+pub const MOCK_ECHO_OUTPUT_CONSUMED_EVENT: &str = "claude_mock_echo_output_consumed";
+/// `$HOME` file where `claude-mock` records stdout fences after guest-agent
+/// has consumed every earlier stdout record.
+pub const MOCK_STDOUT_FENCE_FILE: &str = ".claude-mock-stdout-fences";
 pub const MOCK_CODEX_TURN_START_READY_FILE: &str = ".codex-mock-turn-start-ready";
 pub const MOCK_CODEX_TURN_START_READY_EVENT: &str = "codex_mock_turn_start_ready";
 pub const MOCK_CODEX_SESSION_HISTORY_READY_FILE: &str = ".codex-mock-session-history-ready";
@@ -139,9 +175,15 @@ impl Drop for RunFilesGuard {
 }
 
 fn cleanup_run_files_for_paths(paths: &guest_agent::paths::GuestPaths) {
-    let _ = std::fs::remove_file(paths.agent_log_file());
     let _ = std::fs::remove_file(paths.session_id_file());
     let _ = std::fs::remove_file(paths.sandbox_ops_file());
+}
+
+/// Return the `claude-mock` stdout fence file for a mock `$HOME`.
+pub fn mock_stdout_fence_file(home: &Path) -> String {
+    home.join(MOCK_STDOUT_FENCE_FILE)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Integration tests call `execute_cli` directly, bypassing the runner-side
@@ -316,6 +358,7 @@ pub unsafe fn clear_guest_agent_bootstrap_env_for_test() {
         guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV,
         guest_contracts::env::CANONICAL_API_START_TIME_ENV,
         guest_contracts::env::CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV,
+        guest_contracts::env::CANONICAL_DEBUG_RUN_ENV,
         guest_contracts::env::CLI_AGENT_TYPE_ENV,
         guest_contracts::env::CANONICAL_USER_ENV_FILE_ENV,
         guest_contracts::env::CANONICAL_RUN_PAYLOAD_FILE_ENV,

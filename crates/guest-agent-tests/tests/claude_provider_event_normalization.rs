@@ -1,7 +1,6 @@
 //! Claude content blocks receive independent canonical sequences while the
-//! original JSONL record remains the unit of local logging and metadata capture.
+//! original JSONL record remains the unit of metadata capture.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use guest_agent::cli::test_support::capture_debug_event_payloads;
@@ -210,22 +209,6 @@ async fn claude_content_blocks_are_sequenced_in_source_order()
     assert!(!debug_json.contains("guest-tool-exec"));
     assert!(!debug_json.contains("vm0.command"));
 
-    let local_events = read_json_lines(runtime.paths.agent_log_file())?;
-    assert_eq!(local_events, source_events.to_vec());
-    assert_eq!(
-        local_events[1]
-            .pointer("/message/content")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(5)
-    );
-    assert_eq!(
-        local_events[2]
-            .pointer("/message/content")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(2)
-    );
     assert_eq!(
         std::fs::read_to_string(runtime.paths.session_id_file())?,
         SESSION_ID
