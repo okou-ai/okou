@@ -604,6 +604,48 @@ class NotificationTapRoutingTest {
         }
     }
 
+    @Test
+    fun sameThreadWarmTapDismissesOpenConversationActionsMenu() {
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Open reply A")),
+                    ),
+            )
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+            )
+        try {
+            controller.setup()
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Open reply A", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            val renameLabel = app.getString(R.string.chat_rename)
+            compose.onNodeWithContentDescription("Chat actions").performClick()
+            waitUntilIdle {
+                compose.onAllNodes(hasText(renameLabel)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(renameLabel).assertIsDisplayed()
+
+            controller.newIntent(
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+            )
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            waitUntilIdle {
+                compose.onAllNodes(hasText(renameLabel)).fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithText("Open reply A", substring = true).assertIsDisplayed()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     private companion object {
         const val THREAD_A = "11111111-1111-4111-8111-111111111111"
         const val THREAD_B = "22222222-2222-4222-8222-222222222222"

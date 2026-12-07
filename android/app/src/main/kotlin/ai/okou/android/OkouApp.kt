@@ -1193,6 +1193,7 @@ internal fun OkouApp(
         focus.clearFocus()
         keyboard?.hide()
         composer?.showDraftImages(null)
+        shareEpoch++
         shareOverlayDismiss++
         navigation =
             navigation.copy(
@@ -1217,7 +1218,6 @@ internal fun OkouApp(
         dismissOverlaysForDeepLink()
         activeComposer.receiveShare(consumed.text, consumed.uris)
         conversations.open(ComposerTarget().key)
-        shareEpoch++
         navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
     }
 
@@ -2053,6 +2053,9 @@ internal fun OkouApp(
     LaunchedEffect(conversationMissing) {
         if (conversationMissing) queueOpenState?.value = false
     }
+    LaunchedEffect(shareOverlayDismiss) {
+        if (shareOverlayDismiss > 0) queueOpenState?.value = false
+    }
     LaunchedEffect(queueOpen, queueCount) {
         if (!queueOpen && restoreQueueTrigger?.value == true) {
             restoreQueueTrigger.value = false
@@ -2186,6 +2189,7 @@ internal fun OkouApp(
                             }
                         }
                     },
+                dismissToken = shareOverlayDismiss,
             )
             LaunchedEffect(Unit) {
                 if (restoreConversationActionsFocus && actionableThread != null) {
@@ -2915,8 +2919,7 @@ internal fun OkouApp(
                                             appBarHeight = appBarHeight,
                                             sendProjects =
                                                 list.projects.takeIf { newTarget != null },
-                                            dismissOverlaysToken =
-                                                if (newTarget != null) shareOverlayDismiss else 0,
+                                            dismissOverlaysToken = shareOverlayDismiss,
                                             editorKey = Unit,
                                         )
                                     }

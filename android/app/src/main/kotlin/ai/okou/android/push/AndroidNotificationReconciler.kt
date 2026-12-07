@@ -152,13 +152,15 @@ internal constructor(
                         clearOutsideUser(session.userId)
                         if (snapshot.complete && session.active) {
                             requestReconcile(debounceMillis = 0L, cancelInFlight = true)
+                        } else {
+                            cancelPendingWork()
                         }
                     }
                 }
         }
     }
 
-    suspend fun clearAllLocal() {
+    private fun cancelPendingWork() {
         val previous =
             synchronized(jobLock) {
                 waitingDelayMillis = null
@@ -167,6 +169,10 @@ internal constructor(
                 workerJob.also { workerJob = null }
             }
         previous?.cancel()
+    }
+
+    suspend fun clearAllLocal() {
+        cancelPendingWork()
         withContext(ioDispatcher) { tray.cancelAllChatNotifications() }
     }
 

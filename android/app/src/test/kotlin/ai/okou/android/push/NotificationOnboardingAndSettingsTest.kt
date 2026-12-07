@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.NativeSession
 import android.Manifest
+import android.app.NotificationManager
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.Looper
@@ -334,6 +335,10 @@ class NotificationOnboardingAndSettingsTest {
                 }
                 openedSettings
             }
+            val nm = app.getSystemService(NotificationManager::class.java)
+            assertTrue(
+                nm.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS) != null,
+            )
 
             // Enabling notifications in system settings and resuming refreshes row to On and syncs.
             enabled = true

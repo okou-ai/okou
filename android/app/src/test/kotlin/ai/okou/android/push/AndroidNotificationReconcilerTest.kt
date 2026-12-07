@@ -257,6 +257,30 @@ class AndroidNotificationReconcilerTest {
         assertTrue(cancelledStale)
         assertTrue("stale-a" in tray.cancelledTags)
         assertEquals("user-b", service.requests.last().first.userId)
+
+        // Transitioning to an inactive session cancels any in-flight reconcile immediately.
+        val inactiveEntered = CompletableDeferred<Unit>()
+        var cancelledOnInactive = false
+        service.reconcileAction = { _, _ ->
+            inactiveEntered.complete(Unit)
+            try {
+                kotlinx.coroutines.delay(10_000L)
+            } finally {
+                cancelledOnInactive = true
+            }
+            ReconcileAndroidNotificationsResponse(emptyList())
+        }
+        reconciler.requestReconcile(0L)
+        runCurrent()
+        assertTrue(inactiveEntered.isCompleted)
+        auth.state.value =
+            AuthenticationState(
+                initialized = true,
+                session = NativeSession("user-b", "sess-b", "org-b", active = false),
+                complete = true,
+            )
+        runCurrent()
+        assertTrue(cancelledOnInactive)
     }
 
     @Test
@@ -434,6 +458,15 @@ class AndroidNotificationReconcilerTest {
             // Archive triggers immediate reconcile (0L).
             triggers.clear()
             assertTrue(model.performRowAction(threadId, ChatRowAction.Archive))
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Undoing Unarchive (re-archiving via undoRequest) also triggers immediate reconcile.
+            triggers.clear()
+            assertTrue(model.performRowAction(threadId, ChatRowAction.Unarchive))
+            runCurrent()
+            assertTrue(triggers.isEmpty())
+            assertTrue(model.undoRowAction(checkNotNull(model.uiState.value.rowUndo)))
             runCurrent()
             assertEquals(listOf(0L), triggers)
 

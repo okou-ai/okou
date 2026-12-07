@@ -9,6 +9,7 @@ import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.push.NotificationsSettings
+import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.clearNotificationDestinationExtras
 import ai.okou.android.push.extractNotificationDestination
 import ai.okou.android.push.resolveNotificationSettingStatus
@@ -426,6 +427,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchSystemNotificationSettings() {
+        PushNotificationRenderer.ensureChatRunsChannel(this)
         val intent =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {

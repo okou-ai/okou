@@ -1342,14 +1342,16 @@ class ChatListModel(
                                 // Project metadata can arrive before the chat event readback.
                                 reconcileProjectMoves(mutable.value, rowsChanged = true)
                             }
-                            if (
-                                action == ChatRowAction.Mute ||
-                                    action == ChatRowAction.Archive ||
-                                    action == ChatRowAction.Delete
-                            ) {
-                                onNotificationsMayBeRead?.invoke(0L)
-                            }
                         }
+                    }
+                    if (
+                        failure == null &&
+                            !rolledBack &&
+                            (action == ChatRowAction.Mute ||
+                                action == ChatRowAction.Archive ||
+                                action == ChatRowAction.Delete)
+                    ) {
+                        onNotificationsMayBeRead?.invoke(0L)
                     }
                     failure == null
                 }
