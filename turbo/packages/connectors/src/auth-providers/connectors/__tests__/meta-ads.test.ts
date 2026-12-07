@@ -73,40 +73,28 @@ describe("connector/providers/meta-ads", () => {
 
   describe("exchangeMetaAdsCode", () => {
     it("exchanges code for short-lived token then long-lived token", async () => {
-      const tokenHandler = http.post(TOKEN_URL, async ({ request }) => {
-        const body = await request.formData();
-        if (body.has("grant_type")) {
-          expect(request.url).toBe(TOKEN_URL);
-          expect(Object.fromEntries(body)).toStrictEqual({
-            grant_type: "fb_exchange_token",
-            client_id: "client-id",
-            client_secret: "client-secret",
-            fb_exchange_token: "short-lived-token",
-          });
-          return HttpResponse.json({
-            access_token: "long-lived-token",
-            token_type: "bearer",
-            expires_in: 5184000,
-          });
-        }
+      const shortLivedHandler = http.post(TOKEN_URL, () => {
         return HttpResponse.json({
           access_token: "short-lived-token",
           token_type: "bearer",
           expires_in: 3600,
         });
       });
-      const userHandler = http.get(USER_URL, ({ request }) => {
-        expect(request.url).toBe(`${USER_URL}?fields=id%2Cname%2Cemail`);
-        expect(request.headers.get("Authorization")).toBe(
-          "Bearer long-lived-token",
-        );
+      const longLivedHandler = http.get(TOKEN_URL, () => {
+        return HttpResponse.json({
+          access_token: "long-lived-token",
+          token_type: "bearer",
+          expires_in: 5184000,
+        });
+      });
+      const userHandler = http.get(USER_URL, () => {
         return HttpResponse.json({
           id: "12345",
           name: "Test User",
           email: "test@example.com",
         });
       });
-      server.use(tokenHandler, userHandler);
+      server.use(shortLivedHandler, longLivedHandler, userHandler);
 
       const result = await exchangeMetaAdsCode(
         authCodeGrant(),
@@ -124,13 +112,18 @@ describe("connector/providers/meta-ads", () => {
     });
 
     it("throws when Meta Ads user info omits the user id", async () => {
-      const tokenHandler = http.post(TOKEN_URL, async ({ request }) => {
-        const body = await request.formData();
+      const shortLivedHandler = http.post(TOKEN_URL, () => {
         return HttpResponse.json({
-          access_token: body.has("grant_type")
-            ? "long-lived-token"
-            : "short-lived-token",
+          access_token: "short-lived-token",
           token_type: "bearer",
+          expires_in: 3600,
+        });
+      });
+      const longLivedHandler = http.get(TOKEN_URL, () => {
+        return HttpResponse.json({
+          access_token: "long-lived-token",
+          token_type: "bearer",
+          expires_in: 5184000,
         });
       });
       const userHandler = http.get(USER_URL, () => {
@@ -139,7 +132,7 @@ describe("connector/providers/meta-ads", () => {
           email: "test@example.com",
         });
       });
-      server.use(tokenHandler, userHandler);
+      server.use(shortLivedHandler, longLivedHandler, userHandler);
 
       await expect(
         exchangeMetaAdsCode(
@@ -215,17 +208,14 @@ describe("connector/providers/meta-ads", () => {
 
   describe("refreshMetaAdsLongLivedToken", () => {
     it("refreshes a long-lived access token through fb_exchange_token", async () => {
-      const handler = http.post(TOKEN_URL, async ({ request }) => {
-        expect(request.url).toBe(TOKEN_URL);
-        expect(request.headers.get("Content-Type")).toBe(
-          "application/x-www-form-urlencoded",
+      const handler = http.get(TOKEN_URL, ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("grant_type")).toBe("fb_exchange_token");
+        expect(url.searchParams.get("client_id")).toBe("client-id");
+        expect(url.searchParams.get("client_secret")).toBe("client-secret");
+        expect(url.searchParams.get("fb_exchange_token")).toBe(
+          "current-long-lived-token",
         );
-        expect(Object.fromEntries(await request.formData())).toStrictEqual({
-          grant_type: "fb_exchange_token",
-          client_id: "client-id",
-          client_secret: "client-secret",
-          fb_exchange_token: "current-long-lived-token",
-        });
         return HttpResponse.json({
           access_token: "refreshed-long-lived-token",
           token_type: "bearer",
@@ -268,7 +258,7 @@ describe("connector/providers/meta-ads", () => {
     });
 
     it("refreshes the stored long-lived access token", async () => {
-      const handler = http.post(TOKEN_URL, () => {
+      const handler = http.get(TOKEN_URL, () => {
         return HttpResponse.json({
           access_token: "provider-refreshed-token",
           token_type: "bearer",

@@ -13,82 +13,99 @@ import {
 
 describe("outbound telemetry", () => {
   // Security regression at the telemetry SDK export boundary.
-  it("sanitizes outbound URL and failure data before every exporter", async () => {
-    const sinks = [new InMemorySpanExporter(), new InMemorySpanExporter()];
-    const provider = new BasicTracerProvider({
-      spanProcessors: [
-        outboundSpanRedaction,
-        ...sinks.map((sink) => {
-          return new SimpleSpanProcessor(sink);
-        }),
-      ],
-    });
+  it.each([
+    {
+      endpoint: "an outbound URL with special characters",
+      safeUrl: "https://provider.example/media",
+      rawUrl: String.raw`https://fixture-user:fixture-password@provider.example/media?signature=fixture-signature\fixture-suffix#'fixture-fragment`,
+    },
+    {
+      endpoint: "Meta Ads token exchange",
+      safeUrl: "https://graph.facebook.com/v22.0/oauth/access_token",
+      rawUrl:
+        "https://graph.facebook.com/v22.0/oauth/access_token?grant_type=fb_exchange_token&client_id=fixture-client&client_secret=fixture-secret&fb_exchange_token=fixture-token",
+    },
+    {
+      endpoint: "Meta Ads profile lookup",
+      safeUrl: "https://graph.facebook.com/v22.0/me",
+      rawUrl:
+        "https://graph.facebook.com/v22.0/me?fields=id%2Cname%2Cemail&access_token=fixture-token",
+    },
+  ])(
+    "sanitizes $endpoint before every exporter",
+    async ({ safeUrl, rawUrl: input }) => {
+      const sinks = [new InMemorySpanExporter(), new InMemorySpanExporter()];
+      const provider = new BasicTracerProvider({
+        spanProcessors: [
+          outboundSpanRedaction,
+          ...sinks.map((sink) => {
+            return new SimpleSpanProcessor(sink);
+          }),
+        ],
+      });
 
-    onTestFinished(async () => {
-      await provider.shutdown();
-    });
+      onTestFinished(async () => {
+        await provider.shutdown();
+      });
 
-    const tracer = provider.getTracer("@vercel/otel/fetch");
-    const safeUrl = "https://provider.example/media";
-    const rawUrl = new URL(
-      String.raw`https://fixture-user:fixture-password@provider.example/media?signature=fixture-signature\fixture-suffix#'fixture-fragment`,
-    ).href;
-    const span = tracer.startSpan(`http GET ${rawUrl}`, {
-      kind: SpanKind.CLIENT,
-      attributes: {
-        "http.url": rawUrl,
-        "resource.name":
-          "https://fixture-user:fixture-password@provider.example/media",
-      },
-    });
-    span.recordException(new Error(`Failed to reach "${rawUrl}"`));
-    span.setStatus({
-      code: SpanStatusCode.ERROR,
-      message: `Failed to reach "${rawUrl}"`,
-    });
-    span.end();
-
-    tracer
-      .startSpan(`fetch GET ${safeUrl}`, {
+      const tracer = provider.getTracer("@vercel/otel/fetch");
+      const rawUrl = new URL(input).href;
+      const span = tracer.startSpan(`http GET ${rawUrl}`, {
         kind: SpanKind.CLIENT,
-        attributes: { "http.url": safeUrl, "resource.name": safeUrl },
-      })
-      .end();
-    await provider.forceFlush();
+        attributes: {
+          "http.url": rawUrl,
+          "resource.name": rawUrl.slice(0, rawUrl.indexOf("?")),
+        },
+      });
+      span.recordException(new Error(`Failed to reach "${rawUrl}"`));
+      span.setStatus({
+        code: SpanStatusCode.ERROR,
+        message: `Failed to reach "${rawUrl}"`,
+      });
+      span.end();
 
-    for (const sink of sinks) {
-      const exported = sink
-        .getFinishedSpans()
-        .map(({ name, attributes, status, events }) => {
-          return { name, attributes, status, events };
-        });
-      expect(exported).toMatchObject([
-        {
-          name: `http GET ${safeUrl}`,
+      tracer
+        .startSpan(`fetch GET ${safeUrl}`, {
+          kind: SpanKind.CLIENT,
           attributes: { "http.url": safeUrl, "resource.name": safeUrl },
-          status: {
-            code: SpanStatusCode.ERROR,
-            message: `Failed to reach "${safeUrl}"`,
-          },
-          events: [
-            {
-              name: "exception",
-              attributes: {
-                "exception.message": `Failed to reach "${safeUrl}"`,
-              },
+        })
+        .end();
+      await provider.forceFlush();
+
+      for (const sink of sinks) {
+        const exported = sink
+          .getFinishedSpans()
+          .map(({ name, attributes, status, events }) => {
+            return { name, attributes, status, events };
+          });
+        expect(exported).toMatchObject([
+          {
+            name: `http GET ${safeUrl}`,
+            attributes: { "http.url": safeUrl, "resource.name": safeUrl },
+            status: {
+              code: SpanStatusCode.ERROR,
+              message: `Failed to reach "${safeUrl}"`,
             },
-          ],
-        },
-        {
-          name: `fetch GET ${safeUrl}`,
-          attributes: { "http.url": safeUrl, "resource.name": safeUrl },
-        },
-      ]);
-      expect(JSON.stringify(exported)).not.toMatch(
-        /fixture-(?:user|password|signature|suffix|fragment)/u,
-      );
-    }
-  });
+            events: [
+              {
+                name: "exception",
+                attributes: {
+                  "exception.message": `Failed to reach "${safeUrl}"`,
+                },
+              },
+            ],
+          },
+          {
+            name: `fetch GET ${safeUrl}`,
+            attributes: { "http.url": safeUrl, "resource.name": safeUrl },
+          },
+        ]);
+        expect(JSON.stringify(exported)).not.toMatch(
+          /fixture-(?:user|password|signature|suffix|fragment|secret|token)/u,
+        );
+      }
+    },
+  );
 
   it("detects credential-bearing URLs before capture and inside parent errors", () => {
     const sensitiveUrls = [

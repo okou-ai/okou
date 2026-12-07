@@ -121,19 +121,17 @@ async function exchangeForLongLivedToken(
   token: string,
   signal?: AbortSignal,
 ): Promise<{ accessToken: string; expiresIn?: number }> {
-  const response = await fetch(META_ADS_TOKEN_URL, {
-    signal,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      grant_type: "fb_exchange_token",
-      client_id: clientId,
-      client_secret: clientSecret,
-      fb_exchange_token: token,
-    }),
+  const params = new URLSearchParams({
+    grant_type: "fb_exchange_token",
+    client_id: clientId,
+    client_secret: clientSecret,
+    fb_exchange_token: token,
   });
+
+  const response = await fetch(
+    `https://graph.facebook.com/v22.0/oauth/access_token?${params.toString()}`,
+    signal ? { signal } : undefined,
+  );
 
   if (!response.ok) {
     await throwOAuthError("Meta Ads", "long-lived token exchange", response);
@@ -179,10 +177,12 @@ export async function refreshMetaAdsLongLivedToken(
 async function fetchMetaAdsUserInfo(
   accessToken: string,
 ): Promise<MetaAdsUserInfo> {
-  const params = new URLSearchParams({ fields: "id,name,email" });
-  const response = await fetch(`${META_USER_URL}?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+  const params = new URLSearchParams({
+    fields: "id,name,email",
+    access_token: accessToken,
   });
+
+  const response = await fetch(`${META_USER_URL}?${params.toString()}`);
 
   if (!response.ok) {
     throw new Error(`Meta Ads user info fetch failed: ${response.status}`);
