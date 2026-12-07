@@ -319,14 +319,7 @@ class ConnectorModel(
                     if (unavailable) {
                         inspectionJob?.cancel()
                         recentServices.retainEntries { _, snapshot ->
-                            val cleared =
-                                snapshot.value.copy(
-                                    accounts =
-                                        ConnectorRead(
-                                            failure = ConnectorReadFailure.Unavailable,
-                                            confirmedAt = read.confirmedAt,
-                                        ),
-                                )
+                            val cleared = snapshot.value.copy(accounts = ConnectorRead())
                             freshestMemorySnapshotMark(
                                     cleared.detail.confirmedAt,
                                     cleared.accounts.confirmedAt,

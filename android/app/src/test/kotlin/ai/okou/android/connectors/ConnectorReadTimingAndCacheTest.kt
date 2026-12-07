@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -288,6 +289,15 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.select(CONNECTOR_CALENDAR)
                 assertNull(model.uiState.value.selectedAccountContent)
                 assertNull(model.uiState.value.cachedAccounts)
+
+                // Recovering overview access must not leave a sticky accounts Unavailable cache.
+                model.select("slack")
+                fixture.rejectOverviewStatus = null
+                model.pause()
+                model.resume()
+                model.await { it.connected.data?.get(CONNECTOR_CALENDAR)?.accounts?.size == 2 }
+                model.select(CONNECTOR_CALENDAR)
+                assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             } finally {
                 accountsGate.countDown()
             }
@@ -303,7 +313,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                         val clock = TestTimeSource()
                         val store = ViewModelStore()
                         var isAuthorized = true
-                        val sessionFailures = mutableListOf<Exception>()
+                        val firstSessionFailure = CompletableDeferred<Exception>()
                         val model =
                             ViewModelProvider.create(
                                     store,
@@ -315,8 +325,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                                 clock = clock,
                                                 snapshotClock = clock,
                                             ) {
-                                                sessionFailures += it
                                                 isAuthorized = false
+                                                firstSessionFailure.complete(it)
                                             }
                                         }
                                     },
@@ -350,16 +360,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                             fixture.rejectOverviewStatus = 401
                             model.pause()
                             model.resume()
-                            withTimeout(10.seconds) {
-                                while (sessionFailures.isEmpty()) {
-                                    kotlinx.coroutines.yield()
-                                }
-                            }
-                            assertTrue(
-                                sessionFailures.any {
-                                    (it as? ApiFailure.Http)?.status == 401
-                                },
-                            )
+                            val observedFailure =
+                                withTimeout(10.seconds) { firstSessionFailure.await() }
+                            assertEquals(401, (observedFailure as? ApiFailure.Http)?.status)
 
                             model.pause()
                             model.setOpen(false)
@@ -373,7 +376,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                             model.select(CONNECTOR_CALENDAR)
                             assertNull(model.uiState.value.detail.data)
 
-                            // Standalone ChatConnectorOptions also evicts recentPolicies on 401.
+                            // Standalone ChatConnectorOptions also evicts recentPolicies on
+                            // 401 and Unauthenticated.
                             fixture.rejectOverviewStatus = null
                             val standaloneFailures = mutableListOf<Exception>()
                             val standalone =
@@ -428,6 +432,34 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                             CONNECTOR_CALENDAR)
                                 }
                             assertEquals(readsBefore401 + 2, readsAfter401)
+
+                            fixture.unauthenticated = true
+                            standalone.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                            standalone.showOverview(opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.overview.failure == ConnectorReadFailure.Sustained
+                                }
+                            }
+                            assertTrue(standaloneFailures.last() is ApiFailure.Unauthenticated)
+                            fixture.unauthenticated = false
+                            standalone.showOverview(opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first { it.overview.confirmedAt != null }
+                            }
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                                }
+                            }
+                            val readsAfterUnauthenticated =
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-account-access/policies" to
+                                            CONNECTOR_CALENDAR)
+                                }
+                            assertEquals(readsAfter401 + 1, readsAfterUnauthenticated)
                         } finally {
                             store.clear()
                             withContext(NonCancellable) { modelJob.join() }
