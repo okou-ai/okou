@@ -1317,7 +1317,7 @@ if mode == "steer-orphaned-401":
     steer_req = read_msg()
     assert steer_req["method"] == "session/prompt"
     # Match live `agy 1.5.25`: resolve P1 with `end_turn` on steer handoff,
-    # emit safe partial text + terminal error notice + async title metadata,
+    # emit safe partial text + split terminal error notice + async title metadata,
     # and withhold `steer_req`'s JSON-RPC response until `session/cancel`.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
@@ -1326,10 +1326,19 @@ if mode == "steer-orphaned-401":
             "sessionUpdate": "agent_message_chunk",
             "content": {
                 "type": "text",
+                "text": "Partial before orphan.\n⚠ agent executor error: generating and executing: ",
+            },
+        },
+    )
+    send_update(
+        session,
+        {
+            "sessionUpdate": "agent_message_chunk",
+            "content": {
+                "type": "text",
                 "text": (
-                    "Partial before orphan.\n"
-                    "⚠ agent executor error: generating and executing: Error 401, "
-                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+                    "Error 401, Message: provider-private-marker, "
+                    "Status: UNAUTHENTICATED, Details: []\n"
                 ),
             },
         },

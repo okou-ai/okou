@@ -2600,13 +2600,31 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         .unwrap();
     projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
 
+    let ordinary_newline = projector
+        .project_notification_with_progress(&agent_text("Safe "))
+        .unwrap();
+    assert!(ordinary_newline.turn_progress);
+    assert!(!projector.has_pending_notice_candidate());
+    let trailing_nl = projector
+        .project_notification_with_progress(&agent_text("line.\n"))
+        .unwrap();
+    assert!(trailing_nl.turn_progress);
+    assert!(
+        !projector.has_pending_notice_candidate(),
+        "ordinary trailing newline must not block steer confirmation"
+    );
+
     let partial = projector
         .project_notification_with_progress(&agent_text(
-            "Safe partial.\n⚠ agent executor error: generating and executing: ",
+            "More safe.\n⚠ agent executor error: generating and executing: ",
         ))
         .unwrap();
     assert!(partial.turn_progress);
     assert!(!partial.notice_text_appended);
+    assert!(
+        projector.has_pending_notice_candidate(),
+        "buffered \\n⚠ prefix must hold steer confirmation until notice resolves"
+    );
     assert_eq!(projector.pending_terminal_notice_failure(), None);
     assert!(projector.latch_orphaned_terminal_notice().is_none());
 
@@ -2667,20 +2685,21 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
     assert_eq!(latched.events.len(), 1);
     assert_eq!(
         latched.events[0]["message"]["content"][0]["text"],
-        "Safe partial."
+        "Safe line.\nMore safe."
     );
     assert!(
         !latched.events[0]
             .to_string()
             .contains("private-provider-detail")
     );
+    assert!(!projector.has_pending_notice_candidate());
     assert_eq!(projector.pending_terminal_notice_failure(), None);
 
     let mut preview = String::new();
     while let Ok(chunk) = preview_rx.try_recv() {
         preview.push_str(&chunk.delta);
     }
-    assert_eq!(preview, "Safe partial.");
+    assert_eq!(preview, "Safe line.\nMore safe.");
 
     // Simulated cancel response accumulates usage and drops any trailing raw notice;
     // finish_failure emits the classified AntigravityResult error with that usage.
@@ -2716,59 +2735,124 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
     assert!(!result.to_string().contains("private-provider-detail"));
     assert!(!result.to_string().contains("late-private-detail"));
 
-    // 2. Follow-up prose, thought chunks, and fresh tool updates/calls disarm pending notice.
-    for disarmer in [
-        agent_text("This is only an example."),
-        agent_thought("Continuing reasoning"),
-        session_update(json!({
-            "sessionUpdate": "tool_call",
-            "toolCallId": "tc-fresh-disarm",
-            "name": "run_command",
-            "rawInput": {"CommandLine": "true"},
-            "status": "in_progress",
-        })),
-        session_update(json!({
-            "sessionUpdate": "tool_call_update",
-            "toolCallId": "tc-fresh-update-disarm",
-            "name": "run_command",
-            "status": "in_progress",
-        })),
+    // 2. Follow-up prose, thought chunks, and fresh tool updates/calls disarm
+    //    both `\n⚠ ...` and standalone `⚠ ...` pending notices.
+    for notice in [
+        "\n⚠ agent executor error: demo\n",
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
     ] {
-        let mut p = EventProjector::new(MODEL, None);
-        p.begin_session(SESSION_ID.into());
-        let armed = p
-            .project_notification_with_progress(&agent_text("\n⚠ agent executor error: demo\n"))
-            .unwrap();
-        assert!(armed.notice_text_appended);
-        assert!(p.pending_terminal_notice_failure().is_some());
+        for disarmer in [
+            agent_text("This is only an example."),
+            agent_thought("Continuing reasoning"),
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-fresh-disarm",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "true"},
+                "status": "in_progress",
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-fresh-update-disarm",
+                "name": "run_command",
+                "status": "in_progress",
+            })),
+        ] {
+            let mut p = EventProjector::new(MODEL, None);
+            p.begin_session(SESSION_ID.into());
+            let armed = p
+                .project_notification_with_progress(&agent_text(notice))
+                .unwrap();
+            assert!(armed.notice_text_appended, "{notice:?}");
+            assert!(p.pending_terminal_notice_failure().is_some(), "{notice:?}");
 
-        let cleared = p.project_notification_with_progress(&disarmer).unwrap();
-        assert!(cleared.turn_progress, "{disarmer:?}");
-        assert!(!cleared.notice_text_appended, "{disarmer:?}");
-        assert_eq!(p.pending_terminal_notice_failure(), None, "{disarmer:?}");
+            let cleared = p.project_notification_with_progress(&disarmer).unwrap();
+            assert!(cleared.turn_progress, "{notice:?} -> {disarmer:?}");
+            assert!(!cleared.notice_text_appended, "{notice:?} -> {disarmer:?}");
+            assert!(
+                !p.has_pending_notice_candidate(),
+                "{notice:?} -> {disarmer:?}"
+            );
+            assert_eq!(
+                p.pending_terminal_notice_failure(),
+                None,
+                "{notice:?} -> {disarmer:?}"
+            );
+            p.record_prompt_response(&json!({"stopReason": "end_turn"}));
+            assert!(
+                !p.has_terminal_prompt_failure(),
+                "disarmed notice must not latch failure on end_turn: {notice:?} -> {disarmer:?}"
+            );
+        }
     }
 
-    // 3. Standalone quota notices (with or without a trailing newline) arm and
-    //    latch as UsageLimit.
+    // 3. Standalone quota notices (with or without a trailing newline) stay armed
+    //    across inherited/duplicate tool updates and latch as UsageLimit.
     for text in [
         "⚠ You have exhausted your quota on this model.",
         "⚠ You have exhausted your quota on this model.\n",
     ] {
         let mut standalone = EventProjector::new(MODEL, None);
         standalone.begin_session(SESSION_ID.into());
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "sleep 1"},
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone
+            .project_notification_with_progress(&session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "status": "in_progress",
+            })))
+            .unwrap();
+        standalone.record_prompt_response(&json!({"stopReason": "end_turn"}));
+
         let projected = standalone
             .project_notification_with_progress(&agent_text(text))
             .unwrap();
         assert!(!projected.turn_progress, "{text:?}");
         assert!(projected.notice_text_appended, "{text:?}");
-        assert_eq!(
-            standalone.pending_terminal_notice_failure(),
-            Some((
-                Some(FailureReason::UsageLimit),
-                "Google reported an Antigravity usage limit",
-            )),
-            "{text:?}",
-        );
+
+        for inherited_event in [
+            session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+            session_update(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "tc-inherited-pending",
+                "name": "run_command",
+                "rawInput": {"CommandLine": "echo late"},
+                "status": "completed",
+                "rawOutput": {"output": "ok", "exit_code": 0},
+            })),
+        ] {
+            let step = standalone
+                .project_notification_with_progress(&inherited_event)
+                .unwrap();
+            assert!(!step.turn_progress, "{text:?} -> {inherited_event:?}");
+            assert!(
+                !step.notice_text_appended,
+                "{text:?} -> {inherited_event:?}"
+            );
+            assert_eq!(
+                standalone.pending_terminal_notice_failure(),
+                Some((
+                    Some(FailureReason::UsageLimit),
+                    "Google reported an Antigravity usage limit",
+                )),
+                "{text:?} -> {inherited_event:?}",
+            );
+        }
+
         let latched = standalone
             .latch_orphaned_terminal_notice()
             .expect("standalone quota notice must latch");

@@ -166,6 +166,7 @@ impl ToolState {
 struct ActiveText {
     text: String,
     preview: Option<AssistantTextStream>,
+    standalone_notice_disarmed: bool,
 }
 
 pub(super) struct EventProjector<'a> {
@@ -359,6 +360,10 @@ impl<'a> EventProjector<'a> {
         self.settled_prompt_failure.is_some()
     }
 
+    pub(super) fn has_pending_notice_candidate(&self) -> bool {
+        self.pending_notice.starts_with("\n⚠") || self.pending_terminal_notice_failure().is_some()
+    }
+
     /// Return the classified failure when the projector currently holds a
     /// complete recognized terminal notice awaiting a prompt response (either a
     /// `\n`-terminated `"\n⚠ ..."` prompt error in `pending_notice`, or a
@@ -380,6 +385,7 @@ impl<'a> EventProjector<'a> {
         }
         self.active_text
             .as_ref()
+            .filter(|active| !active.standalone_notice_disarmed)
             .and_then(|active| standalone_quota_or_credit_failure(&active.text))
     }
 
@@ -415,6 +421,9 @@ impl<'a> EventProjector<'a> {
 
     fn clear_terminal_prompt_failure(&mut self) {
         self.settled_prompt_failure = None;
+        if let Some(active) = self.active_text.as_mut() {
+            active.standalone_notice_disarmed = true;
+        }
     }
 
     /// Finish after every prompt settled, accounting for failures that ACP
@@ -514,13 +523,14 @@ impl<'a> EventProjector<'a> {
         if active.text.is_empty() {
             return None;
         }
-        let non_error_prose =
-            if let Some(failure) = standalone_quota_or_credit_failure(&active.text) {
-                self.settled_prompt_failure.get_or_insert(failure);
-                false
-            } else {
-                !active.text.trim().is_empty()
-            };
+        let non_error_prose = if !active.standalone_notice_disarmed
+            && let Some(failure) = standalone_quota_or_credit_failure(&active.text)
+        {
+            self.settled_prompt_failure.get_or_insert(failure);
+            false
+        } else {
+            !active.text.trim().is_empty()
+        };
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -576,6 +586,7 @@ impl<'a> EventProjector<'a> {
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
             preview: self.output.clone().map(AssistantTextStream::new),
+            standalone_notice_disarmed: false,
         });
         active.text.push_str(delta);
         if let Some(preview) = active.preview.as_mut() {
@@ -601,11 +612,15 @@ impl<'a> EventProjector<'a> {
             .and_then(ToolState::started_at_prompt)
             .unwrap_or(self.completed_prompts);
         let inherited = started_at_prompt < self.completed_prompts;
-        if (!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none() {
+        let hold_standalone_notice =
+            (duplicate || inherited) && self.pending_standalone_quota_or_credit_failure().is_some();
+        if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
-        if let Some(text_event) = self.flush_active_text() {
+        if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
         if duplicate {
@@ -653,12 +668,16 @@ impl<'a> EventProjector<'a> {
             return Ok((Vec::new(), !inherited));
         }
 
-        if !inherited || terminal_notice_detail(&self.pending_notice).is_none() {
+        let hold_standalone_notice =
+            inherited && self.pending_standalone_quota_or_credit_failure().is_some();
+        if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
+            && !hold_standalone_notice
+        {
             self.release_pending_notice();
         }
         let mut events = Vec::new();
         if !matches!(existing, Some(ToolState::Active { .. })) {
-            if let Some(text_event) = self.flush_active_text() {
+            if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
                 events.push(text_event);
             }
             events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);

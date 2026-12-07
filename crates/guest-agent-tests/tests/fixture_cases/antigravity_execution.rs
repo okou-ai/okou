@@ -1603,8 +1603,10 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
 }
 
 // Exceeds guest-agent's ORPHANED_TERMINAL_NOTICE_GRACE (10s) to trigger
-// post-handoff orphaned-prompt recovery in virtual time.
-const ORPHANED_NOTICE_ADVANCE: Duration = Duration::from_secs(10);
+// post-handoff orphaned-prompt recovery in virtual time without sub-ms
+// timer-wheel boundary sensitivity.
+const ORPHANED_NOTICE_ADVANCE: Duration =
+    Duration::from_secs(10).saturating_add(Duration::from_millis(100));
 
 struct VirtualTimeSteerOutcome {
     result: guest_agent::cli::CliExecutionResult,

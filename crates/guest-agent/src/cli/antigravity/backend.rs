@@ -357,7 +357,7 @@ async fn run_antigravity_acp(
                     let has_pending_notice = projector.pending_terminal_notice_failure().is_some();
                     if projected.turn_progress
                         && !projector.has_terminal_prompt_failure()
-                        && !has_pending_notice
+                        && !projector.has_pending_notice_candidate()
                     {
                         confirm_active_pending_steer(
                             initial_id,
