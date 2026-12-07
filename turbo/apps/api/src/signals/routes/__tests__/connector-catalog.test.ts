@@ -161,10 +161,14 @@ describe("GET /api/connector-catalog", () => {
     );
 
     expect(
-      requested.body.connectors.map((connector) => connector.slug),
+      requested.body.connectors.map((connector) => {
+        return connector.slug;
+      }),
     ).toEqual(["openai"]);
     expect(requested.body.connectors[0]).toStrictEqual(
-      full.body.connectors.find((connector) => connector.slug === "openai"),
+      full.body.connectors.find((connector) => {
+        return connector.slug === "openai";
+      }),
     );
   });
 
