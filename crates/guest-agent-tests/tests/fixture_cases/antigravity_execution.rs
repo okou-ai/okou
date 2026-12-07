@@ -1675,6 +1675,9 @@ fn run_virtual_time_steer_case(
             checkpoints,
         );
         let feed_steers = async {
+            // `ready` is emitted before the peer reads any steers, so this wait
+            // completes before any virtual-time checkpoint can pause/advance
+            // the Tokio clock.
             common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
             for payload in &payloads {
                 assert_eq!(
@@ -1683,11 +1686,6 @@ fn run_virtual_time_steer_case(
                     "{mode}"
                 );
             }
-            common::wait_for_path(&dir.join("steer-received"), Duration::from_secs(5)).await?;
-            controller
-                .wait_for_sink_idle()
-                .await
-                .map_err(|err| std::io::Error::other(err.to_string()))?;
             Ok::<_, std::io::Error>(())
         };
         let (executed, fed) = tokio::time::timeout(Duration::from_secs(60), async {

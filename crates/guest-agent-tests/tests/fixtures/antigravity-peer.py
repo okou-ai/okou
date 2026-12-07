@@ -1316,7 +1316,6 @@ if mode == "steer-orphaned-401":
     (directory / "ready").write_text("ready\n")
     steer_req = read_msg()
     assert steer_req["method"] == "session/prompt"
-    (directory / "steer-received").write_text("steer-received\n")
     # Match live `agy 1.5.25`: resolve P1 with `end_turn` on steer handoff,
     # emit safe partial text + terminal error notice + async title metadata,
     # and withhold `steer_req`'s JSON-RPC response until `session/cancel`.
@@ -1364,7 +1363,6 @@ if mode == "steer-orphaned-multi-quota":
     steer_2 = read_msg()
     assert steer_1["method"] == "session/prompt"
     assert steer_2["method"] == "session/prompt"
-    (directory / "steer-received").write_text("steer-received\n")
     # Match live `agy 1.5.25` multi-steer handoff: both P1 and S1 settle early
     # with `end_turn`, then the active HTTP request fails with a 429 quota
     # error and leaves S2 orphaned until `session/cancel`.
@@ -1405,7 +1403,6 @@ if mode == "steer-quoted-notice-slow-prose":
     (directory / "ready").write_text("ready\n")
     steer_req = read_msg()
     assert steer_req["method"] == "session/prompt"
-    (directory / "steer-received").write_text("steer-received\n")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -1441,7 +1438,6 @@ if mode == "steer-orphaned-cancel-timeout":
     (directory / "ready").write_text("ready\n")
     steer_req = read_msg()
     assert steer_req["method"] == "session/prompt"
-    (directory / "steer-received").write_text("steer-received\n")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,

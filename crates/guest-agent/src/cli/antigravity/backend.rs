@@ -334,6 +334,10 @@ async fn run_antigravity_acp(
                     {
                         return Ok(early_result);
                     }
+                    if orphaned_notice_deadline.is_some() {
+                        orphaned_notice_deadline =
+                            Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
+                    }
                 }
                 AcpRunEvent::ActiveInput(None) => {
                     active_input_open = false;
@@ -680,29 +684,29 @@ async fn settle_orphaned_terminal_notice(
                 ));
             }
         };
-        match cancel_outcome {
-            Ok(Ok(())) => {}
+        let cancel_failed = match cancel_outcome {
+            Ok(Ok(())) => false,
             Ok(Err(error)) => {
                 log_warn!(
                     LOG_TAG,
                     "Antigravity ACP orphaned-prompt cancellation failed; terminating child: {}",
                     sink.masker.mask_string(&error.to_string()),
                 );
-                client
-                    .terminate()
-                    .await
-                    .map_err(|err| NativeRunError::Execution(acp_error(sink.masker, err)))?;
+                true
             }
             Err(_) => {
                 log_warn!(
                     LOG_TAG,
                     "Antigravity ACP orphaned-prompt cancellation timed out; terminating child"
                 );
-                client
-                    .terminate()
-                    .await
-                    .map_err(|err| NativeRunError::Execution(acp_error(sink.masker, err)))?;
+                true
             }
+        };
+        if cancel_failed {
+            client
+                .terminate()
+                .await
+                .map_err(|err| NativeRunError::Execution(acp_error(sink.masker, err)))?;
         }
     }
     let (terminal, diagnostic) = projector.finish_failure(reason, message);

@@ -2627,12 +2627,18 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         ))
     );
 
-    // Async metadata, empty text chunks, and inherited tool completions keep the
+    // Async metadata, empty text chunks, and inherited tool updates keep the
     // pending notice armed without reporting newly appended notice text.
     for non_resetting in [
         session_update(json!({"sessionUpdate": "session_info_update", "title": "Title"})),
         session_update(json!({"sessionUpdate": "usage_update", "used": 16, "size": 1048576})),
         agent_text(""),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-pre-orphan",
+            "name": "run_command",
+            "status": "in_progress",
+        })),
         session_update(json!({
             "sessionUpdate": "tool_call_update",
             "toolCallId": "tc-pre-orphan",
@@ -2712,7 +2718,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
     assert!(!result.to_string().contains("private-provider-detail"));
     assert!(!result.to_string().contains("late-private-detail"));
 
-    // 2. Follow-up prose, thought chunks, and fresh tool calls disarm pending notice.
+    // 2. Follow-up prose, thought chunks, and fresh tool updates/calls disarm pending notice.
     for disarmer in [
         agent_text("This is only an example."),
         agent_thought("Continuing reasoning"),
@@ -2721,6 +2727,12 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             "toolCallId": "tc-fresh-disarm",
             "name": "run_command",
             "rawInput": {"CommandLine": "true"},
+            "status": "in_progress",
+        })),
+        session_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-fresh-update-disarm",
+            "name": "run_command",
             "status": "in_progress",
         })),
     ] {
@@ -2738,32 +2750,41 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         assert_eq!(p.pending_terminal_notice_failure(), None, "{disarmer:?}");
     }
 
-    // 3. Standalone quota notice without leading newline arms and latches as UsageLimit.
-    let mut standalone = EventProjector::new(MODEL, None, &masker);
-    standalone.begin_session(SESSION_ID.into());
-    let projected = standalone
-        .project_notification_with_progress(&agent_text(
-            "⚠ You have exhausted your quota on this model.",
-        ))
-        .unwrap();
-    assert!(!projected.turn_progress);
-    assert!(projected.notice_text_appended);
-    assert_eq!(
-        standalone.pending_terminal_notice_failure(),
-        Some((
-            Some(FailureReason::UsageLimit),
-            "Google reported an Antigravity usage limit",
-        ))
-    );
-    let latched = standalone
-        .latch_orphaned_terminal_notice()
-        .expect("standalone quota notice must latch");
-    assert_eq!(latched.events.len(), 1);
-    assert_eq!(latched.reason, Some(FailureReason::UsageLimit));
-    assert_eq!(
-        latched.message,
-        "Google reported an Antigravity usage limit"
-    );
+    // 3. Standalone quota notices (with or without a trailing newline) arm and
+    //    latch as UsageLimit.
+    for text in [
+        "⚠ You have exhausted your quota on this model.",
+        "⚠ You have exhausted your quota on this model.\n",
+    ] {
+        let mut standalone = EventProjector::new(MODEL, None, &masker);
+        standalone.begin_session(SESSION_ID.into());
+        let projected = standalone
+            .project_notification_with_progress(&agent_text(text))
+            .unwrap();
+        assert!(!projected.turn_progress, "{text:?}");
+        assert!(projected.notice_text_appended, "{text:?}");
+        assert_eq!(
+            standalone.pending_terminal_notice_failure(),
+            Some((
+                Some(FailureReason::UsageLimit),
+                "Google reported an Antigravity usage limit",
+            )),
+            "{text:?}",
+        );
+        let latched = standalone
+            .latch_orphaned_terminal_notice()
+            .expect("standalone quota notice must latch");
+        assert_eq!(latched.events.len(), 1, "{text:?}");
+        assert_eq!(
+            latched.events[0]["message"]["content"][0]["text"], text,
+            "{text:?}"
+        );
+        assert_eq!(latched.reason, Some(FailureReason::UsageLimit), "{text:?}");
+        assert_eq!(
+            latched.message, "Google reported an Antigravity usage limit",
+            "{text:?}"
+        );
+    }
 
     // 4. Latching an orphaned notice after an earlier unrecovered prompt failure
     //    preserves the earlier failure reason.

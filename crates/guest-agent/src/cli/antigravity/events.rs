@@ -369,13 +369,18 @@ impl<'a> EventProjector<'a> {
         if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
             return Some(classify_executor_error(detail));
         }
-        if self.pending_notice.is_empty() {
-            return self
-                .active_text
-                .as_ref()
-                .and_then(|active| standalone_quota_or_credit_failure(&active.text));
+        self.pending_standalone_quota_or_credit_failure()
+    }
+
+    fn pending_standalone_quota_or_credit_failure(
+        &self,
+    ) -> Option<(Option<FailureReason>, &'static str)> {
+        if !self.pending_notice.is_empty() && self.pending_notice != "\n" {
+            return None;
         }
-        None
+        self.active_text
+            .as_ref()
+            .and_then(|active| standalone_quota_or_credit_failure(&active.text))
     }
 
     /// Latch a buffered complete terminal notice when an orphaned steered
@@ -395,13 +400,8 @@ impl<'a> EventProjector<'a> {
                 message,
             });
         }
-        if self.pending_notice.is_empty()
-            && self
-                .active_text
-                .as_ref()
-                .and_then(|active| standalone_quota_or_credit_failure(&active.text))
-                .is_some()
-        {
+        if self.pending_standalone_quota_or_credit_failure().is_some() {
+            self.release_pending_notice();
             let events = self.flush_active_text().into_iter().collect();
             let (reason, message) = self.settled_prompt_failure?;
             return Some(LatchedOrphanedNotice {
@@ -644,6 +644,9 @@ impl<'a> EventProjector<'a> {
         let inherited = started_at_prompt < self.completed_prompts;
         let status = update.get("status").and_then(Value::as_str);
         if !is_terminal_tool_status(status) {
+            if !inherited {
+                self.release_pending_notice();
+            }
             if existing.is_none() {
                 self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
             }
@@ -794,8 +797,9 @@ fn extract_tool_output(update: &Map<String, Value>, is_error: bool) -> String {
 /// Match a standalone `⚠ <quota or credit notice>` emitted without a leading
 /// newline.
 fn standalone_quota_or_credit_failure(text: &str) -> Option<(Option<FailureReason>, &'static str)> {
-    text.trim()
+    text.trim_start()
         .strip_prefix(STANDALONE_WARNING_PREFIX)
+        .map(str::trim_end)
         .and_then(classify_quota_or_credit_detail)
 }
 
