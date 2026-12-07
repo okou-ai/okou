@@ -15,7 +15,7 @@ export const chatThreadDetailTransforms: readonly ClientResponseTransform[] = (
     path: chatThreadByIdContract.get.path,
     status: 200,
     maxVersion: null,
-    since: "#54800",
+    since: "#54814",
     transform: (body) => {
       return {
         ...chatThreadByIdContract.get.responses[200].parse(body),
