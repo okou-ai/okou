@@ -671,7 +671,7 @@ test("voice-draft-audio-016 Transcribe and the shortcut transcribe to text while
   expect(uploadRequests).toHaveLength(1);
 });
 
-test("A voice message shows the time left in its last minute", async () => {
+test("A voice message counts down its last minute in place of the clock", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for a long voice message."),
   });
@@ -690,9 +690,13 @@ test("A voice message shows the time left in its last minute", async () => {
   click(await findEnabledButton("Voice input"));
   await findEnabledButton("Transcribe");
 
-  await expect(
-    screen.findByText(/^0:\d{2} left$/u),
-  ).resolves.toBeInTheDocument();
+  const countdown = await screen.findByText(/^0:\d{2} left$/u);
+  const tray = countdown.closest<HTMLElement>("[data-composer-voice-tray]");
+  if (!tray) {
+    throw new Error("Missing voice tray");
+  }
+  // The countdown takes the clock's place rather than standing beside it.
+  expect(within(tray).queryByText(/^\d+:\d{2}$/u)).toBeNull();
 });
 
 test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after an Attach audio upload failure", async () => {
