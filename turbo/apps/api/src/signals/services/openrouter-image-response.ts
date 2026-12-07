@@ -2,10 +2,8 @@ import { Buffer } from "node:buffer";
 
 import { array, number, object, string } from "zod";
 
-import type { OpenRouterImageModel } from "@okouai/api-contracts/contracts/image-models";
-
 interface OpenRouterImageRequest {
-  readonly model: OpenRouterImageModel;
+  readonly model: string;
   readonly prompt: string;
   readonly aspectRatio?: string;
   readonly resolution?: string;

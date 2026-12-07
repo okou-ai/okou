@@ -6,10 +6,7 @@ import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-i
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import {
-  DEFAULT_IMAGE_MODEL,
-  isOpenRouterImageModel,
-} from "@okouai/core/image-model-catalog";
+import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -239,7 +236,7 @@ const startImageProviderJob$ = command(
     if (args.options.provider === "openai") {
       return await set(submitOpenAiImageJob$, args.generationId, signal);
     }
-    if (isOpenRouterImageModel(args.options.model)) {
+    if (args.options.provider === "openrouter") {
       const references = await set(
         resolveImageProviderReferences$,
         args,
@@ -260,7 +257,6 @@ const startImageProviderJob$ = command(
         submitOpenRouterImageJob$,
         {
           generationId: args.generationId,
-          model: args.options.model,
           options: args.options,
           references,
         },

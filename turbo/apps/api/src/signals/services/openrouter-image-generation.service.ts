@@ -1,7 +1,6 @@
 import type { Buffer } from "node:buffer";
 import { command } from "ccstate";
 import { SaxesParser } from "saxes";
-import type { OpenRouterImageModel } from "@okouai/api-contracts/contracts/image-models";
 
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -126,39 +125,61 @@ function dimensions(size: string) {
   };
 }
 
+interface OpenRouterImageCapabilities {
+  readonly resolution?: true;
+  readonly quality?: "fast-or-quality" | "native";
+  readonly background?: true;
+  readonly outputFormat?: true;
+}
+
+const MODEL_CAPABILITIES: Partial<
+  Record<ImageOptions["model"], OpenRouterImageCapabilities>
+> = {
+  "recraft/recraft-v4.1-vector": { outputFormat: true },
+  "bytedance-seed/seedream-5-5": {
+    resolution: true,
+    background: true,
+    outputFormat: true,
+  },
+  "krea/krea-2-large": {},
+  "google/gemini-nano-banana-2.1": { resolution: true },
+  "black-forest-labs/flux-3-1-image": {
+    resolution: true,
+    quality: "fast-or-quality",
+    outputFormat: true,
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    quality: "native",
+    background: true,
+    outputFormat: true,
+  },
+};
+
 function requestOptions(
-  model: OpenRouterImageModel,
   options: ImageOptions,
   references: ImageProviderReferences,
 ) {
+  const capabilities = MODEL_CAPABILITIES[options.model];
+  if (!capabilities) {
+    throw new Error("OpenRouter image model capabilities are missing");
+  }
   const { aspectRatio, resolution } = dimensions(options.size);
+  const quality =
+    capabilities.quality === "fast-or-quality"
+      ? options.quality === "low"
+        ? "low"
+        : "high"
+      : capabilities.quality === "native"
+        ? options.quality
+        : undefined;
   return {
-    model,
+    model: options.model,
     prompt: options.prompt,
     aspectRatio,
-    resolution:
-      model === "black-forest-labs/flux-3-1-image" ||
-      model === "google/gemini-nano-banana-2.1" ||
-      model === "bytedance-seed/seedream-5-5"
-        ? resolution
-        : undefined,
-    quality:
-      model === "black-forest-labs/flux-3-1-image"
-        ? options.quality === "low"
-          ? "low"
-          : "high"
-        : model === "openai/gpt-image-2.6-sunburst"
-          ? options.quality
-          : undefined,
-    background:
-      model === "bytedance-seed/seedream-5-5" ||
-      model === "openai/gpt-image-2.6-sunburst"
-        ? options.background
-        : undefined,
-    outputFormat:
-      model === "google/gemini-nano-banana-2.1" || model === "krea/krea-2-large"
-        ? undefined
-        : options.outputFormat,
+    resolution: capabilities.resolution ? resolution : undefined,
+    quality,
+    background: capabilities.background ? options.background : undefined,
+    outputFormat: capabilities.outputFormat ? options.outputFormat : undefined,
     sourceImageUrls:
       references.sourceImageUrls.length > 0
         ? references.sourceImageUrls
@@ -171,7 +192,6 @@ export const submitOpenRouterImageJob$ = command(
     { get, set },
     args: {
       readonly generationId: string;
-      readonly model: OpenRouterImageModel;
       readonly options: ImageOptions;
       readonly references: ImageProviderReferences;
     },
@@ -193,7 +213,7 @@ export const submitOpenRouterImageJob$ = command(
 
     try {
       const result = await generateOpenRouterImage(
-        requestOptions(args.model, args.options, args.references),
+        requestOptions(args.options, args.references),
         apiKey,
         signal,
       );
@@ -206,7 +226,7 @@ export const submitOpenRouterImageJob$ = command(
       }
       const [image] = result.images;
       const format = IMAGE_FORMAT_BY_MIME.get(image?.mediaType ?? "");
-      const expectSvg = args.model === "recraft/recraft-v4.1-vector";
+      const expectSvg = args.options.outputFormat === "svg";
       if (
         !image ||
         !format ||
