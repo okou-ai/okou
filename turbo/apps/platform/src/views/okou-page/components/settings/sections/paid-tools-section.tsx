@@ -64,7 +64,7 @@ interface ToolToggleRowProps {
   readonly title: string;
   readonly description: string;
   readonly grouped?: boolean;
-  /** Cards layout: a control that continues the description line. */
+  /** Cards layout: a control on its own line under the description. */
   readonly descriptionAction?: ReactNode;
   readonly extraStatus?: ReactNode;
 }
@@ -155,22 +155,8 @@ function ToolToggleCard({
     <ConnectorEntryCard
       icon={<Icon size={18} className="text-muted-foreground" />}
       label={title}
-      description={
-        descriptionAction ? (
-          <>
-            {description}
-            <span
-              aria-hidden="true"
-              className="mx-1.5 text-muted-foreground/50"
-            >
-              ·
-            </span>
-            {descriptionAction}
-          </>
-        ) : (
-          description
-        )
-      }
+      description={description}
+      descriptionDetail={descriptionAction}
       showDescription
       insetDescription
       interactive={false}
@@ -342,7 +328,7 @@ function ImageGenerationRows({
   );
 }
 
-/** Cards layout: the model picker reads as part of the description; its save status uses the card footer. */
+/** Cards layout: the model picker sits under the description; its save status uses the card footer. */
 function ImageGenerationCard({
   tool,
   imageModel,
@@ -352,9 +338,7 @@ function ImageGenerationCard({
 }) {
   const { t } = useTranslation();
   const picker = useImageModelPicker(imageModel, tool.enabled$);
-  // Borderless text trigger, so it sits on the description's line without
-  // changing its height. The line clamp would clip a focus ring, so focus
-  // shows as an underline instead.
+  // A filled chip on its own line, aligned with the description text.
   const modelPicker = (
     <ImageModelPicker
       preferred={picker.preferred}
@@ -364,7 +348,7 @@ function ImageGenerationCard({
       upgrade={imageModel.upgrade}
       trigger={{
         className:
-          "inline-flex h-4 w-auto max-w-full gap-0.5 rounded-none border-0 bg-transparent p-0 align-top text-xs font-medium leading-4 text-foreground/80 underline-offset-2 transition-colors hover:text-foreground focus-visible:underline focus-visible:ring-0 focus-visible:ring-offset-0 [&_[data-slot=select-icon]_svg]:size-3",
+          "inline-flex h-7 w-auto max-w-full gap-1.5 rounded-md border-border bg-muted/50 py-0 pl-2.5 pr-2 text-xs font-medium text-foreground transition-colors hover:bg-state-hover [&_[data-slot=select-icon]_svg]:size-3.5",
         leadingIcon: null,
       }}
     />
