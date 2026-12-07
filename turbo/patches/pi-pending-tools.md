@@ -283,18 +283,22 @@ Chat Completions keeps an in-stream error object as JSON; on Responses, the
 runtime classifies the `error` or `response.failed` event before Pi renders it
 as prose. Original error text remains intact.
 
-The existing `pi-coding-agent@1.1.0` patch also keeps a failed assistant message
-whose latest owned diagnostic is `safety_policy_refusal` out of `_checkCompaction`.
-This applies before automatic overflow recovery and threshold summarization:
-opaque link text such as `context_length_exceeded` must not cause another model
-request or omit the refused attempt from history. The same real-session
-regressions use prior history and enabled compaction for every refusal delivery
-on both routes, and verify that the refusal creates no `context_edit` or
-`compaction` entry. A genuine structured context overflow still produces one
-compaction and a successful continuation.
+The `pi-coding-agent@1.5.2` patch also keeps a failed assistant message whose
+latest owned diagnostic is `safety_policy_refusal` or `provider_image_too_large`
+out of `_checkCompaction`. This applies before automatic overflow recovery and
+threshold summarization: opaque link text such as `context_length_exceeded` must
+not cause another model request or omit the refused attempt from history. The
+same real-session regressions use prior history and enabled compaction for every
+refusal delivery on both routes, and verify that the refusal creates no
+`context_edit` or `compaction` entry. pi-ai 1.5.2 reads every error that starts
+with HTTP 413 as a context overflow, so an OpenRouter image-size rejection would
+otherwise drop the failed attempt from history and start overflow recovery;
+`model-request-diagnostics.test.ts` keeps that failure terminal and in history on
+both routes. A genuine structured context overflow still produces one compaction
+and a successful continuation.
 Manual compaction, ordinary recovery settings and failed/nonzero semantics are
 unchanged. Remove this narrow guard only when pinned upstream honors the same
-owned terminal reason at automatic recovery and these regressions stay green.
+owned terminal reasons at automatic recovery and these regressions stay green.
 
 Remove these hunks and their helper together only when the pinned upstream SDK
 implements the same terminal behavior at both retry owners and these boundary
