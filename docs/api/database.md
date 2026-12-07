@@ -231,11 +231,8 @@ adding indexes:
 ### Respect Serverless Connection Pools
 
 The API runs in serverless instances with a small per-instance `pg` pool and a
-short idle timeout (`turbo/apps/api/src/lib/db.ts`). A cold instance starts with
-zero connections and opens them on demand; a warm Node instance retains up to
-`DB_POOL_MIN` (default `4`, clamped to `<= DB_POOL_MAX`) idle connections across
-gaps and evicts burst connections above `min` after `DB_POOL_IDLE_TIMEOUT_MS`
-(while Cloudflare Workers uses a per-request Hyperdrive pool with `min: 0`).
+short idle timeout (`turbo/apps/api/src/lib/db.ts`). A cold or recently idle
+instance typically holds at most one or two warm connections.
 
 - **Default to serial execution (`concurrency = 1`) with fail-fast error
   handling** in cron handlers, maintenance sweeps, and batch preloaders. Do not

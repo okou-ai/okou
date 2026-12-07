@@ -72,7 +72,6 @@
     "src/signals/utils.ts",
     "src/signals/routes/**/*",
     "src/lib/db-instrumentation.ts",
-    "src/lib/db-pool-config.ts",
     "src/lib/request-runtime.ts",
     "src/lib/db-raw-rows.ts",
     "src/lib/db-structured-result.ts",
