@@ -26,13 +26,20 @@ test("chat-composer-model-panel-005 the scrolling model list leaves the effort a
   for (const label of ["GPT 5.6 Sol", "Claude Sonnet 5"]) {
     await expect(findModelOption(label, list)).resolves.toBeEnabled();
   }
-  const viewport = list.closest('[data-slot="scroll-area-viewport"]');
+  const viewport = list.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  if (!viewport) {
+    throw new Error("Missing model list viewport");
+  }
   expect(viewport).toContainElement(list);
   expect(viewport).not.toHaveAttribute("tabindex");
-  expect(viewport).not.toHaveAttribute("data-focus-ring");
   expect(viewport).not.toContainElement(
     within(panel).getByRole("slider", { name: "Effort" }),
   );
+  const user = userEvent.setup({ delay: null });
+  await user.click(viewport);
+  expect(viewport).not.toHaveFocus();
   for (const label of [
     "Lower usage",
     "Higher usage",

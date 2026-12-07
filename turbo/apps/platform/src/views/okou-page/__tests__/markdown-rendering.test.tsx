@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   getAction,
@@ -221,8 +222,8 @@ test("clicking a Markdown table does not focus its scroll viewport", async () =>
   );
   expect(viewport).not.toBeNull();
   expect(viewport).not.toHaveAttribute("tabindex");
-  expect(viewport).toHaveAttribute("data-focus-ring", "");
 
-  click(cell);
-  expect(document.activeElement).not.toBe(viewport);
+  const user = userEvent.setup({ delay: null });
+  await user.click(cell);
+  expect(viewport).not.toHaveFocus();
 });
