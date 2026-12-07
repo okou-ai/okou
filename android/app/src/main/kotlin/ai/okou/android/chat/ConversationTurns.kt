@@ -36,6 +36,7 @@ internal data class ConversationCompletion(
     val completedAtMillis: Long?,
     /** The completed user input a follow-up for this row is requested with, when one exists. */
     val followupKey: String? = null,
+    val terminalSequence: Long? = null,
 ) : ConversationTimelineRow {
     override val key = ConversationCompletionKey
 }
@@ -235,7 +236,12 @@ internal fun conversationTurns(
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {
-                    completion = ConversationCompletion(getOrNull(firstRowOfTurn)?.key, end)
+                    completion =
+                        ConversationCompletion(
+                            getOrNull(firstRowOfTurn)?.key,
+                            end,
+                            terminalSequence = terminal.sourceSeqId,
+                        )
                 }
                 latestTurn = false
             }

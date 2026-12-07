@@ -310,6 +310,7 @@ class ConversationFeedbackOverlayTest {
                     HISTORY_RUN,
                     emptyList(),
                     presentation,
+                    output = output,
                 )
             OkouTheme {
                 Column(Modifier.fillMaxSize()) {

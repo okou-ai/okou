@@ -210,6 +210,31 @@ sync. On resume, resize or return from settings or preview, restore the
 same reading state. Read changes from another device update list
 indicators without moving the current viewport.
 
+### Live transcript motion
+
+At the end of a settled transcript, fade new sends, incoming replies,
+triggered messages, activity and completion rows in over 150ms with
+decelerating entry. Lift them 10dp into their final position. When an
+activity header hands off to the first reply, apply the entrance to the
+summary and content while keeping the Okou name and avatar fully visible.
+Fade only the new body for a later reply in the same turn. Apply the
+entrance to the first visible streaming chunk and let later chunks grow
+directly in place. A delayed suggestion for the same visible completion
+fades in over 150ms.
+
+When following the end, give existing rows 200ms with standard easing
+to make room for newly arriving rows. Use the final measured geometry
+throughout for the reading anchor and automatic read. Short transcripts
+keep their top alignment and use the entrance even when no row moves.
+All durations and easing follow [shared motion](../shared/components.md#motion).
+
+Apply transcript updates directly on cached and uncached opens, chat
+switches, background resume, preview and settings return, target or
+anchor restoration, history catch-up, and reconciliation of local or
+streamed messages. Keep the viewport fixed when reading above the end
+or dragging. Update directly at zero system animation scale, including
+the reading jump, with the same focus and read behavior.
+
 ### Reading jump
 
 Place at most one control 4dp above the message region's visible bottom,
@@ -230,7 +255,10 @@ state. Label the control `Back to latest`. The labelled variant has at least
 and 8dp vertical padding, and a 6dp icon gap. Use `SurfaceContainerLow`,
 `OnSurface`, 1dp `Outline` and low elevation. Put it 8dp above any
 Snackbar. Keep its axis and update the state in place. A tap directly
-positions the target and moves focus.
+positions the target and moves focus. Sending from an old reading position
+also returns directly to the end. During a settled visit, fade the control
+in with decelerating entry and out with accelerating exit, both over 150ms.
+During exit, withdraw its action and accessibility announcement immediately.
 
 ## Automatic read
 

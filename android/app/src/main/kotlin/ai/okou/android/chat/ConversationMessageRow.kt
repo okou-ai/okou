@@ -139,6 +139,7 @@ internal fun ConversationMessageRow(
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
+    motion: ConversationMotion = ConversationMotion.Immediate,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -168,6 +169,7 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
+                val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
                     message,
                     artifactActions,
@@ -192,7 +194,12 @@ internal fun ConversationMessageRow(
                             if (entry.earlier.any { it.id == returningReply }) expanded = true
                         }
                     }
-                    ConversationReplySummary(entry.summary, entry.earlier.size, expanded) {
+                    ConversationReplySummary(
+                        entry.summary,
+                        entry.earlier.size,
+                        expanded,
+                        Modifier.conversationEntrance(belowHeader),
+                    ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
                     }
@@ -241,6 +248,11 @@ internal fun ConversationMessageRow(
                     code = codeActions,
                     actionContext = actionContext,
                     restoreTurnCardFocus = restoreTurnCardOnLatest,
+                    modifier =
+                        Modifier.conversationEntrance(
+                            belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
+                            lift = belowHeader != null,
+                        ),
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(
@@ -642,6 +654,7 @@ private fun ConversationMeta(
 @Composable
 private fun MessageBody(
     message: HistoryMessage,
+    modifier: Modifier = Modifier,
     compact: Boolean = false,
     earlierReply: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
@@ -818,7 +831,8 @@ private fun MessageBody(
         } else Modifier
     SelectionContainer {
         Column(
-            multiQuoteSizing
+            modifier
+                .then(multiQuoteSizing)
                 .conversationFindHighlight(bodyHighlight)
                 .then(
                     if (

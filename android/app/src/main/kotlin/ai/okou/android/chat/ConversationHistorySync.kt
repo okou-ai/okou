@@ -10,11 +10,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
+internal data class HistorySyncResult(
+    val checkpoint: HistoryCheckpoint,
+    val appendedInSinglePage: Boolean,
+)
+
 class ConversationHistorySync(
     private val service: ConversationHistoryService,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     suspend fun synchronize(threadId: String, cached: HistoryCheckpoint?): HistoryCheckpoint =
+        read(threadId, cached).checkpoint
+
+    internal suspend fun read(threadId: String, cached: HistoryCheckpoint?): HistorySyncResult =
         withContext(dispatcher) {
             var state =
                 cached?.also {
@@ -22,6 +30,7 @@ class ConversationHistorySync(
                     requireChatWire(it.threadId == threadId)
                 } ?: snapshot(threadId)
             var fromSnapshot = cached == null
+            var paginated = false
             var confirmColdTail = fromSnapshot
             var rebuilt = false
             var cursor = state.cursor
@@ -66,13 +75,17 @@ class ConversationHistorySync(
                 }
                 page.cursor.validate()
                 requireChatWire(page.cursor == cursor && (!page.hasMore || page.rows.isNotEmpty()))
+                paginated = paginated || page.hasMore
                 // Web keeps cursorFromServer until this catch-up finishes.
                 more = page.hasMore || confirmColdTail
                 confirmColdTail = false
             }
             // A validated tail with no new rows keeps the original checkpoint and its projection.
             val appended = rows
-            if (appended == null) state else state.extendValidated(appended.toList(), cursor)
+            HistorySyncResult(
+                if (appended == null) state else state.extendValidated(appended.toList(), cursor),
+                appended != null && !fromSnapshot && !paginated,
+            )
         }
 
     private suspend fun snapshot(threadId: String): HistoryCheckpoint {
