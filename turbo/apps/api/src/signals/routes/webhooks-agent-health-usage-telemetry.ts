@@ -40,7 +40,7 @@ import {
   RUN_TIME_BUDGET_STEER_AT_MS,
   steerRunNearTimeBudget$,
 } from "../services/cron-steer-run-time-budget.service";
-import { isAbortError, onRejection, settle, tapError } from "../utils";
+import { onRejection, settle, tapError } from "../utils";
 import {
   recordRunnerUsageBatch$,
   RunnerUsageRunMissingError,
@@ -701,8 +701,10 @@ async function ingestTelemetryBatch(
     ) {
       throw error;
     }
-    const waitMs =
-      error.retryAfterMs ?? TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS * attempt;
+    const waitMs = Math.max(
+      TELEMETRY_AXIOM_RETRY_BASE_DELAY_MS * attempt,
+      error.retryAfterMs ?? 0,
+    );
     if (waitMs > remainingRetryWaitMs) {
       throw error;
     }
@@ -727,13 +729,8 @@ async function ingestTelemetryBatches(
   const results = await Promise.allSettled(
     batches.map((batch) => {
       return onRejection(ingestTelemetryBatch(batch, batchSignal), (error) => {
-        const isSiblingCancellation =
-          siblingAbort.signal.aborted &&
-          (error === siblingAbort.signal.reason || isAbortError(error));
-        if (!firstFailure && !isSiblingCancellation) {
+        if (!firstFailure) {
           firstFailure = { error };
-        }
-        if (!siblingAbort.signal.aborted) {
           siblingAbort.abort();
         }
       });

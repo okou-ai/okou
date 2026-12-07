@@ -565,7 +565,7 @@ function captureDirectAxiomIngest(
     readonly respond?: (
       dataset: string,
       events: readonly Record<string, unknown>[],
-    ) => Response;
+    ) => Response | Promise<Response>;
   } = {},
 ) {
   const deliveries: {
@@ -587,7 +587,7 @@ function captureDirectAxiomIngest(
         deliveries.push({ dataset, events: parsed });
       }
       if (options.respond) {
-        return options.respond(dataset, parsed);
+        return await options.respond(dataset, parsed);
       }
       return HttpResponse.json({
         ingested: parsed.length,
@@ -1213,7 +1213,7 @@ describe("Axiom telemetry and run observation transport", () => {
           budgetAttempts += 1;
           return new HttpResponse(null, {
             status: 503,
-            headers: budgetAttempts === 1 ? { "Retry-After": "1" } : {},
+            headers: { "Retry-After": budgetAttempts === 1 ? "1" : "0" },
           });
         },
       });
@@ -1331,18 +1331,8 @@ describe("Axiom telemetry and run observation transport", () => {
         );
         return pendingDelay.promise;
       });
-      const cancelledSiblingDeliveries: {
-        readonly dataset: string;
-        readonly events: readonly Record<string, unknown>[];
-      }[] = [];
-      server.use(
-        http.post(AXIOM_INGEST_URL, async ({ params, request }) => {
-          const dataset =
-            typeof params.dataset === "string"
-              ? decodeURIComponent(params.dataset)
-              : "";
-          const parsed = axiomEventsBodySchema.parse(await request.json());
-          cancelledSiblingDeliveries.push({ dataset, events: parsed });
+      const cancelledSiblingDeliveries = captureDirectAxiomIngest({
+        respond: async (dataset, events) => {
           if (dataset === "sandbox-telemetry-metrics") {
             return new HttpResponse(null, { status: 503 });
           }
@@ -1354,12 +1344,12 @@ describe("Axiom telemetry and run observation transport", () => {
             );
           }
           return HttpResponse.json({
-            ingested: parsed.length,
+            ingested: events.length,
             failed: 0,
             processedBytes: 256,
           });
-        }),
-      );
+        },
+      });
       await accept(
         webhooksAgentTelemetryApi.send({
           headers,
