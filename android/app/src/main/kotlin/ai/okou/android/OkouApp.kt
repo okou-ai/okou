@@ -1426,7 +1426,8 @@ internal fun OkouApp(
             SettingsDestination.CreditBalance,
             SettingsDestination.ProactiveServices,
             SettingsDestination.BuiltInTools,
-            SettingsDestination.Account ->
+            SettingsDestination.Account,
+            SettingsDestination.DeveloperOptions ->
                 navigation =
                     navigation.copy(
                         settings =
@@ -1902,6 +1903,8 @@ internal fun OkouApp(
                 stringResource(R.string.settings_proactive_services)
             SettingsDestination.BuiltInTools -> stringResource(R.string.settings_built_in_tools)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
+            SettingsDestination.DeveloperOptions ->
+                stringResource(R.string.settings_developer_options)
             null ->
                 when (target) {
                     WorkspaceTarget.List ->

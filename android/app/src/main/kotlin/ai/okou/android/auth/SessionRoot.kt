@@ -25,6 +25,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.DefaultModelSetting
+import ai.okou.android.settings.DeveloperOptionsPage
 import ai.okou.android.settings.EmailSubscriptionSetting
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
@@ -343,6 +344,11 @@ private fun WorkspaceSettingsContent(
     val ready = state.ready
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
+    val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
+    val showDeveloperOptions = settingsState?.debugOptions?.value == true
+    val developerOptionsUnavailable =
+        settingsState != null &&
+            (settingsState.debugOptions.value == false || settingsState.debugOptions.initialFailure)
     val tools = settings?.builtInTools
     val proactive = settings?.proactive
     val workspaceName =
@@ -376,10 +382,24 @@ private fun WorkspaceSettingsContent(
         restore = page.takeIf { it == focused }
         open(page)
     }
+    LaunchedEffect(destination, settings, waitingForSettings, developerOptionsUnavailable) {
+        if (
+            destination == SettingsDestination.DeveloperOptions &&
+                (developerOptionsUnavailable || (settings == null && !waitingForSettings))
+        ) {
+            if (restore == SettingsDestination.DeveloperOptions) restore = null
+            open(SettingsDestination.Overview)
+        }
+    }
     LaunchedEffect(destination) {
         if (destination == SettingsDestination.Overview) {
             if (restoreEmail) emailFocus.requestFocus()
-            else restore?.let { page -> rowFocus.getValue(page).requestFocus() }
+            else
+                restore?.let { page ->
+                    if (page != SettingsDestination.DeveloperOptions || showDeveloperOptions) {
+                        rowFocus.getValue(page).requestFocus()
+                    }
+                }
             restoreEmail = false
             restore = null
         }
@@ -412,6 +432,11 @@ private fun WorkspaceSettingsContent(
             )
         SettingsDestination.Account ->
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
+        SettingsDestination.DeveloperOptions -> {
+            if (showDeveloperOptions) {
+                DeveloperOptionsPage()
+            }
+        }
         SettingsDestination.BuiltInTools ->
             BuiltInToolsPage(
                 workspaceName,
@@ -526,6 +551,17 @@ private fun WorkspaceSettingsContent(
                         }
                     }
                 },
+                developerOptions =
+                    if (showDeveloperOptions) {
+                        {
+                            SettingsRow(
+                                stringResource(R.string.settings_developer_options),
+                                leading = { SettingsIcon(R.drawable.ic_code) },
+                                modifier = focusFor(SettingsDestination.DeveloperOptions),
+                                onClick = { openPage(SettingsDestination.DeveloperOptions) },
+                            )
+                        }
+                    } else null,
             )
             if (instructionsOpen) {
                 PersonalInstructionsSettings(

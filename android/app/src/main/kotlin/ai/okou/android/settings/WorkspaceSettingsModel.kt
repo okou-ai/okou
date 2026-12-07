@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 internal enum class ModelAccountProvider {
     ChatGPT,
@@ -71,12 +72,22 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
     return confirmedAt > nowMillis || contentReadCacheIsStale(confirmedAt, nowMillis)
 }
 
+private const val OKOU_DEBUG_FEATURE_SWITCH = "_debug"
+
+private val debugVisibleDestinations =
+    setOf(
+        SettingsDestination.Overview,
+        SettingsDestination.Instructions,
+        SettingsDestination.DeveloperOptions,
+    )
+
 private val accountsSerializer = ListSerializer(RecoverySubscriptionsSubscriptionsItem.serializer())
 
 private enum class WorkspaceSettingsResource(val cacheKey: String) {
     Accounts("accounts"),
     UsagePack("usage-pack"),
     WorkspaceCredits("workspace-credits"),
+    DebugOptions("debug-options"),
 }
 
 @Serializable
@@ -102,6 +113,7 @@ internal data class WorkspaceSettingsState(
     val accounts: SettingsRead<List<RecoverySubscriptionsSubscriptionsItem>> = SettingsRead(),
     val usagePack: SettingsRead<UsagePackCredits> = SettingsRead(),
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
+    val debugOptions: SettingsRead<Boolean> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
@@ -170,10 +182,14 @@ internal constructor(
     private var visible: SettingsDestination? = null
     private var restore: Job? = null
     private var restored = cache == null
+    private var debugRestore: Job? = null
+    private var debugRestored = cache == null
     private var accountsRead: Job? = null
     private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
+    private var debugOptionsRead: Job? = null
+    private var debugRefreshedForVisit = false
     private var creditFailureReported = false
 
     private data class PendingResetKey(val key: String, val baselineCredits: Long)
@@ -184,7 +200,11 @@ internal constructor(
     internal fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
         visible = destination
-        if (destination == null) mutable.update { it.copy(actionFailures = emptyList()) }
+        if (destination == null) {
+            mutable.update { it.copy(actionFailures = emptyList()) }
+            debugRefreshedForVisit = false
+            debugOptionsRead?.cancel()
+        }
         if (destination != SettingsDestination.ModelAccounts) clearAccountRefreshFailure()
         if (destination != SettingsDestination.ModelAccounts) {
             accountsRefreshRequested = false
@@ -195,6 +215,16 @@ internal constructor(
             mutable.update { it.copy(creditRefreshFailure = null) }
             usagePackRead?.cancel()
             workspaceCreditsRead?.cancel()
+        }
+        if (!debugRestored && debugRestore == null && destination in debugVisibleDestinations) {
+            debugRestore = viewModelScope.launch {
+                val debugOptions =
+                    restore(WorkspaceSettingsResource.DebugOptions, Boolean.serializer())
+                if (!authorized()) return@launch
+                mutable.update { it.copy(debugOptions = debugOptions) }
+                debugRestored = true
+                refreshDebugOptions()
+            }
         }
         if (
             !restored &&
@@ -221,6 +251,7 @@ internal constructor(
                 refresh()
             }
         }
+        refreshDebugOptions()
         refresh()
     }
 
@@ -255,6 +286,26 @@ internal constructor(
     }
 
     private fun canRead() = restored && authorized()
+
+    private fun canReadDebug() = debugRestored && authorized()
+
+    private fun refreshDebugOptions() {
+        if (!canReadDebug()) return
+        if (visible !in debugVisibleDestinations) return
+        if (debugRefreshedForVisit || debugOptionsRead?.isActive == true) return
+        debugOptionsRead = viewModelScope.launch {
+            read(
+                WorkspaceSettingsResource.DebugOptions,
+                Boolean.serializer(),
+                { OKOU_DEBUG_FEATURE_SWITCH in service.featureSwitches().enabled },
+                { mutable.value.debugOptions },
+                canContinue = ::canReadDebug,
+                onConfirmed = { debugRefreshedForVisit = true },
+            ) { data ->
+                mutable.update { it.copy(debugOptions = data) }
+            }
+        }
+    }
 
     private fun refresh() {
         if (!canRead()) return
@@ -560,6 +611,7 @@ internal constructor(
         serializer: KSerializer<T>,
         fetch: suspend () -> T,
         state: () -> SettingsRead<T>,
+        canContinue: () -> Boolean = ::canRead,
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
         onConfirmed: (T) -> Unit = {},
@@ -579,7 +631,7 @@ internal constructor(
             var checkAccess = beforeFetch
             try {
                 val data =
-                    readWithBoundedRetry(::canRead) {
+                    readWithBoundedRetry(canContinue) {
                         if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
                         // A billing retry can reuse the role confirmed for this visible refresh.
                         checkAccess = null

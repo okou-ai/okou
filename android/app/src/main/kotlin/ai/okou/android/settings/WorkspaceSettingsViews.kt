@@ -11,6 +11,8 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
@@ -76,6 +78,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -268,6 +271,39 @@ internal fun SettingsWebAction(
 ) {
     TextButton(onClick = settingsWebClick(section), modifier = modifier) {
         Text(label)
+    }
+}
+
+private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
+
+internal fun githubCommitUrl(commitSha: String): String =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build().toString()
+
+@Composable
+internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA) {
+    val browser = LocalUriHandler.current
+    val context = LocalContext.current
+    SettingsGroup {
+        SettingsRow(
+            stringResource(R.string.settings_developer_build_commit),
+            leading = { SettingsIcon(R.drawable.ic_code) },
+            supportingText = commitSha,
+            supportingTextStyle =
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            trailingIcon = R.drawable.ic_open_in_new,
+            onClick = {
+                try {
+                    browser.openUri(githubCommitUrl(commitSha))
+                } catch (_: IllegalArgumentException) {
+                    Toast.makeText(
+                            context,
+                            R.string.artifact_browser_unavailable,
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+                }
+            },
+        )
     }
 }
 

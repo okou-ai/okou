@@ -37,6 +37,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var emailReadStatus = 200
     @Volatile var emailWriteStatus = 200
     @Volatile var applySubscriptionBeforeError = false
+    @Volatile var enabledFeatureSwitches: List<String> = emptyList()
     val emailReads = AtomicInteger()
     val emailWrites = CopyOnWriteArrayList<Boolean>()
     val activations = CopyOnWriteArrayList<String>()
@@ -87,7 +88,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 }
                 path == "/api/feature-switches/enabled" -> {
                     featureSwitchReads.incrementAndGet()
-                    jsonResponse(Json.encodeToString(mapOf("enabled" to emptyList<String>())))
+                    jsonResponse(Json.encodeToString(mapOf("enabled" to enabledFeatureSwitches)))
                 }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
