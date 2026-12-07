@@ -130,8 +130,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Record daily check-ins in the app and process rewards asynchronously.",
-    enabled: false,
-    staffOptInOnly: true,
+    enabled: true,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
