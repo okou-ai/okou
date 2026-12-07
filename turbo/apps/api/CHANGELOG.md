@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.186.1](https://github.com/okou-ai/okou/compare/api-v2.186.0...api-v2.186.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* persist mcp form continuations across runs ([#54906](https://github.com/okou-ai/okou/issues/54906)) ([19cffc5](https://github.com/okou-ai/okou/commit/19cffc5f7b16d44012a396671140213eda984d98))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.174.0
+    * @okouai/core bumped to 8.922.2
+    * @okouai/db bumped to 2.85.5
+    * @okouai/pi-agent-runtime bumped to 1.53.10
+
 ## [2.186.0](https://github.com/okou-ai/okou/compare/api-v2.185.1...api-v2.186.0) (2026-12-07)
 
 

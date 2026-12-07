@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.259.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.4...runner-rs-v0.259.5) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** scope jsonl flush waiter pins ([#54912](https://github.com/okou-ai/okou/issues/54912)) ([3bd6445](https://github.com/okou-ai/okou/commit/3bd64452652da2b2c0268ddadbbb663402def003))
+* **runner:** bind serialized guarded idle fixture policies ([#54929](https://github.com/okou-ai/okou/issues/54929)) ([9aa9671](https://github.com/okou-ai/okou/commit/9aa96714d1b741353c36d9c82e0276ed549d6ba3))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.3...runner-rs-v0.259.4) (2026-12-07)
 
 

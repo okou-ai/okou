@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.62.1](https://github.com/okou-ai/okou/compare/cli-v10.62.0...cli-v10.62.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* persist mcp form continuations across runs ([#54906](https://github.com/okou-ai/okou/issues/54906)) ([19cffc5](https://github.com/okou-ai/okou/commit/19cffc5f7b16d44012a396671140213eda984d98))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.174.0
+    * @okouai/core bumped to 8.922.2
+    * @okouai/pi-agent-runtime bumped to 1.53.10
+
 ## [10.62.0](https://github.com/okou-ai/okou/compare/cli-v10.61.0...cli-v10.62.0) (2026-12-07)
 
 
