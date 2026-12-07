@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">As notificações push exigem o Google Play Services.</string>
     <string name="settings_developer_options">Opções do desenvolvedor</string>
     <string name="settings_developer_build_commit">Commit da compilação</string>
+    <string name="settings_push_diagnostics">Diagnóstico de notificações push</string>
+    <string name="settings_push_diagnostics_device">Status das notificações do dispositivo</string>
+    <string name="settings_push_diagnostics_registration">Registro de notificações push</string>
+    <string name="settings_push_diagnostics_receipt">Última notificação push recebida</string>
+    <string name="settings_push_diagnostics_checking">Verificando…</string>
+    <string name="settings_push_diagnostics_play_services">Serviços do Google Play: %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">Notificações do app: %1$s</string>
+    <string name="settings_push_diagnostics_channel">Canal de execuções de chat: %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">Não se aplica</string>
+    <string name="settings_push_diagnostics_channel_missing">Não criado</string>
+    <string name="settings_push_diagnostics_no_event">Nenhum evento nesta sessão</string>
+    <string name="settings_push_diagnostics_registered">Registrado</string>
+    <string name="settings_push_diagnostics_not_registered">Não registrado</string>
+    <string name="settings_push_diagnostics_sync_failed">Falha na sincronização do registro</string>
+    <string name="settings_push_diagnostics_blocked">Bloqueada pelas configurações do sistema</string>
+    <string name="settings_push_diagnostics_posted">Publicada no painel de notificações</string>
+    <string name="settings_push_diagnostics_session_rejected">Ignorada na sessão atual</string>
+    <string name="settings_push_diagnostics_foreground">Ignorada porque o espaço de trabalho estava em primeiro plano</string>
+    <string name="settings_push_diagnostics_available">Disponível</string>
 </resources>

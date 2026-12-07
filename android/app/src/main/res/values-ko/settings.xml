@@ -124,4 +124,23 @@
     <string name="settings_notifications_unavailable_detail">푸시 알림을 받으려면 Google Play 서비스가 필요합니다.</string>
     <string name="settings_developer_options">개발자 옵션</string>
     <string name="settings_developer_build_commit">빌드 커밋</string>
+    <string name="settings_push_diagnostics">푸시 진단</string>
+    <string name="settings_push_diagnostics_device">기기 알림 상태</string>
+    <string name="settings_push_diagnostics_registration">푸시 등록</string>
+    <string name="settings_push_diagnostics_receipt">최근 수신한 푸시</string>
+    <string name="settings_push_diagnostics_checking">확인 중…</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 서비스: %1$s</string>
+    <string name="settings_push_diagnostics_app_permission">앱 알림: %1$s</string>
+    <string name="settings_push_diagnostics_channel">채팅 실행 알림 채널: %1$s</string>
+    <string name="settings_push_diagnostics_not_applicable">해당 없음</string>
+    <string name="settings_push_diagnostics_channel_missing">생성되지 않음</string>
+    <string name="settings_push_diagnostics_no_event">이 세션에 기록이 없음</string>
+    <string name="settings_push_diagnostics_registered">등록됨</string>
+    <string name="settings_push_diagnostics_not_registered">등록되지 않음</string>
+    <string name="settings_push_diagnostics_sync_failed">등록 동기화 실패</string>
+    <string name="settings_push_diagnostics_blocked">시스템 설정에서 차단됨</string>
+    <string name="settings_push_diagnostics_posted">알림창에 게시됨</string>
+    <string name="settings_push_diagnostics_session_rejected">현재 세션에서 건너뜀</string>
+    <string name="settings_push_diagnostics_foreground">워크스페이스가 포그라운드에 있어 건너뜀</string>
+    <string name="settings_push_diagnostics_available">사용 가능</string>
 </resources>

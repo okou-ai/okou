@@ -13,6 +13,7 @@ import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.clearNotificationDestinationExtras
 import ai.okou.android.push.extractNotificationDestination
 import ai.okou.android.push.resolveNotificationSettingStatus
+import ai.okou.android.settings.PushDiagnosticsSettings
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.rememberUpdateDetailsOpen
 import ai.okou.android.updates.AppUpdateSettings
@@ -276,6 +277,12 @@ class MainActivity : AppCompatActivity() {
                                         notificationsEnabled = notificationsEnabled,
                                     ),
                                 onClick = ::openNotificationSettingsOrRequestPermission,
+                            )
+                        },
+                        pushDiagnostics = {
+                            PushDiagnosticsSettings(
+                                (application as OkouApplication).pushDiagnostics,
+                                notificationsRevision,
                             )
                         },
                         updateToolbarAction =

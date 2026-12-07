@@ -106,6 +106,7 @@ internal fun SessionRoot(
     account: NativeAccount? = null,
     appUpdates: @Composable (() -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
+    pushDiagnostics: @Composable (() -> Unit)? = null,
     updateToolbarAction: UpdateToolbarAction? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
@@ -204,6 +205,7 @@ internal fun SessionRoot(
                                 signOut,
                                 appUpdates,
                                 notifications,
+                                pushDiagnostics,
                                 snackbar,
                                 { feedbackInOverlay = it },
                             )
@@ -359,6 +361,7 @@ private fun WorkspaceSettingsContent(
     signOut: () -> Unit,
     appUpdates: @Composable (() -> Unit)?,
     notifications: @Composable (() -> Unit)?,
+    pushDiagnostics: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
@@ -455,7 +458,7 @@ private fun WorkspaceSettingsContent(
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
-                DeveloperOptionsPage()
+                DeveloperOptionsPage(pushDiagnostics = pushDiagnostics)
             }
         }
         SettingsDestination.BuiltInTools ->

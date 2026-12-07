@@ -76,6 +76,7 @@ internal constructor(
     private val scope: CoroutineScope,
     private val signOutTimeoutMillis: Long = 5_000L,
     private val authWaitTimeoutMillis: Long = 5_000L,
+    private val diagnostics: PushDiagnostics? = null,
 ) {
     private val started = AtomicBoolean(false)
     private val operationMutex = Mutex()
@@ -312,105 +313,112 @@ internal constructor(
                 return
             }
 
-            store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
-            ensureChannel()
-
-            val targetApplicationId = applicationId
-            val available = targetApplicationId != null && tokenProvider.isAvailable()
-            mutablePushAvailable.value = available
-            if (targetApplicationId != null && !notificationsEnabled()) {
-                unregisterWhenDisabled(session)
-                mutableState.value =
-                    if (available) PushRegistrationState.PermissionDenied
-                    else PushRegistrationState.Unavailable
-                return
+            syncActiveSession(session, snapshotKey)
+            if (authentication.state.value.pushKey() == snapshotKey) {
+                diagnostics?.recordRegistration(session, mutableState.value)
             }
-            if (!available) {
-                mutableState.value = PushRegistrationState.Unavailable
-                return
-            }
+        }
+    }
 
-            val token = resolveToken() ?: return
-            val record = store.read()
-            val confirmed = record.confirmed
-            if (
-                confirmed != null &&
-                    record.installationId != null &&
-                    confirmed.revision == record.revision &&
-                    confirmed.apiOrigin == apiOrigin &&
-                    confirmed.userId == session.userId &&
-                    confirmed.sessionId == session.sessionId &&
-                    confirmed.applicationId == targetApplicationId &&
-                    confirmed.fcmToken == token
-            ) {
-                mutableState.value =
-                    PushRegistrationState.Registered(record.installationId, confirmed.revision)
-                return
-            }
+    private suspend fun syncActiveSession(session: NativeSession, snapshotKey: PushAuthKey) {
+        store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
+        ensureChannel()
 
-            val (installationId, revision) =
-                try {
-                    store.nextMutation(
-                        AttemptedPushSession(apiOrigin, session.userId, session.sessionId),
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: IOException) {
-                    mutableState.value = PushRegistrationState.TransientFailure
-                    return
-                }
+        val targetApplicationId = applicationId
+        val available = targetApplicationId != null && tokenProvider.isAvailable()
+        mutablePushAvailable.value = available
+        if (targetApplicationId != null && !notificationsEnabled()) {
+            unregisterWhenDisabled(session)
+            mutableState.value =
+                if (available) PushRegistrationState.PermissionDenied
+                else PushRegistrationState.Unavailable
+            return
+        }
+        if (!available) {
+            mutableState.value = PushRegistrationState.Unavailable
+            return
+        }
 
+        val token = resolveToken() ?: return
+        val record = store.read()
+        val confirmed = record.confirmed
+        if (
+            confirmed != null &&
+                record.installationId != null &&
+                confirmed.revision == record.revision &&
+                confirmed.apiOrigin == apiOrigin &&
+                confirmed.userId == session.userId &&
+                confirmed.sessionId == session.sessionId &&
+                confirmed.applicationId == targetApplicationId &&
+                confirmed.fcmToken == token
+        ) {
+            mutableState.value =
+                PushRegistrationState.Registered(record.installationId, confirmed.revision)
+            return
+        }
+
+        val (installationId, revision) =
             try {
-                service.register(
-                    session,
-                    RegisterAndroidPushRequest(
-                        installationId = installationId,
-                        revision = revision,
-                        fcmToken = token,
-                        applicationId = targetApplicationId,
-                    ),
+                store.nextMutation(
+                    AttemptedPushSession(apiOrigin, session.userId, session.sessionId),
                 )
-                if (authentication.state.value.pushKey() != snapshotKey) {
-                    if (authentication.state.value.session == null) {
-                        mutableState.value = PushRegistrationState.Idle
-                    }
-                    return
-                }
-                store.confirmRegistration(
-                    ConfirmedPushBinding(
-                        apiOrigin = apiOrigin,
-                        userId = session.userId,
-                        sessionId = session.sessionId,
-                        applicationId = targetApplicationId,
-                        fcmToken = token,
-                        revision = revision,
-                    ),
-                )
-                mutableState.value = PushRegistrationState.Registered(installationId, revision)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: ApiFailure.Unauthenticated) {
-                mutableState.value =
-                    if (authentication.state.value.pushKey() == snapshotKey)
-                        PushRegistrationState.TransientFailure
-                    else PushRegistrationState.Idle
-            } catch (error: ApiFailure.Http) {
-                when (error.status) {
-                    400 -> {
-                        latestToken.compareAndSet(token, null)
-                        mutableState.value = PushRegistrationState.TransientFailure
-                    }
-                    401,
-                    403 -> mutableState.value = PushRegistrationState.Idle
-                    409 -> {
-                        Log.w(TAG, "Push registration revision conflict")
-                        mutableState.value = PushRegistrationState.TransientFailure
-                    }
-                    else -> mutableState.value = PushRegistrationState.TransientFailure
-                }
-            } catch (_: Exception) {
+            } catch (_: IOException) {
                 mutableState.value = PushRegistrationState.TransientFailure
+                return
             }
+
+        try {
+            service.register(
+                session,
+                RegisterAndroidPushRequest(
+                    installationId = installationId,
+                    revision = revision,
+                    fcmToken = token,
+                    applicationId = targetApplicationId,
+                ),
+            )
+            if (authentication.state.value.pushKey() != snapshotKey) {
+                if (authentication.state.value.session == null) {
+                    mutableState.value = PushRegistrationState.Idle
+                }
+                return
+            }
+            store.confirmRegistration(
+                ConfirmedPushBinding(
+                    apiOrigin = apiOrigin,
+                    userId = session.userId,
+                    sessionId = session.sessionId,
+                    applicationId = targetApplicationId,
+                    fcmToken = token,
+                    revision = revision,
+                ),
+            )
+            mutableState.value = PushRegistrationState.Registered(installationId, revision)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: ApiFailure.Unauthenticated) {
+            mutableState.value =
+                if (authentication.state.value.pushKey() == snapshotKey)
+                    PushRegistrationState.TransientFailure
+                else PushRegistrationState.Idle
+        } catch (error: ApiFailure.Http) {
+            when (error.status) {
+                400 -> {
+                    latestToken.compareAndSet(token, null)
+                    mutableState.value = PushRegistrationState.TransientFailure
+                }
+                401,
+                403 -> mutableState.value = PushRegistrationState.Idle
+                409 -> {
+                    Log.w(TAG, "Push registration revision conflict")
+                    mutableState.value = PushRegistrationState.TransientFailure
+                }
+                else -> mutableState.value = PushRegistrationState.TransientFailure
+            }
+        } catch (_: Exception) {
+            mutableState.value = PushRegistrationState.TransientFailure
         }
     }
 

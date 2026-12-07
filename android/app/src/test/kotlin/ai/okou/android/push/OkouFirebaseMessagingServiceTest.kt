@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -277,6 +278,10 @@ class OkouFirebaseMessagingServiceTest {
                 ),
             )
             assertEquals(0, shadowOf(nm).allNotifications.size)
+            assertEquals(
+                NotificationPostResult.ForegroundSuppressed,
+                app.pushDiagnostics.snapshots.first().receipt?.outcome,
+            )
 
             // Foreground + different workspace -> posted.
             assertTrue(
@@ -286,6 +291,10 @@ class OkouFirebaseMessagingServiceTest {
                 ),
             )
             assertEquals(1, shadowOf(nm).allNotifications.size)
+            assertEquals(
+                NotificationPostResult.Posted,
+                app.pushDiagnostics.snapshots.first().receipt?.outcome,
+            )
 
             // Background + same workspace -> posted.
             app.pushForeground.setForeground(owner, false)

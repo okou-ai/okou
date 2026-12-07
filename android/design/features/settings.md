@@ -376,6 +376,14 @@ Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` in the
 browser, showing the standard browser-unavailable Toast when no browser can
 handle the link.
 
+Below Build commit, show a read-only Push diagnostics group. Show Google Play
+services, app notification permission, and the chat-run notification channel as
+separate device states. Refresh the local device checks on entry and foreground
+return. Show the latest completed registration sync and latest observed FCM
+receipt with their time and outcome for the current session. Recent events are
+kept in process memory and cleared when the session changes. Opening the page
+does not start a registration sync or send a notification.
+
 ## Acceptance scenarios
 
 - Change setting scope, switch workspace, and visit Settings across

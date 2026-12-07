@@ -84,7 +84,8 @@ internal class FirebasePushTokenProvider(
 
     override suspend fun isAvailable(): Boolean =
         withContext(dispatcher) {
-            FirebasePushConfigs.forApplicationId(applicationId) != null && isPlayServicesAvailable()
+            FirebasePushConfigs.forApplicationId(applicationId) != null &&
+                isPlayServicesAvailable(appContext)
         }
 
     override suspend fun fetchToken(): PushTokenResult =
@@ -92,7 +93,7 @@ internal class FirebasePushTokenProvider(
             val config =
                 FirebasePushConfigs.forApplicationId(applicationId)
                     ?: return@withContext PushTokenResult.Unavailable
-            if (!isPlayServicesAvailable()) {
+            if (!isPlayServicesAvailable(appContext)) {
                 return@withContext PushTokenResult.Unavailable
             }
             if (!ensureFirebaseInitialized(config)) {
@@ -116,19 +117,9 @@ internal class FirebasePushTokenProvider(
             } catch (_: LinkageError) {
                 PushTokenResult.Unavailable
             } catch (_: Exception) {
-                if (!isPlayServicesAvailable()) PushTokenResult.Unavailable
+                if (!isPlayServicesAvailable(appContext)) PushTokenResult.Unavailable
                 else PushTokenResult.TransientFailure
             }
-        }
-
-    private fun isPlayServicesAvailable(): Boolean =
-        try {
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(appContext) ==
-                ConnectionResult.SUCCESS
-        } catch (_: LinkageError) {
-            false
-        } catch (_: Exception) {
-            false
         }
 
     private fun ensureFirebaseInitialized(config: FirebasePushConfig): Boolean =
@@ -156,3 +147,13 @@ internal class FirebasePushTokenProvider(
         val firebaseInitLock = Any()
     }
 }
+
+internal fun isPlayServicesAvailable(context: Context): Boolean =
+    try {
+        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) ==
+            ConnectionResult.SUCCESS
+    } catch (_: LinkageError) {
+        false
+    } catch (_: Exception) {
+        false
+    }
