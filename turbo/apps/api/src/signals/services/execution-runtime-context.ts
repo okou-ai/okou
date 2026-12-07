@@ -3,6 +3,10 @@ import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
+import {
+  IMAGE_MODEL_CONFIGS,
+  type ImageModel,
+} from "@okouai/core/image-model-catalog";
 import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
 import { monotonicNow } from "../../lib/time";
@@ -46,6 +50,8 @@ export type ExecutionContextRun = Pick<
 > & {
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
+  readonly selectedImageModel: ImageModel | null;
+  readonly codexImageModelChanged: boolean;
   readonly chatThreadId: string;
   readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
   readonly vars: Record<string, string>;
@@ -90,6 +96,15 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
         : {}),
+      ...(run.codexImageModelChanged
+        ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
+        : {}),
+      ...(run.selectedImageModel === null
+        ? {}
+        : {
+            OKOU_RUN_IMAGE_MODEL:
+              IMAGE_MODEL_CONFIGS[run.selectedImageModel].alias,
+          }),
     },
   };
 }

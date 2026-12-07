@@ -5,7 +5,6 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
-  IMAGE_MODEL_CONFIGS,
   isExpandedImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -39,17 +38,14 @@ const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
   "You may assist with non-graphic news, medical, educational, historical, safety, moderation, or ordinary fictional contexts. When a request crosses these boundaries, refuse briefly and offer a safe, non-explicit or non-graphic alternative.",
 ].join("\n");
 
-function builtInImageModelPrompt(model: ImageModel): string {
-  const alias = IMAGE_MODEL_CONFIGS[model].alias;
-  return [
-    "# Built-in image model",
-    "",
-    `Built-in image generation uses \`${alias}\` for this run.`,
-    "- This model is fixed for the run. Do not pass `--model` to image generation commands.",
-    "- The user can change their default image model in Settings › Built-in tools.",
-    "- Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
-  ].join("\n");
-}
+const BUILT_IN_IMAGE_MODEL_PROMPT = [
+  "# Built-in image model",
+  "",
+  "To identify the built-in image model for this run, read `printenv OKOU_RUN_IMAGE_MODEL`.",
+  "- This model is fixed for the run. Do not pass `--model` to image generation commands.",
+  "- The user can change their default image model in Settings › Built-in tools.",
+  "- Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
+].join("\n");
 
 export function createRuntimePrompt(
   memberMetadata$: Computed<Promise<ExecutionMemberMetadata>>,
@@ -118,9 +114,7 @@ export function createRuntimePrompt(
       prompt: {
         systemPromptVariables: {
           builtInImageModel:
-            selectedImageModel === null
-              ? ""
-              : builtInImageModelPrompt(selectedImageModel),
+            selectedImageModel === null ? "" : BUILT_IN_IMAGE_MODEL_PROMPT,
           ...(framework === "antigravity"
             ? {
                 antigravityRuntimeOverrides:

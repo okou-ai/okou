@@ -208,6 +208,33 @@ const promptHistorySchema = zEnum([
   "read",
 ]);
 
+const predecessorImageModelSchema = object({
+  selectedImageModel: string().nullable(),
+});
+
+function predecessorImageModelSql() {
+  const predecessor = new QueryBuilder()
+    .select({
+      imageModel: contextJsonProjection({
+        selectedImageModel: agentRuns.selectedImageModel,
+      }),
+    })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.id, chatThreads.frameworkSessionRunId),
+        eq(agentRuns.orgId, chatThreads.orgId),
+        eq(agentRuns.userId, chatThreads.userId),
+        eq(agentRuns.chatThreadId, chatThreads.id),
+      ),
+    );
+  return sql`CASE WHEN ${eq(chatThreads.framework, "codex")} THEN (${predecessor}) END`.mapWith(
+    nullableDriverValueDecoder(
+      zodDriverValueDecoder(predecessorImageModelSchema),
+    ),
+  );
+}
+
 function threadPromptHistorySql() {
   const query = new QueryBuilder();
   const predecessor = exists(
@@ -446,6 +473,7 @@ function preparationSnapshotQuery(
       revision: memberMemoryHeadFields.revision,
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
+      predecessorImageModel: predecessorImageModelSql(),
       titled: threadTitled,
       computerUseHostGrant: computerUseHostGrantColumns,
       phoneUseGrant: {
@@ -516,6 +544,7 @@ function materializePreparationSnapshot(
     id: chatThreadId.toLowerCase(),
     userId,
     titled: row.titled,
+    predecessorImageModel: row.predecessorImageModel,
   };
   // Only this request's actual FIFO head may use its canonical input facts.
   const owned = requestInput?.id === picked.id ? requestInput : undefined;
@@ -557,6 +586,7 @@ const memoryRevisionColumns = Object.freeze({
 export const enqueuedChatPreparationSchema = object({
   activeCount: pgInt8ToSafeIntegerSchema,
   thread: contextProjectionSchema(pickedThreadColumns),
+  predecessorImageModel: predecessorImageModelSchema.nullable(),
   titled: boolean(),
   promptHistory: promptHistorySchema,
   isPlatformTaskThread: boolean(),
@@ -603,6 +633,7 @@ export function enqueuedChatPreparationSql(
       preparation: sql`jsonb_build_object(
         'activeCount', (${activeCount})::text,
         'thread', ${contextJsonProjection(pickedThreadColumns)},
+        'predecessorImageModel', ${predecessorImageModelSql()},
         'titled', ${threadTitled},
         'promptHistory', ${threadPromptHistorySql()},
         'isPlatformTaskThread', ${platformTaskThreadCondition({

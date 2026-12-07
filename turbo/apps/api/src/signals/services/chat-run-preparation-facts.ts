@@ -20,7 +20,10 @@ export type PickedChatThread = Readonly<
   Pick<
     typeof chatThreads.$inferSelect,
     keyof typeof pickedThreadColumns | "id" | "userId"
-  > & { titled: boolean }
+  > & {
+    titled: boolean;
+    predecessorImageModel: { selectedImageModel: string | null } | null;
+  }
 >;
 
 /** Preparation facts only: neither a connector grant nor commit-time authority. */

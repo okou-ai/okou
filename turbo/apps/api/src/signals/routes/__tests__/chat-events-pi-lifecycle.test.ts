@@ -1198,8 +1198,8 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const exec1 = await chatActor.runExecution(run1.runId);
 
-        expect(exec1.execution.appendSystemPrompt).toContain(
-          "Built-in image generation uses `gpt-image-2`",
+        expect(exec1.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
+          "gpt-image-2",
         );
         expect(exec1.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,
@@ -1229,8 +1229,8 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const exec2 = await chatActor.runExecution(run2.runId);
 
-        expect(exec2.execution.appendSystemPrompt).toContain(
-          "Built-in image generation uses `flux-pro-1.1`",
+        expect(exec2.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
+          "flux-pro-1.1",
         );
         expect(exec2.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,
@@ -1253,11 +1253,8 @@ describe("chat-events-pi-lifecycle", () => {
         );
         expect(run2Context.status).toBe(200);
         if (run2Context.status === 200) {
-          expect(run2Context.body.appendSystemPrompt).toContain(
-            "Built-in image generation uses `flux-pro-1.1`",
-          );
-          expect(run2Context.body.appendSystemPrompt).not.toContain(
-            "`nano-banana-2`",
+          expect(run2Context.body.environment?.OKOU_RUN_IMAGE_MODEL).toBe(
+            "flux-pro-1.1",
           );
         }
 
@@ -1275,8 +1272,8 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const exec3 = await chatActor.runExecution(run3.runId);
 
-        expect(exec3.execution.appendSystemPrompt).toContain(
-          "Built-in image generation uses `nano-banana-2`",
+        expect(exec3.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
+          "nano-banana-2",
         );
         expect(exec3.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,

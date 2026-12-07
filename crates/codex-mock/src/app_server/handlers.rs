@@ -278,6 +278,38 @@ impl AppServerState {
         Ok(ServerAction::Continue)
     }
 
+    pub(super) fn handle_thread_inject_items<W: Write>(
+        &mut self,
+        id: Value,
+        params: &Value,
+        output: &mut W,
+    ) -> io::Result<ServerAction> {
+        let Some(thread_id) = required_id_param(params, "threadId", &id, output)? else {
+            return Ok(ServerAction::Continue);
+        };
+        let Some(thread) =
+            Self::lookup_turn_thread(&mut self.current_thread, thread_id, &id, output)?
+        else {
+            return Ok(ServerAction::Continue);
+        };
+        let Some(items) = params.get("items").and_then(Value::as_array) else {
+            write_error(output, id, INVALID_PARAMS, "items must be an array")?;
+            return Ok(ServerAction::Continue);
+        };
+        let events: Vec<_> = items
+            .iter()
+            .map(|item| json!({ "type": "response_item", "payload": item }))
+            .collect();
+        crate::session::persist_resume_session(
+            &crate::session::codex_home(),
+            thread.rollout_timestamp,
+            &thread.artifact_thread_id,
+            &events,
+        )?;
+        write_success(output, id, json!({}))?;
+        Ok(ServerAction::Continue)
+    }
+
     pub(super) fn handle_turn_start<W: Write>(
         &mut self,
         id: Value,
