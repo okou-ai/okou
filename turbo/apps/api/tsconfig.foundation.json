@@ -17,7 +17,6 @@
     "src/lib/desktop-compatibility.ts",
     "src/lib/desktop-version.ts",
     "src/lib/db-instrumentation.ts",
-    "src/lib/db-pool-config.ts",
     "src/lib/db-raw-rows.ts",
     "src/lib/db-structured-result.ts",
     "src/lib/db.ts",

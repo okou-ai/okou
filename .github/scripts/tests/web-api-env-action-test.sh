@@ -1001,45 +1001,6 @@ for hosted_domain_mode in api:preview api:production web:production; do
   fi
 done
 
-# Database pool overrides stay absent when unset so env:validate applies schema
-# defaults, and forward to API deployments only when explicitly configured.
-db_pool_keys=(
-  DB_POOL_MIN
-  DB_POOL_MAX
-  DB_POOL_IDLE_TIMEOUT_MS
-  DB_POOL_CONNECT_TIMEOUT_MS
-)
-for db_pool_key in "${db_pool_keys[@]}"; do
-  assert_env_key_absent "$success_env_file" "$db_pool_key"
-  assert_env_key_absent "$production_api_env_file" "$db_pool_key"
-done
-for db_pool_mode in api:preview api:production web:production; do
-  db_pool_dir="$(mktemp -d)"
-  TEMP_DIRS+=("$db_pool_dir")
-  (
-    db_pool_app="${db_pool_mode%%:*}"
-    db_pool_environment="${db_pool_mode##*:}"
-    db_pool_vars='{"DB_POOL_MIN":"1","DB_POOL_MAX":"8","DB_POOL_IDLE_TIMEOUT_MS":"5000","DB_POOL_CONNECT_TIMEOUT_MS":"3000"}'
-    run_action "$BASE_DOPPLER_SECRETS_JSON" "$db_pool_dir" "$db_pool_app" "$db_pool_environment" "$db_pool_vars" > "${db_pool_dir}/output"
-    db_pool_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${db_pool_dir}/github-output")"
-    if [[ "$db_pool_app" == "api" ]]; then
-      assert_env_value "$db_pool_env_file" DB_POOL_MIN "1"
-      assert_env_value "$db_pool_env_file" DB_POOL_MAX "8"
-      assert_env_value "$db_pool_env_file" DB_POOL_IDLE_TIMEOUT_MS "5000"
-      assert_env_value "$db_pool_env_file" DB_POOL_CONNECT_TIMEOUT_MS "3000"
-    else
-      for db_pool_key in "${db_pool_keys[@]}"; do
-        assert_env_key_absent "$db_pool_env_file" "$db_pool_key"
-      done
-    fi
-  ) >"${db_pool_dir}/worker.log" 2>&1 &
-  BG_PIDS+=("$!")
-  BG_LOGS+=("${db_pool_dir}/worker.log")
-  if (( ${#BG_PIDS[@]} >= MAX_JOBS )); then
-    drain_oldest_bg
-  fi
-done
-
 wait_all_bg
 
 echo "web-api-env-action-test: ok"
