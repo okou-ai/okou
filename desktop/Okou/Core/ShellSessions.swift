@@ -64,15 +64,26 @@ public actor ShellSessions {
   private var reaper: Task<Void, Never>?
   private let now: @Sendable () -> ContinuousClock.Instant
   private let home: URL
+  private let agentDesktop: URL?
   private let maximumOutput = 1024 * 1024
   private let maximumRead = 32 * 1024
 
   public init(
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    agentDesktop: URL? = ShellSessions.bundledAgentDesktop(),
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
   ) {
     self.home = home
+    self.agentDesktop = agentDesktop
     self.now = now
+  }
+
+  /// The agent-desktop CLI packaged with the app. Shells launched here inherit
+  /// this app's Accessibility and Screen Recording grants.
+  public static func bundledAgentDesktop(bundle: Bundle = .main) -> URL? {
+    let executable = bundle.bundleURL.appendingPathComponent(
+      "Contents/Helpers/agent-desktop/agent-desktop")
+    return FileManager.default.isExecutableFile(atPath: executable.path) ? executable : nil
   }
 
   /// A fresh permission identity prevents pre-disable queued input from reviving.
@@ -315,12 +326,18 @@ public actor ShellSessions {
         """#
       try rc.write(
         to: directory.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
-      let environment = [
+      // The bundled agent-desktop precedes system installs, and its absolute
+      // path stays reachable even when the user's zshrc rewrites PATH.
+      let systemPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      let path =
+        agentDesktop.map { "\($0.deletingLastPathComponent().path):\(systemPath)" } ?? systemPath
+      var environment = [
         "HOME=\(home.path)", "OKOU_SHELL_HOME=\(home.path)", "ZDOTDIR=\(directory.path)",
-        "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "PATH=\(path)",
         "TERM=xterm-256color", "LANG=en_US.UTF-8", "SHELL=/bin/zsh",
         "USER=\(NSUserName())", "LOGNAME=\(NSUserName())",
       ]
+      if let agentDesktop { environment.append("OKOU_AGENT_DESKTOP=\(agentDesktop.path)") }
       let allocated = environment.map { strdup($0) }
       defer { for pointer in allocated { free(pointer) } }
       var pointers = allocated + [nil]

@@ -25,11 +25,12 @@ final class ShellSessionsTests: XCTestCase {
     }
   }
   private func fixture(
+    agentDesktop: URL? = nil,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
   ) async throws -> (ShellSessions, URL) {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    let owner = ShellSessions(home: home, now: now)
+    let owner = ShellSessions(home: home, agentDesktop: agentDesktop, now: now)
     await owner.configure(permissionId: permission, revision: 0)
     return (owner, home)
   }
@@ -87,6 +88,30 @@ final class ShellSessionsTests: XCTestCase {
     XCTAssertEqual(exited["result"]["session"]["state"].string, "closed")
     XCTAssertEqual(exited["result"]["session"]["shellExitCode"].number, 7)
     XCTAssertEqual(exited["result"]["session"]["commandState"].string, "unknown")
+    await owner.stop()
+  }
+
+  func testBundledAgentDesktopIsOnPathAndExported() async throws {
+    let helpers = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: helpers) }
+    let executable = helpers.appendingPathComponent("agent-desktop")
+    try "#!/bin/sh\nprintf 'bundled:%s' \"$1\"\n".write(
+      to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: executable.path)
+    let (owner, home) = try await fixture(agentDesktop: executable)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd",
+        [
+          "command": .string(
+            #"[[ $OKOU_AGENT_DESKTOP == "$(whence -p agent-desktop)" ]] && agent-desktop version"#)
+        ]))
+    XCTAssertEqual(reply["result"]["session"]["exitCode"].number, 0)
+    XCTAssertTrue(output(reply).contains("bundled:version"))
     await owner.stop()
   }
 

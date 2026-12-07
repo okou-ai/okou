@@ -2,12 +2,14 @@
 """Build the native app; release promotion signs the identical CI artifact."""
 
 import argparse
+import hashlib
 import json
 import os
 import plistlib
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -15,9 +17,58 @@ from debug_symbols import verify_symbols
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# vercel-labs/agent-desktop's native CLI ships inside the app so Desktop Shell
+# can run it without Node.js. Bump the version and archive digest together.
+AGENT_DESKTOP_VERSION = "1.4.0"
+AGENT_DESKTOP_ARCHIVE_SHA256 = (
+    "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
+)
+AGENT_DESKTOP_FILES = ("agent-desktop", "agent-desktop-macos-helper")
+
 
 def run(*args, **kwargs):
     subprocess.run([str(arg) for arg in args], check=True, **kwargs)
+
+
+def install_agent_desktop(archive, destination):
+    """Install the pinned release archive's CLI and helper side by side."""
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != AGENT_DESKTOP_ARCHIVE_SHA256:
+        raise ValueError(f"Unexpected agent-desktop archive digest: {digest}")
+    with tarfile.open(archive, "r:gz") as bundle:
+        members = bundle.getmembers()
+        names = sorted(member.name for member in members)
+        if names != sorted(AGENT_DESKTOP_FILES) or not all(
+            member.isfile() for member in members
+        ):
+            raise ValueError(f"Unexpected agent-desktop archive entries: {names}")
+        destination.mkdir(parents=True)
+        for member in members:
+            target = destination / member.name
+            with bundle.extractfile(member) as source, target.open("wb") as file:
+                shutil.copyfileobj(source, file)
+            # The CLI rejects a helper that is group/world writable or linked.
+            target.chmod(0o755)
+
+
+def bundle_agent_desktop(app):
+    name = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-aarch64-apple-darwin.tar.gz"
+    with tempfile.TemporaryDirectory(prefix="okou-agent-desktop-") as staging:
+        archive = Path(staging) / name
+        run(
+            "curl",
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--retry",
+            "3",
+            "--output",
+            archive,
+            "https://github.com/vercel-labs/agent-desktop/releases/download/"
+            f"v{AGENT_DESKTOP_VERSION}/{name}",
+        )
+        install_agent_desktop(archive, app / "Contents/Helpers/agent-desktop")
 
 
 def build(version, development, output):
@@ -103,6 +154,7 @@ def build(version, development, output):
         "@executable_path/../Frameworks",
         helper,
     )
+    bundle_agent_desktop(app)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)
@@ -182,12 +234,20 @@ def verify(app, version, development):
         assert config["platformUrl"] == "https://app.okou.ai"
         assert info.get("OkouSentryDSN"), "Production Desktop requires its Sentry DSN"
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
+    agent_desktop = app / "Contents/Helpers/agent-desktop"
+    assert {p.name for p in agent_desktop.iterdir()} == set(AGENT_DESKTOP_FILES)
+    assert (app / "Contents/Resources/agent-desktop-LICENSE.txt").is_file()
     for executable in (
         app / "Contents/MacOS" / name,
         app / "Contents/Helpers/computer-use-helper",
+        *(agent_desktop / file for file in AGENT_DESKTOP_FILES),
     ):
         run("lipo", executable, "-verify_arch", "arm64")
     run(app / "Contents/MacOS" / info["CFBundleExecutable"], "--smoke-test", timeout=30)
+    reported = subprocess.check_output(
+        [str(agent_desktop / "agent-desktop"), "version"], text=True, timeout=30
+    )
+    assert AGENT_DESKTOP_VERSION in reported, reported
 
 
 def notarize(artifact, profile):

@@ -49,6 +49,21 @@ retained for one day. Non-PR validation does not upload GitHub Actions artifacts
 canonical R2 artifacts and signed release ZIP/DMG publication follow the release
 process below.
 
+### Bundled agent-desktop
+
+The app ships the native [agent-desktop](https://github.com/vercel-labs/agent-desktop)
+CLI and its `agent-desktop-macos-helper` side by side in
+`Contents/Helpers/agent-desktop/`, so Desktop Shell can run it without Node.js
+or npm. `build.py` downloads the pinned GitHub release archive, so packaging
+needs network access. It rejects any archive whose SHA-256 differs from
+`AGENT_DESKTOP_ARCHIVE_SHA256`; bump it together with `AGENT_DESKTOP_VERSION`.
+Both binaries are signed with the rest of the nested code and update with the
+app through Sparkle. Shell sessions put the directory ahead of the system
+`PATH` and export the CLI's absolute path as `OKOU_AGENT_DESKTOP`, which
+survives a user `.zshrc` that rewrites `PATH`. Shell children inherit Okou's
+Accessibility and Screen Recording grants. The Apache-2.0 license ships as
+`Contents/Resources/agent-desktop-LICENSE.txt`.
+
 ### Error diagnostics
 
 Host heartbeat failures upload a correlated episode to the Desktop Sentry project.
