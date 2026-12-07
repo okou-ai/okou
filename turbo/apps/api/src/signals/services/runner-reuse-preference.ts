@@ -55,7 +55,7 @@ const predecessorHomeEvidenceKindSchema = zEnum([
   "location",
 ]);
 
-function runnerReuseStateFreshAfter(currentDate: Date): Date {
+export function runnerReuseStateFreshAfter(currentDate: Date): Date {
   return new Date(currentDate.getTime() - RUNNER_REUSE_STATE_FRESH_MS);
 }
 
