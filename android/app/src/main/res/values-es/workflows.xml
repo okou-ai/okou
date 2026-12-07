@@ -96,6 +96,7 @@
     <string name="workflow_save">Guardar</string>
     <string name="workflow_schedule">Programación</string>
     <string name="workflow_search">Buscar flujos</string>
+    <string name="workflow_scope_filter">Filtrar por alcance del flujo</string>
     <string name="workflow_select">Selecciona un flujo para ver sus detalles</string>
     <string name="workflow_shadowed">Un flujo privado usa este comando.</string>
     <string name="workflow_shared">Compartidos</string>

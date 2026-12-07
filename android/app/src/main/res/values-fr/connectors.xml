@@ -5,7 +5,9 @@
     <string name="connector_connected">Connectés</string>
     <string name="connector_search">Rechercher des connecteurs</string>
     <string name="connector_clear">Effacer la recherche</string>
-    <string name="connector_category_filter">Filtrer par catégorie de service</string>
+    <string name="connector_filter">Filtrer les connecteurs</string>
+    <string name="connector_connected_only">Connectés uniquement</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Toutes les catégories</string>
     <string name="connector_clear_category">Effacer le filtre de catégorie</string>
     <string name="connector_recommended">Recommandés</string>

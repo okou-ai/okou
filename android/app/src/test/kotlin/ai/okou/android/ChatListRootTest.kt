@@ -57,6 +57,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
@@ -967,48 +968,37 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceToolEntriesAreEnabledAndFitTheNarrowChatList() {
+    fun workspaceSearchPillOpensUnifiedHubCategoriesOnNarrowScreen() {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
-        val labels = listOf("Workflows", "Connectors", "Artifacts")
-        val entries = labels.map {
-            compose
-                .onNodeWithContentDescription(it)
-                .assertIsDisplayed()
-                .assertIsEnabled()
-                .assertHasClickAction()
-        }
         val search = compose.onNodeWithContentDescription("Search workspace")
-        val searchBounds = search.getUnclippedBoundsInRoot()
-        val entryBounds = entries.map { it.getUnclippedBoundsInRoot() }
-        assertTrue(entryBounds.all { it.top >= searchBounds.bottom && it.bottom - it.top >= 48.dp })
-        assertTrue(entryBounds.zipWithNext().all { (start, end) -> start.right < end.left })
-        for ((label, bounds) in labels.zip(entryBounds)) {
-            val title = compose.onNodeWithText(label, useUnmergedTree = true)
-            val titleBounds = title.getUnclippedBoundsInRoot()
-            val layouts = mutableListOf<TextLayoutResult>()
-            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertEquals(1, layouts.single().lineCount)
-            assertEquals(
-                (bounds.top + bounds.bottom).value / 2,
-                (titleBounds.top + titleBounds.bottom).value / 2,
-                1f,
-            )
+        search.assertIsDisplayed().assertIsEnabled().assertHasClickAction().performClick()
+        for (tag in
+            listOf(
+                "search_type_All",
+                "search_type_Chats",
+                "search_type_Messages",
+                "search_type_Artifacts",
+                "search_type_Workflows",
+                "search_type_Connectors",
+            )) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
-        search.performClick()
-        entries.forEach { it.assertDoesNotExist() }
         compose.onNodeWithContentDescription("Back").performClick()
-        entries.forEach { it.assertIsDisplayed() }
+        search.assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w280dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun connectorLabelFitsOnTheNarrowChatList() {
+    fun connectorChipLabelFitsOnTheNarrowHub() {
         val app = compose.activity.application as ChatListApplication
         app.responseGate.countDown()
         awaitListAndNames()
+        compose.onNodeWithContentDescription("Search workspace").performClick()
+        val connectorTab = compose.onNodeWithTag("search_type_Connectors").performScrollTo()
+        connectorTab.assertIsDisplayed()
         val connectorLabel = "Connectors"
         val connectorLayouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(connectorLabel, useUnmergedTree = true).performSemanticsAction(

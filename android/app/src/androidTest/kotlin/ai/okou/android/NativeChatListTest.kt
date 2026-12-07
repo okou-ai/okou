@@ -315,29 +315,12 @@ class NativeChatListTest {
         var scenario: ActivityScenario<MainActivity>? = null
         var chatJob: Job? = null
         val failures = mutableListOf<Throwable>()
-        val toolLabels =
-            listOf(
-                    R.string.workspace_workflows,
-                    R.string.workspace_connectors,
-                    R.string.workspace_artifacts,
-                )
-                .map(app::getString)
         try {
             scenario = ActivityScenario.launch(MainActivity::class.java)
             fun text(value: String) =
                 checkNotNull(
                     device.wait(Until.findObject(By.pkg(app.packageName).text(value)), 10_000),
                 )
-            fun tool(label: String) =
-                checkNotNull(
-                        device.wait(Until.findObject(By.pkg(app.packageName).desc(label)), 10_000),
-                    ) {
-                        "Missing workspace tool $label"
-                    }
-                    .also {
-                        assertTrue("Workspace tool $label is enabled", it.isEnabled)
-                        assertTrue("Workspace tool $label is clickable", it.isClickable)
-                    }
             fun click(selector: UiSelector) {
                 // Resolve at action time. The SDK return acknowledges accessibility events;
                 // verify Compose's actual application outcomes below instead.
@@ -392,7 +375,6 @@ class NativeChatListTest {
                     10_000,
                 ),
             )
-            toolLabels.forEach { tool(it) }
             takeScreenshot().writeToTestStorage("android-list-loading")
             device.openChatListSettings(app)
             text(app.getString(R.string.settings))
@@ -401,10 +383,10 @@ class NativeChatListTest {
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
             revealText("Research")
-            toolLabels.forEach { tool(it) }
             takeScreenshot().writeToTestStorage("android-list-home")
             click(UiSelector().description(app.getString(R.string.chat_search_workspace)))
             text(app.getString(R.string.chat_search_recent))
+            text(app.getString(R.string.chat_search_artifacts))
             takeScreenshot().writeToTestStorage("android-list-search")
             click(UiSelector().description(app.getString(R.string.back)))
             device.awaitChatList(app)
@@ -509,9 +491,6 @@ class NativeChatListTest {
                 val listTitle = device.awaitChatList(app)
                 val conversation = text("Native history reply")
                 assertTrue(listTitle.visibleBounds.right < conversation.visibleBounds.left)
-                toolLabels.forEach { label ->
-                    assertTrue(tool(label).visibleBounds.right < conversation.visibleBounds.left)
-                }
                 val toolbarBack = By.pkg(app.packageName).desc(app.getString(R.string.back))
                 assertTrue(device.wait(Until.gone(toolbarBack), 10_000))
                 takeScreenshot().writeToTestStorage("android-list-home-two-pane")
@@ -630,7 +609,9 @@ class NativeChatListTest {
                 assertTrue(device.wait(Until.gone(undo), 10_000))
                 revealText("Personal chat")
                 assertTrue(rowEvents.size == 2)
-                toolLabels.forEach { tool(it) }
+                assertNotNull(
+                    device.findObject(By.desc(app.getString(R.string.chat_search_workspace))),
+                )
                 takeScreenshot().writeToTestStorage("android-list-home-large-text")
             } finally {
                 if (fontScale.toFloatOrNull() == null)

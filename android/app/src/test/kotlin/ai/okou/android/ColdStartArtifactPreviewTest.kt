@@ -1,8 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactsRoute
+import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.rememberArtifactSaveLauncher
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -10,21 +14,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -37,6 +46,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
@@ -63,13 +74,10 @@ class ColdStartArtifactPreviewTest {
         var selected by mutableStateOf("restored-artifact")
         compose.setContent {
             OkouTheme(false) {
-                ArtifactsRoute(
+                SearchArtifactPreviewHost(
                     model = null,
-                    threads = emptyList(),
-                    listWidth = null,
-                    onClose = { closed = true },
-                    onSource = {},
                     searchArtifactId = selected,
+                    onClose = { closed = true },
                     startupRecovery = if (recovering) ({ Text("Retry workspace") }) else null,
                 )
             }
@@ -136,12 +144,17 @@ class ColdStartArtifactPreviewTest {
                     // Restoring the Activity saves warm state before releasing the scoped owner.
                     DisposableEffect(Unit) { onDispose { model = null } }
                     OkouTheme(false) {
-                        ArtifactsRoute(model, emptyList(), 360, onClose = {}, onSource = {})
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Artifacts,
+                            listWidth = 360,
+                            artifacts = model,
+                        )
                     }
                 }
+                compose.onNodeWithTag("artifact_type_filter").performClick()
                 compose.onNodeWithText("Files").performClick()
                 val opened = fixture.galleryImages.first()
-                compose.onNodeWithTag("artifact_query").performTextReplacement(opened.title)
+                compose.onNodeWithTag("chat_search_query").performTextReplacement(opened.title)
                 val artifact = hasTestTag("artifact_row") and hasText(opened.title)
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).performClick()
@@ -153,8 +166,9 @@ class ColdStartArtifactPreviewTest {
                 val scope = compose.onNodeWithTag("artifact_preview_scope_title")
                 scope.assertTextEquals("Files")
                 val startingScope = scope.getUnclippedBoundsInRoot()
-                compose.onNodeWithText("All").performClick()
-                compose.onNodeWithTag("artifact_query").performTextReplacement("checklist")
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
+                compose.onNodeWithTag("chat_search_query").performTextReplacement("checklist")
                 compose.waitUntilExactlyOneExists(
                     hasTestTag("artifact_row") and hasText(fixture.checklist.title),
                     10_000,
@@ -181,8 +195,12 @@ class ColdStartArtifactPreviewTest {
 
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
-                compose.onNodeWithText("Files").assertIsSelected()
-                compose.onNodeWithTag("artifact_query").assertTextEquals(opened.title)
+                compose
+                    .onNodeWithTag("artifact_type_filter")
+                    .assert(
+                        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Files"),
+                    )
+                compose.onNodeWithTag("chat_search_query").assertTextEquals(opened.title)
                 compose.runOnIdle { model = scoped }
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).assertIsFocused()
@@ -210,12 +228,8 @@ class ColdStartArtifactPreviewTest {
                 var model by mutableStateOf<ArtifactCatalogModel?>(null)
                 compose.setContent {
                     OkouTheme(false) {
-                        ArtifactsRoute(
-                            model,
-                            threads = emptyList(),
-                            listWidth = null,
-                            onClose = {},
-                            onSource = {},
+                        SearchArtifactPreviewHost(
+                            model = model,
                             searchArtifactId = fixture.image.id,
                             searchArtifactIsImage = true,
                         )
@@ -277,12 +291,17 @@ class ColdStartArtifactPreviewTest {
                 restoration.setContent {
                     DisposableEffect(Unit) { onDispose { model = null } }
                     OkouTheme(false) {
-                        ArtifactsRoute(model, emptyList(), 360, onClose = {}, onSource = {})
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Artifacts,
+                            listWidth = 360,
+                            artifacts = model,
+                        )
                     }
                 }
+                compose.onNodeWithTag("artifact_type_filter").performClick()
                 compose.onNodeWithText("Files").performClick()
                 val opened = fixture.video
-                compose.onNodeWithTag("artifact_query").performTextReplacement(opened.title)
+                compose.onNodeWithTag("chat_search_query").performTextReplacement(opened.title)
                 val artifact = hasTestTag("artifact_row") and hasText(opened.title)
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).performClick()
@@ -296,8 +315,9 @@ class ColdStartArtifactPreviewTest {
                 val scope = compose.onNodeWithTag("artifact_preview_scope_title")
                 scope.assertTextEquals("Files")
                 val startingScope = scope.getUnclippedBoundsInRoot()
-                compose.onNodeWithText("All").performClick()
-                compose.onNodeWithTag("artifact_query").performTextReplacement("checklist")
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
+                compose.onNodeWithTag("chat_search_query").performTextReplacement("checklist")
                 compose.waitUntilExactlyOneExists(
                     hasTestTag("artifact_row") and hasText(fixture.checklist.title),
                     10_000,
@@ -327,8 +347,12 @@ class ColdStartArtifactPreviewTest {
 
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
-                compose.onNodeWithText("Files").assertIsSelected()
-                compose.onNodeWithTag("artifact_query").assertTextEquals(opened.title)
+                compose
+                    .onNodeWithTag("artifact_type_filter")
+                    .assert(
+                        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Files"),
+                    )
+                compose.onNodeWithTag("chat_search_query").assertTextEquals(opened.title)
                 compose.runOnIdle { model = scoped }
                 compose.waitUntilExactlyOneExists(artifact, 10_000)
                 compose.onNode(artifact).assertIsFocused()
@@ -360,12 +384,8 @@ class ColdStartArtifactPreviewTest {
                 var model by mutableStateOf<ArtifactCatalogModel?>(null)
                 compose.setContent {
                     OkouTheme(false) {
-                        ArtifactsRoute(
-                            model,
-                            threads = emptyList(),
-                            listWidth = null,
-                            onClose = {},
-                            onSource = {},
+                        SearchArtifactPreviewHost(
+                            model = model,
                             searchArtifactId = fixture.video.id,
                             searchArtifactIsVideo = true,
                         )
@@ -415,12 +435,8 @@ class ColdStartArtifactPreviewTest {
                 compose.activityRule.scenario.recreate()
                 compose.setContent {
                     OkouTheme(false) {
-                        ArtifactsRoute(
-                            model,
-                            threads = emptyList(),
-                            listWidth = null,
-                            onClose = {},
-                            onSource = {},
+                        SearchArtifactPreviewHost(
+                            model = model,
                             searchArtifactId = fixture.slides.id,
                         )
                     }
@@ -476,6 +492,40 @@ class ColdStartArtifactPreviewTest {
                 instrumentation.resetInTouchMode()
             }
         }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SearchArtifactPreviewHost(
+        model: ArtifactCatalogModel?,
+        searchArtifactId: String,
+        searchArtifactIsImage: Boolean = false,
+        searchArtifactIsVideo: Boolean = false,
+        onClose: () -> Unit = {},
+        startupRecovery: (@androidx.compose.runtime.Composable () -> Unit)? = null,
+    ) {
+        val modelState = model?.state?.collectAsStateWithLifecycle()
+        val state = modelState?.value ?: remember { ArtifactCatalogState() }
+        val page = rememberArtifactPageState()
+        val saveLauncher = model?.let { rememberArtifactSaveLauncher(it, page) }
+        LifecycleStartEffect(model, searchArtifactId) {
+            model?.setActive(true, showCatalog = false)
+            onStopOrDispose { model?.setActive(false) }
+        }
+        ArtifactDetailPane(
+            model = model,
+            state = state,
+            page = page,
+            selectedId = searchArtifactId,
+            fromAllSearch = true,
+            openingIsImage = searchArtifactIsImage,
+            openingIsVideo = searchArtifactIsVideo,
+            wide = false,
+            saveLauncher = saveLauncher,
+            threads = emptyList(),
+            onBack = onClose,
+            onSource = {},
+            startupRecovery = startupRecovery,
+        )
     }
 
     private fun artifactOwner(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnIdle {

@@ -2,30 +2,48 @@
 
 ## Catalog and detail
 
-Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
-for search by name, purpose, or command. Filter in order by All,
-Private, and Shared with Workspace. Private includes private workflows
-only. A shared workflow the current user manages remains Shared.
-Show purpose, visibility and trigger in the row. Use the generic
-workflow icon for manual or mixed triggers, or the specific icon for
-a single trigger, such as calendar for schedule or envelope for Gmail.
-List mixed trigger types in the supporting line.
+Host the workflow catalog inside the `Workflows` category of the unified
+[workspace search](inbox.md#workspace-search) omnibox hub, using the shared
+integrated search pill to filter by name, purpose, or command and the
+[shared tool directory](../shared/components.md#tool-directory-and-actions)
+rows and memory cache. Filter scope from the trailing `filter_list`
+`WorkspaceMenu` on the category strip in order: `All`, `Only me` (private
+workflows only), and `Workspace shared` (including shared workflows the current
+user manages), highlighting the filter icon with `SecondaryContainer` /
+`OnSecondaryContainer` whenever a scope other than `All` is active.
 
-The search field has 16dp side insets, and the `FilterChip` strip scrolls
-edge-to-edge across the catalog column with 16dp internal start and end
-padding. Align the toolbar's trailing `New` label with the end of the search
-field, including when the catalog reaches its 730dp width cap. Keep the Back
-button at the pane's standard start inset. Catalog rows and their loading
-placeholders use 16dp-inset Material 3 segmented
-[list rows](../shared/components.md#list-rows) starting 8dp below the filter
-strip (or directly below a visible access notice) so their outer card edges
-align flush with the search field edges and row content sits at a 32dp inset.
+In `All` scope (both blank query and keyword search), partition matching rows
+into two Material 3 segmented [list rows](../shared/components.md#list-rows)
+groups—`Only me` first, then `Workspace shared`—omitting an empty section when
+the other has items so personal workflows remain above large shared workspace
+catalogs. Show purpose, visibility and trigger in each row. Use the generic
+workflow icon for manual or mixed triggers, or the specific icon for a single
+trigger, such as calendar for schedule or envelope for Gmail. List mixed
+trigger types in the supporting line.
 
-Open a full detail page on phones or the right pane on wide. In wide
-layout, filtering the left pane keeps the right detail. Back preserves
-catalog query, filter and scroll. Use the [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-for list, detail and automations, and shared read states. Chat
-slash candidates have their own [persistent directory](composer.md#slash-workflow-suggestions).
+Place a fixed-slot 48dp-minimum header row at the top of the `Workflows` body
+(16dp start inset, with the trailing `New` `TextButton`'s 16dp trailing content
+padding aligning flush with the 16dp outer edge of the search pill and segmented
+cards).
+The start slot shows the leading section or scope heading (`Only me`,
+`Workspace shared`, or `Workflows` before rows resolve) while the trailing
+`New` button stays in the same slot across cold-start loading, empty, failure,
+and content states, disabled in place during cold start until workspace
+readiness. Catalog rows and their loading placeholders use 16dp-inset Material
+3 segmented [list rows](../shared/components.md#list-rows) so their outer card
+edges align flush with the search pill edges and row content sits at a 32dp
+inset.
+
+Tapping a workflow row from `Workflows` or from an `All` keyword result opens
+workflow detail directly with no intermediate summary sheet. Open a full detail
+page on phones or the right detail pane alongside the omnibox hub on wide
+windows. In wide layout, filtering or searching in the start pane keeps the
+right detail open; switching omnibox categories or closing the hub while the
+editor has unsaved changes triggers the shared discard confirmation. Back
+preserves catalog query, scope, scroll position, and row focus. Use the
+[catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+for list, detail and automations, and shared read states. Chat slash candidates
+have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
 Detail starts with name, purpose, command and sharing scope. The command
 label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
@@ -40,9 +58,10 @@ fixed primary and secondary actions.
 
 ## Workflow editor
 
-Use a top-bar Material 3 `TextButton` for `New` with native `Primary`.
-Open a chat where the user describes the repeated work and confirms
-the instructions to save a private workflow. Enable metadata editing
+Use the Material 3 `TextButton` for `New` with native `Primary` in the
+`Workflows` tab header row. Open a chat where the user describes the repeated
+work and confirms the instructions to save a private workflow. Enable metadata
+editing
 when the user can manage the workflow. Keep display name separate
 from the command. Submit the display name verbatim, with a limit
 of 256 characters. Purpose can be blank and has a 1,024-character

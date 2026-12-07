@@ -5,7 +5,7 @@
     <string name="chat_resources_back">返回对话资料</string>
     <string name="artifact_title">成果</string>
     <string name="artifact_search">搜索成果</string>
-    <string name="artifact_return_workspace">返回工作区</string>
+    <string name="artifact_type_filter">按成果类型筛选</string>
     <string name="artifact_return_list">返回成果列表</string>
     <string name="artifact_return_preview">返回成果预览</string>
     <string name="artifact_all">全部</string>

@@ -21,11 +21,13 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -85,13 +87,10 @@ class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() 
     ): WorkspaceSession {
         val session = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by session {
-            override suspend fun searchArtifacts(
-                keyword: String,
-                cursor: String?,
-            ): SearchArtifactPage {
+            override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
                 artifactSearchStarted.complete(Unit)
                 tokens.token()
-                return session.searchArtifacts(keyword, cursor)
+                return session.searchArtifacts(keyword)
             }
         }
     }
@@ -146,16 +145,15 @@ class ColdStartEntryRootTest {
 
     @Test
     fun unverifiedWorkspaceOpensAllDirectoryRoutes() {
-        compose.onNodeWithContentDescription("Workflows").assertIsEnabled().performClick()
+        compose.onNodeWithTag("workspace_search_entry").assertIsEnabled().performClick()
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
         compose.onNodeWithTag("workflow_directory").assertIsDisplayed()
         compose.onNodeWithTag("workflow_create").assertIsNotEnabled()
         awaitSkeleton("workflow_loading")
-        back()
-        compose.onNodeWithContentDescription("Connectors").assertIsEnabled().performClick()
-        compose.onNodeWithTag("connector-search").assertIsDisplayed()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        compose.onNodeWithTag("connector_filter").assertIsDisplayed()
         awaitSkeleton("connector-directory-skeleton-row")
-        back()
-        compose.onNodeWithContentDescription("Artifacts").assertIsEnabled().performClick()
+        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
         compose.onNodeWithTag("artifact_catalog").assertIsDisplayed()
         awaitSkeleton("artifact_row_skeleton")
         back()
@@ -315,11 +313,6 @@ class ColdStartEntryRootTest {
         val searchApp = app as ScopedSearchColdStartEntryApplication
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         compose.onNodeWithTag("workspace_search_entry").performClick()
-        compose
-            .onNodeWithTag("search_type_Artifacts")
-            .performScrollTo()
-            .performClick()
-            .assertIsSelected()
         val query = compose.onNodeWithTag("chat_search_query")
         query.performTextReplacement("quarterly")
         compose.waitForIdle()
@@ -400,6 +393,8 @@ class ColdStartEntryRootTest {
         }
         val workspaceFailure = app.getString(R.string.auth_unavailable)
         compose.waitUntilExactlyOneExists(hasText(workspaceFailure), 10_000)
+        assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
+        val searchBarBounds = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription(searching).assertDoesNotExist()
         compose.onNodeWithContentDescription(loadingChats).assertDoesNotExist()
         compose
@@ -411,9 +406,33 @@ class ColdStartEntryRootTest {
             .performScrollTo()
             .performClick()
             .assertIsSelected()
+        assertEquals(1, compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size)
+        assertEquals(
+            searchBarBounds,
+            compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot(),
+        )
         compose.onNodeWithContentDescription(loadingChats).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.chat_search_chats_failed)).assertIsDisplayed()
         query.assertTextContains("quarterly")
+
+        listOf(
+                "search_type_Workflows" to "workflow_loading",
+                "search_type_Connectors" to "connector-directory-skeleton-row",
+                "search_type_Artifacts" to "artifact_row_skeleton",
+            )
+            .forEach { (tabTag, skeletonTag) ->
+                compose.onNodeWithTag(tabTag).performScrollTo().performClick().assertIsSelected()
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                assertEquals(
+                    1,
+                    compose.onAllNodesWithText(workspaceFailure).fetchSemanticsNodes().size,
+                )
+                assertEquals(
+                    searchBarBounds,
+                    compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot(),
+                )
+                compose.onNodeWithTag(skeletonTag).assertDoesNotExist()
+            }
     }
 
     private fun finishWorkspace() {

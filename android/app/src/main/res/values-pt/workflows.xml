@@ -96,6 +96,7 @@
     <string name="workflow_save">Salvar</string>
     <string name="workflow_schedule">Agendamento</string>
     <string name="workflow_search">Pesquisar fluxos de trabalho</string>
+    <string name="workflow_scope_filter">Filtrar por escopo do fluxo de trabalho</string>
     <string name="workflow_select">Selecione um fluxo de trabalho para ver os detalhes</string>
     <string name="workflow_shadowed">Um fluxo de trabalho privado usa este comando.</string>
     <string name="workflow_shared">Compartilhados</string>

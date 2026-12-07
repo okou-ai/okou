@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -66,9 +65,9 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
         try {
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
-            compose.onNodeWithContentDescription("Artifacts").performClick()
-            compose.onNodeWithText("Files").performClick()
-            val query = compose.onNodeWithTag("artifact_query")
+            openArtifactsHub()
+            selectArtifactFilter("Files")
+            val query = compose.onNodeWithTag("chat_search_query")
             query.performTextReplacement("Launch")
             awaitText(fixture.summary.title)
             compose.waitUntil(5_000) { appends.get() >= 1 }
@@ -96,7 +95,7 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
             )
             compose.onNodeWithContentDescription("Back to artifacts").performClick()
             compose.onNodeWithText(fixture.summary.title).assertIsDisplayed().assertIsFocused()
-            compose.onNodeWithText("Files").assertIsSelected()
+            assertArtifactFilterSelected("Files")
             query.assertTextContains("Launch")
         } finally {
             releaseList.countDown()

@@ -5,7 +5,9 @@
     <string name="connector_connected">연결됨</string>
     <string name="connector_search">커넥터 검색</string>
     <string name="connector_clear">검색 지우기</string>
-    <string name="connector_category_filter">서비스 카테고리로 필터링</string>
+    <string name="connector_filter">커넥터 필터링</string>
+    <string name="connector_connected_only">연결됨만</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">모든 카테고리</string>
     <string name="connector_clear_category">카테고리 필터 해제</string>
     <string name="connector_recommended">추천</string>

@@ -5,7 +5,9 @@
     <string name="connector_connected">已連接</string>
     <string name="connector_search">搜尋連接器</string>
     <string name="connector_clear">清除關鍵字</string>
-    <string name="connector_category_filter">篩選服務類別</string>
+    <string name="connector_filter">篩選連接器</string>
+    <string name="connector_connected_only">僅已連接</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">不限類別</string>
     <string name="connector_clear_category">清除類別篩選</string>
     <string name="connector_recommended">推薦</string>

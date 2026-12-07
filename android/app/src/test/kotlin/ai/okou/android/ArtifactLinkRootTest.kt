@@ -345,7 +345,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private fun openArtifact(fixture: ArtifactApiFixture, title: String) {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(title)
         compose.onNodeWithText(title).performClick()
     }

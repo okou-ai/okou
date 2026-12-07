@@ -157,6 +157,9 @@ internal class ArtifactImageFiles(
             Closeable { if (closed.compareAndSet(false, true)) release(read) }
         }
 
+    fun pinActiveRead(key: String): Closeable? =
+        synchronized(reads) { reads[key]?.let { pin(key, it) } }
+
     private fun release(read: Read) =
         synchronized(reads) {
             if (--read.readers == 0) read.job.cancel()

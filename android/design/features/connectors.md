@@ -2,44 +2,52 @@
 
 ## Catalog
 
-Show built-in connectors available in the active workspace. A catalog
-row represents a service, with accounts managed inside service detail.
-Use phone list-to-detail navigation and two-pane browsing on wide
-windows. Returning to the directory preserves its query, scope, category,
-and scroll position. Restore keyboard focus to the originating row when available.
-Use the [shared tool directory](../shared/components.md#tool-directory-and-actions)
+Host the connector catalog inside the `Connectors` category of the unified
+[workspace search](inbox.md#workspace-search) omnibox hub. Show built-in
+connectors available in the active workspace. A catalog row represents a
+service, with accounts managed inside service detail. Use phone list-to-detail
+navigation and two-pane browsing alongside the omnibox hub on wide windows.
+Returning to the hub preserves its query, scope, category, and scroll position.
+Restore keyboard focus to the originating row when available. Use the
+[shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Place the 16dp-inset search field first, within the shared 730dp directory
-width cap. Below it, place the shared `FilterChip` strip with `Discover` and
-`Connected` in that order, scrolling from a 16dp internal start inset, with the
-category filter at the trailing edge of the row, separated by an 8dp gap and a
-12dp end inset so its 40dp state circle aligns with the search field's 16dp end
-inset. Use a Material 3 `IconButton` with a 24dp icon in a 48 × 48dp target,
-`SecondaryContainer` / `OnSecondaryContainer` when a category is active, and
-the shared anchored menu. Keep query and service category when switching scope.
-At large text sizes, scroll the scope options independently of the category
-button. A directional key toward the other scope selects and reveals it. From
-`Connected`, moving toward the trailing edge focuses the category button and
-keeps the current scope. Catalog rows and loading skeletons use 16dp-inset
-segmented [list rows](../shared/components.md#list-rows) aligned with the
-search field edges (8dp top spacing when unheaded); rows inside
+Use the shared integrated search pill for service and account search, and host
+both scope (`All` / `Connected only`) and service category (`Any category` +
+sorted categories, separated by a divider) inside the trailing `filter_list`
+`WorkspaceMenu` on the category strip. Place the filter `IconButton` (24dp icon
+in a 48 × 48dp target, 12dp end inset with an 8dp gap from the scrolling chip
+strip so its 40dp state circle aligns with the 16dp outer edge) using
+`SecondaryContainer` / `OnSecondaryContainer` whenever `Connected only` or a
+specific category is active. Keep query and category when switching scope, and
+keep query and scope when switching category. Catalog rows and loading
+skeletons use 16dp-inset segmented
+[list rows](../shared/components.md#list-rows) aligned with the search pill
+edges (8dp top spacing when unheaded); rows inside
 [connectors in chat](#connectors-in-chat) remain flat transparent `ListItem`
 rows on the sheet surface.
 
-- Discover starts with Web's cross-category curated `Recommended` order,
-  filtering to workspace-available services. Use the shared `titleSmall`
-  (14/20sp, weight 500) supporting group header aligned at 16dp with 8dp top
-  and 8dp bottom padding above the segmented cards. A query searches available
-  built-in services. A selected category limits its scope.
-  `Any category` clears category. Clearing the query restores its category
-  list or Recommended when unrestricted.
-- Connected lists services with workspace accounts and also searches
-  account names or identifiers. Include expired and permission-update
-  accounts. Confirm an empty account result before showing
-  `No accounts connected yet` and `Discover connectors`. An empty filtered result can clear its
-  query or category. Allow search and category browsing even with
-  an empty curated list.
+- In the default `All` scope with no query and `Any category`, show
+  `Connected` services first (sorted by name, including expired and
+  permission-update accounts), followed by Web's cross-category curated
+  `Recommended` group filtered to workspace-available services and
+  deduplicated against slugs already listed under `Connected`. Use the shared
+  `titleSmall` (14/20sp, weight 500) supporting group header aligned at 16dp
+  with 8dp top padding on the first heading, 12dp top padding on subsequent
+  headings, and 8dp bottom padding above each segmented group.
+- When searching by keyword or filtering by category in `All` scope, show
+  matching `Connected` services (matching service name, slug, or saved account
+  names, emails, usernames, or external IDs, including when an account has more
+  than one identifier) above deduplicated discovery matches (`Discover` heading
+  when both sections are present; unheaded when only discovery matches exist).
+  `Any category` clears category; clearing the query restores the active
+  category list or `Connected` + `Recommended` when unrestricted.
+- In `Connected only` scope, list only services with workspace accounts,
+  matching service metadata, category membership, and saved account names or
+  identifiers. Confirm an empty account result before showing
+  `No accounts connected yet` and `Discover connectors` (which returns scope to
+  `All`). An empty filtered result can clear its query or category. Allow
+  search and category browsing even with an empty curated list.
 
 ## Service detail and accounts
 
@@ -136,9 +144,11 @@ scroll body independently, and transition only the affected content.
    empty format, leading mark, typography, and trailing chevron.
    Supporting line includes account count, even if one, and known
    status when available. Rows needing permission repair remain
-   openable. Empty shows `No accounts connected yet`. `Manage connectors` opens the
-   catalog and Back restores overview. Back from a service returns to
-   the overview at its previous scroll position.
+   openable. Empty shows `No accounts connected yet`. `Manage connectors` opens
+   the omnibox hub directly on `Connectors` with input unfocused and the IME
+   hidden, and Back restores the overview. Account-specific links open service
+   detail directly and Back restores that service view. Back from a service
+   returns to the overview at its previous scroll position.
 2. **One service.** Use the service title. Give rows a minimum height of
    72dp, 16dp horizontal and 8dp vertical padding, 12dp element spacing, a
    `bodyLarge` name and `bodyMedium` supporting identity, aligning scope and
@@ -204,13 +214,14 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
 
 ## Acceptance scenarios
 
-- Verify Recommended, keyword and category, Connected with an expired
-  account, and clear on both widths and both themes. Load or fail the
+- Verify `Connected` above deduplicated `Recommended`, keyword search matching
+  saved account names/identities, category filter, `Connected only` with an
+  expired account, and clear on both widths and both themes. Load or fail the
   leading brand art and check stable title and row geometry.
-- At 320dp and 200% font scale, use the direction keys to move from Discover
-  to Connected, to the category button and back. Each focused scope label
-  stays fully visible. Moving between Connected and the category button
-  preserves the selected scope.
+- At 320dp and 200% font scale, navigate across the omnibox `FilterChip` strip
+  to the trailing filter button and open the combined scope/category menu. Each
+  focused chip stays fully visible outside the 16dp fade, and changing scope or
+  category preserves the other filter and query.
 - Connect with browser, device code, and protected code input.
   Verify current attempt receipt, expiry and cancellation. Reauthorize,
   rename and disconnect, including an unknown result and removing the

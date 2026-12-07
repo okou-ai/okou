@@ -230,8 +230,8 @@ class CanonicalWorkspaceSession(
     override suspend fun setAutomationEnabled(id: String, enabled: Boolean) =
         api.setWorkflowAutomationEnabled(id, enabled)
 
-    override suspend fun searchArtifacts(keyword: String, cursor: String?): SearchArtifactPage {
-        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = cursor, limit = 25)
+    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+        val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
         return SearchArtifactPage(
             page.items.map { SearchArtifactHit(it.id, it.title, it.kind, it.thumbnail) },
             page.nextCursor,

@@ -69,7 +69,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
             val originalQualifiers = RuntimeEnvironment.getQualifiers()
             try {
                 app.gate.countDown()
-                compose.onNodeWithContentDescription("Workflows").performClick()
+                openWorkflowsHub()
                 waitFor("Directory item 0")
                 val row = compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE")
                 compose.onNode(hasScrollToIndexAction()).performScrollToKey(WORKFLOW_RELEASE)
@@ -107,7 +107,7 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                         .isEmpty()
                 }
                 compose
-                    .onNodeWithTag("workflow_row_$WORKFLOW_SHARED")
+                    .onNodeWithTag("workflow_row_a3333333-3333-4333-8333-333333333333")
                     .assertIsDisplayed()
                     .assertIsFocused()
             } finally {

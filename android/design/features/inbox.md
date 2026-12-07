@@ -14,24 +14,21 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
   Filter first, then New Project and Settings. Keep the search width
   stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
-- The entire search pill opens workspace search, with its own focus and
-  accessible name `Search workspace`. Use one line. At less than five base-font
-  units of text space, shorten the prompt to `Search`. At less than two units,
-  center the search icon. Keep the full accessible name. Workspace search opens
-  with the integrated search pill described in
-  [workspace search](#workspace-search).
-- Below the bar place Workflows, Connectors, and Artifacts side by side
-  in that order, equal width with 16dp outer margins and 3dp column gaps.
-  Each target is at least 48 × 48dp, with an 8dp radius, 18dp icon and
-  `labelMedium` (12/16sp, weight 500) single-line text. Use a 5dp gap between icon and label. At a
-  list width up to 19 base-font units, switch all three to icon above
-  label with a 4dp gap. Keep focus, grow height at large text sizes, and
-  announce full labels when ellipsized. These entries follow
-  [cold-start readiness](workspace.md#cold-start-entry-and-readiness).
-- Place [For You](for-you.md#inbox-entry) in the scrolling Inbox before
-  Projects and chat rows. Put New Chat at the list's bottom end as
-  described below. Open a Project's new chat from its row menu or its
-  empty section. See [Project targeting](composer.md#project-target).
+- The entire search pill opens the unified workspace search and tool hub,
+  with its own focus and accessible name `Search workspace`. Use one line.
+  At less than five base-font units of text space, shorten the prompt to
+  `Search`. At less than two units, center the search icon. Keep the full
+  accessible name. Workspace search opens with the integrated search pill
+  described in [workspace search](#workspace-search).
+- Place [For You](for-you.md#inbox-entry) in the scrolling Inbox directly
+  below the home toolbar before Projects and chat rows. Do not add a
+  separate Home shortcut bar or Settings fallback entries for Workflows,
+  Connectors, or Artifacts; all three live inside the unified
+  [workspace search](#workspace-search) hub while keeping their contextual
+  entries from conversations, Chat Options, and automation rules. Put New
+  Chat at the list's bottom end as described below. Open a Project's new
+  chat from its row menu or its empty section. See
+  [Project targeting](composer.md#project-target).
 
 ## Filters and bulk read
 
@@ -163,7 +160,7 @@ two panes. In normal height pin it 16dp from the available bottom. The
 wide composer follows that bottom baseline. Extend the list to the navigation
 safe edge and reserve scroll padding based on the persistent control so
 the last item can clear it by 8dp. Put Snackbar 8dp above the button.
-Measure available height from the tool-entry bottom to the navigation
+Measure available height from the home toolbar bottom to the navigation
 safe edge. Below the larger of 216dp and nine base-font units, place the
 button at the start of the list, end aligned, with 8dp above and below,
 using the list's side padding. Snackbar uses the available bottom edge
@@ -293,58 +290,104 @@ chat. On failed or unknown result restore the row and show
 `Couldn’t delete the chat.` in the list. Leaving the Inbox ends that visit's
 feedback, including a failure confirmed after leaving. A deletion from the
 active conversation can still report in the pane it returns to. Continue
-normal sync even after feedback retires.
+normal sync after feedback retires.
 
 ## Workspace search
 
-Open and focus the integrated 56dp-minimum [shared search
+Workspace search is the unified omnibox hub for workspace search and tool
+browsing (Chats, Messages, Artifacts, Workflows, and Connectors). Open the
+integrated 56dp-minimum [shared search
 pill](../shared/components.md#search-bars-and-filters) (with leading Back and
 trailing Clear `IconButton`s, 16dp horizontal outer margin, 8dp top and 4dp
-bottom padding inside the 720dp content cap). Search the current workspace,
-including chats inside Projects and archived chats. Use a full page on phone or
-the start pane alongside the current chat or draft on wide. Use the ordered
-types `All`, `Chats`, `Messages`, `Workflows`, `Artifacts` in the edge-to-edge
-shared `FilterChip` strip (16dp internal start and end padding) immediately below
-the search bar, and start the results container immediately below the strip's
-48dp touch bounds. Group results and loading placeholders into 16dp-inset
-Material 3 segmented [list rows](../shared/components.md#list-rows) per result
-type (and for recent chats before a query) so card outer edges align with group
-headings and the leading chip at 16dp while row text sits at a 32dp inset. Use
-8dp top padding on the first group heading and 12dp on subsequent groups, with
-8dp bottom padding below plain headings (0dp when a 48dp `View all` button is
-present). Start unheaded loading skeletons 8dp below the filter strip.
-Before a query, All and Chats
-show up to eight recent opens in descending open time, scoped to account
-and workspace and still authorized and unarchived. Otherwise use recent
-chats. After a query, All shows up to three per type with View all.
-Use default IME commitment, focus and clear behavior from [search bars](../shared/components.md#search-bars-and-filters).
+bottom padding inside the 720dp content cap). Opening from the Home search pill
+starts on `All` with input focus and the IME open; opening from contextual
+`Manage connectors` starts on `Connectors` with input unfocused and the IME
+hidden. Update the input placeholder to match the selected category (`Search
+workspace`, `Search chats`, `Search messages`, `Search artifacts`, `Search
+workflows`, `Search connectors`). Clearing text keeps the active category, its
+secondary filter, and input focus.
 
-| Result   | Label and action                                                                                                                      | Data                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat     | Title with Project or archive state, opens directly                                                                                   | Match synchronized local titles. Continue during independent list sync. Indicate local coverage on failure, or unavailable chats with no list. |
-| Message  | Chat title and exact matching excerpt, or image description. Each hit opens its own target block and expands only its collapsed turn. | Query authorized remote hits, keeping same-query results through recovery.                                                                     |
-| Workflow | Name and purpose, then overview with Add to New Chat Draft and View Workflow Details. Append to the existing draft. Run on send.      | Match the valid workspace memory directory locally and refresh at search entry. First or expired read obtains current directory.               |
-| Artifact | Name and type, opens preview                                                                                                          | Query the server catalog by keyword. Load pages and previews as needed.                                                                        |
+Search the current workspace, including chats inside Projects and archived
+chats. Use a full page on phone or the start pane alongside the detail pane on
+wide windows. Place the fixed ordered categories `All`, `Chats`, `Messages`,
+`Artifacts`, `Workflows`, `Connectors` in the edge-to-edge shared `FilterChip`
+strip immediately below the search pill, never adding or removing chips while
+typing, and start the body directly below the strip's 48dp touch bounds. On
+`All`, `Chats`, and `Messages`, the strip spans edge-to-edge with 16dp internal
+start and end padding. On `Artifacts`, `Workflows`, and `Connectors`, keep a
+48 × 48dp trailing filter `IconButton` (`filter_list`) separated by an 8dp gap
+and 12dp end inset (aligning its 40dp state circle with the 16dp outer edge)
+opening the shared anchored `WorkspaceMenu` for that category's secondary
+filter, tinted with `SecondaryContainer` / `OnSecondaryContainer` whenever a
+non-default filter is active.
 
-Scope remote reads and bounded retry to workspace, query and type. For All,
-preserve successful or cached groups. Search terms and filters retain
-focus during readback. With partial results use the shared bar below
-filters and on terminal failure show `Some search results are temporarily unavailable.` once.
-With no usable result use the ordinary failure in the results region.
-Complete successful emptiness uses the shared empty state. A single
-empty type offers `Search all types` keeping the query and focusing All.
-Background changes keep the first visible hit at its offset or preserve
-the prior offset if it disappeared. Starting a different query or type
+Selecting `Messages` with a blank query focuses the search field and opens the
+IME with `Enter a keyword to search`. Selecting any other category chip,
+opening a trailing filter menu, or beginning a user scroll inside the results
+list clears search-input focus and hides the IME.
+
+Group results and loading placeholders into 16dp-inset Material 3 segmented
+[list rows](../shared/components.md#list-rows) per semantic section so card
+outer edges align with group headings and the leading chip at 16dp while row
+text sits at a 32dp inset. Use 8dp top padding on the first group heading and
+12dp on subsequent groups, with 8dp bottom padding below plain headings (0dp
+when a trailing 48dp `View all` or `New` `TextButton` supplies vertical
+clearance). Start unheaded segmented lists and loading skeletons 8dp below the
+filter strip. Before a query, `All` and `Chats` stay strictly local—issuing no
+remote catalog or search requests—and show up to eight recently opened
+authorized unarchived chats in descending open time (falling back to recent
+chats). After a query, `All` aggregates up to three hits per non-empty group
+across `Chats`, `Messages`, `Workflows`, `Artifacts`, and `Connectors` with
+`View all` switching to that category. Dedicated `Artifacts`, `Workflows`, and
+`Connectors` categories host their full browsable catalogs in place (see
+[Artifacts](artifacts-and-sharing.md#artifact-catalog),
+[Workflows](workflows.md#catalog-and-detail), and
+[Connectors](connectors.md#catalog)). Use default IME commitment, focus and
+clear behavior from [search bars](../shared/components.md#search-bars-and-filters).
+
+| Result    | Label and action                                                                                                                      | Data                                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat      | Title with Project or archive state, opens directly                                                                                   | Match synchronized local titles. Continue during independent list sync. Indicate local coverage on failure, or unavailable chats with no list.                                            |
+| Message   | Chat title and exact matching excerpt, or image description. Each hit opens its own target block and expands only its collapsed turn. | Query authorized remote hits, keeping same-query results through recovery.                                                                                                                |
+| Workflow  | Name and purpose, opens [workflow detail](workflows.md#catalog-and-detail) directly (`Instructions` / `Automations` + `Use in chat`). | Match personal (`Only me`) above workspace-shared entries from the workspace catalog on non-blank `All` queries and load the full catalog, rules, and connections on the `Workflows` tab. |
+| Artifact  | Name and type, opens [artifact preview](artifacts-and-sharing.md#artifact-previews).                                                  | Query the first server page on non-blank `All` queries; host the full `ArtifactCatalogModel` directory, date groups, type filter, and paging on the `Artifacts` tab.                      |
+| Connector | Service name with account status or description, opens [service detail](connectors.md#service-detail-and-accounts) directly.          | Match connected services (including saved account names and identities) above deduplicated discovery matches on non-blank `All` queries and on the `Connectors` tab.                      |
+
+Scope remote reads and bounded retry to workspace, query and type. For `All`,
+preserve successful or cached groups. Search terms and filters retain focus
+during readback. With partial results use the shared bar below filters and on
+terminal failure show `Some search results are temporarily unavailable.` once.
+With no usable result use the ordinary failure in the results region. Complete
+successful emptiness uses the shared empty state. A single empty search type
+(`Chats` or `Messages`) offers `Search all types` keeping the query and
+focusing `All`. Background changes keep the first visible hit at its offset or
+preserve the prior offset if it disappeared. Starting a different query or type
 shows its results from the top.
 
-On phone, return from chat, message, or workflow draft to query, result
-type, position and available row focus. Android Back first closes IME.
-Toolbar Back exits search to the original list and search control.
-On wide, direct chat and new draft open in detail and the start pane
-returns to its list. Artifact previews are full-page from search in both
-layouts. Returning from source chat first restores preview. Closing an
-artifact preview or workflow detail restores the query, type, results
-position and focus.
+On phone, opening a chat, message, workflow detail, connector detail, or
+artifact preview pushes that destination full screen, and Back returns to the
+omnibox hub with its query, category, secondary filter, scroll position, and
+available row focus intact. Android Back first closes IME; toolbar Back exits
+the hub to the originating workspace list (or originating `Chat Options` sheet
+when entered from `Manage connectors`) and restores entry focus. On wide
+windows, direct chat and new draft open in the detail pane while the start pane
+keeps the omnibox hub or returns to the list according to the active route;
+selecting a workflow, connector, or artifact keeps the omnibox hub in the start
+pane and shows `WorkflowDetail`/`WorkflowEditor`, `ConnectorDetails`, or
+`ArtifactPreview` in the right detail pane (with full-window expand/collapse
+for previews). Guard category switches or closing the hub with the shared
+discard confirmation when an inline wide workflow editor has unsaved changes.
+System Back from a selected workflow, connector, or artifact closes its detail
+and restores focus to the opening row when available, on phones and wide
+windows. A workflow opened from a conversation or its Resources returns to
+that source even when the hub is open. Returning from a source chat first
+restores the artifact preview. From that chat, `Manage connectors` starts a
+separate browse visit on `Connectors`. Back restores the originating `Chat
+Options` sheet and preserves the original artifact and its directory state.
+Starting a workflow draft from the source chat also preserves that browse
+visit. Opening workspace search from the draft starts a separate visit.
+Returning through the workflow restores the original artifact and query.
+Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
@@ -356,7 +399,7 @@ position and focus.
   Verify a single workspace submission, an updated list after refresh,
   and one failure message if the workspace write fails.
 - Change width, available height, font scale and IME. Check toolbar and
-  search baselines, tool orientation, and both New Chat placements. At a
+  search baselines and both New Chat placements. At a
   fixed wide single-pane width, resize across the inline threshold and
   check that the action stays aligned with the rows' logical end.
 - Verify that adjacent For You and Project rows meet. Check that the first
@@ -383,9 +426,12 @@ position and focus.
   retained name. Resubmit that name in the same editor. Cover both a check
   that finds the created Project and a safe replay of the original request.
   Verify one Project in each case.
-- Search with local and remote results, a failed group and no results.
-  Navigate to chat, highlighted message, workflow and artifact, and
-  verify the source route, focus and scroll on Back. With a conversation
-  visible in two panes, open search while an Inbox deletion is pending.
-  Reject the deletion and check that the restored row has no stale
-  Snackbar in search or on returning to the Inbox.
+- Search with local and remote results across all five result domains, a
+  failed group, blank-query local-only `All`, and no results. Switch across all
+  six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,
+  filter menus, and list scroll, navigate to chat, highlighted message,
+  workflow detail, connector detail, and artifact preview, and verify the
+  source route, focus and scroll on Back. With a conversation visible in two
+  panes, open search while an Inbox deletion is pending. Reject the deletion
+  and check that the restored row has no stale Snackbar in search or on
+  returning to the Inbox.

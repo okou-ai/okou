@@ -60,14 +60,14 @@ inside each destination. Render matching authorized cached content immediately.
 If the cache is absent use its existing skeleton timing. Wait for an actual
 empty result before showing empty. On confirmed revocation apply access recovery.
 
-| Entry                                   | During preparation                                                                                                                                                                                                                                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workflows, Connectors, Artifacts        | All three are actionable from the first workspace frame. Open the catalog with cache or a skeleton and allow browseable cached detail. Create, enable, connect, authorize and artifact operations remain in their slots and are disabled until ready. |
-| Search, Settings, and Settings subpages | Open immediately. Allow query entry and use local matches and scoped loaders. Apply the account, balance and Instructions read rules. Save and remote account switching wait for prerequisites.                                                       |
-| Switch workspace and New Project        | Open their panel or form, show available information and allow name entry. Submission waits for readiness.                                                                                                                                            |
-| New chat                                | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame. A system share during cold start opens New Chat on the first workspace frame, populates shared text and locally staged attachment cards during workspace preparation, and begins remote uploads once workspace access is verified. |
-| Existing chat                           | A matching cached row can be opened as soon as it appears. Show matching local history immediately or the normal history loader. Show the editable composer on the first frame in both cases.                                                         |
-| For You                                 | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                |
+| Entry                                                        | During preparation                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace search hub (All, Artifacts, Workflows, Connectors) | Actionable from the first workspace frame via the Home search pill. Open immediately on `All` with query entry and local matches, and allow switching to `Artifacts`, `Workflows`, or `Connectors` with cache or a skeleton and browseable cached detail. Create (`New`), enable, connect, authorize and artifact operations remain in their slots and are disabled until ready. |
+| Settings and Settings subpages                               | Open immediately. Apply the account, balance and Instructions read rules. Save and remote account switching wait for prerequisites.                                                                                                                                                                                                                                              |
+| Switch workspace and New Project                             | Open their panel or form, show available information and allow name entry. Submission waits for readiness.                                                                                                                                                                                                                                                                       |
+| New chat                                                     | Open a normal new chat on tap. The composer is visible, focusable and editable on its first frame. A system share during cold start opens New Chat on the first workspace frame, populates shared text and locally staged attachment cards during workspace preparation, and begins remote uploads once workspace access is verified.                                            |
+| Existing chat                                                | A matching cached row can be opened as soon as it appears. Show matching local history immediately or the normal history loader. Show the editable composer on the first frame in both cases.                                                                                                                                                                                    |
+| For You                                                      | Appears with the [confirmed Inbox result](for-you.md#inbox-entry), including a usable empty result. Once available, the row opens immediately and its content uses its own read state.                                                                                                                                                                                           |
 
 The composer keeps Send in place, disabled during preparation. New and
 existing chats use the same `+` rule: open the panel as soon as at least
@@ -128,10 +128,12 @@ the initiating page and explain the result.
 
 ## Acceptance scenarios
 
-- Hold startup after the account and active workspace are restored. Open each
-  tool, Search, Settings, the workspace picker and the New Project form.
-  Repeat a tool open with and without cache, then release startup in the
-  destination. Check the original route, stable controls and readiness.
+- Hold startup after the account and active workspace are restored. Open the
+  workspace search hub and switch across `All`, `Artifacts`, `Workflows`, and
+  `Connectors`, plus Settings, the workspace picker and the New Project form.
+  Repeat a hub tab open with and without cache, then release startup in the
+  destination. Check the original route, stable controls (including disabled
+  `New` in `Workflows`), and readiness.
 - Open New Chat before initialization completes. Focus and enter a draft.
   Open a cached chat that has history and one that lacks it. Verify the
   editable composer and appropriate history for each. Release attachment

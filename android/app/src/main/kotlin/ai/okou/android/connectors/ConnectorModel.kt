@@ -230,6 +230,7 @@ class ConnectorModel(
     private var verificationFailures = 0
     private var permissionsRequested = false
     private var open = false
+    private var loadBrowse = true
     private var foreground = true
     private var filter: ConnectorBrowseFilter? = null
     private var authorizationDeadline: TimeMark? = null
@@ -239,14 +240,30 @@ class ConnectorModel(
         renameEditor = null
     }
 
-    internal fun setOpen(open: Boolean) {
-        if (this.open == open) return
+    internal fun setOpen(open: Boolean, loadBrowse: Boolean = true) {
+        val browseChanged = this.loadBrowse != loadBrowse
+        this.loadBrowse = loadBrowse
+        if (this.open == open) {
+            if (open && browseChanged) {
+                if (!loadBrowse) {
+                    browseJob?.cancel()
+                    mutableState.update { state ->
+                        if (state.browse.startedAt == null) state
+                        else state.copy(browse = state.browse.copy(startedAt = null))
+                    }
+                } else if (foreground) {
+                    mutableState.update { it.copy(browse = it.browse.forEntry()) }
+                    refreshDirectory(accounts = false)
+                }
+            }
+            return
+        }
         this.open = open
         if (open) {
             mutableState.update { state ->
                 val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
-                    browse = state.browse.forEntry(),
+                    browse = if (loadBrowse) state.browse.forEntry() else state.browse,
                     connected = state.connected.forEntry(),
                     matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) },
                     detail = state.detail.forEntry(),
@@ -287,11 +304,14 @@ class ConnectorModel(
     internal fun enterDirectoryTab(connected: Boolean) {
         mutableState.update { state ->
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
-            if (connected) state.copy(connected = state.connected.forEntry(), matches = matches)
-            else state.copy(browse = state.browse.forEntry(), matches = matches)
+            state.copy(
+                browse = if (!connected && loadBrowse) state.browse.forEntry() else state.browse,
+                connected = state.connected.forEntry(),
+                matches = matches,
+            )
         }
         if (open && foreground) {
-            refreshDirectory(browse = !connected, accounts = connected)
+            refreshDirectory(browse = !connected)
             refreshMatches()
         }
     }
@@ -307,7 +327,7 @@ class ConnectorModel(
     }
 
     private fun refreshDirectory(browse: Boolean = true, accounts: Boolean = true) {
-        if (browse && browseJob?.isActive != true) {
+        if (loadBrowse && browse && browseJob?.isActive != true) {
             launchTracked({ browseJob = it }) {
                 if (!canLoad()) return@launchTracked
                 val startedAt = markContentReadStart(snapshotClock)

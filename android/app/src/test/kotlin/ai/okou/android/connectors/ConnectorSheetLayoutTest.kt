@@ -11,6 +11,8 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceHubStandalone
+import ai.okou.android.chat.WorkspaceSearchType
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -127,33 +129,20 @@ class ConnectorSheetLayoutTest {
                         )
                     }
 
-                    val heading = compose.onNodeWithText("Conectores", useUnmergedTree = true)
-                    val headingLayouts = mutableListOf<TextLayoutResult>()
-                    heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                        it(headingLayouts)
-                    }
-                    val headingLayout = headingLayouts.single()
-                    assertEquals(1, headingLayout.lineCount)
-                    assertFalse(headingLayout.didOverflowHeight)
+                    val connectors =
+                        compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
+                    connectors
+                        .performSemanticsAction(SemanticsActions.RequestFocus)
+                        .assertIsFocused()
+                    assertFullLabelVisible("Conectores")
 
-                    val discover = compose.onNodeWithText("Descubrir").assertIsSelected()
-                    val connected = compose.onNodeWithText("Conectados")
-                    discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-                    assertFullLabelVisible("Descubrir")
-                    discover.performKeyInput { pressKey(Key.DirectionRight) }
-                    connected.assertIsSelected().assertIsFocused().assertIsDisplayed()
-                    assertFullLabelVisible("Conectados")
+                    val filter = compose.onNode(hasContentDescription("Filtrar conectores"))
+                    connectors.performKeyInput { pressKey(Key.DirectionRight) }
+                    filter.assertIsFocused()
+                    connectors.assertIsSelected()
 
-                    val category =
-                        compose.onNode(hasContentDescription("Filtrar por categoría de servicio"))
-                    connected.performKeyInput { pressKey(Key.DirectionRight) }
-                    category.assertIsFocused()
-                    connected.assertIsSelected()
-
-                    category.performKeyInput { pressKey(Key.DirectionLeft) }
-                    connected.assertIsSelected().assertIsFocused()
-                    connected.performKeyInput { pressKey(Key.DirectionLeft) }
-                    discover.assertIsSelected().assertIsFocused()
+                    filter.performKeyInput { pressKey(Key.DirectionLeft) }
+                    connectors.assertIsSelected().assertIsFocused()
                 }
             }
         } finally {
@@ -169,31 +158,21 @@ class ConnectorSheetLayoutTest {
             withConnectors(fixture, snapshotClock = TestTimeSource()) { model ->
                 val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
                 compose.waitUntilAtLeastOneExists(row, 10_000)
-                val search = compose.onNodeWithTag("connector-search")
-                val filter = compose.onNode(hasContentDescription("Filter by service category"))
-                val discover = compose.onNodeWithText("Discover")
-                val connected = compose.onNodeWithText("Connected")
+                val search = compose.onNodeWithTag("chat_search_query")
+                val searchBar = compose.onNodeWithTag("chat_search_bar")
+                val filter = compose.onNode(hasContentDescription("Filter connectors"))
+                val connectorsTab = compose.onNodeWithTag("search_type_Connectors")
                 val skeletons = compose.onAllNodesWithTag("connector-directory-skeleton-row")
-                val searchBounds = search.getUnclippedBoundsInRoot()
+                val searchBounds = searchBar.getUnclippedBoundsInRoot()
                 val filterBounds = filter.getUnclippedBoundsInRoot()
                 val rowBounds = compose.onNode(row).getUnclippedBoundsInRoot()
-                assertEquals(searchBounds.left, rowBounds.left)
                 assertEquals(filterBounds.right, rowBounds.right)
                 filter
                     .assertWidthIsEqualTo(40.dp)
                     .assertHeightIsEqualTo(40.dp)
                     .assertTouchWidthIsEqualTo(48.dp)
                     .assertTouchHeightIsEqualTo(48.dp)
-                discover.assertHeightIsAtLeast(32.dp).assertTouchHeightIsEqualTo(48.dp)
-                connected.assertHeightIsAtLeast(32.dp).assertTouchHeightIsEqualTo(48.dp)
-                val discoverBounds = discover.getUnclippedBoundsInRoot()
-                val discoverTouchTop =
-                    with(compose.density) {
-                        discover.fetchSemanticsNode().touchBoundsInRoot.top.toDp()
-                    }
-                assertEquals(4.dp, discoverTouchTop - searchBounds.bottom)
-                assertEquals(searchBounds.left, discoverBounds.left)
-                assertEquals(searchBounds.right, filterBounds.right)
+                connectorsTab.assertHeightIsAtLeast(32.dp).assertTouchHeightIsEqualTo(48.dp)
                 val fastReply = CountDownLatch(1)
                 val slowReply = CountDownLatch(1)
                 val mainLooper = shadowOf(Looper.getMainLooper())
@@ -233,7 +212,7 @@ class ConnectorSheetLayoutTest {
                     skeletons.assertCountEquals(0)
                     compose.mainClock.advanceTimeBy(64)
                     skeletons.assertCountEquals(3)
-                    assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
+                    assertEquals(searchBounds, searchBar.getUnclippedBoundsInRoot())
                     assertEquals(filterBounds, filter.getUnclippedBoundsInRoot())
 
                     compose.runOnUiThread { model.pause() }
@@ -258,10 +237,14 @@ class ConnectorSheetLayoutTest {
             val clock = TestTimeSource()
             withConnectors(fixture, snapshotClock = clock) { model ->
                 val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
-                compose.waitUntilAtLeastOneExists(row, 10_000)
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.uiState.value.browse.data != null
+                }
                 clock += 1.seconds
-                compose.onNodeWithText("Connected").performClick()
-                val filter = compose.onNode(hasContentDescription("Filter by service category"))
+                val filter = compose.onNode(hasContentDescription("Filter connectors"))
+                filter.performClick()
+                compose.onNodeWithText("Connected only").performClick()
                 filter.performClick()
                 val meetings = compose.onNodeWithText("Meetings and scheduling").assertIsDisplayed()
                 fixture.discoveryGate = category
@@ -315,11 +298,11 @@ class ConnectorSheetLayoutTest {
                     compose.waitUntilAtLeastOneExists(hasTestTag(skeletonTag), 10_000)
                     val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
                     skeleton.assertHeightIsEqualTo(72.dp)
-                    val search =
-                        compose.onNodeWithTag("connector-search").getUnclippedBoundsInRoot()
+                    val searchBar =
+                        compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
                     val skeletonBounds = skeleton.getUnclippedBoundsInRoot()
-                    assertEquals(search.left, skeletonBounds.left)
-                    assertEquals(search.right, skeletonBounds.right)
+                    assertEquals(searchBar.left, skeletonBounds.left)
+                    assertEquals(searchBar.right, skeletonBounds.right)
                     val bars =
                         compose.onAllNodes(
                             hasTestTag("workspace_tool_skeleton_text") and
@@ -333,37 +316,48 @@ class ConnectorSheetLayoutTest {
                     discovery.countDown()
                 }
 
+                val connectedHeading = compose.onNodeWithText("Connected")
                 val recommendations = compose.onNodeWithText("Recommended")
                 val rowTag = "connector-${CONNECTOR_CALENDAR}"
-                val discoverRow = compose.onNodeWithTag(rowTag)
+                val connectedRowInitial = compose.onNodeWithTag(rowTag)
+                val gmailRow = compose.onNodeWithTag("connector-gmail")
                 val confirmedRow = hasTestTag(rowTag) and hasText("1 account connected")
                 compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
-                val heading = recommendations.getUnclippedBoundsInRoot()
-                val discoverTouchBottom =
+                val connectedBounds = connectedHeading.getUnclippedBoundsInRoot()
+                val recommendedBounds = recommendations.getUnclippedBoundsInRoot()
+                val tabTouchBottom =
                     with(compose.density) {
                         compose
-                            .onNodeWithText("Discover")
+                            .onNodeWithTag("search_type_Connectors")
                             .fetchSemanticsNode()
                             .touchBoundsInRoot
                             .bottom
                             .toDp()
                     }
-                assertEquals(16.dp, heading.left)
-                assertEquals(8.dp, heading.top - discoverTouchBottom)
-                assertEquals(8.dp, discoverRow.getUnclippedBoundsInRoot().top - heading.bottom)
-                discoverRow.assertHeightIsAtLeast(88.dp)
-                compose.onNodeWithText("Connected").performClick().assertIsSelected()
-                val categories = compose.onNode(hasContentDescription("Filter by service category"))
-                categories.performClick()
+                assertEquals(16.dp, connectedBounds.left)
+                assertEquals(8.dp, connectedBounds.top - tabTouchBottom)
+                assertEquals(
+                    8.dp,
+                    connectedRowInitial.getUnclippedBoundsInRoot().top - connectedBounds.bottom,
+                )
+                assertTrue(
+                    recommendedBounds.top > connectedRowInitial.getUnclippedBoundsInRoot().bottom,
+                )
+                connectedRowInitial.assertHeightIsAtLeast(72.dp)
+                gmailRow.assertHeightIsAtLeast(88.dp)
+                val filter = compose.onNode(hasContentDescription("Filter connectors"))
+                filter.performClick()
+                compose.onNodeWithText("Connected only").performClick()
+                filter.performClick()
                 compose.onNodeWithText("Meetings and scheduling").performClick()
-                categories.assert(
+                filter.assert(
                     SemanticsMatcher.expectValue(
                         SemanticsProperties.StateDescription,
-                        "Meetings and scheduling",
+                        "Connected only · Meetings and scheduling",
                     ),
                 )
                 compose
-                    .onNodeWithTag("connector-search")
+                    .onNodeWithTag("chat_search_query")
                     .performTextReplacement("calendar@example.com")
                 compose.waitUntilAtLeastOneExists(confirmedRow, 10_000)
                 val connectedRow = compose.onNodeWithTag(rowTag)
@@ -403,7 +397,7 @@ class ConnectorSheetLayoutTest {
             fixture.devicePollInterval = 1
             withConnectors(fixture) { model ->
                 compose
-                    .onNodeWithTag("connector-search")
+                    .onNodeWithTag("chat_search_query")
                     .performTextReplacement("Device authorization")
                 val service = "Device authorization sample"
                 compose.waitUntilAtLeastOneExists(hasText(service), 10_000)
@@ -502,7 +496,7 @@ class ConnectorSheetLayoutTest {
             withConnectors(fixture) {
                 val service = "Manual setup sample"
                 val connect = "Connect account"
-                compose.onNodeWithTag("connector-search").performTextReplacement("Manual setup")
+                compose.onNodeWithTag("chat_search_query").performTextReplacement("Manual setup")
                 compose.waitUntilAtLeastOneExists(hasText(service), 10_000)
                 compose.onNodeWithText(service).performClick()
                 compose.waitUntilAtLeastOneExists(hasText(connect), 10_000)
@@ -1059,7 +1053,7 @@ class ConnectorSheetLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     private fun openExternalCodeForm() {
         val service = "External code sample"
-        compose.onNodeWithTag("connector-search").performTextReplacement("External code")
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("External code")
         compose.waitUntilAtLeastOneExists(hasText(service), 10_000)
         compose.onNodeWithText(service).performClick()
         compose.waitUntilAtLeastOneExists(hasText("Connect account"), 10_000)
@@ -1093,7 +1087,14 @@ class ConnectorSheetLayoutTest {
                     )[ConnectorModel::class]
             }
             val content: @Composable () -> Unit = {
-                OkouTheme(false) { ConnectorsPage(model, null) {} }
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Connectors,
+                        connectors = model,
+                        listWidth = null,
+                        onClose = {},
+                    )
+                }
             }
             if (restoration == null) compose.setContent(content)
             else restoration.setContent(content)

@@ -220,7 +220,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
 
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         compose.waitUntil(10_000) {
@@ -666,8 +666,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     private fun openCatalogVideo(fixture: ArtifactApiFixture) {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Files").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Files")
         awaitText(fixture.video.title)
         compose.onNodeWithText(fixture.video.title).performClick()
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
@@ -685,8 +685,8 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
 
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Files").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Files")
         awaitText(fixture.video.title)
         compose.onNodeWithText(fixture.video.title).performClick()
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
@@ -735,8 +735,8 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
 
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Files").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Files")
         awaitText(fixture.video.title)
         compose.onNodeWithText(fixture.video.title).performClick()
         compose.runOnIdle { artifactModel.showArtifactVisit(null) }

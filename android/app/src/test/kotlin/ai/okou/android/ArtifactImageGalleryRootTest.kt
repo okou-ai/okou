@@ -99,14 +99,14 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             fixture.install()
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
-            compose.onNodeWithContentDescription("Artifacts").performClick()
+            openArtifactsHub()
             compose.waitUntil(8_000) {
                 compose.runOnIdle { artifactModel.state.value.page != null }
             }
             fixture.imageThumbnailUrl =
                 app.fixture.server.url("/artifacts/thumbnail1.png").toString()
             fixture.imageGrantThumbnailUrl = fixture.imageThumbnailUrl
-            compose.onNodeWithText("Images").performClick()
+            selectArtifactFilter("Images")
             awaitText(fixture.image.title)
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
@@ -178,7 +178,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         fixture.install()
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
             val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
@@ -249,7 +249,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
             val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
@@ -307,8 +307,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Images").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Images")
         val opening = fixture.image
         val neighbor = fixture.galleryImages[1]
         val distant = fixture.galleryImages[2]
@@ -375,8 +375,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun catalogStartsAtTheTappedImageAndReturnsThereAfterPaging() {
         val fixture = installGallery()
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Images").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Images")
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.galleryImages.first().title).assertDoesNotExist()
         compose.onNodeWithText(fixture.image.title).performClick()
@@ -401,8 +401,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     fun imageDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
         val fixture = installGallery()
         val denied = fixture.galleryImages.last()
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Images").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Images")
         awaitText(fixture.image.title)
         compose.onNodeWithText(fixture.image.title).performClick()
         awaitImage(fixture.image.title)
@@ -435,8 +435,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = installGallery()
         val remote = app.fixture.rowEventTail()
         val opened = fixture.galleryImages.last()
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        compose.onNodeWithText("Images").performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Images")
         awaitText(opened.title)
         compose.onNodeWithText(opened.title).performClick()
         awaitImage(opened.title)
@@ -478,16 +478,15 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     fun filesFilterOpensFileBackedPhotosInTheImageViewer() {
         val fixture = installGallery()
         val fileBackedImage = fixture.galleryImages.first()
-        compose.onNodeWithContentDescription("Artifacts").performClick()
-        val filter = compose.onNodeWithText("Files")
-        filter.performClick()
+        openArtifactsHub()
+        selectArtifactFilter("Files")
         val result = compose.onNodeWithText(fileBackedImage.title)
         awaitText(fileBackedImage.title)
         result.performClick()
         awaitImage(fileBackedImage.title)
         compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Files")
         compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        filter.assertIsSelected()
+        assertArtifactFilterSelected("Files")
         result.assertIsDisplayed()
     }
 
@@ -690,13 +689,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(first.title).performClick()
         awaitImage(first.title)
         val heading = compose.onNodeWithTag("artifact_preview_scope_title")
-        heading.assertTextEquals("Search results")
+        heading.assertTextEquals("Artifacts")
         pageRight()
         compose.waitUntilExactlyOneExists(hasContentDescription(fixture.slides.title), 8_000)
         pageRight()
         awaitImage(fixture.image.title)
-        heading.assertTextEquals("Search results")
-        compose.onNodeWithContentDescription("Close artifact preview").performClick()
+        heading.assertTextEquals("Artifacts")
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
         query.assertTextContains("Launch")
         scope.assertIsSelected()
         compose.onNodeWithText(first.title).assertIsDisplayed()
@@ -717,7 +716,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             respond(request)
         }
         try {
-            compose.onNodeWithContentDescription("Artifacts").performClick()
+            openArtifactsHub()
             awaitText(fixture.checklist.title)
             compose.onNodeWithText(fixture.checklist.title).performClick()
             val current = hasContentDescription(fixture.checklist.title)
@@ -783,7 +782,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             respond(request)
         }
         try {
-            compose.onNodeWithContentDescription("Artifacts").performClick()
+            openArtifactsHub()
             awaitText(fixture.checklist.title)
             compose.onNodeWithText(fixture.checklist.title).performClick()
             compose.waitUntil(8_000) {
@@ -810,7 +809,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun catalogAccessLossClosesTheOpenPreviewSequence() {
         val fixture = installGallery()
-        compose.onNodeWithContentDescription("Artifacts").performClick()
+        openArtifactsHub()
         awaitText(fixture.checklist.title)
         compose.onNodeWithText(fixture.checklist.title).performClick()
         awaitText("Check the release notes", partial = true)

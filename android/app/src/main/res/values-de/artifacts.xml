@@ -5,7 +5,7 @@
     <string name="chat_resources_back">Zurück zu den Chatressourcen</string>
     <string name="artifact_title">Artefakte</string>
     <string name="artifact_search">Artefakte suchen</string>
-    <string name="artifact_return_workspace">Zurück zum Arbeitsbereich</string>
+    <string name="artifact_type_filter">Nach Artefakttyp filtern</string>
     <string name="artifact_return_list">Zurück zu den Artefakten</string>
     <string name="artifact_return_preview">Zurück zur Vorschau</string>
     <string name="artifact_all">Alle</string>

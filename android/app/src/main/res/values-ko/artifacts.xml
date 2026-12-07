@@ -5,7 +5,7 @@
     <string name="chat_resources_back">대화 자료로 돌아가기</string>
     <string name="artifact_title">결과물</string>
     <string name="artifact_search">결과물 검색</string>
-    <string name="artifact_return_workspace">워크스페이스로 돌아가기</string>
+    <string name="artifact_type_filter">결과물 유형으로 필터링</string>
     <string name="artifact_return_list">결과물 목록으로 돌아가기</string>
     <string name="artifact_return_preview">결과물 미리보기로 돌아가기</string>
     <string name="artifact_all">전체</string>

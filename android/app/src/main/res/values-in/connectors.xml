@@ -5,7 +5,9 @@
     <string name="connector_connected">Terhubung</string>
     <string name="connector_search">Cari konektor</string>
     <string name="connector_clear">Hapus pencarian</string>
-    <string name="connector_category_filter">Filter berdasarkan kategori layanan</string>
+    <string name="connector_filter">Filter konektor</string>
+    <string name="connector_connected_only">Hanya yang terhubung</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Semua kategori</string>
     <string name="connector_clear_category">Hapus filter kategori</string>
     <string name="connector_recommended">Rekomendasi</string>

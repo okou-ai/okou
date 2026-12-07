@@ -96,6 +96,7 @@
     <string name="workflow_save">सहेजें</string>
     <string name="workflow_schedule">शेड्यूल</string>
     <string name="workflow_search">वर्कफ़्लो खोजें</string>
+    <string name="workflow_scope_filter">वर्कफ़्लो के दायरे से फ़िल्टर करें</string>
     <string name="workflow_select">विवरण देखने के लिए कोई वर्कफ़्लो चुनें</string>
     <string name="workflow_shadowed">एक निजी वर्कफ़्लो इस कमांड का इस्तेमाल करता है।</string>
     <string name="workflow_shared">वर्कस्पेस में शेयर किए गए</string>

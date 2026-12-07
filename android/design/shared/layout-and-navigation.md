@@ -67,14 +67,14 @@ those dismissed, take the user back to the source of the current destination.
 The toolbar Back action has the same page target. Back from the workspace root
 leaves the app. Keep screen edge gestures available to Android.
 
-| Source                         | What Back restores                                                                                                                                          |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chat list                      | Workspace, filter, expanded Projects, list position, and available source focus                                                                             |
-| Workspace search               | Query, type, and result position. Direct chat opening in a wide window follows the [workspace search return rule](../features/inbox.md#workspace-search).   |
-| Find in conversation           | Query, result position, and focus after revisiting a hit. Leaving Find restores the chat, draft, and reading anchor.                                        |
-| Tool catalog or details        | Directory query, filter, and scroll. Completing editing or authorization returns to the source detail. Leaving the tool returns to the workspace or search. |
-| Settings                       | Child page returns to Settings. Leaving Settings restores the previous chat, new draft, or list.                                                            |
-| Preview or system confirmation | Restore the source control or a surviving control in the same scope.                                                                                        |
+| Source                         | What Back restores                                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat list                      | Workspace, filter, expanded Projects, list position, and available source focus                                                                                                             |
+| Workspace search hub           | Query, category, secondary filter, scroll position, and row focus. Direct chat opening in a wide window follows the [workspace search return rule](../features/inbox.md#workspace-search).  |
+| Find in conversation           | Query, result position, and focus after revisiting a hit. Leaving Find restores the chat, draft, and reading anchor.                                                                        |
+| Tool details and editors       | Completing editing, authorization, or preview returns to the omnibox hub (preserving query, category, secondary filter, and scroll) or to the contextual origin (chat, resources, or rule). |
+| Settings                       | Child page returns to Settings. Leaving Settings restores the previous chat, new draft, or list.                                                                                            |
+| Preview or system confirmation | Restore the source control or a surviving control in the same scope.                                                                                                                        |
 
 On reopening, restore the conversation, new-chat draft, or Settings page the
 user left. If the previous chat is unavailable, explain the reason and return
@@ -125,10 +125,10 @@ area and outside the obstruction.
   after system insets and before IME are 240dp above, 160dp below and 320dp of
   continuous width on both. If the keyboard leaves less than a complete
   action row, use the scrollable short-window input in one area.
-- Keep search and its results together. In book posture a chat result can use
-  the detail side. Keep Find, resources and previews within their pane. A
-  search-origin artifact preview is a full page within one area. Tool lists
-  and details can split in book posture. In tabletop, show one tool page at
+- Keep search and its results together. In book posture a chat, workflow,
+  connector, or artifact result from the omnibox hub can use the detail side,
+  and pane previews can expand across the area. Keep Find and conversation
+  resources within their pane. In tabletop, show one tool page at
   a time. Keep settings, entry screens and required updates within one area.
 - Preserve selection, cursor, focus, draft, attachments, and the reading
   anchor through folds and rotation. A chat already at the bottom keeps

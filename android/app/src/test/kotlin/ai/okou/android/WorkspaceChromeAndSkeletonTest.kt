@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.artifacts.ArtifactCatalogList
+import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactItem
@@ -11,7 +11,6 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
-import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.chat.ChatListUiState
@@ -31,9 +30,9 @@ import ai.okou.android.chat.rememberComposerWorkflowPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.rememberChatSearchState
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -61,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -91,6 +91,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -307,7 +308,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun connectorDetailsSinglePaneAndArtifactStartupRecoveryCapAt730Dp() {
+    fun connectorDetailsSinglePaneCapsAt730DpAndArtifactCatalogStartupRecoveryCapsAt720Dp() {
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
@@ -324,18 +325,20 @@ class WorkspaceChromeAndSkeletonTest {
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        ArtifactCatalogList(
+                        ArtifactCatalogBody(
                             model = null,
                             state = ArtifactCatalogState(),
                             refreshSnackbar = remember { SnackbarHostState() },
-                            input = remember { TextFieldState() },
+                            hasPendingInput = false,
+                            fallbackFocus = remember { FocusRequester() },
+                            filterFocus = remember { FocusRequester() },
                             query = ArtifactQuery(),
                             onFilter = {},
                             position = rememberLazyListState(),
                             selectedId = null,
                             returnFocus = remember { DirectoryReturnFocus() },
                             onSelect = { _, _ -> },
-                            onClose = {},
+                            onClearQuery = {},
                             startupRecovery = {
                                 Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
                             },
@@ -351,8 +354,8 @@ class WorkspaceChromeAndSkeletonTest {
         assertEquals(expectedInsetLeft, connectorBounds.left)
 
         val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
-        assertEquals(730.dp - 32.dp, artifactBounds.right - artifactBounds.left)
-        assertEquals((900.dp - 730.dp) / 2 + 16.dp, artifactBounds.left)
+        assertEquals(720.dp - 32.dp, artifactBounds.right - artifactBounds.left)
+        assertEquals((900.dp - 720.dp) / 2 + 16.dp, artifactBounds.left)
     }
 
     @Test
@@ -492,7 +495,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun searchFocusLossCancelsUncommittedImeCompositionAcrossSearchSurfaces() {
-        val search = ChatSearchState("Release")
+        lateinit var search: ChatSearchState
         val findPrompt =
             HistoryEvent.decode(
                 historyEventWire(
@@ -520,41 +523,25 @@ class WorkspaceChromeAndSkeletonTest {
                 initialFocusOnEntry = false,
             )
         val ime = ChromeTestImeController()
-        var surface by mutableIntStateOf(0)
+        var showFind by mutableStateOf(false)
         lateinit var focusManager: FocusManager
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             focusManager = LocalFocusManager.current
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
-                    when (surface) {
-                        0 ->
-                            WorkspaceSearchScreen(
-                                state = ChatListUiState(confirmedAt = 1),
-                                search = search,
-                                focusOnEntry = false,
-                                onFocused = {},
-                                onClose = {},
-                                onOpen = {},
-                            )
-                        1 ->
-                            ConnectorsPage(
-                                model = null,
-                                listWidth = null,
-                                close = {},
-                            )
-                        2 ->
-                            ArtifactsRoute(
-                                model = null,
-                                threads = emptyList(),
-                                listWidth = null,
-                                onClose = {},
-                                onSource = {},
-                            )
-                        else ->
-                            if (findVisit.target == null) {
-                                ConversationFind(findVisit) {}
-                            }
+                    if (!showFind) {
+                        search = rememberChatSearchState()
+                        WorkspaceSearchScreen(
+                            state = ChatListUiState(confirmedAt = 1),
+                            search = search,
+                            focusOnEntry = false,
+                            onFocused = {},
+                            onClose = {},
+                            onOpen = {},
+                        )
+                    } else if (findVisit.target == null) {
+                        ConversationFind(findVisit) {}
                     }
                 }
             }
@@ -563,6 +550,8 @@ class WorkspaceChromeAndSkeletonTest {
         val workspaceField = compose.onNodeWithTag("chat_search_query")
         workspaceField.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
+        compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Release", 1)) }
+        compose.waitForIdle()
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.waitForIdle()
         compose.onNodeWithText("Chats").performClick()
@@ -572,36 +561,36 @@ class WorkspaceChromeAndSkeletonTest {
             assertEquals("Release", search.savedQuery().text)
         }
 
-        compose.runOnIdle { surface = 1 }
-        val connectorField = compose.onNodeWithTag("connector-search")
-        connectorField.performTouchInput { click() }.assertIsFocused()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        workspaceField.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Calendar", 1)) }
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText(" ri", 1)) }
         compose.waitForIdle()
         compose.runOnIdle { focusManager.clearFocus() }
-        connectorField.assertTextEquals("Calendar")
+        workspaceField.assertTextEquals("Calendar")
 
-        compose.runOnIdle { surface = 2 }
-        val artifactField = compose.onNodeWithTag("artifact_query")
-        artifactField.performTouchInput { click() }.assertIsFocused()
+        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        workspaceField.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("Launch", 1)) }
         compose.waitForIdle()
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.waitForIdle()
         restoration.emulateSavedInstanceStateRestore()
-        artifactField.assertTextEquals("Launch")
+        workspaceField.assertTextEquals("Launch")
 
-        artifactField.performTouchInput { click() }.assertIsFocused()
+        workspaceField.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.waitForIdle()
         compose.runOnIdle { focusManager.clearFocus() }
-        artifactField.assertTextEquals("Launch")
+        workspaceField.assertTextEquals("Launch")
 
-        compose.runOnIdle { surface = 3 }
+        compose.runOnIdle { showFind = true }
         compose.waitUntilExactlyOneExists(hasText("Browse turns"), 5_000)
         val findField = compose.onNodeWithTag("conversation_find_query")
         findField.performTouchInput { click() }.assertIsFocused()
@@ -717,18 +706,20 @@ class WorkspaceChromeAndSkeletonTest {
                         preferences = null,
                     )
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        ArtifactCatalogList(
+                        ArtifactCatalogBody(
                             model = null,
                             state = catalogState,
                             refreshSnackbar = remember { SnackbarHostState() },
-                            input = remember { TextFieldState() },
+                            hasPendingInput = false,
+                            fallbackFocus = remember { FocusRequester() },
+                            filterFocus = remember { FocusRequester() },
                             query = ArtifactQuery(),
                             onFilter = {},
                             position = rememberLazyListState(),
                             selectedId = selectedItem.id.takeIf { isSelected },
                             returnFocus = remember { DirectoryReturnFocus() },
                             onSelect = { _, _ -> },
-                            onClose = {},
+                            onClearQuery = {},
                         )
                     }
                 }

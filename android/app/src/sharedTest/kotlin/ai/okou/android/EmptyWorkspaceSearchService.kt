@@ -7,6 +7,5 @@ import ai.okou.android.chat.WorkspaceSearchService
 internal object EmptyWorkspaceSearchService : WorkspaceSearchService {
     override suspend fun searchMessages(keyword: String) = emptyList<SearchMessageHit>()
 
-    override suspend fun searchArtifacts(keyword: String, cursor: String?) =
-        SearchArtifactPage(emptyList(), null)
+    override suspend fun searchArtifacts(keyword: String) = SearchArtifactPage(emptyList(), null)
 }

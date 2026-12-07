@@ -5,6 +5,8 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceHubStandalone
+import ai.okou.android.chat.WorkspaceSearchType
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -53,7 +55,7 @@ class ConnectorReturnFocusTest {
         var viewportHeight by mutableStateOf(800.dp)
         withDirectory(height = { viewportHeight }) { _, _ ->
             compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
-            compose.onNodeWithTag("connector-search").performTextInput("Service")
+            compose.onNodeWithTag("chat_search_query").performTextInput("Service")
             compose.waitUntilAtLeastOneExists(hasText("Service 0–0"), 10_000)
             compose.onNodeWithTag("connector-directory").performScrollToKey(targetTag)
             val row = compose.onNodeWithTag(targetTag).assertIsDisplayed()
@@ -73,7 +75,8 @@ class ConnectorReturnFocusTest {
         withKeyboard {
             withDirectory { fixture, model ->
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
-                compose.onNodeWithText("Connected").performClick()
+                compose.onNodeWithTag("connector_filter").performClick()
+                compose.onNodeWithText("Connected only").performClick()
                 val slack = compose.onNodeWithTag("connector-slack").assertIsDisplayed()
                 slack.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 slack.performKeyInput { pressKey(Key.Enter) }
@@ -116,7 +119,12 @@ class ConnectorReturnFocusTest {
                 compose.setContent {
                     OkouTheme(false) {
                         Box(Modifier.width(412.dp).height(height())) {
-                            ConnectorsPage(model, listWidth = null) {}
+                            WorkspaceHubStandalone(
+                                initialType = WorkspaceSearchType.Connectors,
+                                connectors = model,
+                                listWidth = null,
+                                onClose = {},
+                            )
                         }
                     }
                 }

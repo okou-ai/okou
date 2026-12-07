@@ -206,7 +206,13 @@ internal class ConnectorApiFixture(
     private val accounts =
         linkedMapOf(
             CONNECTOR_CALENDAR_PRIMARY to
-                FixtureAccount(CONNECTOR_CALENDAR, "工作日历", "calendar@example.com", enabled = true),
+                FixtureAccount(
+                    CONNECTOR_CALENDAR,
+                    "工作日历",
+                    "calendar@example.com",
+                    enabled = true,
+                    username = "schedule-owner",
+                ),
             CONNECTOR_CALENDAR_SECONDARY to
                 FixtureAccount(
                     CONNECTOR_CALENDAR,
@@ -464,10 +470,7 @@ internal class ConnectorApiFixture(
                                                         "externalId",
                                                         Json.parseToJsonElement("null"),
                                                     )
-                                                    put(
-                                                        "externalUsername",
-                                                        Json.parseToJsonElement("null"),
-                                                    )
+                                                    put("externalUsername", account.username)
                                                     put("externalEmail", account.email)
                                                     put(
                                                         "enabled",
@@ -870,6 +873,7 @@ internal class ConnectorApiFixture(
         val scopeMismatch: Boolean = false,
         val expired: Boolean = false,
         val authMethod: String = "oauth",
+        val username: String? = null,
     ) {
         fun row(id: String) = buildJsonObject {
             put("id", id)
@@ -878,7 +882,7 @@ internal class ConnectorApiFixture(
             put("displayName", name)
             put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY)
             put("externalId", Json.parseToJsonElement("null"))
-            put("externalUsername", Json.parseToJsonElement("null"))
+            put("externalUsername", username)
             put("externalEmail", email)
             put("scopeMismatch", scopeMismatch)
             put("oauthScopes", Json.parseToJsonElement("null"))

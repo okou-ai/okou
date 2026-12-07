@@ -96,6 +96,7 @@
     <string name="workflow_save">Simpan</string>
     <string name="workflow_schedule">Jadwal</string>
     <string name="workflow_search">Cari alur kerja</string>
+    <string name="workflow_scope_filter">Filter berdasarkan cakupan alur kerja</string>
     <string name="workflow_select">Pilih alur kerja untuk melihat detailnya</string>
     <string name="workflow_shadowed">Alur kerja privat menggunakan perintah ini.</string>
     <string name="workflow_shared">Dibagikan di ruang kerja</string>

@@ -1,12 +1,10 @@
 package ai.okou.android.state
 
-import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.chat.ArtifactSearchPaging
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -75,7 +73,8 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -468,16 +467,14 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun artifactSearchUsesFixedDelayedProgressWhileKeepingLoadedRows() {
-        val search = ChatSearchState("Release", type = WorkspaceSearchType.Artifacts)
+    fun allSearchShowsConnectorAndArtifactHitsWithoutSeparatePagingState() {
+        val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
         val first = SearchArtifactHit("first", "Release brief", ArtifactKind.File)
-        var remote by
-            mutableStateOf(
-                WorkspaceSearchResults(
-                    "Release",
-                    messages = SearchRead.Ready(emptyList()),
-                    artifacts = SearchRead.Ready(listOf(first), "next"),
-                ),
+        val remote =
+            WorkspaceSearchResults(
+                "Release",
+                messages = SearchRead.Ready(emptyList()),
+                artifacts = SearchRead.Ready(listOf(first), "next"),
             )
         compose.setContent {
             OkouTheme(false) {
@@ -493,52 +490,8 @@ class SavedUiStateTest {
                 )
             }
         }
-        val row = compose.onNodeWithText(first.title)
-        val top = row.fetchSemanticsNode().boundsInRoot.top
-        val progress = compose.onNode(searchProgress)
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
-            .assertDoesNotExist()
-
-        compose.runOnIdle { remote = remote.copy(artifactPaging = ArtifactSearchPaging.Loading) }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(180)
-        progress.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(100)
-        progress.assertIsDisplayed()
-        assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
-
-        compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
-        compose.mainClock.advanceTimeBy(280)
-        progress.assertDoesNotExist()
-        row.assertIsDisplayed()
-        compose.runOnIdle { search.selectType(WorkspaceSearchType.Artifacts) }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(280)
-        progress.assertIsDisplayed()
-        compose.runOnIdle { remote = remote.copy(artifactPaging = ArtifactSearchPaging.Failed) }
-        progress.assertDoesNotExist()
-        row.assertIsDisplayed()
-        val failure = compose.onNodeWithText("Couldn’t load more")
-        failure.assertIsDisplayed()
-        compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
-        row.assertIsDisplayed()
-        failure.assertDoesNotExist()
-
-        compose.runOnIdle {
-            search.selectType(WorkspaceSearchType.Artifacts)
-            remote =
-                remote.copy(
-                    artifacts = SearchRead.Ready(emptyList(), "next"),
-                    artifactPaging = ArtifactSearchPaging.Idle,
-                )
-        }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(280)
-        compose.onNodeWithText("No matching artifacts").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Searching…").assertIsDisplayed()
-        compose.runOnIdle { remote = remote.copy(artifacts = SearchRead.Ready(emptyList())) }
-        compose.onNodeWithText("No matching artifacts").assertIsDisplayed()
+        compose.onNodeWithText(first.title).assertIsDisplayed()
+        compose.onNodeWithText("View all").assertIsDisplayed()
     }
 
     @Test
@@ -677,54 +630,17 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun connectorSearchOnlyAppliesCommittedInput() {
-        val route = ConnectorDirectoryState(initialQuery = "Calendar")
-        val ime = TestImeController()
-        compose.setContent {
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    ObserveCommittedSearchInput(
-                        route.input,
-                        route::onComposingChange,
-                        route::commitQuery,
-                    )
-                    WorkspaceSearchInput(
-                        state = route.input,
-                        label = "Search connectors",
-                        onClear = route::clearQuery,
-                        modifier = Modifier.testTag("connector_search_input"),
-                    )
-                }
-            }
-        }
-        compose
-            .onNodeWithTag("connector_search_input")
-            .performTouchInput { click() }
-            .assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
-        val connection = checkNotNull(ime.connection)
+    fun connectorDirectoryStateResetsSelectionAndFilters() {
+        val route =
+            ConnectorDirectoryState(slug = "github", category = "Developer", connected = true)
+        assertEquals("github", route.slug)
+        assertEquals("Developer", route.category)
+        assertEquals(true, route.connected)
 
-        compose.runOnIdle { assertTrue(connection.setComposingText(" ri", 1)) }
-        compose.runOnIdle {
-            assertEquals("Calendar ri", route.input.text.toString())
-            assertEquals("Calendar", route.committedQuery)
-            assertTrue(route.hasPendingInput)
-        }
-
-        compose.runOnIdle { assertTrue(connection.finishComposingText()) }
-        compose.waitUntil(5_000) { route.committedQuery == "Calendar ri" }
-        compose.runOnIdle {
-            assertFalse(route.hasPendingInput)
-            assertTrue(connection.setComposingRegion(9, 11))
-        }
-        compose.runOnIdle {
-            assertEquals("Calendar ri", route.committedQuery)
-            assertFalse(route.hasPendingInput)
-        }
-
-        compose.runOnIdle { assertTrue(connection.commitText("日", 1)) }
-        compose.waitUntil(5_000) { route.committedQuery == "Calendar 日" }
-        compose.runOnIdle { assertEquals("Calendar 日", route.input.text.toString()) }
+        route.reset()
+        assertEquals(null, route.slug)
+        assertEquals(null, route.category)
+        assertEquals(false, route.connected)
     }
 
     @Test
@@ -919,6 +835,7 @@ class SavedUiStateTest {
                 }
             }
         } else {
+            compose.onNodeWithTag("search_type_Chats").assertIsSelected()
             compose.onNodeWithText("Recent chats").assertIsDisplayed()
             compose.onNodeWithText("$query newest").assertIsDisplayed()
         }
@@ -1099,6 +1016,47 @@ class SavedUiStateTest {
             InstrumentationRegistry.getInstrumentation()
                 .callActivityOnSaveInstanceState(compose.activity, saved)
             SavedStatePolicy.verify(saved)
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class HubArtifactNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun artifactSourceVisitRestoresAndPromotesTheCorrectDirectory() {
+        val restoration = StateRestorationTester(compose)
+        val source = WorkspaceNavigation(artifacts = ArtifactsDestination(sourceId = "chat"))
+        lateinit var navigation: HubArtifactNavigation
+        restoration.setContent {
+            val state = rememberHubArtifactNavigation { null }
+            SideEffect { navigation = state }
+        }
+        compose.runOnIdle {
+            val original = navigation.active
+            original.page.filter = ArtifactFilter.Images
+            original.page.selectedId = "image"
+            navigation.suspendForConnectors(source)
+            assertNotSame(original.previews, navigation.active.previews)
+            navigation.active.page.filter = ArtifactFilter.Files
+            navigation.active.page.selectedId = "file"
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(source, navigation.takeConnectorSource())
+            assertEquals("image", navigation.active.page.selectedId)
+            navigation.suspendForConnectors(source)
+            val current = navigation.active
+            assertEquals("file", current.page.selectedId)
+            navigation.abandonConnectorSource(currentId = "file", keepCurrentVisit = true)
+            assertSame(current, navigation.active)
+            assertEquals(ArtifactFilter.Files, current.page.filter)
+            navigation.suspendForConnectors(source)
+            assertEquals(null, navigation.active.page.selectedId)
+            assertEquals(source, navigation.takeConnectorSource())
+            assertSame(current, navigation.active)
         }
     }
 }

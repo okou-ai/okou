@@ -96,6 +96,7 @@
     <string name="workflow_save">儲存</string>
     <string name="workflow_schedule">排程</string>
     <string name="workflow_search">搜尋工作流</string>
+    <string name="workflow_scope_filter">按工作流範圍篩選</string>
     <string name="workflow_select">選擇工作流查看詳細資料</string>
     <string name="workflow_shadowed">此命令對應你的私人工作流。</string>
     <string name="workflow_shared">工作區共享</string>

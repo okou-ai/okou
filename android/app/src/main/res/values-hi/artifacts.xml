@@ -5,7 +5,7 @@
     <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
     <string name="artifact_title">आर्टिफ़ैक्ट</string>
     <string name="artifact_search">आर्टिफ़ैक्ट खोजें</string>
-    <string name="artifact_return_workspace">वर्कस्पेस पर वापस जाएँ</string>
+    <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
     <string name="artifact_return_list">आर्टिफ़ैक्ट सूची पर वापस जाएँ</string>
     <string name="artifact_return_preview">आर्टिफ़ैक्ट के पूर्वावलोकन पर वापस जाएँ</string>
     <string name="artifact_all">सभी</string>

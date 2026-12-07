@@ -154,7 +154,9 @@ class NativeMediaPlaybackTest {
                     )
             }
 
-            desc(app.getString(R.string.workspace_artifacts)).click()
+            desc(app.getString(R.string.chat_search_workspace)).click()
+            text(app.getString(R.string.chat_search_artifacts)).click()
+            desc(app.getString(R.string.artifact_type_filter)).click()
             text(app.getString(R.string.artifact_filter_files)).click()
             text(artifacts.video.title).click()
 
@@ -182,7 +184,7 @@ class NativeMediaPlaybackTest {
             assertEquals(readsAfterFirstPlay, videoByteReads.get())
 
             desc(app.getString(R.string.artifact_return_list)).click()
-            desc(app.getString(R.string.artifact_return_workspace)).click()
+            desc(app.getString(R.string.back)).click()
             text(artifacts.sourceTitle).click()
             text(audioFilename).click()
             desc(playLabel).click()

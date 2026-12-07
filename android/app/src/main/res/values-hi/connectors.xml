@@ -5,7 +5,9 @@
     <string name="connector_connected">कनेक्ट किए गए</string>
     <string name="connector_search">कनेक्टर खोजें</string>
     <string name="connector_clear">खोज मिटाएँ</string>
-    <string name="connector_category_filter">सेवा की श्रेणी से फ़िल्टर करें</string>
+    <string name="connector_filter">कनेक्टर फ़िल्टर करें</string>
+    <string name="connector_connected_only">केवल कनेक्ट किए गए</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">सभी श्रेणियाँ</string>
     <string name="connector_clear_category">श्रेणी फ़िल्टर हटाएँ</string>
     <string name="connector_recommended">सुझाए गए</string>
