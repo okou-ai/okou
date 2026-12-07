@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.182.0](https://github.com/okou-ai/okou/compare/api-v2.181.0...api-v2.182.0) (2026-12-07)
+
+
+### Features
+
+* run codex subscriptions on native codex and retire the codex execution switch ([#54685](https://github.com/okou-ai/okou/issues/54685)) ([6d6f676](https://github.com/okou-ai/okou/commit/6d6f676cab42543ff83a46ae5907cf0637c5bb67))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#54707](https://github.com/okou-ai/okou/issues/54707)) ([85c035f](https://github.com/okou-ai/okou/commit/85c035fdae43a173aa44675d8dbbc04f798c80a9))
+
+
+### Performance Improvements
+
+* **api:** defer network policy prep and cache run connector catalog ([#54679](https://github.com/okou-ai/okou/issues/54679)) ([520d9e0](https://github.com/okou-ai/okou/commit/520d9e081889b837da50f85680d26b9f50647d7b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.0
+    * @okouai/core bumped to 8.917.0
+    * @okouai/db bumped to 2.84.2
+    * @okouai/pi-agent-runtime bumped to 1.53.0
+
 ## [2.181.0](https://github.com/okou-ai/okou/compare/api-v2.180.0...api-v2.181.0) (2026-12-06)
 
 

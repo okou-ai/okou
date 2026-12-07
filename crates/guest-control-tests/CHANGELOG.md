@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.12.279](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.278...guest-control-tests-v0.12.279) (2026-12-07)
+
 ## [0.12.278](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.277...guest-control-tests-v0.12.278) (2026-12-06)
 
 ## [0.12.277](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.276...guest-control-tests-v0.12.277) (2026-12-06)

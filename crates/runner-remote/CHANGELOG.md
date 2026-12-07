@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.55](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.54...runner-remote-v0.33.55) (2026-12-07)
+
+
+### Refactoring
+
+* **runner-remote:** share remote observation delivery policy ([#54704](https://github.com/okou-ai/okou/issues/54704)) ([cb94e9e](https://github.com/okou-ai/okou/commit/cb94e9e317fbb64c8ebebbaf8f74ce30678a2837)) [#54703](https://github.com/okou-ai/okou/issues/54703)
+
 ## [0.33.54](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.53...runner-remote-v0.33.54) (2026-12-06)
 
 

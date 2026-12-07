@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.138](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.137...process-control-ipc-v0.5.138) (2026-12-07)
+
+
+### Refactoring
+
+* **process-control-ipc:** share bounded frame length reads ([#54713](https://github.com/okou-ai/okou/issues/54713)) ([fd5a1f2](https://github.com/okou-ai/okou/commit/fd5a1f26d9eb1b184563ce8393b4d9a425290dd6)) [#54712](https://github.com/okou-ai/okou/issues/54712)
+
 ## [0.5.137](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.136...process-control-ipc-v0.5.137) (2026-12-06)
 
 ## [0.5.136](https://github.com/okou-ai/okou/compare/process-control-ipc-v0.5.135...process-control-ipc-v0.5.136) (2026-12-06)
