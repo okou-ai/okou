@@ -5046,48 +5046,6 @@
       "stepThree": "Confirme que o nome é {{assistantName}} e toque em Adicionar.",
       "stepTwo": "Escolha Adicionar à Tela Inicial.",
       "title": "Instalar {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Voltar para {{brandName}}",
-        "redeem": "Resgatar créditos"
-      },
-      "documentTitle": "Resgatar seus créditos",
-      "organizationFallback": "sua organização",
-      "states": {
-        "adminRequired": {
-          "body": "Apenas administradores da organização podem resgatar créditos de campanha para {{orgName}}. Peça a um administrador em sua organização para abrir o link em vez disso.",
-          "title": "Acesso de administrador necessário"
-        },
-        "alreadyGranted": {
-          "body": "Seus créditos já estão na conta de {{orgName}}. Volte para o aplicativo para começar a usá-los.",
-          "title": "Você já resgatou esta oferta"
-        },
-        "billingUnavailable": {
-          "body": "Nosso sistema de pagamento não está disponível no momento.",
-          "title": "Cobrança temporariamente indisponível"
-        },
-        "broken": {
-          "body": "Não conseguimos completar seu resgate. Entre em contato com o suporte.",
-          "title": "Algo deu errado"
-        },
-        "campaignUnavailable": {
-          "body": "O código promocional pode ter expirado, atingido seu limite de resgate ou sido removido. Se você acredita que isso é um erro, entre em contato com o suporte.",
-          "title": "Esta oferta não está disponível"
-        },
-        "paymentSuccessful": {
-          "body": "Seus créditos estão a caminho de {{orgName}}. Abra o painel para ver seu novo saldo.",
-          "title": "Pagamento bem-sucedido"
-        },
-        "processing": {
-          "body": "Estamos aplicando seus créditos a {{orgName}}. Isso normalmente leva alguns segundos.",
-          "title": "Pagamento recebido"
-        },
-        "ready": {
-          "body": "Complete a finalização da compra para adicionar esses créditos ao saldo de {{orgName}}.",
-          "title": "Resgatar seus créditos"
-        }
-      }
     }
   },
   "markdown": {

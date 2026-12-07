@@ -31,7 +31,6 @@ const ONBOARDING_GUARDED_PATHS = [
   ROUTES.home,
   ROUTES.ideas,
   ROUTES.prompt,
-  ROUTES.redeemCampaign,
   ROUTES.settings,
   ROUTES.settingsFeishu,
   ROUTES.settingsLark,

@@ -34,7 +34,7 @@ import { updatePage$ } from "../react-router.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES, type RoutePath } from "../route-paths.ts";
 import { detach, Reason } from "../utils.ts";
-import { forwardOnboardedVisitor$ } from "./onboarding-actions.ts";
+import { continueToPromptOrHome$ } from "./onboarding-actions.ts";
 import { trySkipOnboarding$ } from "./onboarding-entry.ts";
 import { setupPrefillReview$ } from "./prefill-review.ts";
 import { setupOnboardingPromptPage$ } from "./onboarding-page-setup.ts";
@@ -82,11 +82,7 @@ function hasPromptHandoff(
   );
 }
 
-/**
- * A redirect inside the flow keeps the query it arrived with: the Marketing
- * `prompt` handoff and a `redeemCode` have to survive until the last step
- * completes onboarding and opens the first request.
- */
+/** Preserve the Marketing task as the visitor moves between onboarding steps. */
 const redirectTo$ = command(({ get, set }, path: RoutePath) => {
   set(detachedNavigateTo$, path, {
     searchParams: new URLSearchParams(get(searchParams$)),
@@ -113,7 +109,7 @@ function createSourcesFirstPageSetup(
     }
     if (!status.needsOnboarding) {
       set(clearSourcesFirstDraft$);
-      await set(forwardOnboardedVisitor$, status.isAdmin, signal);
+      set(continueToPromptOrHome$, get(searchParams$));
       return;
     }
     if (await set(trySkipOnboarding$, signal)) {
@@ -208,13 +204,7 @@ export const setupOnboardingEntryPage$ = command(
         const features = await get(featureSwitches$);
         signal.throwIfAborted();
         if (!features[FeatureSwitchKey.MarketingPrefill]) {
-          const params = new URLSearchParams();
-          const redeemCode = searchParams.get("redeemCode");
-          if (redeemCode) {
-            params.set("redeemCode", redeemCode);
-          }
           set(detachedNavigateTo$, ROUTES.onboarding, {
-            searchParams: params,
             replace: true,
           });
           return;

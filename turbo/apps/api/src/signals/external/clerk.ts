@@ -302,14 +302,6 @@ export interface ClerkOrganizationsApi {
   deleteOrganization(organizationId: string): Promise<ClerkOrganization>;
 }
 
-export interface ClerkMachineToMachineApi {
-  createToken(params: {
-    machineSecretKey: string;
-    secondsUntilExpiration?: number;
-    minRemainingTtlSeconds?: number;
-  }): Promise<{ readonly token?: string }>;
-}
-
 export interface ClerkSessionsApi {
   getSession(
     sessionId: string,
@@ -327,7 +319,6 @@ export interface ClerkClient {
   readonly sessions: ClerkSessionsApi;
   readonly users: ClerkUsersApi;
   readonly organizations: ClerkOrganizationsApi;
-  readonly m2m: ClerkMachineToMachineApi;
   readonly blocklistIdentifiers: {
     getBlocklistIdentifierList(
       params: { limit: number; offset: number },
@@ -948,11 +939,6 @@ const clerkClient = singleton((): ClerkClient => {
       },
       deleteOrganization: (organizationId) => {
         return sdk.organizations.deleteOrganization(organizationId);
-      },
-    },
-    m2m: {
-      createToken: (params) => {
-        return sdk.m2m.createToken(params);
       },
     },
     blocklistIdentifiers: {
