@@ -19,10 +19,6 @@ export const clientDescriptorManifest = [
     contracts: ["antigravityDeviceAuthContract"],
   },
   {
-    module: "antigravity-personal-subscription",
-    contracts: ["antigravityPersonalSubscriptionContract"],
-  },
-  {
     module: "artifact-access",
     contracts: ["artifactAccessContract"],
   },

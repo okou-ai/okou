@@ -23,11 +23,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "antigravity-personal-subscription",
-    contracts: ["antigravityPersonalSubscriptionContract"],
-    bindings: [],
-  },
-  {
     module: "artifact-access",
     contracts: ["artifactAccessContract"],
     bindings: [
