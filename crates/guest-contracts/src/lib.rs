@@ -27,6 +27,7 @@ pub mod home_mount;
 pub mod log_append;
 pub mod managed_command;
 pub mod managed_task;
+pub mod memory_snapshot;
 pub mod model_transport;
 pub mod okou_cli;
 pub mod oom_evidence;
