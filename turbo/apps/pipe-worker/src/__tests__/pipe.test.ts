@@ -305,7 +305,8 @@ describe("pipe relay", () => {
 
   it("closes connected peers at the signed expiry", async () => {
     const id = pipeId();
-    const grant = signPipe(id, Math.ceil(Date.now() / 1000) + 3);
+    // Allow both connections at least two seconds before the signed expiry.
+    const grant = signPipe(id, Math.ceil(Date.now() / 1000) + 2);
     const [client, host] = await Promise.all([
       connect(id, "client", grant),
       connect(id, "host", grant),
