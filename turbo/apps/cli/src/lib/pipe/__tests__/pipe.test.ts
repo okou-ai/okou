@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { promisify } from "node:util";
 import { ws } from "msw";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
 import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
@@ -34,6 +34,13 @@ interface Relay {
   readonly drop: (role: Role) => void;
   /** Stops answering and forwarding for a role, like a link that died silently. */
   readonly freeze: (role: Role) => void;
+  /**
+   * Stops forwarding a role's frames while still answering its pings, like a
+   * peer that vanished behind a proxy that keeps its connection open.
+   */
+  readonly mute: (role: Role) => void;
+  /** Binary frames forwarded from a role so far. */
+  readonly framesFrom: (role: Role) => number;
   readonly close: () => Promise<void>;
 }
 
@@ -47,6 +54,8 @@ function startRelay(): Promise<Relay> {
   const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const pipes = new Map<string, Map<Role, RelaySocket>>();
   const frozen = new Set<RelaySocket>();
+  const muted = new Set<Role>();
+  const forwarded = new Map<Role, number>();
   relayServer.on("connection", (socket, request) => {
     const url = new URL(request.url ?? "/", "http://relay");
     const role: Role =
@@ -85,7 +94,8 @@ function startRelay(): Promise<Relay> {
         return;
       }
       const target = peerOf();
-      if (target && !frozen.has(target)) {
+      if (target && !frozen.has(target) && !muted.has(role)) {
+        forwarded.set(role, (forwarded.get(role) ?? 0) + 1);
         target.send(data, { binary: isBinary });
       }
     });
@@ -106,6 +116,12 @@ function startRelay(): Promise<Relay> {
             const socket = peers.get(role);
             if (socket) frozen.add(socket);
           }
+        },
+        mute: (role) => {
+          muted.add(role);
+        },
+        framesFrom: (role) => {
+          return forwarded.get(role) ?? 0;
         },
         close: () => {
           return new Promise<void>((done) => {
@@ -325,6 +341,39 @@ describe("okou pipe", () => {
         return message.endsWith("reconnecting");
       }),
     ).toBe(true);
+  });
+
+  it("keeps an idle pipe alive by acknowledging on every heartbeat", async () => {
+    const pipe = await connectToInProcessHost({
+      heartbeatIntervalMs: 20,
+      peerSilenceTimeoutMs: 100,
+    });
+    const heard = relay.framesFrom("host");
+
+    // Ten heartbeats span twice the silence timeout without any stream.
+    await vi.waitFor(() => {
+      expect(relay.framesFrom("host")).toBeGreaterThan(heard + 10);
+    });
+
+    expect(pipe.closed).toBe(false);
+  });
+
+  it("ends the pipe when the other end stops responding behind a live relay", async () => {
+    const pipe = await connectToInProcessHost({
+      heartbeatIntervalMs: 20,
+      peerSilenceTimeoutMs: 200,
+    });
+
+    relay.mute("host");
+
+    await expect(pipe.waitForClose()).resolves.toBe(
+      "The other end of the pipe stopped responding",
+    );
+    await vi.waitFor(() => {
+      expect(hostLog).toContain(
+        "host closed: The other end of the pipe stopped responding",
+      );
+    });
   });
 
   it("carries more concurrent connections than the old 16-stream limit", async () => {

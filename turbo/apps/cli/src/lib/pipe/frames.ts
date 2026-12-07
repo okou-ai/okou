@@ -25,6 +25,12 @@ export const HEARTBEAT_INTERVAL_MS = 10_000;
 export const RELAY_SILENCE_TIMEOUT_MS = 30_000;
 // How long a side keeps trying to reconnect after its connection drops.
 export const RECONNECT_TIMEOUT_MS = 60_000;
+// Each side acknowledges on every heartbeat, so the peer is heard at least
+// that often. Hearing nothing from it for this long means it is gone even if
+// the relay has not noticed, for example when a proxy keeps its dead
+// connection open. It must exceed the longest legitimate gap: the peer's
+// silence detection (up to 40 s) plus its reconnect timeout (60 s).
+export const PEER_SILENCE_TIMEOUT_MS = 120_000;
 // The host is woken through Desktop Shell after the client connects.
 export const PIPE_PAIR_TIMEOUT_MS = 90_000;
 

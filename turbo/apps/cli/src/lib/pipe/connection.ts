@@ -6,6 +6,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
   MAX_FRAME_PAYLOAD_BYTES,
   MAX_STREAMS,
+  PEER_SILENCE_TIMEOUT_MS,
   RECONNECT_TIMEOUT_MS,
   RELAY_SILENCE_TIMEOUT_MS,
   STREAM_WINDOW_BYTES,
@@ -204,6 +205,7 @@ export interface PipeConnectionOptions {
   readonly reconnectTimeoutMs?: number;
   readonly heartbeatIntervalMs?: number;
   readonly relaySilenceTimeoutMs?: number;
+  readonly peerSilenceTimeoutMs?: number;
 }
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -263,9 +265,10 @@ export class PipeConnection {
   private replayBytes = 0;
   private acknowledged = 0;
   private received = 0;
-  private lastAckSent = 0;
   private unackedBytes = 0;
   private lastHeard = Date.now();
+  // Last frame from the peer, which can be gone while the relay still answers.
+  private lastPeerHeard = Date.now();
   // Set while the relay connection is down; cleared once a new connection
   // delivers a message, so a connection that opens and drops again keeps
   // counting toward the reconnect timeout.
@@ -284,6 +287,7 @@ export class PipeConnection {
   private readonly log: (message: string) => void;
   private readonly reconnectTimeoutMs: number;
   private readonly relaySilenceTimeoutMs: number;
+  private readonly peerSilenceTimeoutMs: number;
   onOpenRequest: OpenRequestHandler | null = null;
 
   private constructor(
@@ -302,6 +306,8 @@ export class PipeConnection {
       options.reconnectTimeoutMs ?? RECONNECT_TIMEOUT_MS;
     this.relaySilenceTimeoutMs =
       options.relaySilenceTimeoutMs ?? RELAY_SILENCE_TIMEOUT_MS;
+    this.peerSilenceTimeoutMs =
+      options.peerSilenceTimeoutMs ?? PEER_SILENCE_TIMEOUT_MS;
     this.heartbeat = setInterval(() => {
       this.onHeartbeat();
     }, options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS);
@@ -554,6 +560,13 @@ export class PipeConnection {
   }
 
   private onHeartbeat(): void {
+    if (
+      this.paired &&
+      Date.now() - this.lastPeerHeard > this.peerSilenceTimeoutMs
+    ) {
+      this.close("The other end of the pipe stopped responding");
+      return;
+    }
     const socket = this.socket;
     if (socket?.readyState !== WebSocket.OPEN) return;
     if (Date.now() - this.lastHeard > this.relaySilenceTimeoutMs) {
@@ -566,7 +579,9 @@ export class PipeConnection {
       return;
     }
     socket.send("ping");
-    if (this.received !== this.lastAckSent) this.sendAck();
+    // Acknowledging even when nothing new arrived tells the peer that this
+    // end is still there.
+    if (this.live) this.sendAck();
   }
 
   private transmit(frame: Uint8Array): void {
@@ -576,7 +591,6 @@ export class PipeConnection {
 
   private sendAck(): void {
     this.unackedBytes = 0;
-    this.lastAckSent = this.received;
     this.transmit(encodeFrame(FRAME.ACK, 0, encodeUint32(this.received)));
   }
 
@@ -605,6 +619,7 @@ export class PipeConnection {
       return;
     }
     if (!(data instanceof ArrayBuffer)) return;
+    this.lastPeerHeard = Date.now();
     const frame = decodeFrame(data);
     if (!frame) {
       this.close("Malformed pipe frame");
@@ -629,7 +644,6 @@ export class PipeConnection {
 
   private onPaired(): void {
     this.live = false;
-    this.lastAckSent = this.received;
     this.unackedBytes = 0;
     this.transmit(encodeFrame(FRAME.RESUME, 0, encodeUint32(this.received)));
     if (this.paired) {
@@ -637,6 +651,7 @@ export class PipeConnection {
       return;
     }
     this.paired = true;
+    this.lastPeerHeard = Date.now();
     this.pairWaiter?.();
     this.pairWaiter = null;
   }
