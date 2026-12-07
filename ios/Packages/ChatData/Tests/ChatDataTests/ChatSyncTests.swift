@@ -28,7 +28,7 @@ final class ChatSyncTests: XCTestCase {
       """
     let fixture = ChatHTTPFixture { request in
       guard request.httpMethod == "GET", let path = request.url?.path,
-        [syncPath, syncPath + "/event-snapshot", syncPath + "/event-rows"].contains(path)
+        [syncPath + "/event-snapshot", syncPath + "/event-rows"].contains(path)
       else { throw URLError(.unsupportedURL) }
       if offline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
       switch path {
@@ -36,13 +36,12 @@ final class ChatSyncTests: XCTestCase {
       case syncPath + "/event-rows":
         return syncSequence(request) == 0
           ? syncPage([rejection, outputError, row], cursor: 3) : syncPage([], cursor: 3)
-      case syncPath: return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
       default: throw URLError(.unsupportedURL)
       }
     }
     let scope = syncScope(fixture)
     let service = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    let history = try await service.history(threadID: syncThreadID)
+    let history = try await service.eventHistory(threadID: syncThreadID)
     XCTAssertEqual(history.latestFailureID, syncEventID(3))
     XCTAssertEqual(history.messages.first?.inputError, "Input rejected")
     XCTAssertEqual(history.messages[1].failure?.outputError, "Ordinary output error")
@@ -83,13 +82,12 @@ final class ChatSyncTests: XCTestCase {
         case 4: return syncPage([], cursor: 4)
         default: throw URLError(.unsupportedURL)
         }
-      case syncPath: return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
       default: throw URLError(.unsupportedURL)
       }
     }
     let scope = syncScope(fixture)
     let app = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
-    _ = try await app.history(threadID: syncThreadID)
+    _ = try await app.eventHistory(threadID: syncThreadID)
     later.withLock { $0 = true }
     let nse = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let receipt = try await nse.prefetchHistoryTail(threadID: syncThreadID, runID: syncSecondRunID)
@@ -146,8 +144,6 @@ final class ChatSyncTests: XCTestCase {
         case 2: return syncPage([], cursor: 2)
         default: throw URLError(.unsupportedURL)
         }
-      case syncPath:
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -165,7 +161,7 @@ final class ChatSyncTests: XCTestCase {
 
     let previousSchemaHistory = await service.cachedHistory(threadID: syncThreadID)
     XCTAssertNil(previousSchemaHistory)
-    let history = try await service.history(threadID: syncThreadID)
+    let history = try await service.eventHistory(threadID: syncThreadID)
     XCTAssertEqual(history.messages.map(\.text), ["Current snapshot"])
     XCTAssertEqual(history.executionState, .completed)
     XCTAssertEqual(history.persistedEventIDs, Set([syncEventID(1), syncEventID(2)]))
@@ -209,15 +205,13 @@ final class ChatSyncTests: XCTestCase {
         case 4: return syncPage([], cursor: 4)
         default: throw URLError(.unsupportedURL)
         }
-      case syncPath:
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let scope = syncScope(fixture)
     let service = ChatSync(
       client: fixture.client, cache: directory.cache(scope: scope))
-    let first = try await service.history(threadID: syncThreadID)
+    let first = try await service.eventHistory(threadID: syncThreadID)
     _ = await service.releaseHistory(threadID: syncThreadID)
     let retained = await service.cachedHistory(threadID: syncThreadID)
     XCTAssertEqual(retained?.messages.map(\.text), ["Initial answer"])
@@ -226,7 +220,7 @@ final class ChatSyncTests: XCTestCase {
 
     try FileManager.default.removeItem(at: blocker)
     hasNewTail.withLock { $0 = true }
-    let latest = try await service.history(threadID: syncThreadID)
+    let latest = try await service.eventHistory(threadID: syncThreadID)
     XCTAssertEqual(latest.messages.map(\.text), ["Initial answer", "Later answer"])
 
     let restarted = ChatSync(
@@ -269,7 +263,7 @@ final class ChatSyncTests: XCTestCase {
           }
           return syncPage(initialRows + laterRows, cursor: 4)
         case 2:
-          // The next reader can catch up before the first reader requests thread details.
+          // The first reader confirms its fresh tail; the next one catches up from that cursor.
           let first = tailReads.withLock {
             $0 += 1
             return $0 == 1
@@ -279,15 +273,13 @@ final class ChatSyncTests: XCTestCase {
         case 4: return syncPage([], cursor: 4)
         default: throw URLError(.unsupportedURL)
         }
-      case syncPath:
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
     let scope = syncScope(fixture)
     let service = ChatSync(
       client: fixture.client, cache: directory.cache(scope: scope))
-    let firstRead = Task { try await service.history(threadID: syncThreadID) }
+    let firstRead = Task { try await service.eventHistory(threadID: syncThreadID) }
     addTeardownBlock {
       firstRead.cancel()
       releaseFirstTail.open()
@@ -316,7 +308,7 @@ final class ChatSyncTests: XCTestCase {
     await fulfillment(of: [prefetchCancelled], timeout: 2)
     let secondRead = Task {
       secondReadStarted.fulfill()
-      return try await service.history(threadID: syncThreadID)
+      return try await service.eventHistory(threadID: syncThreadID)
     }
     addTeardownBlock {
       secondRead.cancel()
@@ -397,8 +389,6 @@ final class ChatSyncTests: XCTestCase {
         return syncSequence(request) == 0
           ? syncPage([syncRow(1, text: "Earlier answer"), syncRow(2)], cursor: 2)
           : syncPage([], cursor: 2)
-      case syncPath:
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -412,7 +402,7 @@ final class ChatSyncTests: XCTestCase {
       }
       group.addTask { try await service.warmHistories(threadIDs: [syncThreadID]) }
       await fulfillment(of: [warmingStarted], timeout: 2)
-      let opened = try await service.history(threadID: syncThreadID)
+      let opened = try await service.eventHistory(threadID: syncThreadID)
       XCTAssertEqual(opened.executionState, .completed)
       releaseWarming.open()
       try await group.waitForAll()

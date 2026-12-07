@@ -124,7 +124,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
             )
         }
 
-        override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
         override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
             readBoundaries += throughEventId

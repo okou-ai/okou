@@ -302,20 +302,6 @@ export function installContinuityWorkspace(
       });
     },
   );
-  context.mocks.api(chatThreadByIdContract.get, ({ params, respond }) => {
-    if (!threadById.has(params.id)) {
-      return respond(404, {
-        error: {
-          code: "CHAT_THREAD_NOT_FOUND",
-          message: "Chat thread not found",
-        },
-      });
-    }
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   context.mocks.api(
     chatThreadDraftContract.get,
     async ({ params, respond }) => {

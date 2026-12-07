@@ -3061,7 +3061,6 @@
       "aboutQueuedMessage": "Über diese Nachricht in der Warteschlange",
       "automationEvent": "Automatisierungsereignis",
       "automationEventDescription": "Wartet in der Warteschlange und wird automatisch ausgeführt, sobald sie starten kann.",
-      "cancellationRecoveryPending": "Die abgebrochene Ausführung wird abgeschlossen, bevor die Arbeit in der Warteschlange fortgesetzt wird.",
       "event_one": "{{count}} Ereignis",
       "event_other": "{{count}} Ereignisse",
       "itemsWaiting": "{{items}} wartet",

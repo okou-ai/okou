@@ -4,7 +4,6 @@ import {
   type BillingStatusResponse,
 } from "@okouai/api-contracts/contracts/billing";
 import {
-  chatThreadByIdContract,
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -196,12 +195,6 @@ export function createChatComposerHelpers(context: TestContext) {
     activeRunIds?: string[];
     messages?: MockChatEventInput[];
   }): void {
-    context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-      return respond(200, {
-        lastReadAt: null,
-        cancellationRecoveryPending: false,
-      });
-    });
     context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
       return respond(
         200,

@@ -118,8 +118,6 @@ final class ChatFollowupSyncTests: XCTestCase {
               {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(all.count))","lastSeqId":\(all.count)},"hasMore":false}
               """)
         }
-      case "/api/chat-threads/thread":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -127,13 +125,13 @@ final class ChatFollowupSyncTests: XCTestCase {
       apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "workspace")
     let cache = directory.cache(scope: scope)
     let sync = ChatSync(client: fixture.client, cache: cache)
-    let first = try await sync.history(threadID: "thread")
+    let first = try await sync.eventHistory(threadID: "thread")
     XCTAssertEqual(first.latestCompletedUserEventID, Self.id(1))
     // An old recommendations row still decodes without becoming a message or a new key.
     let content =
       "{\"version\":1,\"followups\":[{\"prompt\":\"Make slides\",\"kind\":\"generate\",\"generationType\":\"presentation\"}]}"
     tail.withLock { $0.append(try! row(4, type: "output.followups", content: content)) }
-    let late = try await sync.history(threadID: "thread")
+    let late = try await sync.eventHistory(threadID: "thread")
     XCTAssertEqual(late.latestCompletedUserEventID, Self.id(1))
     XCTAssertEqual(late.messages, first.messages)
 
@@ -148,10 +146,10 @@ final class ChatFollowupSyncTests: XCTestCase {
         try! row(6, type: "output.message", content: "New answer", run: "next")
       ]
     }
-    let running = try await restarted.history(threadID: "thread")
+    let running = try await restarted.eventHistory(threadID: "thread")
     XCTAssertNil(running.latestCompletedUserEventID)
     tail.withLock { $0.append(try! row(7, type: "run.completed", run: "next")) }
-    let newer = try await restarted.history(threadID: "thread")
+    let newer = try await restarted.eventHistory(threadID: "thread")
     XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(5))
     await restartedCache.close()
     let refreshed = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))

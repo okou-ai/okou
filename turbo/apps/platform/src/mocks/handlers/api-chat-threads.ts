@@ -153,14 +153,6 @@ export const chatThreadHandlers = [
     });
   }),
 
-  // GET /api/chat-threads/:id (thread detail)
-  mockApi(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: "2026-03-10T00:00:00Z",
-      cancellationRecoveryPending: false,
-    });
-  }),
-
   // GET /api/chat-threads/:id/metadata
   mockApi(chatThreadMetadataContract.get, ({ respond }) => {
     return respond(404, {

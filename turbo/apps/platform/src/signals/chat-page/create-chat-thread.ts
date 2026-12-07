@@ -200,7 +200,6 @@ import { createForwardChatComposerSignals } from "../okou-page/workspace-compose
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
-  createCancellationRecoverySignals,
   createRemoteChatThreadDraft,
   patchChatThreadComputerUseHost$,
   patchChatThreadDraft$,
@@ -2687,7 +2686,6 @@ interface RunTrackingDeps {
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
   automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
-  cancellationRecovery: ReturnType<typeof createCancellationRecoverySignals>;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -3124,12 +3122,11 @@ function createRunTracking({
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
   automationSignals,
-  cancellationRecovery,
 }: RunTrackingDeps) {
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
   const subscribeChatThread$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
+    async ({ set }, signal: AbortSignal) => {
       L.debug("subscribeChatThread$ start", { threadId });
       set(messages.sidebar.artifactDetails.restartRequests$, signal);
       await set(messages.setup$, signal);
@@ -3143,7 +3140,6 @@ function createRunTracking({
         {
           threadId,
           invalidations: {
-            threadDetail: [cancellationRecovery.reload$],
             automations: [
               automationSignals.headerAutomations.reloadAutomations$,
             ],
@@ -3158,7 +3154,6 @@ function createRunTracking({
 
       L.debug("subscribeChatThread$ catchup start", { threadId });
       await Promise.all([
-        get(cancellationRecovery.pending$),
         set(reloadMountedComposerWorkflows$, signal),
         set(messages.catchUp$, signal),
       ]);
@@ -3698,7 +3693,6 @@ interface CreateChatThreadComposerSignalsOptions {
     typeof createComputerUseHostSelection
   >;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
@@ -3711,7 +3705,6 @@ interface ChatThreadComposerContext {
   readonly threadMeta$: Computed<ThreadMeta | null>;
   /** A dialog composer that leaves the thread's saved draft untouched. */
   readonly inPlace?: boolean;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
@@ -3835,7 +3828,6 @@ function createChatThreadComposerSignals(
     setCloudBrowserEnabled$: computerUseHostSelection.setCloudBrowserEnabled$,
     submitMessage$: createThreadSubmitMessageSignal(options),
     cancelRun$: messageActions.cancelRun$,
-    cancellationRecoveryPending$: options.cancellationRecoveryPending$,
     ...createThreadPendingActionSignals(options),
   });
 }
@@ -3901,7 +3893,6 @@ function createThreadComposerSignalsWithContext(
     modelSelection,
     computerUseHostSelection,
     messageActions,
-    cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
     // A dialog composer opens with its own prepared draft, so it does not
     // request the thread's follow-up.
@@ -3934,7 +3925,6 @@ export function createThreadComposerSignals(
   } = {},
 ): ComposerSignals {
   const threadMeta$ = createThreadMeta(threadId);
-  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const draft = createDraftSignals();
   const threadDraft$ = createRemoteChatThreadDraft(threadId);
   return createThreadComposerSignalsWithContext(
@@ -3942,7 +3932,6 @@ export function createThreadComposerSignals(
     chatEvents,
     {
       threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
       forward: options.forward,
       onOptimisticSend: options.onOptimisticSend,
       inPlace: options.inPlace,
@@ -4063,14 +4052,10 @@ export function createChatPanelSignals(
     threadMeta$,
   );
   const container = createChatThreadContainerSignals();
-  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const composer = createThreadComposerSignalsWithContext(
     threadId,
     chatEvents,
-    {
-      threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
-    },
+    { threadMeta$ },
     draft,
     persistence,
   );
@@ -4125,7 +4110,6 @@ export function createChatPanelSignals(
     subscribeThinkingSummaries$: activity.subscribe$,
     subscribeSessionOutput$: sessionOutput.subscribe$,
     automationSignals: threadOwned,
-    cancellationRecovery,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {

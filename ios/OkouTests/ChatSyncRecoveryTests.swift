@@ -223,10 +223,6 @@ final class ChatSyncRecoveryTests: XCTestCase {
 
   func testBackgroundCancelsListIndicatorAndHistoryReadsAndForegroundCatchesUp() async throws {
     let paths: [(String, ChatInvalidation)] = [
-      (
-        "/api/chat-threads/\(SyncRecoveryFixture.threadID)",
-        .history(threadID: SyncRecoveryFixture.threadID)
-      ),
       ("/api/chat-threads/snapshot", .threadList),
       ("/api/indicators", .readCursor),
       (
@@ -491,7 +487,7 @@ private final class SyncRecoveryFixture: Sendable {
             "lastSeqId":\(messages.count)},"hasMore":false}
             """)
       case "/api/chat-threads/\(Self.threadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(Self.threadID)/rename":
         let offline = state.value.withLock {
           $0.renameRequests += 1

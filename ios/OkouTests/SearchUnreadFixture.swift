@@ -74,8 +74,8 @@ final class SearchUnreadFixture: Sendable {
     var readFinished: (@Sendable () -> Void)?
     var indicatorsGate: SearchResponseGate?
     var indicatorsStarted: (@Sendable () -> Void)?
-    var recoveryGate: SearchResponseGate?
-    var recoveryStarted: (@Sendable () -> Void)?
+    var historyGate: SearchResponseGate?
+    var historyStarted: (@Sendable () -> Void)?
   }
   final class LockedState: Sendable { let value = Mutex(State()) }
   let state: LockedState
@@ -203,6 +203,14 @@ final class SearchUnreadFixture: Sendable {
           "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
       )
     case ("GET", threadPath + "/event-rows"):
+      let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = value.historyGate
+        value.historyGate = nil
+        value.historyStarted?()
+        value.historyStarted = nil
+        return gate
+      }
+      if let gate { await gate.wait() }
       let after = Int(query(request, "sinceSeqId") ?? "0") ?? 0
       let last = min(161, after + 50)
       let rows =
@@ -218,15 +226,7 @@ final class SearchUnreadFixture: Sendable {
           "{\"rows\":[\(rows)],\"cursor\":{\"lastEventId\":\"\(Self.rowID(last))\",\"lastSeqId\":\(last)},\"hasMore\":\(last < 161)}"
       )
     case ("GET", threadPath):
-      let gate = state.value.withLock { value -> SearchResponseGate? in
-        let gate = value.recoveryGate
-        value.recoveryGate = nil
-        value.recoveryStarted?()
-        value.recoveryStarted = nil
-        return gate
-      }
-      if let gate { await gate.wait() }
-      return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+      return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
     default: throw URLError(.unsupportedURL)
     }
   }

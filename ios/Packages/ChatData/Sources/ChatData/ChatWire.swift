@@ -114,9 +114,8 @@ struct ThreadMetadata: Decodable, Sendable {
   let serviceTier: String?
 }
 
-struct ThreadDetail: Decodable, Sendable {
-  let cancellationRecoveryPending: Bool
-}
+/// The availability probe reads no detail fields.
+struct ThreadDetail: Decodable, Sendable {}
 
 public struct Indicators: Decodable, Sendable {
   public let threads: [String: ChatIndicator]

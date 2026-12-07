@@ -105,7 +105,7 @@ final class FailureRecoveryFixture: Sendable {
           )
         }
       case threadPath:
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case threadPath + "/composer-draft":
         if request.httpMethod == "PATCH" {
           let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))

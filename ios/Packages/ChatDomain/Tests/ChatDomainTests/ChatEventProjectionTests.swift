@@ -8,7 +8,7 @@ final class ChatEventProjectionTests: XCTestCase {
       rows: [
         ChatEvent(
           id: eventID(1), createdAt: .now, eventType: .runFailed, failureReason: "usage_limit")
-      ], recovering: false)
+      ])
     let failure = try XCTUnwrap(history.messages.first?.failure)
     XCTAssertEqual(failure.recovery(personalFramework: nil).kind, .usage)
     let output = try ChatEventProjection.history(
@@ -16,7 +16,7 @@ final class ChatEventProjectionTests: XCTestCase {
         ChatEvent(
           id: eventID(2), createdAt: .now, eventType: .outputError,
           outputError: "Ordinary output error")
-      ], recovering: false)
+      ])
     XCTAssertEqual(output.messages.first?.failure?.outputError, "Ordinary output error")
   }
 
@@ -26,7 +26,7 @@ final class ChatEventProjectionTests: XCTestCase {
         event(1, type: .usageRecorded, at: 1, runID: "old"),
         event(2, type: .usageRecorded, at: 2, runID: "other"),
         event(3, type: .usageRecorded, at: 3, runID: "old")
-      ], recovering: false)
+      ])
     XCTAssertEqual(history.usageEventIDs, ["old": eventID(3), "other": eventID(2)])
     XCTAssertTrue(history.messages.isEmpty)
     XCTAssertTrue(history.activeRunIDs.isEmpty)
@@ -35,7 +35,7 @@ final class ChatEventProjectionTests: XCTestCase {
 
   func testQueuedAutomationWithoutMessageCanBeStopped() throws {
     let history = try ChatEventProjection.history(
-      rows: [event(1, type: .inputAutomation, at: 1)], recovering: false)
+      rows: [event(1, type: .inputAutomation, at: 1)])
 
     XCTAssertEqual(history.executionState, .queued)
     XCTAssertTrue(history.canStop)
@@ -85,7 +85,7 @@ final class ChatEventProjectionTests: XCTestCase {
         eventType: .outputMessage, payload: .init(content: "Partial output")),
       event(3, type: .controlInterrupt, at: 3, runID: runID)
     ]
-    let stopping = try ChatEventProjection.history(rows: base, recovering: false)
+    let stopping = try ChatEventProjection.history(rows: base)
     XCTAssertEqual(stopping.executionState, .stopping)
     XCTAssertFalse(stopping.canStop)
     XCTAssertEqual(stopping.messages.last?.id, eventID(3))
@@ -93,7 +93,7 @@ final class ChatEventProjectionTests: XCTestCase {
     XCTAssertEqual(stopping.messages.last?.text, "Run paused — resume anytime.")
 
     let cancelled = try ChatEventProjection.history(
-      rows: base + [event(4, type: .runCancelled, at: 4, runID: runID)], recovering: false)
+      rows: base + [event(4, type: .runCancelled, at: 4, runID: runID)])
     XCTAssertEqual(cancelled.executionState, .cancelled)
     XCTAssertEqual(cancelled.messages.filter(\.isCancelled).map(\.id), [eventID(3)])
   }
@@ -103,7 +103,7 @@ final class ChatEventProjectionTests: XCTestCase {
       event(1, type: .inputAutomation, at: 1),
       event(2, type: .inputRejected, at: 2, text: "Automated trigger", revokes: eventID(1))
     ]
-    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    let history = try ChatEventProjection.history(rows: rows)
     XCTAssertTrue(history.messages.isEmpty)
   }
 
@@ -115,7 +115,7 @@ final class ChatEventProjectionTests: XCTestCase {
       event(2, type: .inputPrompt, at: 2, text: "Same time, earlier ID"),
       event(6, type: .inputAutomation, at: 0)
     ]
-    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    let history = try ChatEventProjection.history(rows: rows)
 
     XCTAssertEqual(history.queuedEventIDs, [2, 3, 4, 6, 5].map(eventID))
     XCTAssertEqual(history.executionState, .queued)
@@ -137,7 +137,7 @@ final class ChatEventProjectionTests: XCTestCase {
       event(6, type: .inputRejected, at: 6, text: "Rejected prompt"),
       event(7, type: .runCompleted, at: 7, runID: runID)
     ]
-    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    let history = try ChatEventProjection.history(rows: rows)
 
     XCTAssertTrue(history.queuedEventIDs.isEmpty)
     XCTAssertTrue(history.activeRunIDs.isEmpty)
@@ -159,18 +159,17 @@ final class ChatEventProjectionTests: XCTestCase {
       event(5, type: .inputBudget, at: 12, runID: ignored),
       event(6, type: .controlRevoke, at: 13, revokes: eventID(5))
     ]
-    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    let history = try ChatEventProjection.history(rows: rows)
     XCTAssertEqual(history.activeRunIDs, [newer, older])
     XCTAssertEqual(history.activityRunID, newer)
 
     let completed = rows + [event(7, type: .runCompleted, at: 14, runID: newer)]
     XCTAssertEqual(
-      try ChatEventProjection.history(rows: completed, recovering: false).activityRunID, older)
-    XCTAssertNil(try ChatEventProjection.history(rows: rows, recovering: true).activityRunID)
+      try ChatEventProjection.history(rows: completed).activityRunID, older)
     let stopping = rows + [event(7, type: .controlInterrupt, at: 14, runID: newer)]
-    XCTAssertNil(try ChatEventProjection.history(rows: stopping, recovering: false).activityRunID)
+    XCTAssertNil(try ChatEventProjection.history(rows: stopping).activityRunID)
     let finished = completed + [event(8, type: .runCancelled, at: 15, runID: older)]
-    XCTAssertNil(try ChatEventProjection.history(rows: finished, recovering: false).activityRunID)
+    XCTAssertNil(try ChatEventProjection.history(rows: finished).activityRunID)
   }
 
   func testFileOnlyMixedAndRejectedMessagesKeepCanonicalAttachments() throws {
@@ -191,7 +190,7 @@ final class ChatEventProjectionTests: XCTestCase {
           userMessage: .init(version: 1, parts: [.init(type: "text", text: "Review")] + files)),
         inputError: "Please try again")
     ]
-    let history = try ChatEventProjection.history(rows: rows, recovering: false)
+    let history = try ChatEventProjection.history(rows: rows)
     XCTAssertEqual(history.messages.count, 2)
     XCTAssertEqual(history.messages[0].text, "")
     XCTAssertEqual(history.messages[0].attachments.map(\.id), ["image-id", "pdf-id"])
@@ -213,7 +212,7 @@ final class ChatEventProjectionTests: XCTestCase {
                 parts: [
                   .init(type: "file", contentType: "text/plain", filenameSnapshot: "notes.txt")
                 ])))
-        ], recovering: false))
+        ]))
   }
 
   private func eventID(_ id: Int) -> String {

@@ -19,7 +19,6 @@ final class ConversationHistoryFixture: Sendable {
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
-    detail: ChatHTTPFixture.Handler? = nil,
     additional: ChatHTTPFixture.Handler? = nil,
     indicators: ChatHTTPFixture.Handler? = nil
   ) {
@@ -27,8 +26,7 @@ final class ConversationHistoryFixture: Sendable {
       rows: (0..<count).map { Self.row($0 + 1) }, beforeRequest: beforeRequest, snapshot: snapshot,
       threadSnapshot: threadSnapshot,
       beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus,
-      detail: detail, additional: additional,
-      indicators: indicators)
+      additional: additional, indicators: indicators)
   }
 
   init(
@@ -39,7 +37,6 @@ final class ConversationHistoryFixture: Sendable {
     threadSnapshot: ChatHTTPFixture.Handler? = nil,
     beforeEventRows: (@Sendable (URLRequest) async throws -> Void)? = nil,
     eventRowsStatus: @escaping @Sendable () -> Int = { 200 },
-    detail: ChatHTTPFixture.Handler? = nil,
     followup: ChatHTTPFixture.Handler? = nil,
     additional: ChatHTTPFixture.Handler? = nil,
     indicators: ChatHTTPFixture.Handler? = nil
@@ -94,8 +91,7 @@ final class ConversationHistoryFixture: Sendable {
         return try await Self.eventRowsResponse(
           request, rows: rows, beforeEventRows: beforeEventRows, eventRowsStatus: eventRowsStatus)
       case path:
-        if let detail { return try await detail(request) }
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case path + "/mark-read":
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-10-20T00:00:00Z\"}")
       case "/api/chat/events":

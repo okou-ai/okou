@@ -256,7 +256,7 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
                     }
 
                 override suspend fun threadDetail(threadId: String) =
-                    ThreadDetail(if (unread) null else CHAT_DATE, false)
+                    ThreadDetail(if (unread) null else CHAT_DATE)
 
                 override suspend fun markRead(
                     threadId: String,

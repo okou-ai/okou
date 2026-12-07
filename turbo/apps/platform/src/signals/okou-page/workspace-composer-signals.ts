@@ -37,9 +37,6 @@ import {
   setNewThreadComputerUseHostId$,
 } from "./chat-composer.ts";
 
-const idle$ = computed((): Promise<boolean> => {
-  return Promise.resolve(false);
-});
 const chatEvents$ = computed((): ChatEvent[] => {
   return [];
 });
@@ -215,7 +212,6 @@ function createComposerSignalsWithDraft(
     setCloudBrowserEnabled$,
     submitMessage$,
     cancelRun$: noOpAction$,
-    cancellationRecoveryPending$: idle$,
     removeQueuedMessage$: noOpEventAction$,
     removeAutomationEvent$: noOpEventAction$,
   });

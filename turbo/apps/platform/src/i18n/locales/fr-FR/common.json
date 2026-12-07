@@ -3104,7 +3104,6 @@
       "aboutQueuedMessage": "À propos de ce message en file d'attente",
       "automationEvent": "Événement d'automatisation",
       "automationEventDescription": "Attend dans la file et s'exécute automatiquement dès qu'il peut démarrer.",
-      "cancellationRecoveryPending": "Finalisation de l'exécution annulée avant la reprise du travail en file d'attente.",
       "event_one": "{{count}} événement",
       "event_many": "{{count}} événements",
       "event_other": "{{count}} événements",

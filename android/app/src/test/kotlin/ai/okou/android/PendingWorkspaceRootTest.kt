@@ -163,7 +163,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                         ),
                     )
 
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)

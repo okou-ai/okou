@@ -3047,7 +3047,6 @@
       "aboutQueuedMessage": "Tentang pesan yang menunggu ini",
       "automationEvent": "Peristiwa otomatisasi",
       "automationEventDescription": "Menunggu giliran dan dijalankan otomatis saat dapat dimulai.",
-      "cancellationRecoveryPending": "Menyelesaikan eksekusi yang dibatalkan sebelum melanjutkan pekerjaan dalam antrean.",
       "event_one": "{{count}} peristiwa",
       "event_other": "{{count}} peristiwa",
       "itemsWaiting": "{{items}} menunggu",

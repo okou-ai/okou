@@ -2,7 +2,6 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import {
   publishCancelToRunnerGroup,
-  publishChatThreadDetailChangedSafely,
   publishDesktopShellAuthorizationChangedSafely,
   publishRunQueueChangedForOrgSafely,
 } from "../external/realtime";
@@ -24,24 +23,6 @@ export function shouldDispatchCancelSideEffects(
     result.cancellationRecoveryCompleted !== null ||
     result.runnerCancellationChanged
   );
-}
-
-async function publishCancellationRecoveryEntered(
-  result: CancelRunResult,
-  signal: AbortSignal,
-): Promise<void> {
-  if (
-    result.alreadyCancelled ||
-    result.cancellationRecoveryCompleted === null ||
-    result.chatThreadId === null
-  ) {
-    return;
-  }
-  await publishChatThreadDetailChangedSafely(
-    result.userId,
-    result.chatThreadId,
-  );
-  signal.throwIfAborted();
 }
 
 async function publishRunnerCancellation(
@@ -102,7 +83,6 @@ export const dispatchCancelSideEffects$ = command(
       result.chatThreadId !== null
         ? publishDesktopShellAuthorizationChangedSafely(result.userId)
         : Promise.resolve(),
-      publishCancellationRecoveryEntered(result, signal),
       publishRunnerCancellation(result, signal),
       publishRunQueueChangedForOrgSafely(result.orgId),
     ]);

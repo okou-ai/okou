@@ -467,7 +467,7 @@ private final class ActivityScenario: Sendable {
               {"rows":[\(values.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(values.count))","lastSeqId":\(values.count)},"hasMore":false}
               """)
         }
-      case path: return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+      case path: return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)
       }
     }

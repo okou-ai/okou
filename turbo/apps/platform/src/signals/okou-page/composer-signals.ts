@@ -257,7 +257,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 
 interface ComposerQueueSignals {
   readonly pendingEvents$: Computed<Promise<readonly ComposerPendingEvent[]>>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly removeQueuedMessage$: Command<Promise<void>, [string, AbortSignal]>;
   readonly removeAutomationEvent$: Command<
     Promise<void>,
@@ -360,7 +359,6 @@ interface CreateComposerSignalsOptions {
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
   >;
   readonly cancelRun$: Command<Promise<void>, [AbortSignal]>;
-  readonly cancellationRecoveryPending$: ComposerQueueSignals["cancellationRecoveryPending$"];
   readonly removeQueuedMessage$: ComposerQueueSignals["removeQueuedMessage$"];
   readonly removeAutomationEvent$: ComposerQueueSignals["removeAutomationEvent$"];
 }
@@ -718,7 +716,6 @@ export function createComposerSignals(
     },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
-      cancellationRecoveryPending$: options.cancellationRecoveryPending$,
       removeQueuedMessage$: createRemoveQueuedMessage(
         options.removeQueuedMessage$,
         workflowComposer,

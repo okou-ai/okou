@@ -41,7 +41,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -83,7 +82,7 @@ internal class SingleShotChatReadRetryTest {
                     return when (detailAttempts) {
                         1 -> throw ApiFailure.Http(429, null, null, 2)
                         2 -> throw ApiFailure.Http(503, null, null, null)
-                        else -> ThreadDetail(null, true)
+                        else -> ThreadDetail(CHAT_DATE)
                     }
                 }
 
@@ -133,7 +132,7 @@ internal class SingleShotChatReadRetryTest {
             runCurrent()
             assertEquals(3, detailAttempts)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.detailPhase)
-            assertTrue(model.uiState.value.detail?.cancellationRecoveryPending == true)
+            assertEquals(CHAT_DATE, model.uiState.value.detail?.lastReadAt)
 
             denyDetail = true
             model.refresh()
@@ -281,7 +280,7 @@ internal class SingleShotChatReadRetryTest {
         var followupAttempts = 0
         val service =
             object : TestChatService() {
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
@@ -340,131 +339,113 @@ internal class SingleShotChatReadRetryTest {
     }
 
     @Test
-    fun assistantRecoveryValidateRetriesTransientFailureAndFailsImmediatelyOnUnavailable() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            Dispatchers.setMain(dispatcher)
-            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-            val owners = ViewModelStore()
-            var detailAttempts = 0
-            var failDetailOnce = false
-            var cancellationPending = false
-            var billingAttempts = 0
-            val rows =
-                listOf(
-                    HistoryEvent.decode(RecoveryApiFixture.input()),
-                    HistoryEvent.decode(
-                        RecoveryApiFixture.failure(reason = "insufficient_credits"),
-                    ),
-                )
-            val chatService =
-                object : TestChatService(), RunControlService {
-                    override suspend fun sendControl(request: SendRequest): AcceptedInput =
-                        error("Unused in recovery validation test")
+    fun assistantRecoveryValidateRetriesTransientFailure() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
+        val owners = ViewModelStore()
+        var failBillingOnce = false
+        var billingAttempts = 0
+        val rows =
+            listOf(
+                HistoryEvent.decode(RecoveryApiFixture.input()),
+                HistoryEvent.decode(
+                    RecoveryApiFixture.failure(reason = "insufficient_credits"),
+                ),
+            )
+        val chatService =
+            object : TestChatService(), RunControlService {
+                override suspend fun sendControl(request: SendRequest): AcceptedInput =
+                    error("Unused in recovery validation test")
 
-                    override suspend fun threadDetail(threadId: String): ThreadDetail {
-                        detailAttempts++
-                        if (failDetailOnce) {
-                            failDetailOnce = false
-                            throw ApiFailure.Http(503, null, null, null)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    val tail = rows.filter { it.seqId > cursor.seqId }
+                    val last = tail.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
+                    return HistoryPage(tail, last, false)
+                }
+            }
+        val recoveryService =
+            object : AssistantRecoveryService by TestAssistantRecoveryService() {
+                override suspend fun recoveryBilling(): RecoveryBilling {
+                    billingAttempts++
+                    if (failBillingOnce) {
+                        failBillingOnce = false
+                        throw ApiFailure.Http(503, null, null, null)
+                    }
+                    return json.decodeFromString(RecoveryApiFixture.billing)
+                }
+            }
+        val lease = cache.open(identity) { true }
+        val history =
+            ConversationHistoryModel(
+                chatService,
+                lease,
+                backgroundScope,
+                { true },
+                {},
+                {},
+                dispatcher,
+            )
+        try {
+            val controls =
+                ViewModelProvider(
+                    owners,
+                    viewModelFactory {
+                        initializer {
+                            RunControlsModel(
+                                chatService,
+                                RunControlOwners(),
+                                identity,
+                                history,
+                                { true },
+                                {},
+                                dispatcher,
+                            )
                         }
-                        return ThreadDetail(null, cancellationPending)
-                    }
-
-                    override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                        throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                    override suspend fun historyRows(
-                        threadId: String,
-                        cursor: HistoryCursor,
-                    ): HistoryPage {
-                        val tail = rows.filter { it.seqId > cursor.seqId }
-                        val last =
-                            tail.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
-                        return HistoryPage(tail, last, false)
-                    }
-                }
-            val recoveryService =
-                object : AssistantRecoveryService by TestAssistantRecoveryService() {
-                    override suspend fun recoveryBilling(): RecoveryBilling {
-                        billingAttempts++
-                        return json.decodeFromString(RecoveryApiFixture.billing)
-                    }
-                }
-            val lease = cache.open(identity) { true }
-            val history =
-                ConversationHistoryModel(
-                    chatService,
-                    lease,
-                    backgroundScope,
+                    },
+                )[RunControlsModel::class.java]
+            val recovery =
+                AssistantRecoveryModel(
+                    recoveryService,
+                    history,
+                    controls,
                     { true },
-                    {},
                     {},
                     dispatcher,
                 )
-            try {
-                val controls =
-                    ViewModelProvider(
-                        owners,
-                        viewModelFactory {
-                            initializer {
-                                RunControlsModel(
-                                    chatService,
-                                    RunControlOwners(),
-                                    identity,
-                                    history,
-                                    { true },
-                                    {},
-                                    dispatcher,
-                                )
-                            }
-                        },
-                    )[RunControlsModel::class.java]
-                val recovery =
-                    AssistantRecoveryModel(
-                        recoveryService,
-                        history,
-                        controls,
-                        { true },
-                        {},
-                        dispatcher,
-                    )
-                owners.put("recovery", recovery)
+            owners.put("recovery", recovery)
 
-                history.open(thread())
-                runCurrent()
-                val selection = checkNotNull(recovery.selection())
-                assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
+            history.open(thread())
+            runCurrent()
+            val selection = checkNotNull(recovery.selection())
+            assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
 
-                // A transient 503 during validate() retries within the shared bounded budget.
-                detailAttempts = 0
-                billingAttempts = 0
-                failDetailOnce = true
-                val validated = async { recovery.validate(selection) }
-                runCurrent()
-                assertEquals(1, detailAttempts)
-                advanceTimeBy(3_000)
-                runCurrent()
-                val result = validated.await()
-                assertEquals(2, detailAttempts)
-                assertEquals(1, billingAttempts)
-                assertNotNull(result.billing)
-
-                // RecoveryUnavailable fails immediately without retrying.
-                detailAttempts = 0
-                cancellationPending = true
-                val beforeFailure = testScheduler.currentTime
-                val failed = runCatching { recovery.validate(selection) }
-                assertTrue(failed.exceptionOrNull() is RecoveryUnavailable)
-                assertEquals(1, detailAttempts)
-                assertEquals(beforeFailure, testScheduler.currentTime)
-            } finally {
-                owners.clear()
-                history.close()
-                lease.close()
-                cache.close()
-                Dispatchers.resetMain()
-            }
+            // A transient 503 during validate() retries within the shared bounded budget.
+            billingAttempts = 0
+            failBillingOnce = true
+            val validated = async { recovery.validate(selection) }
+            runCurrent()
+            assertEquals(1, billingAttempts)
+            advanceTimeBy(3_000)
+            runCurrent()
+            val result = validated.await()
+            assertEquals(2, billingAttempts)
+            assertNotNull(result.billing)
+        } finally {
+            owners.clear()
+            history.close()
+            lease.close()
+            cache.close()
+            Dispatchers.resetMain()
         }
+    }
 }

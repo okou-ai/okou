@@ -3104,7 +3104,6 @@
       "aboutQueuedMessage": "Acerca de este mensaje en cola",
       "automationEvent": "Evento de automatización",
       "automationEventDescription": "Espera en la cola y se ejecuta automáticamente cuando puede empezar.",
-      "cancellationRecoveryPending": "Finalizando la ejecución cancelada antes de continuar con el trabajo en cola.",
       "event_one": "{{count}} evento",
       "event_many": "{{count}} eventos",
       "event_other": "{{count}} eventos",

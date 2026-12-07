@@ -142,11 +142,11 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 }
 
 public enum ChatExecutionState: String, Equatable, Sendable {
-  case idle, queued, running, stopping, recovering, completed, failed, cancelled
+  case idle, queued, running, stopping, completed, failed, cancelled
 
   public var isActive: Bool {
     switch self {
-    case .queued, .running, .stopping, .recovering: true
+    case .queued, .running, .stopping: true
     case .idle, .completed, .failed, .cancelled: false
     }
   }
@@ -157,7 +157,6 @@ public enum ChatExecutionState: String, Equatable, Sendable {
     case .queued: "Waiting in queue..."
     case .running: "Thinking..."
     case .stopping: "Stopping"
-    case .recovering: "Finishing cancellation"
     case .completed: "Completed"
     case .failed: "Failed"
     case .cancelled: "Stopped"
@@ -177,7 +176,7 @@ public struct ChatHistory: Equatable, Sendable {
   public let latestRunFinishAt: Date?
   public let latestFailureID: String?
   public let retiredFailureIDs: Set<String>
-  public private(set) var completion: ChatRunCompletion?
+  public let completion: ChatRunCompletion?
   /// The latest visible user input once its run completed: the key of its recommended follow-up.
   public let latestCompletedUserEventID: String?
   public let usageEventIDs: [String: String]
@@ -235,15 +234,6 @@ public struct ChatHistory: Equatable, Sendable {
       result.activityRunID = nil
     }
     return result
-  }
-
-  public func withCancellationRecoveryPending(_ pending: Bool) -> ChatHistory {
-    guard pending else { return self }
-    var history = self
-    history.executionState = .recovering
-    history.activityRunID = nil
-    history.completion = nil
-    return history
   }
 
   public static let empty = ChatHistory(

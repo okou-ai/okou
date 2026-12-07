@@ -82,7 +82,6 @@ import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely,
-  publishChatThreadDetailChangedSafely,
   publishThreadListChangedSafely,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
@@ -419,8 +418,6 @@ const publishAssistantErrorEventSignals$ = command(
       readonly threadId: string;
       readonly threadHidden: boolean;
       readonly syncThroughSeqId?: number;
-      readonly lifecycleEvent: "failed" | "cancelled";
-      readonly hasCancellationRecoveryState: boolean;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -450,13 +447,6 @@ const publishAssistantErrorEventSignals$ = command(
       orgId: args.orgId,
     });
     signal.throwIfAborted();
-    if (
-      args.lifecycleEvent === "cancelled" &&
-      args.hasCancellationRecoveryState
-    ) {
-      await publishChatThreadDetailChangedSafely(args.userId, args.threadId);
-      signal.throwIfAborted();
-    }
   },
 );
 
@@ -512,7 +502,6 @@ interface AssistantErrorEventArgs {
   readonly threadHidden: boolean;
   readonly lifecycleEvent: "failed" | "cancelled";
   readonly failureReason: RunFailureReasonToken | null;
-  readonly hasCancellationRecoveryState: boolean;
   readonly displayErrorMessage: string;
   readonly slackDelivery?: SlackDeliveryTarget;
   readonly feishuDelivery?: FeishuDeliveryTarget;
@@ -1422,7 +1411,6 @@ const handleFailedChatCallback$ = command(
       readonly chatThread: ChatThreadForRunRow;
       readonly failureReason: RunFailureReasonToken | null;
       readonly lifecycleEvent: "failed" | "cancelled";
-      readonly hasCancellationRecoveryState: boolean;
       readonly slackDelivery?: SlackDeliveryTarget;
       readonly feishuDelivery?: FeishuDeliveryTarget;
       readonly teamsDelivery?: TeamsDeliveryTarget;
@@ -1464,7 +1452,6 @@ const handleFailedChatCallback$ = command(
         threadHidden: args.chatThread.hidden,
         lifecycleEvent,
         failureReason: args.failureReason,
-        hasCancellationRecoveryState: args.hasCancellationRecoveryState,
         displayErrorMessage,
         slackDelivery: args.slackDelivery,
         feishuDelivery: args.feishuDelivery,
@@ -2029,8 +2016,6 @@ const prepareFailedTerminalChatCallbackWork$ = command(
             ? (publicProviderBalanceFailureReason(args.run.modelProvider) ??
               null)
             : args.run.failureReason,
-        hasCancellationRecoveryState:
-          args.run.cancellationRecoveryCompleted !== null,
       },
       signal,
     );

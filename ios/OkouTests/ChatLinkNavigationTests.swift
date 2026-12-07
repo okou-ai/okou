@@ -298,7 +298,7 @@ final class ChatLinkFixture: Sendable {
             {"rows":[\(rows)],"cursor":{"lastEventId":"\(Self.eventID(end))","lastSeqId":\(end)},"hasMore":\(end < count)}
             """)
       case "/api/chat-threads/\(Self.sourceID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)
       }
     }
