@@ -15,6 +15,7 @@ import {
   Button,
   Kbd,
   cn,
+  matchShortcut,
   Popover,
   useMediaQuery,
   type KeyboardEventLike,
@@ -61,8 +62,11 @@ import {
 
 import { composerCreatePlaceholder } from "../../signals/okou-page/composer-create.ts";
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { CREATE_TASKS } from "./composer-capabilities.ts";
 
 function isMacKeyboard(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -261,6 +265,7 @@ interface ComposerSuggestionKeyDownContext {
   readonly showSuggestionMenu: boolean;
   readonly setSelectedSuggestionIndex: (index: number) => void;
   readonly closeSuggestionMenu: () => void;
+  readonly openCreateShortcut: () => boolean;
   readonly selectSuggestion: (index: number) => void;
   readonly scrollSuggestionIntoView: (index: number) => void;
   /**
@@ -412,6 +417,11 @@ function handleSuggestionMenuKeyDown(
     event.preventDefault();
     return true;
   }
+  if (matchShortcut("enter", event) && context.openCreateShortcut()) {
+    // A complete keyboard command owns Enter before menu selection or send.
+    event.preventDefault();
+    return true;
+  }
   if (
     (event.key === "Enter" || event.key === "Tab") &&
     context.suggestionOrder.includes(context.selectedSuggestionIndex)
@@ -489,6 +499,33 @@ function useSlashTemplatePanelActions(
       clearSlashRange();
       close();
     },
+  };
+}
+
+function useCreateSlashShortcut(
+  composer: ComposerSignals,
+  query: string | undefined,
+  leaveSlash: () => void,
+) {
+  const openCapability = useSet(composer.taskChips.home.openCapability$);
+  const pageSignal = useGet(pageSignal$);
+  const command = query?.toLowerCase();
+  const target = CREATE_TASKS.find(({ task }) => {
+    return command === (task === "visualization" ? "chart" : task);
+  });
+  return () => {
+    if (!target) {
+      return false;
+    }
+    // The slash query ends at the caret, which can be inside a longer token.
+    const { empty, $head } = composer.editor.editor.state.selection;
+    const nextText = $head.nodeAfter?.text;
+    if (!empty || (nextText && !/^\s/u.test(nextText))) {
+      return false;
+    }
+    leaveSlash();
+    detach(openCapability(target.task, pageSignal), Reason.DomCallback);
+    return true;
   };
 }
 
@@ -745,6 +782,11 @@ function useComposerSuggestionMenu({
   const workflowOverview = slashRange?.query === "";
   const collapseWorkflows = workflowOverview && !workflowsExpanded;
   const templatePanel = useSlashTemplatePanelActions(composer, close);
+  const openCreateShortcut = useCreateSlashShortcut(
+    composer,
+    slashRange?.query,
+    templatePanel.leave,
+  );
   const insertWorkflow = useSet(composer.workflow.insertWorkflow$);
   const insertChatThread = useSet(composer.suggestion.insertChatThread$);
   const workflowResult = useComposerWorkflowSuggestions(
@@ -804,6 +846,7 @@ function useComposerSuggestionMenu({
       showSuggestionMenu: open,
       setSelectedSuggestionIndex: setSelectedIndex,
       closeSuggestionMenu: close,
+      openCreateShortcut,
       selectSuggestion,
       scrollSuggestionIntoView: (index) => {
         scrollSuggestionRowIntoView(index, rows, actionsOverview);

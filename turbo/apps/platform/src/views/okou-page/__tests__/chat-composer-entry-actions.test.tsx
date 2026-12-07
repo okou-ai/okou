@@ -550,6 +550,73 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
   }
 });
 
+test.each([
+  { path: "/", slashActions: true },
+  { path: `/chats/${THREAD_ID}`, slashActions: false },
+])(
+  "Typed Create shortcuts open their tabs without advertising or sending them ($path)",
+  async ({ path, slashActions }) => {
+    useDesktopLayout();
+    mockTemplateChat();
+    context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+      return respond(200, [
+        composerWorkflow("image-review", "Review product images"),
+      ]);
+    });
+    await setupPage({
+      context,
+      path,
+      featureSwitches: { [FeatureSwitchKey.SlashActions]: slashActions },
+    });
+    await typeDraft(`${DRAFT} `);
+    const editor = await findComposerEditor();
+    const user = userEvent.setup({ delay: null });
+    await user.keyboard("/");
+    const overview = await screen.findByTestId("slash-workflow-menu");
+    expect(queryFastControl("button", "Create", overview)).toBeInTheDocument();
+    expect(
+      queryFastControl(
+        "button",
+        /^\/?(Presentation|Image|Document|Website|Chart)$/iu,
+        overview,
+      ),
+    ).toBeNull();
+
+    for (const [command, tab] of [
+      ["image", "Image"],
+      ["presentation", "Presentation"],
+      ["document", "Document"],
+      ["website", "Website"],
+      ["chart", "Chart"],
+    ] as const) {
+      await user.keyboard(command);
+      const matches = await screen.findByTestId("slash-workflow-menu");
+      expect(
+        queryFastControl("button", new RegExp(`^/?${tab}$`, "iu"), matches),
+      ).toBeNull();
+      await user.keyboard("{Enter}");
+      await expect(findFastControl("radio", tab)).resolves.toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(editor.textContent?.trim()).toBe(DRAFT);
+      expect(editor).toHaveFocus();
+      expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
+      expect(document.querySelector("[data-role='user']")).toBeNull();
+      await user.keyboard("/");
+    }
+
+    await user.keyboard("image-review");
+    await findFastControl("button", /\/image-review/);
+    await user.keyboard("{Enter}");
+    expect(editor).toHaveTextContent(`${DRAFT} /image-review`);
+    await expect(findFastControl("radio", "Chart")).resolves.toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  },
+);
+
 test.each(["Add menu", "slash menu"] as const)(
   "Quick actions opens its own tray tab from the %s with ComposerQuickActions=true",
   async (entry) => {
