@@ -174,7 +174,6 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
       `model_usage_provider=NULL`,
       `model_provider_id='${randomUUID()}'`,
       `built_in_model_key_id=NULL`,
-      `model_long_context_min_total_input_tokens=0`,
     ]) {
       await assert.rejects(
         db.query(`UPDATE agent_runs SET ${change} WHERE id=$1`, [run]),
@@ -289,10 +288,6 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
       [`built_in_model_key_id='${randomUUID()}'`, /personal_capture_check/],
       [
         `model_usage_provider='gemini-4-neon'`,
-        /personal_capture_check|usage_capture_check/,
-      ],
-      [
-        `model_long_context_min_total_input_tokens=272001`,
         /personal_capture_check|usage_capture_check/,
       ],
     ] as const) {

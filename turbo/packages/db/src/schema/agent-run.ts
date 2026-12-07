@@ -1,39 +1,14 @@
-import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { agentRunColumns } from "../columns/agent-run";
 
-import {
-  pgTable,
-  index,
-  check,
-  integer,
-  text,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { pgTable, index, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-
-const migrationColumns = {
-  ...agentRunColumns(),
-  // Unused application columns retained for API versions that still name them
-  // in INSERT projections. Drop them physically in a later release.
-  summary: text("summary"),
-  modelLongContextMinTotalInputTokens: integer(
-    "model_long_context_min_total_input_tokens",
-  ),
-  reasoningEffort: varchar("reasoning_effort", {
-    length: 20,
-  }).$type<ReasoningEffort>(),
-  codexServiceTier: varchar("codex_service_tier", {
-    length: 20,
-  }).$type<CodexServiceTier | "ultrafast">(),
-};
 
 /**
  * Agent Runs table
  * Created when developer executes agent via SDK
  * Stores an immutable launch snapshot for reproducibility.
  */
-export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
+export const agentRuns = pgTable("agent_runs", agentRunColumns(), (table) => {
   return [
     check(
       "agent_runs_selected_model_check",
@@ -75,7 +50,6 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
       "agent_runs_personal_capture_check",
       sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity') OR COALESCE((
           ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL AND
-          ${table.modelLongContextMinTotalInputTokens} IS NULL AND
           (NOT (${table.launchSnapshot} IS NOT NULL AND ${table.status} IN ('pending', 'running')) OR
             ${table.selectedModel} IS NOT NULL) AND
           (
@@ -99,8 +73,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
           (${table.modelProviderId} IS NULL OR (
             ${table.status} IN ('completed', 'failed', 'cancelled', 'timeout') AND
             ${table.modelRuntimeProvider} IS NULL AND ${table.modelRuntimeModel} IS NULL AND
-            ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL AND
-            ${table.modelLongContextMinTotalInputTokens} IS NULL
+            ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL
           )) AND
           (${table.modelRuntimeModel} IS NULL OR (
             ${table.builtInModelKeyId} IS NOT NULL AND
@@ -113,13 +86,11 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
     ),
     check(
       "agent_runs_usage_capture_check",
-      sql`(${table.modelLongContextMinTotalInputTokens} IS NULL OR (
-          ${table.modelUsageProvider} IS NOT NULL AND ${table.modelLongContextMinTotalInputTokens} > 0
-        )) AND (${table.modelUsageProvider} IS NULL OR COALESCE((
+      sql`${table.modelUsageProvider} IS NULL OR COALESCE((
           char_length(${table.modelUsageProvider}) > 0 AND ${table.modelProvider} = 'built-in' AND
           ${table.modelRuntimeProvider} IS NOT NULL AND ${table.modelRuntimeModel} IS NOT NULL AND
           ${table.builtInModelKeyId} IS NOT NULL
-        ), false))`,
+        ), false)`,
     ),
     // Composite index for user listing with time-based sorting
     index("idx_agent_runs_user_created").on(
@@ -175,12 +146,10 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
             ${table.modelRuntimeProvider} IS NULL AND
             ${table.modelRuntimeModel} IS NULL AND
             ${table.builtInModelKeyId} IS NULL AND
-            ${table.codexServiceTier} IS NULL AND
             ${table.selectedImageModel} IS NULL AND
             ${table.chatThreadId} IS NULL AND
             ${table.apiStartedAt} IS NULL AND
-            ${table.firstAssistantEventAcknowledgedAt} IS NULL AND
-            ${table.summary} IS NULL
+            ${table.firstAssistantEventAcknowledgedAt} IS NULL
           ) OR (
             ${table.triggerSource} IS NOT NULL AND
             ${table.autonomyBudget} IS NOT NULL

@@ -31,6 +31,8 @@ retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-
 pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
 pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
 antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
+invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
+run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -266,6 +268,20 @@ case "${1:-}" in
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_INVITATION_ATTEMPT_STORAGE_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
@@ -951,6 +967,14 @@ case "${1:-}" in
         [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT-$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
+        [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_INVITATION_ATTEMPT_STORAGE_COMMIT-$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-built-in-admissions-independent-api")
+        [ "${MOCK_RUN_BUILT_IN_ADMISSIONS_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_BUILT_IN_ADMISSIONS_COMMIT-$MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/connector-resource-split")
         [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
@@ -1052,6 +1076,8 @@ run_resolver() {
     MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
     MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
     MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
+    MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
+    MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -1304,6 +1330,22 @@ queue_rejection "Cannot read the Antigravity member profiles rollback floor from
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE=0
 queue_rejection "Missing or invalid Antigravity member profiles rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
+queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_ON_MAIN=0
+queue_rejection "Cannot read the invitation-attempt storage rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE=0
+queue_rejection "Missing or invalid invitation-attempt storage rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_INVITATION_ATTEMPT_STORAGE_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the Run built-in admissions retirement" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_TARGET_VALID=0
+queue_rejection "Run built-in admissions rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_ON_MAIN=0
+queue_rejection "Cannot read the Run built-in admissions rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_AVAILABLE=0
+queue_rejection "Missing or invalid Run built-in admissions rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_BUILT_IN_ADMISSIONS_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 

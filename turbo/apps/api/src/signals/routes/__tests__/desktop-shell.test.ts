@@ -97,7 +97,6 @@ function shellSessionFixture(
     closeReason: null,
     oldestCursor: 0,
     endCursor: 12,
-    idleRemainingSeconds: 600,
     cols: 120,
     rows: 40,
     ...overrides,

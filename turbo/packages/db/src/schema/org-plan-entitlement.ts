@@ -1,10 +1,4 @@
-import {
-  check,
-  index,
-  integer,
-  pgTable,
-  uniqueIndex,
-} from "drizzle-orm/pg-core";
+import { check, index, pgTable, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
   orgPlanEntitlementColumns,
@@ -19,11 +13,7 @@ import {
  */
 export const orgPlanEntitlements = pgTable(
   "org_plan_entitlements",
-  {
-    ...orgPlanEntitlementColumns(),
-    // Outgoing billing builds still name this column.
-    memberInvitationLifetimeLimit: integer("member_invitation_lifetime_limit"),
-  },
+  orgPlanEntitlementColumns(),
   (table) => {
     return [
       uniqueIndex("uq_org_plan_entitlements_stripe_subscription").on(
@@ -53,10 +43,6 @@ export const orgPlanEntitlements = pgTable(
       index("idx_org_pending_member_limit")
         .on(table.clerkMemberLimitAttemptedAt.asc().nullsFirst(), table.orgId)
         .where(pendingClerkMemberLimit(table)),
-      check(
-        "chk_org_plan_entitlements_member_invitation_lifetime",
-        sql`${table.memberInvitationLifetimeLimit} >= 0`,
-      ),
       check(
         "chk_org_plan_entitlements_audio_lifetime",
         sql`${table.audioLifetimeLimit} IS NULL OR ${table.audioLifetimeLimit} >= 0`,

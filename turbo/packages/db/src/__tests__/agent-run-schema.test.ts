@@ -39,11 +39,6 @@ describe("agentRuns ownership", () => {
     expect(schema.billingRunAttribution).toBe(runtimeBillingRunAttribution);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
-    expect(runtimeAgentRuns).not.toHaveProperty(
-      "modelLongContextMinTotalInputTokens",
-    );
-    expect(runtimeAgentRuns).not.toHaveProperty("reasoningEffort");
-    expect(runtimeAgentRuns).not.toHaveProperty("codexServiceTier");
     expect(runtimeAgentRunCallbacks).not.toHaveProperty("lastAttemptAt");
     expect(runtimeAgentRunCallbacks).not.toHaveProperty("lastError");
     expect(runtimeAgentRunCallbacks).not.toHaveProperty("deliveredAt");
@@ -117,17 +112,15 @@ describe("agentRuns ownership", () => {
       "model_runtime_provider",
       "model_runtime_model",
       "built_in_model_key_id",
-      "codex_service_tier",
       "selected_image_model",
       "chat_thread_id",
       "api_started_at",
       "first_assistant_event_acknowledged_at",
-      "summary",
     ] as const;
     for (const column of metadataColumns) {
       expect(metadataPresenceSql).toContain(`"agent_runs"."${column}" IS NULL`);
     }
-    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(15);
+    expect(metadataPresenceSql.match(/ IS NULL/gu)).toHaveLength(13);
     expect(metadataPresenceSql.match(/ IS NOT NULL/gu)).toHaveLength(2);
     expect(metadataPresenceSql).toContain(
       '"agent_runs"."trigger_source" IS NOT NULL',

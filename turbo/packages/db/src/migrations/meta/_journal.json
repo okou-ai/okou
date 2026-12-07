@@ -4397,6 +4397,20 @@
       "when": 1796655757965,
       "tag": "1706_persist_mcp_elicitations",
       "breakpoints": true
+    },
+    {
+      "idx": 1707,
+      "version": "7",
+      "when": 1796677730510,
+      "tag": "1707_drop_retired_compatibility_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1708,
+      "version": "7",
+      "when": 1796677765393,
+      "tag": "1708_validate_agent_run_retired_checks",
+      "breakpoints": true
     }
   ]
 }
