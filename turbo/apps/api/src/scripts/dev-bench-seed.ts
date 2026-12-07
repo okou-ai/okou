@@ -631,7 +631,6 @@ function appendRunEvents(
     triggerSource: args.workflowAutomationBrief ? "automation-schedule" : "web",
     selectedModel: args.profile.selectedModel,
     chatThreadId: args.threadId,
-    summary: `Synthetic ${args.profile.slug} run ${String(args.runIndex)}`,
   });
   args.rows.runRows.push({
     id: runId,

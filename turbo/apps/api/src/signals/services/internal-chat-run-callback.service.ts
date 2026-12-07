@@ -49,7 +49,6 @@ import {
 } from "./internal-telegram-chat-run-callback.service";
 import { sendUserPushNotifications$ } from "./push-notifications.service";
 import { formatRunErrorForRunOwner$ } from "./run-error-format.service";
-import { saveRunSummary$ } from "./run-summary.service";
 import {
   emailDeliveryTargetSchema,
   type EmailDeliveryTarget,
@@ -86,7 +85,7 @@ import {
   publishChatThreadDetailChangedSafely,
   publishThreadListChangedSafely,
 } from "../external/realtime";
-import { settle, settleIncludingAbort, tapError, throwIfAbort } from "../utils";
+import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
   agentphoneDeliveryTargetSchema,
   type AgentPhoneDeliveryTarget,
@@ -1318,16 +1317,13 @@ const handleCompletedChatCallback$ = command(
 );
 
 /** Child errors can contain private provider responses, SQL and parameters. */
-function completedChatCallbackFailure(
-  operation: "save_summary" | "push",
-  error: unknown,
-) {
+function completedChatCallbackFailure(error: unknown) {
   const sqlState =
     error instanceof Error && error.cause instanceof DatabaseError
       ? safeSqlStateCode(error)
       : undefined;
   return {
-    operation,
+    operation: "push",
     reason: sqlState
       ? "database_error"
       : error instanceof TypeError
@@ -1353,18 +1349,6 @@ const runCompletedChatCallbackSideEffects$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    // Summary and push run independently in the background.
-    const saveSummaryStep = set(
-      saveRunSummary$,
-      {
-        runId: args.runId,
-        triggerSource: "chat",
-        prompt: args.run.prompt,
-        resultText: args.lastResultText ?? "",
-      },
-      signal,
-    );
-
     const pushStep = (async () => {
       if (!args.sendClientPush) {
         // Another channel delivers the result; a Live Activity still shows the end.
@@ -1416,20 +1400,9 @@ const runCompletedChatCallbackSideEffects$ = command(
       );
     })();
 
-    const results = await Promise.allSettled([saveSummaryStep, pushStep]);
-    signal.throwIfAborted();
-    const operations = [
-      ["save_summary", results[0]],
-      ["push", results[1]],
-    ] as const;
-    const failures = operations.flatMap(([operation, result]) => {
-      if (result.status === "fulfilled") {
-        return [];
-      }
-      throwIfAbort(result.reason);
-      return [completedChatCallbackFailure(operation, result.reason)];
-    });
-    if (failures.length > 0) {
+    const pushed = await settle(pushStep, signal);
+    if (!pushed.ok) {
+      const failures = [completedChatCallbackFailure(pushed.error)];
       // `cause` preserves the finite projection through Error serialization.
       throw new AggregateError(
         failures,
@@ -2483,7 +2456,7 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     signal.throwIfAborted();
 
     // Scheduling is the last step. The source callback is claimed once and
-    // never retried, so summary, follow-up generation and push run at most once.
+    // never retried, so the terminal push runs at most once.
     const { deferredSideEffects } = work;
     const backgroundSignal = new AbortController().signal;
     // Use this Run's persisted delivery targets, not thread history or
