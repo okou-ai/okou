@@ -67,7 +67,13 @@ function imageModelOptions(
         return !IMAGE_MODELS_HIDDEN_WHEN_EXPANDED.has(model);
       })
     : withCurrent;
-  return options.map((value) => {
+  const sorted = [...options].sort((left, right) => {
+    return IMAGE_MODEL_CONFIGS[left].vendor.localeCompare(
+      IMAGE_MODEL_CONFIGS[right].vendor,
+      "en",
+    );
+  });
+  return sorted.map((value) => {
     return { value, label: imageModelLabel(value) };
   });
 }
