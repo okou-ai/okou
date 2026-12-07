@@ -154,7 +154,7 @@ internal constructor(
                             requestReconcile(debounceMillis = 0L, cancelInFlight = true)
                         else -> {
                             cancelPendingWork()
-                            clearOutsideUser(session.userId)
+                            clearOutsideUser(snapshot.reconcileKey())
                         }
                     }
                 }
@@ -254,11 +254,18 @@ internal constructor(
         return launched
     }
 
-    private suspend fun clearOutsideUser(activeUserId: String) {
+    private suspend fun clearOutsideUser(authKey: ReconcileAuthKey) {
         withContext(ioDispatcher) {
+            if (authentication.state.value.reconcileKey() != authKey) return@withContext
             val staleTags =
-                tray.activeChatNotifications().filter { it.userId != activeUserId }.map { it.tag }
-            if (staleTags.isNotEmpty()) tray.cancel(staleTags)
+                tray.activeChatNotifications().filter { it.userId != authKey.userId }.map { it.tag }
+            cancelIfCurrent(authKey, staleTags)
+        }
+    }
+
+    private fun cancelIfCurrent(authKey: ReconcileAuthKey, tags: Collection<String>) {
+        if (tags.isNotEmpty() && authentication.state.value.reconcileKey() == authKey) {
+            tray.cancel(tags)
         }
     }
 
@@ -274,7 +281,7 @@ internal constructor(
 
             val foreignTags = active.filter { it.userId != session.userId }.map { it.tag }
             if (foreignTags.isNotEmpty()) {
-                withContext(ioDispatcher) { tray.cancel(foreignTags) }
+                withContext(ioDispatcher) { cancelIfCurrent(authKey, foreignTags) }
             }
 
             val candidates = active.filter { item ->
@@ -312,7 +319,7 @@ internal constructor(
                 val submittedTags = batch.mapTo(HashSet(batch.size)) { it.tag }
                 val toRemove = response.removeIdentifiers.filter { it in submittedTags }.distinct()
                 if (toRemove.isNotEmpty()) {
-                    withContext(ioDispatcher) { tray.cancel(toRemove) }
+                    withContext(ioDispatcher) { cancelIfCurrent(authKey, toRemove) }
                 }
             }
         }

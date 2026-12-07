@@ -297,6 +297,41 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
+    fun accountChangeDuringLocalTrayReadKeepsNewAccountsNotification() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val previous = testAuthenticationState("user-a", "sess-a", "org-a").copy(complete = false)
+        val current = testAuthenticationState("user-b", "sess-b", "org-b")
+        val auth = TestAuthentication(previous)
+        val service = FakeReconcileService()
+        val oldNotification =
+            ActiveChatNotification(
+                tag = "stale-a",
+                userId = "user-a",
+                threadId = UUID.randomUUID().toString(),
+                runId = UUID.randomUUID().toString(),
+            )
+        val newNotification = oldNotification.copy(tag = "active-b", userId = "user-b")
+        val tray = FakeNotificationTray(listOf(oldNotification))
+        val switchingTray =
+            object : ActiveNotificationTray by tray {
+                override fun activeChatNotifications(): List<ActiveChatNotification> {
+                    if (auth.state.value == previous) {
+                        auth.state.value = current
+                        tray.items += newNotification
+                    }
+                    return tray.activeChatNotifications()
+                }
+            }
+        AndroidNotificationReconciler(auth, service, switchingTray, backgroundScope, dispatcher)
+            .start()
+        runCurrent()
+
+        assertEquals(listOf(oldNotification.tag), tray.cancelledTags)
+        assertEquals(listOf(newNotification), tray.items)
+        assertEquals(listOf("user-b"), service.requests.map { it.first.userId })
+    }
+
+    @Test
     fun failedAuthenticationKeepsNotificationsWhenAnEarlierResponseArrives() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
