@@ -30,8 +30,9 @@ describe("outbound telemetry", () => {
 
     const tracer = provider.getTracer("@vercel/otel/fetch");
     const safeUrl = "https://provider.example/media";
-    const rawUrl =
-      "https://fixture-user:fixture-password@provider.example/media?signature=fixture-signature#fixture-fragment";
+    const rawUrl = new URL(
+      String.raw`https://fixture-user:fixture-password@provider.example/media?signature=fixture-signature\fixture-suffix#'fixture-fragment`,
+    ).href;
     const span = tracer.startSpan(`http GET ${rawUrl}`, {
       kind: SpanKind.CLIENT,
       attributes: {
@@ -84,7 +85,7 @@ describe("outbound telemetry", () => {
         },
       ]);
       expect(JSON.stringify(exported)).not.toMatch(
-        /fixture-(?:user|password|signature|fragment)/u,
+        /fixture-(?:user|password|signature|suffix|fragment)/u,
       );
     }
   });

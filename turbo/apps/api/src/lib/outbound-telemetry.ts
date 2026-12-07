@@ -21,7 +21,8 @@ export const CREDENTIAL_PATH_URL = Object.freeze(
 const EMBEDDED_CREDENTIAL_PATH_URL = Object.freeze(
   new RegExp(credentialPathPattern, "iu"),
 );
-const HTTP_URL = /\bhttps?:\/\/[^\s"'<>\\]+/giu;
+// Serialized HTTP URLs can retain backslashes in the query and quotes in the fragment.
+const HTTP_URL = /\bhttps?:\/\/[^\s"<>]+/giu;
 const URL_USERINFO = /^(https?:\/\/)[^/?#]*@/iu;
 const VERCEL_FETCH_SCOPE = "@vercel/otel/fetch";
 
