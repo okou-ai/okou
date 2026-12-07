@@ -20,7 +20,7 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { AlertCircle, CheckCircle2, ClipboardList } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -72,14 +72,12 @@ type ElicitationReceiptViewState =
   "loading" | "error" | ElicitationCardReceiptState;
 
 function resolveReceiptViewState(
-  receiptLoadable: ReturnType<typeof useLoadable<ElicitationCardReceiptState>>,
-  lastReceipt: ReturnType<typeof useLastLoadable<ElicitationCardReceiptState>>,
+  receiptLoadable: ReturnType<
+    typeof useLastLoadable<ElicitationCardReceiptState>
+  >,
 ): ElicitationReceiptViewState {
   if (receiptLoadable.state === "hasData") {
     return receiptLoadable.data;
-  }
-  if (lastReceipt.state === "hasData") {
-    return lastReceipt.data;
   }
   return receiptLoadable.state === "hasError" ? "error" : "loading";
 }
@@ -92,9 +90,9 @@ function ElicitationActionCardBody({
   readonly variant: ElicitationActionCardVariant;
 }) {
   const { t } = useTranslation();
-  const receiptLoadable = useLoadable(signals.receipt$);
-  const lastReceipt = useLastLoadable(signals.receipt$);
-  const receiptState = resolveReceiptViewState(receiptLoadable, lastReceipt);
+  const receiptState = resolveReceiptViewState(
+    useLastLoadable(signals.receipt$),
+  );
   return (
     <>
       <ElicitationCardContent
@@ -159,6 +157,7 @@ function ElicitationCardHeader({
 function ElicitationFormFooter({
   answered,
   submitting,
+  declining,
   busy,
   alertKind,
   threadId,
@@ -167,6 +166,7 @@ function ElicitationFormFooter({
 }: {
   readonly answered: boolean;
   readonly submitting: boolean;
+  readonly declining: boolean;
   readonly busy: boolean;
   readonly alertKind: "load" | "submit" | null;
   readonly threadId: string;
@@ -206,6 +206,7 @@ function ElicitationFormFooter({
               size="sm"
               variant="outline"
               disabled={busy}
+              pending={declining && !answered}
               onClick={onDecline}
             >
               {t(($) => {
@@ -370,10 +371,9 @@ function ElicitationCardContent({
 
   const submitting =
     inFlightAction === "accept" || submitOp.state === "loading";
-  const busy =
-    inFlightAction !== null ||
-    submitOp.state === "loading" ||
-    declineOp.state === "loading";
+  const declining =
+    inFlightAction === "decline" || declineOp.state === "loading";
+  const busy = inFlightAction !== null || submitting || declining;
   const isAnswered = answeredInTranscript || receiptState === "submitted";
   const unavailable = receiptState === "unavailable";
   const controlsDisabled =
@@ -435,7 +435,6 @@ function ElicitationCardContent({
                   field={field}
                   required={requiredSet.has(key)}
                   value={isAnswered ? undefined : draft[key]}
-                  answered={isAnswered}
                   numericText={
                     !isAnswered && Object.hasOwn(numericText, key)
                       ? numericText[key]!
@@ -465,6 +464,7 @@ function ElicitationCardContent({
         <ElicitationFormFooter
           answered={isAnswered}
           submitting={submitting}
+          declining={declining}
           busy={controlsDisabled}
           alertKind={alertKind}
           threadId={signals.threadId}
@@ -482,7 +482,6 @@ function ElicitationBooleanField({
   issue,
   required,
   checked,
-  indeterminate,
   disabled,
   onCheckedChange,
 }: {
@@ -491,18 +490,15 @@ function ElicitationBooleanField({
   readonly issue?: McpElicitationFieldIssue;
   readonly required: boolean;
   readonly checked: boolean;
-  readonly indeterminate: boolean;
   readonly disabled: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
   return (
     <div className="space-y-1">
-      <label className="flex items-start gap-2.5 text-sm text-foreground">
+      <label className="flex cursor-default items-start gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed">
         <Checkbox
           checked={checked}
-          indeterminate={indeterminate}
           disabled={disabled}
-          aria-label={label}
           aria-description={description}
           aria-invalid={issue !== undefined || undefined}
           className="mt-0.5"
@@ -510,18 +506,20 @@ function ElicitationBooleanField({
             onCheckedChange(nextChecked === true);
           }}
         />
-        <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="block font-medium leading-5">
-            {label}
-            {required && <span className="ml-0.5 text-destructive">*</span>}
-          </span>
-          {description && (
-            <span className="block text-xs leading-4 text-muted-foreground">
-              {description}
+        <span className="min-w-0 flex-1 font-medium leading-5">
+          {label}
+          {required && (
+            <span aria-hidden="true" className="ml-0.5 text-destructive">
+              *
             </span>
           )}
         </span>
       </label>
+      {description && (
+        <p className="pl-[1.625rem] text-xs leading-4 text-muted-foreground">
+          {description}
+        </p>
+      )}
       {issue && <ElicitationFieldError issue={issue} />}
     </div>
   );
@@ -538,7 +536,6 @@ function ElicitationFormField({
   field,
   required,
   value,
-  answered,
   numericText,
   issue,
   disabled,
@@ -550,7 +547,6 @@ function ElicitationFormField({
   readonly field: McpElicitationField;
   readonly required: boolean;
   readonly value: McpElicitationContentValue | undefined;
-  readonly answered: boolean;
   readonly numericText: string;
   readonly issue?: McpElicitationFieldIssue;
   readonly disabled: boolean;
@@ -570,7 +566,6 @@ function ElicitationFormField({
         issue={issue}
         required={required}
         checked={value === true}
-        indeterminate={answered}
         disabled={disabled}
         onCheckedChange={(checked) => {
           onValueChange(checked);
@@ -583,7 +578,11 @@ function ElicitationFormField({
     <span className="block space-y-0.5">
       <span className="block text-sm font-medium leading-5 text-foreground">
         {label}
-        {required && <span className="ml-0.5 text-destructive">*</span>}
+        {required && (
+          <span aria-hidden="true" className="ml-0.5 text-destructive">
+            *
+          </span>
+        )}
       </span>
       {field.description && (
         <span className="block text-xs leading-4 text-muted-foreground">
@@ -632,6 +631,7 @@ function ElicitationMultiSelectControl({
   description,
   field,
   value,
+  hasError,
   disabled,
   onToggleMultiOption,
 }: {
@@ -639,6 +639,7 @@ function ElicitationMultiSelectControl({
   readonly description?: string;
   readonly field: Extract<McpElicitationField, { type: "array" }>;
   readonly value: McpElicitationContentValue | undefined;
+  readonly hasError: boolean;
   readonly disabled: boolean;
   readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
 }) {
@@ -649,13 +650,14 @@ function ElicitationMultiSelectControl({
       role="group"
       aria-label={label}
       aria-description={description}
+      aria-invalid={hasError || undefined}
       className="space-y-2 pt-0.5"
     >
       {options.map((option) => {
         return (
           <label
             key={option.value}
-            className="flex items-center gap-2.5 text-sm text-foreground"
+            className="flex cursor-default items-center gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed"
           >
             <Checkbox
               checked={selected.has(option.value)}
@@ -715,7 +717,7 @@ function ElicitationSingleSelectControl({
           return (
             <label
               key={option.value}
-              className="flex items-center gap-2.5 text-sm text-foreground"
+              className="flex cursor-default items-center gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed"
             >
               <Radio value={option.value} />
               <span className="min-w-0 break-words leading-5">
@@ -844,6 +846,7 @@ function ElicitationFieldControl({
         description={description}
         field={field}
         value={value}
+        hasError={hasError}
         disabled={disabled}
         onToggleMultiOption={onToggleMultiOption}
       />

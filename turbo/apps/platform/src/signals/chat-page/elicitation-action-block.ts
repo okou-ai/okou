@@ -232,8 +232,11 @@ export function createElicitationActionSignals(
         client(chatInputStatusContract).get({
           params: { threadId, eventId: requestId },
         }),
-        [200],
+        [200, 404],
       );
+      if (result.status === 404) {
+        return "unavailable";
+      }
       return result.body.status === "unavailable" ? "pending" : "submitted";
     },
   );
@@ -299,6 +302,8 @@ export function createElicitationActionSignals(
           return;
         }
         validatedContent = validation.content;
+      } else {
+        set(showValidationState$, false);
       }
 
       set(inFlightActionState$, action);

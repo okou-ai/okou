@@ -172,35 +172,12 @@ const singleSelectEnumFieldSchema = object({
 const multiSelectItemsEnumSchema = object({
   type: literal("string"),
   enum: enumValuesSchema,
-})
-  .strict()
-  .superRefine((items, ctx) => {
-    if (!hasUniqueStrings(items.enum)) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enum option values must be unique",
-        path: ["enum"],
-      });
-    }
-  });
+}).strict();
 
 const multiSelectItemsAnyOfSchema = object({
   type: literal("string").optional(),
   anyOf: titledOptionsSchema,
-})
-  .strict()
-  .superRefine((items, ctx) => {
-    const values = items.anyOf.map((option) => {
-      return option.const;
-    });
-    if (!hasUniqueStrings(values)) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enum option values must be unique",
-        path: ["anyOf"],
-      });
-    }
-  });
+}).strict();
 
 const multiSelectEnumFieldSchema = object({
   type: literal("array"),
