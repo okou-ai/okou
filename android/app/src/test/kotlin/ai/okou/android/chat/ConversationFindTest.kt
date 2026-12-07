@@ -133,7 +133,6 @@ class ConversationFindTest {
                 conversationFindResults(
                     messages,
                     listOf(row),
-                    emptySet(),
                     artifactCards = true,
                     imageNames = emptyMap(),
                     keyword = "connectors/accounts",
@@ -145,7 +144,6 @@ class ConversationFindTest {
                 conversationFindResults(
                         messages,
                         listOf(row),
-                        emptySet(),
                         artifactCards = true,
                         imageNames = emptyMap(),
                         keyword = "Approve GitHub",
@@ -158,7 +156,6 @@ class ConversationFindTest {
                 conversationFindResults(
                     messages,
                     listOf(row),
-                    emptySet(),
                     artifactCards = true,
                     imageNames = emptyMap(),
                     keyword = "(j0cekeay38.png)",
@@ -170,7 +167,6 @@ class ConversationFindTest {
                 conversationFindResults(
                         messages,
                         listOf(row),
-                        emptySet(),
                         artifactCards = true,
                         imageNames = emptyMap(),
                         keyword = "j0cekeay38.png",
@@ -183,7 +179,6 @@ class ConversationFindTest {
                 conversationFindResults(
                         messages,
                         listOf(row),
-                        emptySet(),
                         artifactCards = true,
                         imageNames = emptyMap(),
                         keyword = "Final visible",
@@ -206,7 +201,6 @@ class ConversationFindTest {
                 conversationFindResults(
                     streamingTail,
                     listOf(row),
-                    emptySet(),
                     artifactCards = true,
                     imageNames = emptyMap(),
                     keyword = "connectors/accounts",
