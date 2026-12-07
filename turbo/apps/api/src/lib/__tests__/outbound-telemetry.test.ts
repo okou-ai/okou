@@ -101,16 +101,16 @@ describe("outbound telemetry", () => {
       "https://hooks.slack-gov.com/actions/123/fixture-token",
     ];
     for (const url of sensitiveUrls) {
-      expect(isCredentialPathUrl(url)).toBe(true);
+      expect(isCredentialPathUrl(url)).toBeTruthy();
       expect(
         containsCredentialPathUrl({ message: `Failed for "${url}"` }),
-      ).toBe(true);
+      ).toBeTruthy();
     }
     expect(
       isCredentialPathUrl("https://discord.com/api/v10/channels/123"),
-    ).toBe(false);
+    ).toBeFalsy();
     expect(
       isCredentialPathUrl("https://dashboard.stripe.com/stripecli/auth"),
-    ).toBe(false);
+    ).toBeFalsy();
   });
 });
