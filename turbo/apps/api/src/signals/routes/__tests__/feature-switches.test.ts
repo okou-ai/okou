@@ -150,7 +150,6 @@ describe("/api/feature-switches", () => {
       hostedSiteCustomDomains: true,
       presentationOutputFormat: true,
       giftRedemptionPage: true,
-      emailIntegration: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
@@ -160,7 +159,6 @@ describe("/api/feature-switches", () => {
         "hostedSiteCustomDomains",
         "presentationOutputFormat",
         "giftRedemptionPage",
-        "emailIntegration",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
@@ -279,7 +277,6 @@ describe("/api/feature-switches", () => {
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).not.toContain("giftRedemptionPage");
-    expect(initial.body.enabled).not.toContain("emailIntegration");
 
     await update({ [FeatureSwitchKey.Banking]: true, [dummy]: false });
     const updated = await accept(api().enabled({ headers }), [200]);
