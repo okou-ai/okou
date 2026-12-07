@@ -126,16 +126,16 @@ function withSubscriptionMetadata(
     return provider;
   }
 
+  const nextResetAt = metadata.subscriptionNextResetAt?.toISOString() ?? null;
   return {
     ...provider,
     accountEmail: metadata.accountEmail ?? provider.accountEmail,
     workspaceName: metadata.workspaceName ?? provider.workspaceName,
     planType: metadata.planType ?? provider.planType,
-    subscriptionResetPeriod:
-      metadata.subscriptionResetPeriod ?? provider.subscriptionResetPeriod,
-    subscriptionNextResetAt:
-      metadata.subscriptionNextResetAt?.toISOString() ??
-      provider.subscriptionNextResetAt,
+    subscriptionResetPeriod: nextResetAt
+      ? (metadata.subscriptionResetPeriod ?? null)
+      : provider.subscriptionResetPeriod,
+    subscriptionNextResetAt: nextResetAt ?? provider.subscriptionNextResetAt,
     subscriptionUsage: serializeSubscriptionUsage(metadata.subscriptionUsage),
     subscriptionResetCredits:
       metadata.subscriptionResetCredits ?? provider.subscriptionResetCredits,
@@ -185,15 +185,17 @@ function applyCachedSubscriptionUsage(
       ? rawExpiresAt
       : null;
 
+  const cachedNextResetAt = data.subscriptionNextResetAt ?? null;
   return {
     ...provider,
     accountEmail: data.accountEmail ?? provider.accountEmail,
     workspaceName: data.workspaceName ?? provider.workspaceName,
     planType: data.planType ?? provider.planType,
-    subscriptionResetPeriod:
-      data.subscriptionResetPeriod ?? provider.subscriptionResetPeriod,
+    subscriptionResetPeriod: cachedNextResetAt
+      ? (data.subscriptionResetPeriod ?? null)
+      : provider.subscriptionResetPeriod,
     subscriptionNextResetAt:
-      data.subscriptionNextResetAt ?? provider.subscriptionNextResetAt,
+      cachedNextResetAt ?? provider.subscriptionNextResetAt,
     subscriptionUsage: data.subscriptionUsage ?? null,
     subscriptionUsageCachedAt: cached.cachedAt.toISOString(),
     ...(data.subscriptionCredits !== undefined
@@ -211,6 +213,64 @@ function boundedText(
 ): string | undefined {
   const trimmed = value?.trim();
   return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
+}
+
+function persistedResetColumns(snapshot: ModelProviderSubscriptionUsageCache): {
+  readonly subscriptionResetPeriod?: string | null;
+  readonly subscriptionNextResetAt?: Date;
+} {
+  if (!snapshot.subscriptionNextResetAt) {
+    return {};
+  }
+  const nextResetAt = new Date(snapshot.subscriptionNextResetAt);
+  if (Number.isNaN(nextResetAt.getTime())) {
+    return {};
+  }
+  return {
+    subscriptionResetPeriod:
+      boundedText(
+        snapshot.subscriptionResetPeriod,
+        SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
+      ) ?? null,
+    subscriptionNextResetAt: nextResetAt,
+  };
+}
+
+function nextSubscriptionUsageCachedAt(args: {
+  readonly refreshStartedAtMs: number;
+  readonly priorCachedAt: Date | undefined;
+  readonly forceRefresh: boolean | undefined;
+}): Date {
+  if (
+    args.forceRefresh &&
+    args.priorCachedAt !== undefined &&
+    args.refreshStartedAtMs <= args.priorCachedAt.getTime()
+  ) {
+    return new Date(args.priorCachedAt.getTime() + 1);
+  }
+  return new Date(args.refreshStartedAtMs);
+}
+
+function supersededProviderResponse(
+  row: typeof modelProviderAccounts.$inferSelect,
+  nowMs: number,
+): ModelProviderResponse {
+  const published = accountResponse({
+    account: row,
+    provider: { id: row.modelProviderId },
+  });
+  const cached =
+    row.subscriptionUsageCachedAt && row.subscriptionUsageCache
+      ? applyCachedSubscriptionUsage(
+          published,
+          {
+            snapshot: row.subscriptionUsageCache,
+            cachedAt: row.subscriptionUsageCachedAt,
+          },
+          nowMs,
+        )
+      : null;
+  return cached ?? { ...published, subscriptionUsageCachedAt: null };
 }
 
 interface RefreshedProviderResult {
@@ -634,6 +694,29 @@ function partitionCachedSubscriptionUsage(args: {
   return { cachedProvidersById, providersToRefresh };
 }
 
+function priorUsageCachedAtByAccountId(
+  usageCacheByAccountId:
+    ReadonlyMap<string, StoredSubscriptionUsageCache> | undefined,
+  prefetchedCiphertextsById: ReadonlyMap<
+    string,
+    PersonalSubscriptionAccountCiphertexts
+  > | null,
+): ReadonlyMap<string, Date> {
+  const byAccountId = new Map<string, Date>();
+  for (const [accountId, cached] of usageCacheByAccountId ?? []) {
+    byAccountId.set(accountId, cached.cachedAt);
+  }
+  for (const [accountId, bundle] of prefetchedCiphertextsById ?? []) {
+    if (
+      !byAccountId.has(accountId) &&
+      bundle.account.subscriptionUsageCachedAt !== null
+    ) {
+      byAccountId.set(accountId, bundle.account.subscriptionUsageCachedAt);
+    }
+  }
+  return byAccountId;
+}
+
 const persistRefreshedSubscriptionUsage$ = command(
   async (
     { set },
@@ -641,16 +724,21 @@ const persistRefreshedSubscriptionUsage$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly refreshedEntries: readonly RefreshedProviderResult[];
-      readonly refreshStartedAt: Date;
+      readonly refreshStartedAtMs: number;
+      readonly priorCachedAtByAccountId: ReadonlyMap<string, Date>;
+      readonly forceRefresh?: boolean;
     },
     signal: AbortSignal,
   ): Promise<ReadonlyMap<string, ModelProviderResponse>> => {
     const refreshedProvidersById = new Map<string, ModelProviderResponse>();
-    const cachedAt = args.refreshStartedAt;
-    const cachedAtIso = cachedAt.toISOString();
     for (const entry of args.refreshedEntries) {
       const snapshot = entry.cacheSnapshot;
       if (snapshot !== null && entry.provider.modelProviderId) {
+        const cachedAt = nextSubscriptionUsageCachedAt({
+          refreshStartedAtMs: args.refreshStartedAtMs,
+          priorCachedAt: args.priorCachedAtByAccountId.get(entry.provider.id),
+          forceRefresh: args.forceRefresh,
+        });
         const db = set(writeDb$);
         const account = and(
           eq(modelProviderAccounts.id, entry.provider.id),
@@ -664,13 +752,7 @@ const persistRefreshedSubscriptionUsage$ = command(
             subscriptionUsageCache: snapshot,
             subscriptionUsageCachedAt: cachedAt,
             planType: boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH),
-            subscriptionResetPeriod: boundedText(
-              snapshot.subscriptionResetPeriod,
-              SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH,
-            ),
-            subscriptionNextResetAt: snapshot.subscriptionNextResetAt
-              ? new Date(snapshot.subscriptionNextResetAt)
-              : undefined,
+            ...persistedResetColumns(snapshot),
           })
           .where(
             and(
@@ -686,7 +768,7 @@ const persistRefreshedSubscriptionUsage$ = command(
         if (write.rowCount === 1) {
           refreshedProvidersById.set(entry.provider.id, {
             ...entry.provider,
-            subscriptionUsageCachedAt: cachedAtIso,
+            subscriptionUsageCachedAt: cachedAt.toISOString(),
           });
           continue;
         }
@@ -697,24 +779,9 @@ const persistRefreshedSubscriptionUsage$ = command(
           .where(account);
         signal.throwIfAborted();
         if (row) {
-          const published = accountResponse({
-            account: row,
-            provider: { id: row.modelProviderId },
-          });
-          const cached =
-            row.subscriptionUsageCachedAt && row.subscriptionUsageCache
-              ? applyCachedSubscriptionUsage(
-                  published,
-                  {
-                    snapshot: row.subscriptionUsageCache,
-                    cachedAt: row.subscriptionUsageCachedAt,
-                  },
-                  now(),
-                )
-              : null;
           refreshedProvidersById.set(
             entry.provider.id,
-            cached ?? { ...published, subscriptionUsageCachedAt: null },
+            supersededProviderResponse(row, now()),
           );
         }
       } else {
@@ -869,7 +936,12 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
         orgId: args.orgId,
         userId: args.userId,
         refreshedEntries,
-        refreshStartedAt: new Date(refreshStartedAtMs),
+        refreshStartedAtMs,
+        priorCachedAtByAccountId: priorUsageCachedAtByAccountId(
+          args.usageCacheByAccountId,
+          prefetchedCiphertextsById,
+        ),
+        forceRefresh: args.forceRefresh,
       },
       signal,
     );

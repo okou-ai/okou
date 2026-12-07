@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
-import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  personalModelProvidersMainContract,
+  personalSubscriptionsContract,
+} from "@okouai/api-contracts/contracts/personal-model-providers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +16,7 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
@@ -28,6 +32,10 @@ const providersListClient = setupApp({
   context,
   routes: meModelProvidersListRoutes,
 })(personalModelProvidersMainContract);
+const subscriptionsClient = setupApp({
+  context,
+  routes: meModelProviderAccountRoutes,
+})(personalSubscriptionsContract);
 // MSW reads ":name" in a path string as a parameter, so match the exact
 // Cloud Code method URLs with regular expressions.
 const LOAD_CODE_ASSIST =
@@ -517,6 +525,68 @@ describe("Google AI subscription usage", () => {
     google.setCloudCodeErrorStatus(500);
     await expect(listGoogleAccount()).resolves.toMatchObject({
       planType: "ultra",
+    });
+  });
+
+  it("applies and persists forced refreshes in the same millisecond or behind a slightly ahead cached timestamp", async () => {
+    const baseTimeMs = Math.floor(now() / 1000) * 1000;
+    mockNow(baseTimeMs);
+    const google = mockGoogle({
+      tier: { id: "free-tier", name: "Free" },
+      groups: [
+        {
+          displayName: "Gemini",
+          buckets: [
+            {
+              bucketId: "gemini-5h-primary",
+              window: "5h",
+              remainingFraction: 0.75,
+              resetTime: inHours(3),
+            },
+          ],
+        },
+      ],
+    });
+    await connectGoogleAccount();
+
+    // Same-millisecond ?refresh=true after connect must not lose to the initial snapshot.
+    google.setTier({ id: "g1-pro-tier", name: "Google AI Pro" });
+    const forcedList = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    const proAccount = forcedList.body.modelProviders.find((provider) => {
+      return provider.type === "antigravity";
+    });
+    expect(proAccount).toMatchObject({ planType: "pro" });
+    if (!proAccount) {
+      throw new Error("Expected connected Antigravity account");
+    }
+
+    // GET /api/me/subscriptions/:id forces refresh even if this worker's clock lags slightly.
+    mockNow(baseTimeMs - 5);
+    google.setTier({ id: "g1-ultra-tier", name: "Google AI Ultra" });
+    const singleAccount = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: proAccount.id },
+      }),
+      [200],
+    );
+    expect(singleAccount.body).toMatchObject({ planType: "ultra" });
+
+    // Persisted Ultra plan survives both immediate cache hit and post-TTL upstream outage.
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+    });
+    mockNow(baseTimeMs + 6 * 60 * 1000);
+    google.setCloudCodeErrorStatus(503);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "ultra",
+      subscriptionUsageCachedAt: null,
     });
   });
 });
