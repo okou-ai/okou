@@ -37,11 +37,12 @@ def validate(directory):
             "status failure changed original identity or tail ordering",
         )
         blocked, pool, tail, waiting, failed, retried, joined = [e["evidence"] for e in events]
-        status_path = blocked.get("status_path")
-        status_evidence.claim_status_path(status_path, paths, "status-failure private destination identity changed")
-        status_evidence.original_status(blocked.get("published_status"), sandbox=identity[0])
+        status_path, initial = status_evidence.claim_parked_status(
+            blocked, identity[0], paths,
+            path_error="status-failure private destination identity changed",
+        )
         coverage(blocked.get("coverage"), policy, False)
-        exact(blocked, {"policy": policy, "published_status": blocked["published_status"],
+        exact(blocked, {"policy": policy, "published_status": initial,
                         "status_path": status_path, "receiver_polled_pending": True,
                         "coverage": blocked["coverage"]}, "original status or accepted saving missing")
         held, status_held, heartbeat_pending = foreground.held_pool_observer(
@@ -97,7 +98,7 @@ def validate(directory):
         if (not all(report.positive_integer(t) for t in (started, finished))
                 or not events[4]["monotonic_ns"] < started < finished < events[5]["monotonic_ns"]):
             raise ValueError("current status retry was not completed after the joined write failure")
-        status_evidence.original_status(retried.get("published_status"), previous=blocked["published_status"])
+        status_evidence.original_status(retried.get("published_status"), previous=initial)
         exact(retried, {"retry_started_ns": started, "retry_completed_ns": finished,
                         "published_status": retried["published_status"], "regular_file": True,
                         "original_batch_complete": False}, "retry lost current publication or rewrote the failed report")
