@@ -1,4 +1,10 @@
-import { check, index, pgTable, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  pgTable,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
   orgPlanEntitlementColumns,
@@ -13,7 +19,11 @@ import {
  */
 export const orgPlanEntitlements = pgTable(
   "org_plan_entitlements",
-  orgPlanEntitlementColumns(),
+  {
+    ...orgPlanEntitlementColumns(),
+    // Outgoing billing builds still name this column.
+    memberInvitationLifetimeLimit: integer("member_invitation_lifetime_limit"),
+  },
   (table) => {
     return [
       uniqueIndex("uq_org_plan_entitlements_stripe_subscription").on(

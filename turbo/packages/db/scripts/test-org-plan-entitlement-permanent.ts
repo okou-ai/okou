@@ -3,8 +3,51 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
+import { schema } from "../src/index";
 import { orgPlanEntitlements } from "../src/runtime/org-plan-entitlement";
 import { orgMetadata } from "../src/schema/org-metadata";
+
+// Rehearse #54766's later column drops on the disposable migration database.
+// Drizzle includes mapped columns even when the caller omits them from values().
+async function validateInvitationIndependentWrites(client: Client) {
+  await client.query(`
+    CREATE TEMP TABLE users (LIKE public.users INCLUDING ALL);
+    CREATE TEMP TABLE org_plan_entitlements (LIKE public.org_plan_entitlements INCLUDING ALL);
+    ALTER TABLE pg_temp.users DROP COLUMN IF EXISTS free_member_invitation_attempts;
+    ALTER TABLE pg_temp.org_plan_entitlements DROP COLUMN IF EXISTS member_invitation_lifetime_limit;
+  `);
+  try {
+    const db = drizzle(client);
+    const id = randomUUID();
+    for (const unsubscribed of [false, true]) {
+      const [user] = await db
+        .insert(schema.users)
+        .values({ id, emailUnsubscribed: unsubscribed })
+        .onConflictDoUpdate({
+          target: schema.users.id,
+          set: { emailUnsubscribed: unsubscribed },
+        })
+        .returning();
+      assert.equal(user?.emailUnsubscribed, unsubscribed);
+    }
+    const [plan] = await db
+      .insert(schema.orgPlanEntitlements)
+      .values({
+        orgId: id,
+        planKey: "limited-free-1",
+        planRank: 0,
+        source: "org_metadata_bootstrap",
+        restrictedBuiltInModels: true,
+        freeMemberLimit: 2,
+      })
+      .returning();
+    assert.equal(plan?.freeMemberLimit, 2);
+  } finally {
+    await client.query(
+      "DROP TABLE pg_temp.users, pg_temp.org_plan_entitlements",
+    );
+  }
+}
 
 // Exercise the runtime projection against both replayed and regenerated schemas.
 // This contract does not depend on a historical migration or an outgoing API.
@@ -14,6 +57,7 @@ export async function validatePermanentOrgPlanEntitlementState(
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
   try {
+    await validateInvitationIndependentWrites(client);
     const db = drizzle(client);
     const orgIds: string[] = [];
     try {

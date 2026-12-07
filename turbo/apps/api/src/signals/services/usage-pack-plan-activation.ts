@@ -227,7 +227,6 @@ export function activationEntitlementInsertValues(
     ${sql.param(values.autoRechargeAllowed, columns.autoRechargeAllowed)},
     ${sql.param(values.restrictedBuiltInModels, columns.restrictedBuiltInModels)},
     ${sql.param(values.workflowWebhookTriggerAllowed, columns.workflowWebhookTriggerAllowed)},
-    ${sql.param(values.memberInvitationLifetimeLimit, columns.memberInvitationLifetimeLimit)},
     ${columns.freeMemberLimit.default}, NULL, NULL, NULL, NULL,
     ${sql.param(values.audioLifetimeLimit, columns.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, columns.audioDailyRateLimit)},
