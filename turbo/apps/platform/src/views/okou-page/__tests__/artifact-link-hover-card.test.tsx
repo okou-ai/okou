@@ -34,15 +34,20 @@ function workspaceAuth(orgId: string) {
 }
 
 /** `artifactFile` fixtures are 1024 bytes, created 2026-03-10T00:00:01Z. */
-function compactSubtitle(format: string): string {
-  const created = new Intl.DateTimeFormat("en-US", {
+function fixtureCreatedAt(): string {
+  // Testing Library collapses the narrow space Intl puts before AM/PM.
+  return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date("2026-03-10T00:00:01Z"));
-  // Testing Library collapses the narrow space Intl puts before AM/PM.
-  return `${format} · 1 kB · ${created}`.replaceAll(/\s+/gu, " ");
+  })
+    .format(new Date("2026-03-10T00:00:01Z"))
+    .replaceAll(/\s+/gu, " ");
+}
+
+function compactSubtitle(format: string): string {
+  return `${format} · 1 kB · ${fixtureCreatedAt()}`;
 }
 
 async function hoverCardConversation(
@@ -272,6 +277,29 @@ test("artifact-link-hover-card-005 names the card with the link text until metad
   expect(
     within(card).queryByTestId("artifact-hover-card-subtitle-pending"),
   ).toBeNull();
+});
+
+test("artifact-link-hover-card-006 a site's subtitle is its update time", async () => {
+  const user = userEvent.setup();
+  const site = attachment("private-site.html", "text/html");
+  serveReference(context, site);
+  await hoverCardConversation({
+    chatEvents: [assistantRow("[Private publication](" + site.path + ")")],
+    artifacts: [
+      artifactFile(site.filename, {
+        id: site.id,
+        url: site.path,
+        artifactKind: "hosted-site",
+        contentType: site.contentType,
+      }),
+    ],
+  });
+
+  await user.hover(await findAction("link", "Private publication"));
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  await expect(
+    within(card).findByText(`Updated at ${fixtureCreatedAt()}`),
+  ).resolves.toBeInTheDocument();
 });
 
 test.each([
