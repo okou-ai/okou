@@ -87,7 +87,10 @@ export function piAgentStreamForConfig(
       // The immutable route owns tier even when standard omits it.
       serviceTier: config.serviceTier,
     };
-    const start = (fetch: NonNullable<PiAgentStreamOptions["fetch"]>) => {
+    const start = (
+      fetch: NonNullable<PiAgentStreamOptions["fetch"]>,
+      observeResponsesEvent: (event: unknown) => void,
+    ) => {
       // Observe transport evidence before a body guard can consume or reject it.
       // Every public route still drops markup and bounds opaque upstream errors.
       const responseOptions = {
@@ -112,7 +115,15 @@ export function piAgentStreamForConfig(
           `Pi public Responses route received unexpected ${model.api} model`,
         );
       }
-      return piAgentStream(model, boundedContext, responseOptions);
+      return piAgentStream(model, boundedContext, {
+        ...responseOptions,
+        // Chain after the caller's hook: an event it rejects never reaches Pi,
+        // so it is not classified either.
+        onProviderStreamEvent: async (event, eventModel) => {
+          await configuredOptions.onProviderStreamEvent?.(event, eventModel);
+          observeResponsesEvent(event);
+        },
+      });
     };
     const fetch = observePiResponseStatus(
       configuredOptions.fetch ?? globalThis.fetch,

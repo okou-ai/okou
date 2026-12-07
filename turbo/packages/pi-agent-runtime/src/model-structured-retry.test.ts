@@ -21,12 +21,15 @@ import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
 import cyberSafetyRefusal from "./test/fixtures/provider-cyber-safety-refusal.json";
+import type { PiAgentModelConfig } from "./types";
 
 /**
  * Real-session regressions for the structured retry classification carried by
  * the pinned Pi patches (see `turbo/patches/pi-pending-tools.md`). Both retry
  * owners read the latest `okou_model_request` diagnostic, whatever the
- * provider, so these run on the public Responses route that Auto uses.
+ * provider. Auto runs Pi on Chat Completions (`openai-completions`, built by
+ * `turbo/apps/api/src/signals/services/pi-sandbox-config.ts`), so every case
+ * runs on that route and on the public Responses dialect.
  */
 
 /**
@@ -47,17 +50,6 @@ const refusalMessage = cyberSafetyRefusal.errorMessage.replace(
   "",
 );
 
-const route = {
-  provider: "openrouter",
-  baseUrl: "https://openrouter.ai/api/v1",
-  model: "openai/gpt-6-luna",
-  apiKey: "synthetic-token",
-  dialect: "openai-responses",
-  transport: "sse",
-} as const;
-
-const endpoint = "https://openrouter.ai/api/v1/responses";
-
 const server = setupServer();
 
 beforeAll(() => {
@@ -72,18 +64,18 @@ afterAll(() => {
   server.close();
 });
 
-function sse(events: unknown[]) {
+function sse(events: readonly unknown[], trailer = ""): Response {
   return new HttpResponse(
     events
       .map((event) => {
         return `data: ${JSON.stringify(event)}\n\n`;
       })
-      .join(""),
+      .join("") + trailer,
     { headers: { "content-type": "text/event-stream" } },
   );
 }
 
-function completedResponse(text = "completed") {
+function responsesCompleted(text = "completed") {
   const item = {
     type: "message",
     id: "message",
@@ -116,30 +108,153 @@ function completedResponse(text = "completed") {
   ]);
 }
 
-/** A failure the provider reports inside an HTTP 200 stream. */
-function streamErrorResponse(message: string) {
-  return sse([{ type: "error", message }]);
+function completionsChunk(
+  choice: Record<string, unknown>,
+  fields: Record<string, unknown> = {},
+) {
+  return {
+    id: "completion",
+    object: "chat.completion.chunk",
+    model: "@preset/okou-1-0",
+    choices: [{ index: 0, delta: {}, ...choice }],
+    ...fields,
+  };
 }
 
+function completionsCompleted(text = "completed") {
+  return sse(
+    [
+      completionsChunk({ delta: { content: text }, finish_reason: null }),
+      completionsChunk(
+        { finish_reason: "stop" },
+        { usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } },
+      ),
+    ],
+    // End the last SSE frame at EOF so the SDK drains the whole body.
+    "data: [DONE]",
+  );
+}
+
+/** OpenRouter reports a mid-stream failure as an error chunk after HTTP 200. */
+function completionsStreamFailure(error: Record<string, unknown>) {
+  return sse(
+    [completionsChunk({ finish_reason: "error" }, { error })],
+    "data: [DONE]",
+  );
+}
+
+/** A failure the provider reports inside an HTTP 200 stream. */
+type StreamFailure = {
+  readonly delivery: string;
+  readonly respond: (message: string) => Response;
+};
+
+type StructuredRetryRoute = {
+  readonly name: string;
+  readonly config: PiAgentModelConfig;
+  readonly endpoint: string;
+  readonly completed: (text?: string) => Response;
+  // A generic `server_error` code outranks refusal text on both routes (see the
+  // shared provider-failure fixture), so the coded failure uses a code the
+  // classifier leaves to the text.
+  readonly streamFailures: readonly [
+    codeless: StreamFailure,
+    coded: StreamFailure,
+  ];
+};
+
+const routes: readonly StructuredRetryRoute[] = [
+  {
+    name: "Chat Completions",
+    config: {
+      provider: "openrouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "@preset/okou-1-0",
+      catalogModel: "okou-1.0",
+      apiKey: "synthetic-token",
+      dialect: "openai-completions",
+      transport: "sse",
+    },
+    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    completed: completionsCompleted,
+    streamFailures: [
+      {
+        delivery: "a code-less error chunk",
+        respond: (message) => {
+          return completionsStreamFailure({ message });
+        },
+      },
+      {
+        delivery: "a 500 error chunk",
+        respond: (message) => {
+          return completionsStreamFailure({ code: 500, message });
+        },
+      },
+    ],
+  },
+  {
+    name: "Responses",
+    config: {
+      provider: "openrouter",
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-6-luna",
+      apiKey: "synthetic-token",
+      dialect: "openai-responses",
+      transport: "sse",
+    },
+    endpoint: "https://openrouter.ai/api/v1/responses",
+    completed: responsesCompleted,
+    streamFailures: [
+      {
+        delivery: "an error event",
+        respond: (message) => {
+          return sse([{ type: "error", message }]);
+        },
+      },
+      {
+        delivery: "an invalid_prompt response.failed event",
+        respond: (message) => {
+          return sse([
+            {
+              type: "response.failed",
+              response: {
+                status: "failed",
+                error: { code: "invalid_prompt", message },
+              },
+            },
+          ]);
+        },
+      },
+    ],
+  },
+];
+
+const refusalLinks = [
+  "https://example.invalid/policy",
+  "https://example.invalid/503",
+  "https://example.invalid/policy?request=500",
+  "<redacted:url>",
+];
+
 /** One model turn through the production route, without any session budget. */
-function turn() {
-  const model = resolvePiAgentModel(route);
-  if (!model) throw new Error("Expected the OpenRouter Luna model");
-  return piAgentStreamForConfig(route)(
+function turn(route: StructuredRetryRoute) {
+  const model = resolvePiAgentModel(route.config);
+  if (!model) throw new Error(`Expected the ${route.name} model`);
+  return piAgentStreamForConfig(route.config)(
     model,
     normalizeContext({
       messages: [{ role: "user", content: "hello", timestamp: 1 }],
       tools: [],
     }),
-    { apiKey: route.apiKey },
+    { apiKey: route.config.apiKey },
   );
 }
 
 /** A session carrying the retry budget the classifier decides to spend. */
-async function session(compaction?: {
-  enabled: boolean;
-  keepRecentTokens: number;
-}) {
+async function session(
+  route: StructuredRetryRoute,
+  compaction?: { enabled: boolean; keepRecentTokens: number },
+) {
   const directory = await mkdtemp(join(tmpdir(), "pi-structured-retry-"));
   onTestFinished(() => {
     return rm(directory, { recursive: true, force: true });
@@ -155,7 +270,7 @@ async function session(compaction?: {
     cwd: directory,
     agentDir: directory,
     sessionManager: SessionManager.inMemory(directory),
-    model: route,
+    model: route.config,
     appendSystemPrompt: null,
   });
   onTestFinished(() => {
@@ -172,18 +287,33 @@ async function session(compaction?: {
   return { created, retries, answers };
 }
 
-describe("structured retry classification", () => {
+describe.each(routes)("structured retry classification on $name", (route) => {
+  // The provider can return a refusal as a failed HTTP body or report it inside
+  // an HTTP 200 stream, with or without an error code.
+  const refusalDeliveries = [
+    {
+      delivery: "an HTTP 503 body",
+      status: 503,
+      respond: (message: string): Response => {
+        return HttpResponse.json({ error: { message } }, { status: 503 });
+      },
+    },
+    ...route.streamFailures.map((failure) => {
+      return { ...failure, status: 200 };
+    }),
+  ];
+
   it("retries a provider-authored 503 the text classifier cannot read", async () => {
     let requests = 0;
     server.use(
-      http.post(endpoint, () => {
+      http.post(route.endpoint, () => {
         requests++;
         return requests === 1
           ? HttpResponse.json(INCIDENT_BODY, { status: 503 })
-          : completedResponse();
+          : route.completed();
       }),
     );
-    const { created, retries, answers } = await session();
+    const { created, retries, answers } = await session(route);
 
     await created.session.prompt("hello");
 
@@ -195,12 +325,12 @@ describe("structured retry classification", () => {
   it("exhausts the session budget and preserves the 503 classification", async () => {
     let requests = 0;
     server.use(
-      http.post(endpoint, () => {
+      http.post(route.endpoint, () => {
         requests++;
         return HttpResponse.json(INCIDENT_BODY, { status: 503 });
       }),
     );
-    const { created, retries, answers } = await session();
+    const { created, retries, answers } = await session(route);
 
     await created.session.prompt("hello");
 
@@ -231,14 +361,14 @@ describe("structured retry classification", () => {
   it("keeps native text retries for an unclassified HTTP-200 failure", async () => {
     let requests = 0;
     server.use(
-      http.post(endpoint, () => {
+      http.post(route.endpoint, () => {
         requests++;
         return requests === 1
-          ? streamErrorResponse("socket hang up")
-          : completedResponse();
+          ? route.streamFailures[0].respond("socket hang up")
+          : route.completed();
       }),
     );
-    const { created, retries, answers } = await session();
+    const { created, retries, answers } = await session(route);
 
     await created.session.prompt("hello");
 
@@ -263,7 +393,7 @@ describe("structured retry classification", () => {
   it("keeps a genuine context overflow on the compact-and-retry path", async () => {
     let requests = 0;
     server.use(
-      http.post(endpoint, () => {
+      http.post(route.endpoint, () => {
         requests++;
         if (requests === 2) {
           return HttpResponse.json(
@@ -276,14 +406,14 @@ describe("structured retry classification", () => {
             { status: 400 },
           );
         }
-        return completedResponse(
+        return route.completed(
           requests === 3 || requests === 4
             ? "The prior turn completed."
             : "completed",
         );
       }),
     );
-    const { created, retries, answers } = await session({
+    const { created, retries, answers } = await session(route, {
       enabled: true,
       keepRecentTokens: 1,
     });
@@ -309,25 +439,22 @@ describe("structured retry classification", () => {
     ).toHaveLength(1);
   });
 
-  // The public Responses route classifies a refusal in an HTTP 503 body. A
-  // refusal inside an HTTP 200 stream gets no failure reason on this route yet,
-  // so the text matcher may still retry it; that case is not covered here.
-  it.each([503])(
-    "does not compact or replay a cybersecurity refusal with context-like link text behind HTTP %s",
-    async (status) => {
+  it.each(refusalDeliveries)(
+    "does not compact or replay a cybersecurity refusal with context-like link text in $delivery",
+    async ({ respond }) => {
       const message = refusalMessage.replace(
         "https://example.invalid/policy",
         "https://example.invalid/context_length_exceeded",
       );
       let requests = 0;
       server.use(
-        http.post(endpoint, () => {
+        http.post(route.endpoint, () => {
           requests++;
-          if (requests === 1) return completedResponse();
-          return HttpResponse.json({ error: { message } }, { status });
+          if (requests === 1) return route.completed();
+          return respond(message);
         }),
       );
-      const { created, retries, answers } = await session({
+      const { created, retries, answers } = await session(route, {
         enabled: true,
         keepRecentTokens: 1,
       });
@@ -352,31 +479,26 @@ describe("structured retry classification", () => {
   );
 
   it.each(
-    [503].flatMap((status) => {
-      return [
-        "https://example.invalid/policy",
-        "https://example.invalid/503",
-        "https://example.invalid/policy?request=500",
-        "<redacted:url>",
-      ].map((link) => {
-        return { status, link };
+    refusalDeliveries.flatMap((delivery) => {
+      return refusalLinks.map((link) => {
+        return { ...delivery, link };
       });
     }),
   )(
-    "keeps the full cybersecurity refusal terminal behind HTTP $status with $link",
-    async ({ status, link }) => {
+    "keeps the full cybersecurity refusal terminal in $delivery with $link",
+    async ({ status, respond, link }) => {
       const message = refusalMessage.replace(
         "https://example.invalid/policy",
         link,
       );
       let requests = 0;
       server.use(
-        http.post(endpoint, () => {
+        http.post(route.endpoint, () => {
           requests++;
-          return HttpResponse.json({ error: { message } }, { status });
+          return respond(message);
         }),
       );
-      const { created, retries, answers } = await session();
+      const { created, retries, answers } = await session(route);
 
       await created.session.prompt("hello");
 
@@ -442,7 +564,7 @@ describe("structured retry classification", () => {
     async ({ status, body, reason }) => {
       let requests = 0;
       server.use(
-        http.post(endpoint, () => {
+        http.post(route.endpoint, () => {
           requests++;
           return HttpResponse.json(body, { status });
         }),
@@ -450,7 +572,7 @@ describe("structured retry classification", () => {
 
       const result = await retryAssistantCall(
         () => {
-          return turn().result();
+          return turn(route).result();
         },
         { enabled: true, maxRetries: 2, baseDelayMs: 1 },
         undefined,
@@ -463,7 +585,9 @@ describe("structured retry classification", () => {
       ]);
     },
   );
+});
 
+describe("text retry classification without a model-request diagnostic", () => {
   // Messages that carry no model-request diagnostic — a native route, or any
   // caller outside this runtime — must still be judged exactly as before.
   it.each([
