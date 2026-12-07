@@ -1204,7 +1204,14 @@ async fn ingest_event(event: Value, sink: &mut EventIngestSink<'_, '_>) -> Resul
     match sink.ingestor.begin_event(&event, Framework::Codex) {
         ParsedEventAction::Forward => {
             if let Some(text) = codex_agent_message_text(&event) {
-                println!("{text}");
+                let text = text.to_owned();
+                let _ = tokio::task::spawn_blocking(move || {
+                    use std::io::Write as _;
+                    let mut stdout = std::io::stdout().lock();
+                    let _ = writeln!(stdout, "{text}");
+                    let _ = stdout.flush();
+                })
+                .await;
             }
             sink.ingestor
                 .enqueue_event(event, sink.should_send_events, sink.event_tx)?;
