@@ -67,6 +67,7 @@ class AndroidNotificationReconcilerTest {
 
     private class FakeNotificationTray(
         initial: List<ActiveChatNotification> = emptyList(),
+        private val beforeClearAll: (MutableList<ActiveChatNotification>) -> Unit = {},
     ) : ActiveNotificationTray {
         val items = initial.toMutableList()
         val cancelledTags = mutableListOf<String>()
@@ -84,7 +85,9 @@ class AndroidNotificationReconcilerTest {
             items.removeAll { it.tag in tagSet }
         }
 
-        override fun cancelAllChatNotifications() {
+        override fun cancelAllChatNotifications(canCancel: () -> Boolean) {
+            beforeClearAll(items)
+            if (!canCancel()) return
             cancelAllCalls++
             cancelledTags += items.map { it.tag }
             items.clear()
@@ -324,6 +327,32 @@ class AndroidNotificationReconcilerTest {
             }
         AndroidNotificationReconciler(auth, service, switchingTray, backgroundScope, dispatcher)
             .start()
+        runCurrent()
+
+        assertEquals(listOf(oldNotification.tag), tray.cancelledTags)
+        assertEquals(listOf(newNotification), tray.items)
+        assertEquals(listOf("user-b"), service.requests.map { it.first.userId })
+    }
+
+    @Test
+    fun signInDuringSignedOutTrayReadKeepsNewAccountsNotification() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(AuthenticationState(initialized = true))
+        val service = FakeReconcileService()
+        val oldNotification =
+            ActiveChatNotification(
+                tag = "stale-a",
+                userId = "user-a",
+                threadId = UUID.randomUUID().toString(),
+                runId = UUID.randomUUID().toString(),
+            )
+        val newNotification = oldNotification.copy(tag = "active-b", userId = "user-b")
+        val tray =
+            FakeNotificationTray(listOf(oldNotification)) { items ->
+                auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
+                items += newNotification
+            }
+        AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher).start()
         runCurrent()
 
         assertEquals(listOf(oldNotification.tag), tray.cancelledTags)
@@ -661,7 +690,10 @@ class AndroidNotificationReconcilerTest {
         tray.cancel(listOf("$run1:completed"))
         assertEquals(listOf("$run2:failed"), tray.activeChatNotifications().map { it.tag })
 
-        tray.cancelAllChatNotifications()
+        tray.cancelAllChatNotifications { false }
+        assertEquals(listOf("$run2:failed"), tray.activeChatNotifications().map { it.tag })
+
+        tray.cancelAllChatNotifications { true }
         assertTrue(tray.activeChatNotifications().isEmpty())
         assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
     }

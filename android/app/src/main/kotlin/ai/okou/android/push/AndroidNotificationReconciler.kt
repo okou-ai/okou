@@ -34,7 +34,7 @@ interface ActiveNotificationTray {
 
     fun cancel(tags: Collection<String>)
 
-    fun cancelAllChatNotifications()
+    fun cancelAllChatNotifications(canCancel: () -> Boolean)
 }
 
 internal class SystemActiveNotificationTray(context: Context) : ActiveNotificationTray {
@@ -88,9 +88,11 @@ internal class SystemActiveNotificationTray(context: Context) : ActiveNotificati
         }
     }
 
-    override fun cancelAllChatNotifications() {
+    override fun cancelAllChatNotifications(canCancel: () -> Boolean) {
         val manager = manager() ?: return
-        for (statusBarNotification in manager.activeChatRuns()) {
+        val active = manager.activeChatRuns()
+        if (!canCancel()) return
+        for (statusBarNotification in active) {
             try {
                 manager.cancel(statusBarNotification.tag, statusBarNotification.id)
             } catch (_: RuntimeException) {
@@ -149,7 +151,7 @@ internal constructor(
                     val session = snapshot.session
                     when {
                         !snapshot.initialized || snapshot.failed -> cancelPendingWork()
-                        session == null -> clearAllLocal()
+                        session == null -> clearAllLocal(snapshot.reconcileKey())
                         snapshot.complete && session.active ->
                             requestReconcile(debounceMillis = 0L, cancelInFlight = true)
                         else -> {
@@ -172,9 +174,13 @@ internal constructor(
         previous?.cancel()
     }
 
-    suspend fun clearAllLocal() {
+    suspend fun clearAllLocal() = clearAllLocal(authentication.state.value.reconcileKey())
+
+    private suspend fun clearAllLocal(authKey: ReconcileAuthKey) {
         cancelPendingWork()
-        withContext(ioDispatcher) { tray.cancelAllChatNotifications() }
+        withContext(ioDispatcher) {
+            tray.cancelAllChatNotifications { authentication.state.value.reconcileKey() == authKey }
+        }
     }
 
     fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job {
