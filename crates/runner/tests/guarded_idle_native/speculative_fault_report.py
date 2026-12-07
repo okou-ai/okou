@@ -23,8 +23,9 @@ def validate_saving_progress(events, terminal, baseline, policy, identities, run
     coverage(tail.get("coverage"), policy, False)
     exact(tail, {"original_exit_confirmed": True, "receiver_polled_pending": True,
                  "coverage": tail["coverage"]}, "speculative required saving lost original exit/custody")
-    held = clock(pool.get("pool_held_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-    status_held = clock(pool.get("status_held_ns"), held, events[1]["monotonic_ns"])
+    held, status_held = foreground.strict_held_lock_clocks(
+        pool, events[0]["monotonic_ns"], events[1]["monotonic_ns"], clock=clock,
+    )
     polled = clock(pool.get("heartbeat_pending_ns"), status_held, events[1]["monotonic_ns"])
     foreground.observer(pool.get("observer"), polled, events[1]["monotonic_ns"])
     coverage(pool.get("coverage"), policy, False)
