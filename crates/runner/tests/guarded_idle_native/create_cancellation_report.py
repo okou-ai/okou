@@ -26,12 +26,11 @@ def validate(directory):
     generations, created_ids = set(), set()
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered actual create phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or unordered actual create phases",
+            identity_error="actual create lost original generation",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("actual create lost original generation")
         custody.validate_ordered_clocks([
             terminal[1]["monotonic_ns"],
             *(e["monotonic_ns"] for e in events[:5]),

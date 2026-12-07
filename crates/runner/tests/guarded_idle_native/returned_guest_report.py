@@ -51,12 +51,11 @@ def validate(directory):
     for case, events in witnesses.items():
         terminal = terminals[case]
         stage = case.split("-")[1]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered returned Guest phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, output["cases"][case],
+            phase_error="missing duplicate or unordered returned Guest phases",
+            identity_error="returned Guest lost original identity",
         )
-        identity = report.witness_identity(output["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("returned Guest lost original identity")
         custody.validate_ordered_clocks([
             terminal[1]["monotonic_ns"],
             *(e["monotonic_ns"] for e in events[:-1]),

@@ -34,12 +34,11 @@ def validate(directory, *, cases=None, policy_key="native_batch_aba_policy_json"
     runners, paths = set(), set()
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered batch ABA phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or unordered batch ABA phases",
+            identity_error="batch ABA changed its original physical owner",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("batch ABA changed its original physical owner")
         report.validate_terminal_witness_clock_order(
             terminal, events, tail_start_index=5, tail_end_index=6,
             message="old refusal and new physical recovery ordering changed",
