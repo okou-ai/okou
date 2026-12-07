@@ -257,6 +257,7 @@ internal class InlineArtifactImages(
     fun isKnownVideo(threadId: String, source: String): Boolean =
         isExternalVideoSource(source) ||
             isChatAttachmentVideo(source) ||
+            parseMessageArtifact(source)?.kind == ArtifactKind.Video ||
             entries.any { (request, slot) ->
                 request.threadId == threadId &&
                     request.source == source &&

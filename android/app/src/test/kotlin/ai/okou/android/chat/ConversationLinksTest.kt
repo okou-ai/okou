@@ -87,5 +87,16 @@ class ConversationLinksTest {
             ConversationLink.Web("${BuildConfig.WEB_ORIGIN}$approval".toHttpUrl()),
             conversationLink(approval),
         )
+        assertNull(
+            ChatResourceOrigin.External("slack", "/connectors/github/connect", null).sourceLink(),
+        )
+        assertNull(
+            ChatResourceOrigin.External("slack", "/artifacts/artifacts2.md", null).sourceLink(),
+        )
+        assertEquals(
+            ConversationLink.Web("https://slack.com/archives/C1/p1".toHttpUrl()),
+            ChatResourceOrigin.External("slack", "https://slack.com/archives/C1/p1", null)
+                .sourceLink(),
+        )
     }
 }

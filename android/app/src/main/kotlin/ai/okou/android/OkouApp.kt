@@ -1013,7 +1013,11 @@ internal fun OkouApp(
             }
             is ConversationLink.Web -> {
                 val artifactLink =
-                    if (!fromArtifact && navigation.chatResourcesId == null) {
+                    if (
+                        !fromArtifact &&
+                            navigation.chatResourcesId == null &&
+                            triggerFocusMessage(source.key) == null
+                    ) {
                         chatArtifacts?.parseArtifactLink(link.url.toString())
                     } else null
                 if (artifactLink != null) {

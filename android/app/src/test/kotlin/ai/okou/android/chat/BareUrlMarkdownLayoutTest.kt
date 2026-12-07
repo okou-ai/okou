@@ -656,11 +656,17 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun tableCellWithEscapedPipeSlicesBareUrlCleanly() {
         val url = "https://example.com/docs"
+        val quotedUrl = "https://example.com/quoted-table"
+        val opened = mutableListOf<ConversationLink>()
         val source =
             """
             | Col | Value |
             | --- | --- |
             | Note | A \| B $url |
+
+            > | Quoted |
+            > | --- |
+            > | $quotedUrl |
             """
                 .trimIndent()
         compose.setContent {
@@ -673,7 +679,7 @@ class BareUrlMarkdownLayoutTest {
                     artifactTurnKey = "table-pipe",
                     links =
                         ConversationLinkActions(
-                            open = { _, _ -> },
+                            open = { link, _ -> opened += link },
                             restoreKey = null,
                             restored = {},
                         ),
@@ -681,6 +687,12 @@ class BareUrlMarkdownLayoutTest {
                 )
             }
         }
-        compose.onNodeWithText("A | B $url").assertIsDisplayed()
+        compose.onNodeWithText("A | B $url").assertIsDisplayed().performFirstLinkClick()
+        compose.onNodeWithText(quotedUrl, substring = true).performFirstLinkClick()
+        assertEquals(2, opened.size)
+        assertEquals(
+            listOf(url, quotedUrl),
+            opened.map { (it as ConversationLink.Web).url.toString() },
+        )
     }
 }

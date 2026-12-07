@@ -273,6 +273,26 @@ class MessageArtifactResolutionTest {
                     setOf("$ExternalImagePreviewPrefix$missingUrl"),
                     model.inlineImages.unavailableSources(CHAT_PERSONAL),
                 )
+                assertEquals(
+                    ArtifactKind.Image,
+                    model.parseArtifactKind("https://a.okou.io/j0cekeay38.png"),
+                )
+                assertEquals(
+                    ArtifactKind.Video,
+                    model.parseArtifactKind("/api/web/file-url?file_id=file-1&filename=demo.mp4"),
+                )
+                assertTrue(
+                    model.inlineImages.isKnownVideo(
+                        CHAT_PERSONAL,
+                        "/api/web/file-url?file_id=file-1&filename=demo.mp4",
+                    ),
+                )
+                assertTrue(
+                    model.inlineImages.isKnownVideo(
+                        CHAT_PERSONAL,
+                        "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.mp4",
+                    ),
+                )
             }
         } finally {
             owners.clear()

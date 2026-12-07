@@ -347,6 +347,7 @@ internal fun ConversationInlineImage(
 
 private fun isKnownInlineVideoSource(source: String): Boolean {
     if (isExternalVideoSource(source)) return true
+    if (parseMessageArtifact(source)?.kind == ArtifactKind.Video) return true
     val filename = source.substringBefore('#').substringAfterLast('/')
     return fileArtifactKind("", filename) == ArtifactKind.Video
 }

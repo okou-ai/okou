@@ -574,6 +574,9 @@ internal constructor(
     internal fun parseArtifactLink(value: String): String? =
         service.parseArtifact(value)?.previewLink
 
+    internal fun parseArtifactKind(value: String): ArtifactKind? =
+        service.parseArtifact(value)?.kind
+
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
             service.images.cachedBitmap(it.key)

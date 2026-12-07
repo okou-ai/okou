@@ -129,7 +129,9 @@ internal fun imageFocusReply(focusKey: String?): String? =
 internal fun markdownLinkFocusReply(focusKey: String?): String? =
     focusKey
         ?.takeUnless {
-            it.startsWith("image/") || it.startsWith("attachment/") || it.startsWith("trigger/")
+            it.startsWith("image/") ||
+                it.startsWith("attachment/") ||
+                triggerFocusMessage(it) != null
         }
         ?.takeIf { '/' in it }
         ?.substringBefore('/')
@@ -1868,7 +1870,14 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: org.commonmark.node.CustomBlock) {
                 if (node is TableBlock) {
-                    val rows = historyMarkdownRows(node, interactiveLinks, replyCopy = replyCopy)
+                    val rows =
+                        historyMarkdownRows(
+                            node,
+                            interactiveLinks,
+                            replyCopy = replyCopy,
+                            source = source,
+                            requireUrlTerminator = requireUrlTerminator,
+                        )
                     for ((rowIndex, row) in rows.withIndex()) {
                         if (rowIndex > 0) append('\n')
                         for ((index, cell) in row.withIndex()) {

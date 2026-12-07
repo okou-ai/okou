@@ -156,6 +156,7 @@ internal fun ChatResourceOrigin.External.displayName(): String? =
 
 internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
     val target = href ?: return null
+    if (!target.startsWith("https://", ignoreCase = true)) return null
     if (kind == "mcp" || kind == "discord" && !target.matches(discordMessage)) return null
     val link = conversationLink(target) as? ConversationLink.Web
     return link?.takeIf { it.url.isHttps }

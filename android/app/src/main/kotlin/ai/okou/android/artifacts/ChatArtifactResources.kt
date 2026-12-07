@@ -65,6 +65,7 @@ internal fun ChatArtifactLinkPreview(
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val initialKind = remember(model, link) { model.parseArtifactKind(link) }
     val page = rememberArtifactPageState { id ->
         model.state.value.preview(id)?.info?.item?.kind
     }
@@ -87,6 +88,8 @@ internal fun ChatArtifactLinkPreview(
             R.string.back,
             threads = threads,
             onSource = onSource,
+            openingIsImage = initialKind == ArtifactKind.Image,
+            openingIsVideo = initialKind == ArtifactKind.Video,
         )
     }
 }
