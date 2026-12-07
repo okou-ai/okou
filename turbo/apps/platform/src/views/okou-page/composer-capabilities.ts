@@ -22,7 +22,14 @@ export const CREATE_TASKS = [
   { task: "website" },
   { task: "visualization" },
 ] as const;
-export const CREATE_TABS = [...CREATE_TASKS, { task: "report" }] as const;
+const CREATE_TABS_WITH_REPORT = [...CREATE_TASKS, { task: "report" }] as const;
+
+export function useCreateTabs() {
+  const switches = useLastResolved(featureSwitches$);
+  return switches?.[FeatureSwitchKey.ComposerReport] === true
+    ? CREATE_TABS_WITH_REPORT
+    : CREATE_TASKS;
+}
 
 export const WORKFLOW_KINDS = [
   { kind: "scheduled" },

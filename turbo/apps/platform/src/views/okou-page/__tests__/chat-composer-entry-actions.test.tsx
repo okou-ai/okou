@@ -556,21 +556,27 @@ const CREATE_SHORTCUT_BUTTONS =
 async function setupCreateSlashShortcutPage({
   path,
   slashActions,
+  report = false,
 }: {
   readonly path: string;
   readonly slashActions: boolean;
+  readonly report?: boolean;
 }) {
   mockDesktopLayout();
   const chat = mockTemplateChat();
   context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
     return respond(200, [
       composerWorkflow("image-review", "Review product images"),
+      composerWorkflow("report-review", "Review a report"),
     ]);
   });
   await setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.SlashActions]: slashActions },
+    featureSwitches: {
+      [FeatureSwitchKey.SlashActions]: slashActions,
+      [FeatureSwitchKey.ComposerReport]: report,
+    },
   });
   await typeDraft(`${DRAFT} `);
   return {
@@ -660,6 +666,7 @@ test.each([
       );
     });
     expectSlashShortcutConsumed(editor);
+    expect(queryFastControl("radio", "Report")).toBeNull();
 
     await user.paste("/image-review");
     await findFastControl("button", /\/image-review/);
@@ -673,6 +680,10 @@ test.each([
       "aria-checked",
       "true",
     );
+    await user.paste(" /rep");
+    const reportMatches = await findSettledSlashMenu();
+    await findFastControl("button", /\/report-review/u, reportMatches);
+    expect(queryFastControl("button", "Report", reportMatches)).toBeNull();
   },
 );
 
@@ -680,6 +691,7 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
   const { chat, editor, user } = await setupCreateSlashShortcutPage({
     path: "/",
     slashActions: true,
+    report: true,
   });
   for (const [command, tab] of [
     ["doc", "Document"],

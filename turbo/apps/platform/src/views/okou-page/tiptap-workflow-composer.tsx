@@ -66,7 +66,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { CREATE_TABS } from "./composer-capabilities.ts";
+import { useCreateTabs } from "./composer-capabilities.ts";
 
 function isMacKeyboard(): boolean {
   return /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -504,6 +504,7 @@ function useCreateSlashActions(
   const { t } = useTranslation();
   const openCapability = useSet(composer.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
+  const tabs = useCreateTabs();
   // The slash query ends at the caret, which can be inside a longer token.
   const { empty, $head } = composer.editor.editor.state.selection;
   const nextText = $head.nodeAfter?.text;
@@ -516,26 +517,29 @@ function useCreateSlashActions(
     },
     { returnObjects: true },
   );
-  return CREATE_TABS.map(({ task }): SlashAction => {
-    return {
-      id: `create-${task}`,
-      Icon: COMPOSER_CREATE_ICONS[task],
-      label: labels[task],
-      keywords: [task === "visualization" ? "chart" : task],
-      hint:
-        task === "image"
-          ? t(($) => {
-              return $.settings.paidTools.tools["image-generation"].description;
-            })
-          : undefined,
-      run: () => {
-        leaveSlash(true);
-        detach(openCapability(task, pageSignal), Reason.DomCallback);
-      },
-    };
-  }).filter((action) => {
-    return slashActionMatches(action, query);
-  });
+  return tabs
+    .map(({ task }): SlashAction => {
+      return {
+        id: `create-${task}`,
+        Icon: COMPOSER_CREATE_ICONS[task],
+        label: labels[task],
+        keywords: [task === "visualization" ? "chart" : task],
+        hint:
+          task === "image"
+            ? t(($) => {
+                return $.settings.paidTools.tools["image-generation"]
+                  .description;
+              })
+            : undefined,
+        run: () => {
+          leaveSlash(true);
+          detach(openCapability(task, pageSignal), Reason.DomCallback);
+        },
+      };
+    })
+    .filter((action) => {
+      return slashActionMatches(action, query);
+    });
 }
 
 function useComposerWorkflowSuggestions(
