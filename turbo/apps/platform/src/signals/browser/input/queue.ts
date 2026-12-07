@@ -10,7 +10,11 @@ import {
 import type { CdpClient } from "../cdp/client.ts";
 import { isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
-import type { InputEffects, InputOperation } from "./effects.ts";
+import {
+  isNeutralHover,
+  type InputEffects,
+  type InputOperation,
+} from "./effects.ts";
 import type { Preedit } from "./composition.ts";
 import type { InputLifecycle, InputOwner } from "./lifecycle.ts";
 import type { Point } from "../display/geometry.ts";
@@ -77,6 +81,26 @@ type Acknowledgement =
     }
   | { readonly kind: "composition"; readonly token: object | null };
 
+interface PendingReceipt {
+  readonly promise: Promise<void>;
+  readonly neutralHover: boolean;
+}
+
+function hasPendingReceipts(
+  pending: ReadonlyMap<object, PendingReceipt>,
+  includeNeutralHover: boolean,
+): boolean {
+  if (includeNeutralHover) {
+    return pending.size > 0;
+  }
+  for (const receipt of pending.values()) {
+    if (!receipt.neutralHover) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Private semantic queue state; no native effects or captured accessors. */
 function createQueueOwnership(
   lifecycle: InputLifecycle,
@@ -95,7 +119,7 @@ function createQueueOwnership(
       }
     }
   });
-  const pending$ = state<ReadonlyMap<object, Promise<void>>>(new Map());
+  const pending$ = state<ReadonlyMap<object, PendingReceipt>>(new Map());
   const preparation$ = state<DeferredPromise<void> | null>(null);
 
   const owns$ = command(({ get, set }, owner: InputOwner): boolean => {
@@ -320,7 +344,13 @@ function createQueueReceipts(graph: QueueGraph) {
         { token, job, operation, ...(receipt ? { receipt } : {}) },
         graph.client.signal,
       );
-      set(pending$, new Map(get(pending$)).set(token, pending));
+      set(
+        pending$,
+        new Map(get(pending$)).set(token, {
+          promise: pending,
+          neutralHover: isNeutralHover(operation),
+        }),
+      );
       detach(pending, Reason.DomCallback, "browser input acknowledgement");
     },
   );
@@ -343,7 +373,11 @@ function createQueueRunner(graph: QueueGraph) {
       signal: AbortSignal,
     ): Promise<void> => {
       if (original.barrier) {
-        await Promise.all(get(pending$).values());
+        await Promise.all(
+          [...get(pending$).values()].map((entry) => {
+            return entry.promise;
+          }),
+        );
         signal.throwIfAborted();
       }
       if (!set(canRun$, original)) {
@@ -368,7 +402,11 @@ function createQueueRunner(graph: QueueGraph) {
         if (pressured) {
           await Promise.race([
             cancelled.promise,
-            Promise.race(get(pending$).values()),
+            Promise.race(
+              [...get(pending$).values()].map((entry) => {
+                return entry.promise;
+              }),
+            ),
           ]);
           signal.throwIfAborted();
           if (!set(canRun$, original)) {
@@ -497,9 +535,16 @@ function createQueueLane(
     }
   });
   const awaitSettle$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async (
+      { get, set },
+      includeNeutralHover: boolean,
+      signal: AbortSignal,
+    ): Promise<void> => {
       // Wait for semantic lane/receipt progress, not a cached worker Promise.
-      while (get(lane$) || get(pending$).size) {
+      while (
+        get(lane$) ||
+        hasPendingReceipts(get(pending$), includeNeutralHover)
+      ) {
         const waiter = createDeferredPromise<void>(signal);
         set(idleWaiters$, new Set([...get(idleWaiters$), waiter]));
         using _waiter = {
@@ -516,9 +561,12 @@ function createQueueLane(
     },
   );
   const settle$ = command(({ set }): Promise<void> => {
-    return set(awaitSettle$, graph.client.signal);
+    return set(awaitSettle$, true, graph.client.signal);
   });
-  return { add$, settle$ };
+  const drainNonHover$ = command(({ set }): Promise<void> => {
+    return set(awaitSettle$, false, graph.client.signal);
+  });
+  return { add$, settle$, drain$: drainNonHover$ };
 }
 type QueueAdmission = QueueGraph &
   ReturnType<typeof createQueueRunner> &
@@ -721,6 +769,7 @@ export function createInputQueue(
     clear$: ownership.clear$,
     capture$: ownership.capture$,
     settle$: lane.settle$,
+    drain$: lane.drain$,
     ...protocol,
     ...receipts,
     ...reads,

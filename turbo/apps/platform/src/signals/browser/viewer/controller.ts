@@ -4899,6 +4899,17 @@ function createDisposalInputDrain(
     | "retirements$"
   >,
 ) {
+  const drainRetirements$ = command(({ get, set }) => {
+    return Promise.allSettled(
+      [...get(context.retirements$).values()]
+        .filter((retirement) => {
+          return !retirement.receipts;
+        })
+        .map(({ session }) => {
+          return set(session.input.drain$, session.attached.client.signal);
+        }),
+    );
+  });
   const settleInput$ = command(({ get, set }) => {
     return Promise.allSettled(
       [...get(context.retirements$).values()]
@@ -4922,8 +4933,8 @@ function createDisposalInputDrain(
       if (!get(context.retirements$).size) {
         return;
       }
-      // Give the original input a chance to settle before closing transport.
-      await Promise.race([set(settleInput$), delay(1000, { signal })]);
+      // Give original stateful input and cleanup a chance to settle before closing transport.
+      await Promise.race([set(drainRetirements$), delay(1000, { signal })]);
       signal.throwIfAborted();
     },
   );
