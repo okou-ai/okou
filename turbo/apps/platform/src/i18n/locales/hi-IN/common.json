@@ -5928,8 +5928,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "डिवाइस",
-    "devicesDescription": "अपने डिवाइस और उनके कनेक्शन प्रबंधित करें।",
-    "networksDescription": "डिवाइस कनेक्शन और कस्टम कनेक्टर के लिए निजी नेटवर्क प्रबंधित करें।",
     "noCredentials": "अभी तक कोई क्रेडेंशियल सेव नहीं किया गया है।",
     "noMatchingCredentials": "कोई मेल खाता क्रेडेंशियल नहीं मिला",
     "searchCredentials": "क्रेडेंशियल खोजें"
@@ -6032,7 +6030,6 @@
     "connectionDetails": "कनेक्शन विवरण",
     "connectionMethod": "कनेक्शन का तरीका",
     "connectionSettings": "कनेक्शन सेटिंग",
-    "credentialsDescription": "अपने रिमोट कनेक्शन के लिए दोबारा इस्तेमाल की जा सकने वाली लॉगिन जानकारी प्रबंधित करें।",
     "deleteConnection": "कनेक्शन हटाएँ",
     "deleteNetwork": "नेटवर्क हटाएँ",
     "deviceAddress": "डिवाइस का पता",

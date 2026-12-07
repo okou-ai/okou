@@ -166,8 +166,8 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
   await fill(user, "design-user");
   const password = await field(/^Password/i);
   expect(password).toBeRequired();
-  const passwordMode = await screen.findByText("Account password", {
-    exact: true,
+  const passwordMode = await screen.findByRole("radio", {
+    name: "Account password",
   });
   passwordMode.focus();
   const keys = userEvent.setup({ delay: null });
@@ -188,7 +188,7 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
 test("remote-control-guided-setup-052 SSH key help names local and cloud key locations without filling the private key", async () => {
   mockRemoteInventory(context);
   await open();
-  click(await screen.findByText("SSH key", { exact: true }));
+  click(await screen.findByRole("radio", { name: "SSH key" }));
   const key = await screen.findByLabelText("Private key", {
     selector: "textarea",
   });
@@ -233,7 +233,7 @@ test("remote-control-guided-setup-068 An unknown SSH save outcome locks the name
   expect(name).toBeDisabled();
   for (const option of ["SSH key", "Account password"]) {
     await expect(
-      screen.findByText(option, { exact: true }),
+      screen.findByRole("radio", { name: option }),
     ).resolves.toHaveAttribute("aria-disabled", "true");
   }
 });

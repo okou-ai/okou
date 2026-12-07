@@ -5901,8 +5901,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "기기",
-    "devicesDescription": "기기와 기기 연결을 관리하세요.",
-    "networksDescription": "기기 연결과 사용자 지정 커넥터에 사용할 사설 네트워크를 관리하세요.",
     "noCredentials": "아직 저장된 자격 증명이 없습니다.",
     "noMatchingCredentials": "일치하는 자격 증명이 없습니다",
     "searchCredentials": "자격 증명 검색"
@@ -6005,7 +6003,6 @@
     "connectionDetails": "연결 세부 정보",
     "connectionMethod": "연결 방법",
     "connectionSettings": "연결 설정",
-    "credentialsDescription": "원격 연결에 재사용할 수 있는 로그인 정보를 관리합니다.",
     "deleteConnection": "연결 삭제",
     "deleteNetwork": "네트워크 삭제",
     "deviceAddress": "기기 주소",

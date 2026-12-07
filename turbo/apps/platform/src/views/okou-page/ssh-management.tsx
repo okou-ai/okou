@@ -66,14 +66,12 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink, KeyRound, LockKeyhole } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import {
   Button,
   DialogBody,
   Input,
   Textarea,
-  SegmentControl,
-  SegmentControlItem,
   Select,
   SelectTrigger,
   SelectValue,
@@ -103,6 +101,7 @@ import { SshLoadError } from "./ssh-load-error.tsx";
 import { localizedSshError } from "../../lib/ssh-error.ts";
 import { SshHostWarning } from "./ssh-connection-status.tsx";
 import { RemoteHostDefaultToggle } from "./remote-access-controls.tsx";
+import { RemoteRadioOptions } from "./remote-radio-options.tsx";
 
 function SshConnectionType({ disabled }: { readonly disabled: boolean }) {
   const { t } = useTranslation();
@@ -512,28 +511,28 @@ function GuidedSshAuthenticationMethod({
   const editor = useGet(sshCredentialEditor$);
   const chooseMethod = useSet(chooseSshAuthMethod$);
   return (
-    <SegmentControl
-      aria-label={t(($) => {
+    <RemoteRadioOptions
+      ariaLabel={t(($) => {
         return $.remoteControlSetup.sshLoginMethod;
       })}
       value={editor.method}
       onValueChange={chooseMethod}
       disabled={disabled}
-      className="max-w-full justify-self-start"
-    >
-      <SegmentControlItem value="password">
-        <LockKeyhole aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.usePassword;
-        })}
-      </SegmentControlItem>
-      <SegmentControlItem value="private_key">
-        <KeyRound aria-hidden />
-        {t(($) => {
-          return $.remoteControlSetup.useSshKey;
-        })}
-      </SegmentControlItem>
-    </SegmentControl>
+      options={[
+        {
+          value: "password",
+          label: t(($) => {
+            return $.remoteControlSetup.usePassword;
+          }),
+        },
+        {
+          value: "private_key",
+          label: t(($) => {
+            return $.remoteControlSetup.useSshKey;
+          }),
+        },
+      ]}
+    />
   );
 }
 
@@ -560,24 +559,26 @@ function SshAuthenticationFields({
               return $.ssh.credential.authentication;
             })}
           </span>
-          <SegmentControl
-            className="justify-self-start"
+          <RemoteRadioOptions
             disabled={disabled}
-            aria-labelledby="ssh-auth-method-label"
+            ariaLabelledBy="ssh-auth-method-label"
             value={editor.method}
             onValueChange={chooseMethod}
-          >
-            <SegmentControlItem value="private_key">
-              {t(($) => {
-                return $.ssh.privateKey;
-              })}
-            </SegmentControlItem>
-            <SegmentControlItem value="password">
-              {t(($) => {
-                return $.ssh.credential.password;
-              })}
-            </SegmentControlItem>
-          </SegmentControl>
+            options={[
+              {
+                value: "private_key",
+                label: t(($) => {
+                  return $.ssh.privateKey;
+                }),
+              },
+              {
+                value: "password",
+                label: t(($) => {
+                  return $.ssh.credential.password;
+                }),
+              },
+            ]}
+          />
         </div>
       )}
       {editor.method === "password" ? (
@@ -1290,7 +1291,7 @@ function SshHostFields({
       {dialog.kind === "edit" ? (
         <>
           <SshConnectionName connection={dialog.connection} />
-          <details className="border-t border-divider pt-4">
+          <details>
             <summary className="cursor-default text-sm font-medium">
               {t(($) => {
                 return $.remoteControlSetup.connectionSettings;
@@ -1518,7 +1519,6 @@ function SshHostForm({
               <RemoteFormBackButton onClick={dismiss} disabled={isSaving} />
             ) : undefined
           }
-          separated
           onCancel={inline ? undefined : dismiss}
           cancelLabel={t(($) => {
             return $.ssh.cancel;
@@ -1739,7 +1739,7 @@ export function SshHostCard({
   return (
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteControlSetup.securityAndPermissions;

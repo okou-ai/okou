@@ -398,7 +398,6 @@ function TailscaleDialogForm({
           />
         </DialogBody>
         <RemoteFormFooter
-          separated
           onBack={onBack}
           onCancel={onCancel ?? close}
           cancelLabel={t(($) => {

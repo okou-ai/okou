@@ -7,18 +7,13 @@ import { cn } from "@okouai/ui/lib/utils";
 
 export function RemoteDialogFooter({
   children,
-  separated = true,
 }: {
   readonly children: ReactNode;
-  readonly separated?: boolean;
 }) {
+  // No rule above the actions: the dialog's spacing already separates them,
+  // matching the shared DialogFooter.
   return (
-    <DialogFooter
-      className={cn(
-        "flex-row flex-wrap shrink-0 items-center justify-end gap-2",
-        separated && "border-t border-divider pt-4",
-      )}
-    >
+    <DialogFooter className="flex-row flex-wrap shrink-0 items-center justify-end gap-2">
       {children}
     </DialogFooter>
   );
@@ -96,7 +91,6 @@ export function RemoteEditButton(props: ComponentProps<typeof Button>) {
 }
 
 export function RemoteFormFooter({
-  separated,
   destructive,
   leading,
   onBack,
@@ -106,7 +100,6 @@ export function RemoteFormFooter({
   submitLabel,
   submitDisabled,
 }: {
-  readonly separated: boolean;
   readonly destructive: boolean;
   readonly leading?: ReactNode;
   readonly onBack?: () => void;
@@ -117,7 +110,7 @@ export function RemoteFormFooter({
   readonly submitDisabled: boolean;
 }) {
   return (
-    <RemoteDialogFooter separated={separated}>
+    <RemoteDialogFooter>
       {leading}
       {onBack && (
         <RemoteFormBackButton onClick={onBack} disabled={cancelDisabled} />

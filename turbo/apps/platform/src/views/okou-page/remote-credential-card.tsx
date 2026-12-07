@@ -52,7 +52,7 @@ export function RemoteCredentialReplacement({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-2 border-t border-divider pt-4">
+    <div className="grid gap-2">
       <label className="flex items-center gap-2 text-sm font-medium">
         <Checkbox
           checked={checked}

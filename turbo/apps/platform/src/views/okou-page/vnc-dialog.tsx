@@ -516,7 +516,7 @@ function VncHostFields({
     return (
       <div className="grid gap-6">
         <VncDisplayNameField connection={dialog.connection} />
-        <details className="border-y border-divider py-4">
+        <details>
           <summary className="cursor-default rounded-md text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {t(($) => {
               return $.remoteControlSetup.connectionSettings;
@@ -790,7 +790,6 @@ function VncForm({
         ) : (
           <RemoteFormFooter
             leading={back}
-            separated
             onCancel={inline ? undefined : dismiss}
             cancelLabel={t(($) => {
               return conflict ? $.vnc.close : $.vnc.cancel;

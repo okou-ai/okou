@@ -8,6 +8,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -254,7 +255,7 @@ function CredentialDirectoryDialogs({
   );
 }
 
-export function RemoteCredentialsPanel() {
+export function RemoteCredentialsPanel({ tabs }: { readonly tabs: ReactNode }) {
   const { t } = useTranslation();
   const mount = useSet(mountRemoteCredentialDirectory$);
   const search = useGet(connectorsSearch$);
@@ -290,41 +291,44 @@ export function RemoteCredentialsPanel() {
   const signal = useGet(pageSignal$);
   return (
     <div ref={mount} className="grid min-w-0 gap-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <ConnectorDirectorySearch
-            id="connector-directory-search"
-            value={search}
-            onChange={setSearch}
-            label={t(($) => {
-              return $.remoteAccessDirectory.searchCredentials;
-            })}
-          />
+      <div className="grid min-w-0 gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ConnectorDirectorySearch
+              id="connector-directory-search"
+              value={search}
+              onChange={setSearch}
+              label={t(($) => {
+                return $.remoteAccessDirectory.searchCredentials;
+              })}
+            />
+          </div>
+          <div className="ml-auto">
+            <DirectoryAddButton
+              primary
+              label={t(($) => {
+                return $.ssh.credential.add;
+              })}
+              disabled={!firstAvailable}
+              onClick={() => {
+                if (!firstAvailable) {
+                  return;
+                }
+                detach(
+                  open(
+                    {
+                      kind: "create-credential",
+                      protocol: firstAvailable.protocol,
+                    },
+                    signal,
+                  ),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+          </div>
         </div>
-        <div className="ml-auto">
-          <DirectoryAddButton
-            primary
-            label={t(($) => {
-              return $.ssh.credential.add;
-            })}
-            disabled={!firstAvailable}
-            onClick={() => {
-              if (!firstAvailable) {
-                return;
-              }
-              detach(
-                open(
-                  {
-                    kind: "create-credential",
-                    protocol: firstAvailable.protocol,
-                  },
-                  signal,
-                ),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        </div>
+        {tabs}
       </div>
       {groups.map((group) => {
         return <CredentialGroup key={group.protocol} {...group} />;

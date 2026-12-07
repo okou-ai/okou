@@ -464,7 +464,6 @@ export function CloudflareAccessDialog({
           />
         </DialogBody>
         <RemoteFormFooter
-          separated
           onBack={onBack}
           onCancel={onCancel ?? close}
           cancelLabel={t(($) => {

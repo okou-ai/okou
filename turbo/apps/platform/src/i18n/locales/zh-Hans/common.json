@@ -5901,8 +5901,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "设备",
-    "devicesDescription": "管理设备及其连接。",
-    "networksDescription": "管理设备连接和自定义连接器使用的专用网络。",
     "noCredentials": "还没有保存的凭据。",
     "noMatchingCredentials": "没有匹配的凭据",
     "searchCredentials": "搜索凭据"
@@ -6005,7 +6003,6 @@
     "connectionDetails": "连接详情",
     "connectionMethod": "连接方式",
     "connectionSettings": "连接设置",
-    "credentialsDescription": "管理远程连接可复用的登录信息。",
     "deleteConnection": "删除连接",
     "deleteNetwork": "删除网络",
     "deviceAddress": "设备地址",

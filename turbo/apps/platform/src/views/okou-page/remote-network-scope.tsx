@@ -123,7 +123,7 @@ export function RemoteNetworkScopeField({
                   (value === "organization" && !isAdmin) ||
                   (value === "personal" && hasConnectorDependencies)
                 }
-                className="mt-0.5 shrink-0 data-checked:border-foreground data-checked:bg-foreground"
+                className="mt-0.5 shrink-0"
               />
               <span className="grid gap-1 text-sm">
                 <strong className="font-medium">
@@ -372,7 +372,7 @@ export function RemoteNetworkScopeConfirmation({
           </DialogTitle>
         </DialogHeader>
         <ScopeImpactContent busy={busy} />
-        <div className="flex shrink-0 flex-wrap justify-end gap-3 border-t border-divider pt-4">
+        <div className="flex shrink-0 flex-wrap justify-end gap-3">
           <Button
             type="button"
             variant="quiet"

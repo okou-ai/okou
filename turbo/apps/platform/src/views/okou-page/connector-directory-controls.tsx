@@ -1,4 +1,4 @@
-import { Button, IconButton, Input, cn } from "@okouai/ui";
+import { Button, IconButton, Input } from "@okouai/ui";
 import { Plus, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -70,11 +70,7 @@ export function DirectoryAddButton({
       type="button"
       variant={primary ? "default" : "outline"}
       size="sm"
-      className={cn(
-        "shrink-0 gap-2",
-        primary &&
-          "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed",
-      )}
+      className="shrink-0 gap-2"
       disabled={disabled}
       onClick={onClick}
     >

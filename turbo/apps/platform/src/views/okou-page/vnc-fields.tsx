@@ -729,7 +729,7 @@ function VncProfileGuidance({
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
         <p>{description}</p>
       </div>
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteConnectionHelp.loginDifferences;
@@ -739,7 +739,7 @@ function VncProfileGuidance({
           <VncLoginDifferences />
         </div>
       </details>
-      <details className="border-t border-divider pt-4">
+      <details>
         <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {t(($) => {
             return $.remoteConnectionHelp.technicalDetails;

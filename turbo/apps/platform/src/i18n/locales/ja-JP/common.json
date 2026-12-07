@@ -5901,8 +5901,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "デバイス",
-    "devicesDescription": "デバイスとその接続を管理します。",
-    "networksDescription": "デバイスの接続やカスタムコネクタで使用するプライベートネットワークを管理します。",
     "noCredentials": "保存された認証情報はまだありません。",
     "noMatchingCredentials": "一致する認証情報はありません",
     "searchCredentials": "認証情報を検索"
@@ -6005,7 +6003,6 @@
     "connectionDetails": "接続の詳細",
     "connectionMethod": "接続方法",
     "connectionSettings": "接続設定",
-    "credentialsDescription": "リモート接続で再利用できるログイン情報を管理します。",
     "deleteConnection": "接続を削除",
     "deleteNetwork": "ネットワークを削除",
     "deviceAddress": "デバイスアドレス",

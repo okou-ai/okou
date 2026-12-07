@@ -5998,8 +5998,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Dispositivi",
-    "devicesDescription": "Gestisci i tuoi dispositivi e le relative connessioni.",
-    "networksDescription": "Gestisci le reti private per le connessioni dei dispositivi e i connettori personalizzati.",
     "noCredentials": "Non ci sono ancora credenziali salvate.",
     "noMatchingCredentials": "Nessuna credenziale corrispondente",
     "searchCredentials": "Cerca credenziali"
@@ -6102,7 +6100,6 @@
     "connectionDetails": "Dettagli della connessione",
     "connectionMethod": "Metodo di connessione",
     "connectionSettings": "Impostazioni di connessione",
-    "credentialsDescription": "Gestisci le informazioni di accesso riutilizzabili per le tue connessioni remote.",
     "deleteConnection": "Elimina connessione",
     "deleteNetwork": "Elimina rete",
     "deviceAddress": "Indirizzo del dispositivo",

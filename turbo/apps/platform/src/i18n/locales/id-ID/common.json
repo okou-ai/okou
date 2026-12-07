@@ -5901,8 +5901,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Perangkat",
-    "devicesDescription": "Kelola perangkat dan koneksinya.",
-    "networksDescription": "Kelola jaringan pribadi untuk koneksi perangkat dan konektor kustom.",
     "noCredentials": "Belum ada kredensial tersimpan.",
     "noMatchingCredentials": "Tidak ada kredensial yang cocok",
     "searchCredentials": "Cari kredensial"
@@ -6005,7 +6003,6 @@
     "connectionDetails": "Detail koneksi",
     "connectionMethod": "Metode koneksi",
     "connectionSettings": "Pengaturan koneksi",
-    "credentialsDescription": "Kelola informasi login yang dapat digunakan kembali untuk koneksi jarak jauh Anda.",
     "deleteConnection": "Hapus koneksi",
     "deleteNetwork": "Hapus jaringan",
     "deviceAddress": "Alamat perangkat",

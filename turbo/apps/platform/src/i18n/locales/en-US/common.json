@@ -5926,8 +5926,6 @@
   },
   "remoteAccessDirectory": {
     "devices": "Devices",
-    "devicesDescription": "Manage your devices and their connections.",
-    "networksDescription": "Manage private networks for device connections and custom connectors.",
     "noCredentials": "No saved credentials yet.",
     "noMatchingCredentials": "No matching credentials",
     "searchCredentials": "Search credentials"
@@ -6030,7 +6028,6 @@
     "connectionDetails": "Connection details",
     "connectionMethod": "Connection method",
     "connectionSettings": "Connection settings",
-    "credentialsDescription": "Manage reusable login information for your remote connections.",
     "deleteConnection": "Delete connection",
     "deleteNetwork": "Delete network",
     "deviceAddress": "Device address",

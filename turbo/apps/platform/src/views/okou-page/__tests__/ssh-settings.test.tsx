@@ -65,7 +65,10 @@ function hostPath(connection: SshConnectionResponse): string {
 
 function radio(name: string, container: ParentNode): HTMLElement {
   const found = queryAllByRoleFast("radio", container).find((candidate) => {
-    return candidate.textContent?.trim() === name;
+    return (
+      (candidate.getAttribute("aria-label") ??
+        candidate.textContent?.trim()) === name
+    );
   });
   if (!found) {
     throw new Error(`Expected radio named "${name}"`);

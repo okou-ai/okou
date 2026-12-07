@@ -95,11 +95,7 @@ export function RemoteNetworkConnections({
     }),
   ];
   return (
-    <section
-      className={
-        showHeading ? "grid gap-3 border-y border-divider py-5" : "grid gap-3"
-      }
-    >
+    <section className="grid gap-3">
       {showHeading && (
         <h3 className="text-base font-semibold">
           {t(($) => {

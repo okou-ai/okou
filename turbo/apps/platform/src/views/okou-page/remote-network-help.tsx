@@ -526,7 +526,7 @@ export function RemoteNetworkCredentialHelp({
   const { t } = useTranslation();
   const open = useSet(openRemoteNetworkGuide$);
   return (
-    <div className="mt-2 grid gap-1 border-t border-divider pt-5">
+    <div className="mt-2 grid gap-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h3 className="text-base font-semibold">
           {t(($) => {
