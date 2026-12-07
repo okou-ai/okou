@@ -24,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import java.util.UUID
 import kotlin.time.Clock
@@ -131,7 +132,9 @@ class ScreenshotScenario {
                         if (large) "credits-large.png" else "credits-$suffix.png",
                     )
                     if (large) {
-                        reveal(detail(R.string.settings_credit_top_up))
+                        scrollToEnd()
+                        await(detail(R.string.settings_credit_top_up))
+                        await(row(R.string.settings_credit_web))
                         ScreenshotCapture.capture("credits-large-workspace.png")
                     }
                 }
@@ -235,6 +238,14 @@ class ScreenshotScenario {
     }
 
     private fun label(id: Int) = By.pkg(app.packageName).text(app.getString(id))
+
+    private fun scrollToEnd() {
+        repeat(10) {
+            val scroll = await(By.pkg(app.packageName).scrollable(true))
+            if (!scroll.scroll(Direction.DOWN, 1f)) return
+        }
+        error("The native Settings scroll did not reach its end")
+    }
 
     private fun row(id: Int) =
         By.pkg(app.packageName).clickable(true).enabled(true).hasDescendant(label(id))
