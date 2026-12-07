@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Check, Plug } from "lucide-react";
 import { Button, cn } from "@okouai/ui";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { connectorCatalogStatusBySlug$ } from "../../signals/external/connectors.ts";
+import { connectorCatalogStatusBySlug } from "../../signals/external/connectors.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import {
   actionsForQuickTool,
+  QUICK_ACTION_TOOLS,
   sortQuickActionTools,
   type QuickAction,
   type QuickActionTool,
@@ -21,6 +22,8 @@ import { RailViewport } from "./rail-viewport.tsx";
 import { RailPager } from "./rail-pager.tsx";
 import { RAIL_ROOT_CLASS } from "./rail-boundary.ts";
 
+const quickActionCatalog$ = connectorCatalogStatusBySlug(QUICK_ACTION_TOOLS);
+
 export function useQuickActions(composer: ComposerSignals, enabled: boolean) {
   const { t } = useTranslation();
   const copy = t(
@@ -30,7 +33,7 @@ export function useQuickActions(composer: ComposerSignals, enabled: boolean) {
     { returnObjects: true },
   );
   const status = useLastResolved(
-    enabled ? connectorCatalogStatusBySlug$ : noQuickActionData$,
+    enabled ? quickActionCatalog$ : noQuickActionData$,
   );
   const accounts = useLastResolved(
     enabled ? composer.connector.resources.connected$ : noQuickActionData$,

@@ -149,6 +149,25 @@ describe("GET /api/connector-catalog", () => {
     expect(openai?.authMethods).toHaveLength(1);
   });
 
+  it("returns only requested public status entries, preserving their full shape", async () => {
+    const headers = signIn();
+    const full = await accept(catalog().status({ headers }), [200]);
+    const requested = await accept(
+      catalog().status({
+        headers,
+        query: { slugs: "openai,unknown-connector-fixture,openai" },
+      }),
+      [200],
+    );
+
+    expect(
+      requested.body.connectors.map((connector) => connector.slug),
+    ).toEqual(["openai"]);
+    expect(requested.body.connectors[0]).toStrictEqual(
+      full.body.connectors.find((connector) => connector.slug === "openai"),
+    );
+  });
+
   it("connector-catalog-008 shares the same public icon descriptor across views", async () => {
     const list = await accept(catalog().list({ headers: signIn() }), [200]);
     const status = await accept(catalog().status({ headers: signIn() }), [200]);
