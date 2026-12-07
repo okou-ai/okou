@@ -9,9 +9,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -165,6 +169,7 @@ private fun ConversationMessage.arrival(
 internal class ConversationArrivalAnimation(
     val arrivals: ConversationArrivals,
     val placementTimeline: List<ConversationTimelineRow>?,
+    val hasFollowup: Boolean,
 ) {
     private val progress = Animatable(0f)
     private val duration = if (placementTimeline != null) PlacementMillis else EntranceMillis
@@ -239,7 +244,11 @@ internal fun rememberConversationMotion(
     val starting =
         if (following) {
             presented.arrivals(frame)?.let { arrivals ->
-                ConversationArrivalAnimation(arrivals, frame.timeline.takeIf { arrivals.movesRows })
+                ConversationArrivalAnimation(
+                    arrivals,
+                    frame.timeline.takeIf { arrivals.movesRows },
+                    frame.hasFollowup,
+                )
             }
         } else null
     SideEffect {
@@ -256,9 +265,27 @@ internal fun rememberConversationMotion(
             }
         }
     }
-    // Snap registers existing row offsets. Only the arrival's own timeline can start a tween.
+    val lastPlacement = visible.lastOrNull { it.placementTimeline != null }
+    val arrivalLayout =
+        lastPlacement != null &&
+            lastPlacement.placementTimeline === frame.timeline &&
+            lastPlacement.hasFollowup == frame.hasFollowup
+    var clearedPlacement by remember(lastPlacement) { mutableStateOf(false) }
+    val interrupt = lastPlacement != null && !arrivalLayout && !clearedPlacement
+    LaunchedEffect(lastPlacement, interrupt) {
+        if (interrupt) {
+            // Drop the old placement before registering the new positions. Compose retargets a
+            // running placement with a spring even when its replacement spec is snap.
+            withFrameNanos {}
+            clearedPlacement = true
+        }
+    }
     val placement =
-        if (visible.any { it.placementTimeline === frame.timeline }) RoomForArrival
-        else ImmediatePlacement
+        when {
+            arrivalLayout -> RoomForArrival
+            interrupt -> null
+            // Register positions for the next arrival without moving rows on ordinary layouts.
+            else -> ImmediatePlacement
+        }
     return ConversationMotion(visible, placement)
 }
