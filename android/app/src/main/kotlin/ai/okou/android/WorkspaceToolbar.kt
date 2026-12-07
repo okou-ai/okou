@@ -594,6 +594,7 @@ internal data class WorkspaceMenuItem(
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val iconSize: Dp = menuIconSlot,
+    val key: Any = label,
     val onClick: () -> Unit,
 )
 
@@ -649,16 +650,35 @@ private fun WorkspaceMenuItems(
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
     val popupFocus = remember { FocusRequester() }
-    val itemFocus = remember(items.size) { List(items.size) { FocusRequester() } }
+    val itemKeys =
+        remember(items) {
+            val counts = HashMap<Any, Int>(items.size)
+            items.map { item ->
+                val count = counts.getOrDefault(item.key, 0)
+                counts[item.key] = count + 1
+                item.key to count
+            }
+        }
+    val requesters = remember { HashMap<Pair<Any, Int>, FocusRequester>() }
+    val itemFocus =
+        remember(itemKeys) {
+            val active = itemKeys.toHashSet()
+            requesters.keys.retainAll(active)
+            itemKeys.map { key -> requesters.getOrPut(key) { FocusRequester() } }
+        }
     val enabled = items.indices.filter { items[it].enabled }
-    var focusedIndex by remember { mutableIntStateOf(-1) }
+    var focusedKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
+    val focusedIndex = focusedKey?.let(itemKeys::indexOf) ?: -1
     var appliedOpeningFocus by remember { mutableStateOf(false) }
-    val openingIndex = remember {
-        if (showSelectedOnOpen) items.indexOfFirst { it.selected == true } else -1
+    val openingKey = remember {
+        if (showSelectedOnOpen)
+            items.indexOfFirst { it.selected == true }.takeIf { it >= 0 }?.let(itemKeys::get)
+        else null
     }
+    val openingIndex = openingKey?.let(itemKeys::indexOf) ?: -1
     val scroll = rememberScrollState()
     var selectedTop by remember { mutableIntStateOf(-1) }
-    var selectionPositioned by remember { mutableStateOf(openingIndex < 0) }
+    var selectionPositioned by remember { mutableStateOf(openingKey == null) }
     val containerFocusable =
         inputMode == InputMode.Touch || enabled.isEmpty() || !selectionPositioned
     LaunchedEffect(selectedTop) {
@@ -668,7 +688,7 @@ private fun WorkspaceMenuItems(
             selectionPositioned = true
         }
     }
-    LaunchedEffect(containerFocusable, enabled) {
+    LaunchedEffect(containerFocusable, itemKeys, enabled) {
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
@@ -725,8 +745,9 @@ private fun WorkspaceMenuItems(
             .padding(vertical = 8.dp),
     ) {
         val row: @Composable (Int) -> Unit = { index ->
+            val itemKey = itemKeys[index]
             val openAtItem =
-                if (index == openingIndex) {
+                if (itemKey == openingKey) {
                     Modifier.onPlaced {
                         if (selectedTop < 0) {
                             selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
@@ -736,21 +757,23 @@ private fun WorkspaceMenuItems(
             WorkspaceMenuRow(
                 items[index],
                 openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
-                    if (it.isFocused) focusedIndex = index
-                    else if (focusedIndex == index) focusedIndex = -1
+                    if (it.isFocused) focusedKey = itemKey
+                    else if (focusedKey == itemKey) focusedKey = null
                 },
-                focused = inputMode == InputMode.Keyboard && focusedIndex == index,
+                focused = inputMode == InputMode.Keyboard && focusedKey == itemKey,
             )
         }
         if (filter) {
-            row(0)
+            key(itemKeys[0]) { row(0) }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-            Column(Modifier.selectableGroup()) { for (index in 1..items.lastIndex) row(index) }
+            Column(Modifier.selectableGroup()) {
+                for (index in 1..items.lastIndex) key(itemKeys[index]) { row(index) }
+            }
         } else {
             for (index in items.indices) {
                 if (index == separatorBefore)
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-                row(index)
+                key(itemKeys[index]) { row(index) }
             }
         }
     }
@@ -776,7 +799,7 @@ private fun WorkspacePopupBackHandler(back: () -> Unit) {
 
 @Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, iconSize, onClick) = item
+    val (label, icon, selected, enabled, destructive, iconSize, _, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)

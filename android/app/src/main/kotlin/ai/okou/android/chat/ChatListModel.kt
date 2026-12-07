@@ -253,9 +253,6 @@ private fun ChatListUiState.discardReadIntent(
 internal val ChatListUiState.canRenameProject: Boolean
     get() = projectList.canRename
 
-internal val ChatListUiState.canDeleteProject: Boolean
-    get() = projectList.canRename && inFlightProjectMoves.isEmpty()
-
 internal fun ChatListUiState.canDeleteProject(projectId: String): Boolean =
     projectList.canRename && inFlightProjectMoves.values.none { projectId in it }
 

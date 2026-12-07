@@ -188,7 +188,7 @@ internal fun ChatListScreen(
     var deletingId by remember { mutableStateOf<String?>(null) }
     deletingId?.let { id ->
         val thread = state.threads.firstOrNull { it.id == id && it.hidden != true }
-        if (thread != null) {
+        if (thread != null && chatActionsEnabled) {
             DeleteChatDialog(
                 chatName = thread.title,
                 enabled =
@@ -200,7 +200,7 @@ internal fun ChatListScreen(
                     performRowAction(id, ChatRowAction.Delete)
                 },
             )
-        } else if (state.listPhase == ChatReadPhase.Ready) {
+        } else {
             LaunchedEffect(id) { deletingId = null }
         }
     }
@@ -665,6 +665,7 @@ internal fun ChatListScreen(
                                             if (archived) R.drawable.ic_unarchive
                                             else R.drawable.ic_archive,
                                             enabled = canOrganize,
+                                            key = "project_archive",
                                         ) {
                                             if (setProjectArchived(project.id, !archived))
                                                 undoReturnFocus.returningFrom(
@@ -1492,6 +1493,7 @@ private fun ChatRow(
                             else stringResource(action.label()),
                             action.icon(),
                             destructive = action == ChatRowAction.Delete,
+                            key = action.menuItemKey(),
                         ) {
                             menuOpen = false
                             if (action == ChatRowAction.Rename) {
@@ -1505,6 +1507,19 @@ private fun ChatRow(
         }
     }
 }
+
+internal fun ChatRowAction.menuItemKey(): Any =
+    when (this) {
+        ChatRowAction.Pin,
+        ChatRowAction.Unpin -> "pin"
+        ChatRowAction.MarkRead,
+        ChatRowAction.MarkUnread -> "read"
+        ChatRowAction.Mute,
+        ChatRowAction.Unmute -> "mute"
+        ChatRowAction.Archive,
+        ChatRowAction.Unarchive -> "archive"
+        else -> this
+    }
 
 internal fun ChatRowAction.label(short: Boolean = false): Int =
     when (this) {

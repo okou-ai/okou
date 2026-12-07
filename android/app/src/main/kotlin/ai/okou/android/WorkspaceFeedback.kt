@@ -236,7 +236,7 @@ internal fun WorkspaceChatFeedback(
             dismiss = dismissProjectDelete,
             confirm = { confirmProjectDelete(deleteProject.id) },
         )
-    } else if (confirmingProjectDelete != null && list.projectsPhase == ChatReadPhase.Ready) {
+    } else if (confirmingProjectDelete != null) {
         LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
     }
 

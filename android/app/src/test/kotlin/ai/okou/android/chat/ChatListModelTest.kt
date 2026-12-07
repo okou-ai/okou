@@ -3536,7 +3536,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(ChatReadPhase.Ready, failed.projectsPhase)
             assertEquals(ChatReadPhase.Ready, failed.listPhase)
             assertNull(failed.projectList.deletingId)
-            assertTrue(failed.canDeleteProject)
+            assertTrue(failed.canDeleteProject(CHAT_PROJECT))
 
             source.publishDeletion(eventId)
             source.projectReadUnavailable = false
@@ -3592,7 +3592,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_PROJECT, state.projectList.deleteFeedback.singleOrNull()?.projectId)
             assertEquals(CHAT_PROJECT, state.projects.single().id)
             assertEquals(CHAT_PROJECT, state.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
-            assertTrue(state.canDeleteProject)
+            assertTrue(state.canDeleteProject(CHAT_PROJECT))
         }
     }
 
@@ -3944,7 +3944,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_PROJECT, failed.projectList.deleteFeedback.single().projectId)
             assertEquals(CHAT_PROJECT, failed.projects.single().id)
             assertEquals(CHAT_PROJECT, failed.threads.single { it.id == CHAT_IN_PROJECT }.projectId)
-            assertTrue(failed.canDeleteProject)
+            assertTrue(failed.canDeleteProject(CHAT_PROJECT))
 
             source.deleteResponse = { source.publishDeletion(it) }
             model.deleteProject(CHAT_PROJECT)

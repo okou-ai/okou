@@ -10,7 +10,10 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.Workflows
 import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatListFilter
+import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
@@ -31,6 +34,7 @@ import ai.okou.android.workflows.WorkflowState
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +58,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -74,6 +83,7 @@ private const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ChatListMenuStabilityTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val temporary = TemporaryFolder()
 
     @Test
     fun chatRowMenuShowsPinDuringSiblingReadbackAndStaysOpenWhenActionsUpdate() {
@@ -295,6 +305,8 @@ class ChatListMenuStabilityTest {
     @Test
     fun workspaceMenuPreservesUserKeyboardFocusWhenEnabledItemsUpdate() = keyboard {
         val firstEnabled = mutableStateOf(true)
+        val prependExtra = mutableStateOf(false)
+        val toggledThirdLabel = mutableStateOf("Item 3")
         val mode =
             object : InputModeManager {
                 override val inputMode = InputMode.Keyboard
@@ -307,12 +319,20 @@ class ChatListMenuStabilityTest {
                 OkouTheme {
                     WorkspaceMenu(
                         items =
-                            listOf(
-                                WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {},
-                                WorkspaceMenuItem("Item 1") {},
-                                WorkspaceMenuItem("Item 2", selected = true) {},
-                                WorkspaceMenuItem("Item 3") {},
-                            ),
+                            buildList {
+                                if (prependExtra.value) {
+                                    add(WorkspaceMenuItem("Prepended") {})
+                                }
+                                add(WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {})
+                                add(WorkspaceMenuItem("Item 1") {})
+                                add(WorkspaceMenuItem("Item 2", selected = true) {})
+                                add(
+                                    WorkspaceMenuItem(
+                                        toggledThirdLabel.value,
+                                        key = "item_3",
+                                    ) {},
+                                )
+                            },
                         close = {},
                         showSelectedOnOpen = true,
                     )
@@ -326,6 +346,20 @@ class ChatListMenuStabilityTest {
 
         compose.runOnIdle { firstEnabled.value = false }
         compose.onNodeWithText("Item 3").assertIsFocused()
+
+        // Inserting an item above the focused item preserves focus on Item 3.
+        compose.runOnIdle { prependExtra.value = true }
+        compose.onNodeWithText("Item 3").assertIsFocused()
+
+        // Toggling the label of a keyed item preserves focus on that item.
+        compose.runOnIdle { toggledThirdLabel.value = "Item 3 updated" }
+        compose.onNodeWithText("Item 3 updated").assertIsFocused()
+
+        // Removing the prepended item keeps focus on Item 3 updated and relative navigation intact.
+        compose.runOnIdle { prependExtra.value = false }
+        compose.onNodeWithText("Item 3 updated").assertIsFocused()
+        compose.onNodeWithText("Item 3 updated").performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Item 2").assertIsFocused()
     }
 
     @Test
@@ -429,6 +463,151 @@ class ChatListMenuStabilityTest {
             }
         } finally {
             store.clear()
+        }
+    }
+
+    @Test
+    fun deleteDialogsCloseWithoutReopeningWhenTargetHidesOrListLeavesView() {
+        val chatA = chat(MENU_CHAT_A, "Chat A")
+        val uiState =
+            mutableStateOf(
+                ChatListUiState(
+                    threads = listOf(chatA),
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList = ProjectListUiState(source = ChatListSource.Network),
+                    indicators = Indicators(emptyMap(), emptyMap()),
+                ),
+            )
+        val chatActionsEnabled = mutableStateOf(true)
+        setChatListContent(uiState, chatActionsEnabled = chatActionsEnabled)
+
+        compose
+            .onNodeWithTag("chat_$MENU_CHAT_A")
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Delete chat").performClick()
+        compose.onNodeWithText("Delete chat?").assertIsDisplayed()
+
+        // Concurrent optimistic delete hides the row while listPhase is Loading; rollback must not
+        // zombie-reopen the dismissed dialog.
+        compose.runOnIdle {
+            uiState.value =
+                uiState.value.copy(
+                    threads = listOf(chatA.copy(hidden = true)),
+                    listPhase = ChatReadPhase.Loading,
+                )
+        }
+        compose.onNodeWithText("Delete chat?").assertDoesNotExist()
+
+        compose.runOnIdle {
+            uiState.value =
+                uiState.value.copy(threads = listOf(chatA), listPhase = ChatReadPhase.Ready)
+        }
+        compose.onNodeWithText("Delete chat?").assertDoesNotExist()
+
+        // Disabling chat actions also closes an open DeleteChatDialog without reopening later.
+        compose
+            .onNodeWithTag("chat_$MENU_CHAT_A")
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Delete chat").performClick()
+        compose.onNodeWithText("Delete chat?").assertIsDisplayed()
+
+        compose.runOnIdle { chatActionsEnabled.value = false }
+        compose.onNodeWithText("Delete chat?").assertDoesNotExist()
+
+        compose.runOnIdle { chatActionsEnabled.value = true }
+        compose.onNodeWithText("Delete chat?").assertDoesNotExist()
+    }
+
+    @Test
+    fun deleteProjectDialogDismissesWhenChatListHidesDuringNonReadyProjectsRead() {
+        val store = ViewModelStore()
+        val cacheStore =
+            ChatCacheStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                Dispatchers.Unconfined,
+            )
+        try {
+            val identity =
+                WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+            val chats =
+                ViewModelProvider(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            ChatListModel(
+                                TestChatService(),
+                                cacheStore,
+                                identity,
+                                authorized = { true },
+                                onFailure = {},
+                                initiallyInForeground = false,
+                            )
+                        }
+                    },
+                )[ChatListModel::class.java]
+            val project = ConfirmedProject(MENU_PROJECT, "Research", MENU_TEST_DATE, MENU_TEST_DATE)
+            val listState =
+                mutableStateOf(
+                    ChatListUiState(
+                        projectList =
+                            ProjectListUiState(
+                                rows = listOf(project),
+                                phase = ChatReadPhase.Loading,
+                                source = ChatListSource.Network,
+                            ),
+                    ),
+                )
+            val showChatList = mutableStateOf(true)
+            val confirmingProjectDelete = mutableStateOf<String?>(MENU_PROJECT)
+            compose.setContent {
+                OkouTheme {
+                    WorkspaceChatFeedback(
+                        chats = chats,
+                        listState = listState,
+                        listSnackbar = remember { SnackbarHostState() },
+                        conversationSnackbar = remember { SnackbarHostState() },
+                        showChatList = showChatList.value,
+                        listNavigationError = null,
+                        dismissListNavigationError = {},
+                        onFocusedListUndo = {},
+                        onFocusedConversationUndo = {},
+                        provisionalChats = emptyList(),
+                        visibleConversationId = null,
+                        firstSendFeedbackTarget = null,
+                        firstSendFailure = null,
+                        dismissFirstSendFailure = {},
+                        connectorOptions = null,
+                        connectorFeedbackInSheet = false,
+                        navigationError = null,
+                        dismissNavigationError = {},
+                        runControls = null,
+                        copyFeedback = emptyList(),
+                        dismissCopyFeedback = {},
+                        visibleWorkflowId = null,
+                        confirmingProjectDelete = confirmingProjectDelete.value,
+                        dismissProjectDelete = { confirmingProjectDelete.value = null },
+                        confirmProjectDelete = {},
+                        renameEditor = null,
+                        dismissRename = {},
+                    )
+                }
+            }
+
+            compose.onNodeWithText("Delete Project?").assertIsDisplayed()
+
+            // Leaving the chat list while projectsPhase is Loading clears confirmingProjectDelete.
+            compose.runOnIdle { showChatList.value = false }
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+            compose.runOnIdle { assertNull(confirmingProjectDelete.value) }
+
+            compose.runOnIdle { showChatList.value = true }
+            compose.onNodeWithText("Delete Project?").assertDoesNotExist()
+        } finally {
+            store.clear()
+            runBlocking { cacheStore.close() }
         }
     }
 
