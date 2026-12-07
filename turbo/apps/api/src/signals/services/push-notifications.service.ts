@@ -4,7 +4,10 @@ import { androidPushRegistrations } from "@okouai/db/schema/android-push-registr
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { hasApnsConfiguration, sendApnsNotification } from "../external/apns";
 import { hasFcmConfiguration, sendFcmNotification } from "../external/fcm";
-import { isActiveNativePushSession$ } from "./native-push-session.service";
+import {
+  isActiveNativePushSession$,
+  isClerkSessionCheckUnavailable,
+} from "./native-push-session.service";
 import { pushIosLiveActivities$ } from "./ios-live-activities.service";
 import webpush, { WebPushError } from "web-push";
 import { and, eq, sql } from "drizzle-orm";
@@ -14,7 +17,6 @@ import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground } from "../external/realtime";
 import { settle } from "../utils";
@@ -434,10 +436,6 @@ export const synchronizeUserPushBadge$ = command(
     );
   },
 );
-
-function isClerkSessionCheckUnavailable(error: unknown): boolean {
-  return clerkReadUnavailable(error) !== null || clerkRateLimit(error) !== null;
-}
 
 const sendNativeRegistration$ = command(
   async (

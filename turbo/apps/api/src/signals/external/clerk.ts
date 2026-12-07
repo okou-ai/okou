@@ -729,6 +729,15 @@ function clerkReadRetry(error: unknown): ClerkReadRetry | null {
       providerStatus: null,
     };
   }
+  if (error instanceof HttpStatusError) {
+    const { status } = error.response;
+    return status >= 500 && status <= 599
+      ? {
+          delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
+          providerStatus: status,
+        }
+      : null;
+  }
   if (!isClerkAPIResponseError(error)) {
     return null;
   }

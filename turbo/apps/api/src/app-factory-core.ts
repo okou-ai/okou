@@ -669,11 +669,12 @@ function handleError(error: unknown, context: Context): Response {
       ...(route ? { route } : {}),
       ...clientHeaderLogFields(context),
     });
-    context.header("Cache-Control", "no-store");
     const response = providerUnavailable(
       "Authentication provider is temporarily unavailable",
     );
-    return context.json(response.body, response.status);
+    return context.json(response.body, response.status, {
+      "Cache-Control": "no-store",
+    });
   }
 
   captureError(error);
