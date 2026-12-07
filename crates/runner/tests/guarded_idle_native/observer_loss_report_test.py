@@ -2,7 +2,6 @@
 """Real-file/CLI refusals for native cleanup-observer drop and panic."""
 
 import copy
-import hashlib
 import json
 import pathlib
 import subprocess
@@ -20,8 +19,8 @@ class ObserverLossReportTests(unittest.TestCase):
     def setUp(self):
         report_test.prepare_native_report_fixture(self)
         self.policy = report_test.pressure_policy_fixture()
-        raw = json.dumps(self.policy)
-        self.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+        raw, digest = report_test.serialize_pressure_policy_fixture(self.policy)
+        self.artifacts["policy_sha256"] = digest
         self.collector["metadata"]["native_observer_loss_policy_json"] = raw
         originals, sample = self.events, self.samples[0]
         self.events, self.samples, self.witnesses = [], [], []
