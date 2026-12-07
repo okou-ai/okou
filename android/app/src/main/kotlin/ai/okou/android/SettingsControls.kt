@@ -135,6 +135,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -208,9 +209,11 @@ internal fun SettingsRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     showChevron: Boolean = onClick != null,
+    @DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
     valueMaxLines: Int = Int.MAX_VALUE,
     valueLeading: (@Composable () -> Unit)? = null,
     supportingText: String? = null,
+    supportingTextStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
     valueBelowTitle: Boolean = settingsDetailsStacked(),
@@ -238,7 +241,7 @@ internal fun SettingsRow(
                     supportingText,
                     Modifier.padding(top = 2.dp),
                     color = muted,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = supportingTextStyle,
                 )
             }
             if (valueBelowTitle && (value != null || reserveValueSpace)) {
@@ -281,7 +284,7 @@ internal fun SettingsRow(
         }
         if (showChevron)
             Icon(
-                painterResource(R.drawable.ic_chevron_right),
+                painterResource(trailingIcon),
                 contentDescription = null,
                 tint = muted,
             )

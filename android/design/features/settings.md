@@ -8,16 +8,16 @@ and a matching child page or panel for multi-value settings. Back restores
 the previous scroll and originating focus. Closing Settings preserves the
 workspace page, draft or conversation.
 
-| Group       | Contents                                                                                                                             |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list. |
-| Model       | Default Model and Model Accounts for the current member and workspace.                                                               |
-| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                          |
-| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                              |
-| Appearance  | Display mode and palette.                                                                                                            |
-| Region      | Language and time zone.                                                                                                              |
-| Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                      |
-| This device | App Update, using the same state as the Home entry and update detail.                                                                |
+| Group       | Contents                                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.             |
+| Model       | Default Model and Model Accounts for the current member and workspace.                                                                           |
+| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                                      |
+| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                                          |
+| Appearance  | Display mode and palette.                                                                                                                        |
+| Region      | Language and time zone.                                                                                                                          |
+| Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                                  |
+| This device | App Update, using the same state as the Home entry and update detail. When the workspace enables `_debug`, also show Developer Options below it. |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
 `TopAppBar` `titleLarge` (22/28sp) subpage title. Group cards use
@@ -33,7 +33,8 @@ at narrow widths and large text sizes. Preserve disabled value and position.
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
 models, `account_circle` for model accounts, `verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
-for Morning Brief, and `lightbulb` for suggestions. Title conveys each
+for Morning Brief, `lightbulb` for suggestions, and `code` for Developer
+Options and Build commit (with trailing `open_in_new` on Build commit). Title conveys each
 setting. Palette panel has 24dp
 swatches and 8dp option gaps, becoming one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
@@ -303,6 +304,28 @@ one Settings Snackbar if the panel closed. Without a deliverable
 address, use `Email unavailable` and direct the user to verify the
 account email.
 
+## Developer options
+
+Show `Developer options` under `This device` only when the active workspace
+enables the `_debug` feature switch (`GET /api/feature-switches/enabled`).
+Restore the last confirmed workspace-scoped visibility from settings cache on
+Settings open so reopening avoids layout jumps, and refresh once per foreground
+Settings visit when Overview, Personal Instructions, or Developer Options is
+visible. Do not read feature switches during app cold start or direct entries
+into unrelated Settings subpages such as Model Accounts from failure recovery.
+
+Opening `Developer options` pushes its child page with shared `TopAppBar`
+title, scroll state, system Back, and return-focus restoration. If a refresh or
+workspace switch confirms `_debug` is disabled while viewing `Developer
+options`, exit cleanly to Settings Overview and drop pending row focus
+restoration. Display a `SettingsGroup` containing a clickable `Build commit`
+row with leading `code` icon, the APK's 40-character lowercase build commit SHA
+in monospace `bodyMedium` (`OnSurfaceVariant`) supporting text wrapping without
+truncation at `320dp` and `200%` font scale, and trailing `open_in_new` icon.
+Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` in the
+browser, showing the standard browser-unavailable Toast when no browser can
+handle the link.
+
 ## Acceptance scenarios
 
 - Change setting scope, switch workspace, and visit Settings across
@@ -349,3 +372,12 @@ account email.
   nothing-to-reset and no-credit outcomes show their Snackbars, `1 -> 0`
   exhaustion transfers keyboard focus back to the account row, and narrow/200%
   font layouts stack cleanly in light and dark themes.
+- With `_debug` disabled, verify `Developer options` is hidden in Settings and
+  cold start or direct Model Accounts entry performs zero feature-switch reads.
+  With `_debug` enabled, verify `Developer options` appears under `This device`,
+  restores immediately from workspace-scoped cache on reopen without layout jump,
+  opens the child page showing the full 40-character monospace build commit SHA
+  without truncation at `320dp` and `200%` font scale, launches
+  `https://github.com/okou-ai/okou/commit/<sha>` (with browser-unavailable Toast
+  fallback), restores keyboard focus on Back, and exits cleanly to Overview if
+  `_debug` is turned off while viewing the page.
