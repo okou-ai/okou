@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.31](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.30...sandbox-firecracker-v0.54.31) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the binary exec termination codec ([#54871](https://github.com/okou-ai/okou/issues/54871)) ([a0b7467](https://github.com/okou-ai/okou/commit/a0b7467cb607fcdeb68ea0b0555c30c1c59276a8))
+
 ## [0.54.30](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.29...sandbox-firecracker-v0.54.30) (2026-12-07)
 
 

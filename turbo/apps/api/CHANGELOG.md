@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.185.1](https://github.com/okou-ai/okou/compare/api-v2.185.0...api-v2.185.1) (2026-12-07)
+
+
+### Refactoring
+
+* **db:** retire run built-in admissions, cascade fks, and write-only columns ([#54862](https://github.com/okou-ai/okou/issues/54862)) ([ffb999d](https://github.com/okou-ai/okou/commit/ffb999dd0663a2249778b8e76bf6658b197ee6cf))
+* **runner:** share control ingress routing and request framing ([#54874](https://github.com/okou-ai/okou/issues/54874)) ([468ad14](https://github.com/okou-ai/okou/commit/468ad14582d4b008a2c8c356da392722ca037e73))
+
+
+### Performance Improvements
+
+* **runner:** prewarm committed memory on peer runners ([#54832](https://github.com/okou-ai/okou/issues/54832)) ([cc9cc21](https://github.com/okou-ai/okou/commit/cc9cc21c51e38bedc1188afbbcc640b55c579afa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+    * @okouai/core bumped to 8.922.0
+    * @okouai/db bumped to 2.85.3
+    * @okouai/pi-agent-runtime bumped to 1.53.8
+
 ## [2.185.0](https://github.com/okou-ai/okou/compare/api-v2.184.1...api-v2.185.0) (2026-12-07)
 
 

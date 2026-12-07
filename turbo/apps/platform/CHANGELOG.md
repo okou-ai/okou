@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1237.0](https://github.com/okou-ai/okou/compare/app-v0.1236.0...app-v0.1237.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+    * @okouai/core bumped to 8.922.0
+    * @okouai/ui bumped to 1.27.0
+
 ## [0.1236.0](https://github.com/okou-ai/okou/compare/app-v0.1235.0...app-v0.1236.0) (2026-12-07)
 
 

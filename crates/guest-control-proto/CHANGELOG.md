@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.21](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.20...guest-control-proto-v0.23.21) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-control:** share the binary exec termination codec ([#54871](https://github.com/okou-ai/okou/issues/54871)) ([a0b7467](https://github.com/okou-ai/okou/commit/a0b7467cb607fcdeb68ea0b0555c30c1c59276a8))
+
 ## [0.23.20](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.19...guest-control-proto-v0.23.20) (2026-12-07)
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.2...runner-rs-v0.259.3) (2026-12-07)
+
+
+### Refactoring
+
+* **python:** share network log body capture source selection ([#54864](https://github.com/okou-ai/okou/issues/54864)) ([6f4db96](https://github.com/okou-ai/okou/commit/6f4db96ae8980bb048a0f0be4ed1878a29d6f597))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.1...runner-rs-v0.259.2) (2026-12-07)
 
 ### Release Dependencies

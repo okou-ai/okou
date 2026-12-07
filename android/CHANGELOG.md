@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.96.2](https://github.com/okou-ai/okou/compare/android-v0.96.1...android-v0.96.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **android:** complete 401/403 snapshot eviction and default model retry unification ([#54723](https://github.com/okou-ai/okou/issues/54723)) ([0cc2e08](https://github.com/okou-ai/okou/commit/0cc2e0890aff4c95fd003b5ac52b0afbfe859211))
+* **android:** show model account selection with a radio button ([#54865](https://github.com/okou-ai/okou/issues/54865)) ([81947fb](https://github.com/okou-ai/okou/commit/81947fb03767d85410e7c41b59c3a383fd4ce214))
+
 ## [0.96.1](https://github.com/okou-ai/okou/compare/android-v0.96.0...android-v0.96.1) (2026-12-07)
 
 
