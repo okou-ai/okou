@@ -136,9 +136,21 @@ pub fn cli_nonzero_failure_for_config(
             .and_then(|diagnostic| diagnostic.codex_failure);
     }
 
+    let remote_codex_failure = diagnostic.codex_failure.is_some_and(|evidence| {
+        evidence.http_status.is_some()
+            || evidence.native_kind
+                == Some(
+                    guest_contracts::codex_failure::CodexNativeFailureKind::HttpConnectionFailed,
+                )
+    });
+
     CliNonzeroFailure {
         probe_disk: diagnostic.failure_reason.is_none()
-            && failure_message.warrants_disk_probe(cli_result.disk_full_signal),
+            && !remote_codex_failure
+            && failure_message.warrants_disk_probe(
+                cli_result.disk_full_signal,
+                cli_result.cli_termination.is_some(),
+            ),
         // The provider appends a personalized verification link. Keep it out of
         // failure artifacts and downstream terminal records.
         message: if diagnostic.failure_reason == Some(FailureReason::AccountVerificationRequired) {
@@ -832,19 +844,56 @@ struct CliFailureMessage {
 }
 
 impl CliFailureMessage {
-    fn warrants_disk_probe(&self, framework_disk_signal: bool) -> bool {
+    fn warrants_disk_probe(&self, framework_disk_signal: bool, has_cli_termination: bool) -> bool {
         match self.source {
-            FailureDetailSource::FallbackExitCode => true,
+            // A signal Guest sent (including PostResultReap) already explains a
+            // silent exit code; only explicit disk-full evidence probes under reap.
+            FailureDetailSource::FallbackExitCode => !has_cli_termination,
             // Pi can display a partial answer and Antigravity sanitizes its errors.
             // Their adapters retain evidence from the selected error itself.
             FailureDetailSource::PiResult | FailureDetailSource::AntigravityResult => {
                 framework_disk_signal
             }
-            FailureDetailSource::ClaudeResult
-            | FailureDetailSource::CodexJsonl
-            | FailureDetailSource::Stderr => is_explicit_disk_full_message(&self.message),
+            FailureDetailSource::ClaudeResult | FailureDetailSource::CodexJsonl => {
+                !is_upstream_http_error_message(&self.message)
+                    && is_explicit_disk_full_message(&self.message)
+            }
+            FailureDetailSource::Stderr => is_explicit_disk_full_message(&self.message),
         }
     }
+}
+
+pub(crate) fn is_upstream_http_error_message(message: &str) -> bool {
+    let normalized = message.trim_start().to_ascii_lowercase();
+    if upstream_non_api_response_status(&normalized).is_some() {
+        return true;
+    }
+    if let Some(rest) = normalized.strip_prefix("openai api error (") {
+        return rest
+            .split_once("):")
+            .is_some_and(|(status, _)| is_http_status_token(status));
+    }
+    for prefix in ["api error:", "unexpected status", PI_PROVIDER_HTTP_MARKER] {
+        if let Some(rest) = normalized.strip_prefix(prefix) {
+            let rest = trim_error_detail_start(rest);
+            let status_len = rest
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(rest.len());
+            let (status, tail) = rest.split_at(status_len);
+            if is_http_status_token(status) && !tail.chars().next().is_some_and(is_error_type_char)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_http_status_token(token: &str) -> bool {
+    token.len() == 3
+        && token
+            .parse::<u16>()
+            .is_ok_and(|status| (100..=599).contains(&status))
 }
 
 fn cli_failure_message(

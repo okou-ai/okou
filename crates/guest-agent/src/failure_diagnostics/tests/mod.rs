@@ -2652,25 +2652,68 @@ const PI_PREPARATION_DIAGNOSTIC_LINE: &str = concat!(
 #[test]
 fn disk_probe_uses_evidence_from_the_selected_failure_source() {
     use FailureDetailSource::*;
-    for (source, message, private_signal, expected) in [
-        (FallbackExitCode, "Agent exited with code 2", false, true),
-        (Stderr, "write failed: ENOSPC", false, true),
-        (Stderr, "network error", true, false),
-        (ClaudeResult, "database or disk is full", false, true),
-        (ClaudeResult, "unknown upstream failure", false, false),
-        (CodexJsonl, "persist turn: SQLITE_FULL", false, true),
-        (CodexJsonl, "stream disconnected", false, false),
-        (PiResult, "SQLITE_FULL", false, false),
-        (PiResult, "SQLITE_FULL", true, true),
+    for (source, message, private_signal, terminated, expected) in [
+        (
+            FallbackExitCode,
+            "Agent exited with code 2",
+            false,
+            false,
+            true,
+        ),
+        (
+            FallbackExitCode,
+            "Agent exited with code 143",
+            false,
+            true,
+            false,
+        ),
+        (Stderr, "write failed: ENOSPC", false, true, true),
+        (Stderr, "network error", true, false, false),
+        (ClaudeResult, "database or disk is full", false, true, true),
+        (ClaudeResult, "write failed:\\nENOSPC", false, false, true),
+        (
+            ClaudeResult,
+            r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            false,
+            false,
+            false,
+        ),
+        (
+            ClaudeResult,
+            "unknown upstream failure",
+            false,
+            false,
+            false,
+        ),
+        (CodexJsonl, "persist turn: SQLITE_FULL", false, false, true),
+        (
+            CodexJsonl,
+            "Unexpected status 400 Bad Request: SQLITE_FULL",
+            false,
+            false,
+            false,
+        ),
+        (
+            CodexJsonl,
+            "OpenAI API error (400): SQLITE_FULL",
+            false,
+            false,
+            false,
+        ),
+        (CodexJsonl, "stream disconnected", false, false, false),
+        (PiResult, "SQLITE_FULL", false, false, false),
+        (PiResult, "SQLITE_FULL", true, false, true),
         (
             AntigravityResult,
             "Antigravity reported an execution error",
             true,
+            false,
             true,
         ),
         (
             AntigravityResult,
             "Antigravity reported an execution error",
+            false,
             false,
             false,
         ),
@@ -2681,9 +2724,9 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             failure_reason: None,
         };
         assert_eq!(
-            failure.warrants_disk_probe(private_signal),
+            failure.warrants_disk_probe(private_signal, terminated),
             expected,
-            "{source:?}: {message}"
+            "{source:?} (terminated={terminated}): {message}"
         );
     }
 }

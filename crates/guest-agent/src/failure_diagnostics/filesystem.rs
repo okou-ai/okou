@@ -63,7 +63,14 @@ fn is_guest_control_termination(diagnostic: &FailureDiagnostic) -> bool {
 
 /// Whether a bounded CLI error or stderr line explicitly reports disk exhaustion.
 pub(crate) fn is_explicit_disk_full_message(message: &str) -> bool {
-    let message = message.to_ascii_lowercase();
+    let mut message = message.to_ascii_lowercase();
+    if message.contains('\\') {
+        message = message
+            .replace("\\\\", " ")
+            .replace("\\r", " ")
+            .replace("\\n", " ")
+            .replace("\\t", " ");
+    }
     message.contains("no space left on device")
         || contains_os_error_28(&message)
         || message.contains("database or disk is full")

@@ -781,7 +781,7 @@ async fn steer_active_input(
                         "codex app-server active input steer failed for input {}: {error}",
                         frame.uuid
                     ),
-                    probe_disk: false,
+                    disk_probe: crate::error::CliDiskProbe::Never,
                 },
             ))
         }
@@ -803,10 +803,10 @@ async fn steer_active_input(
                         AgentError::CliProcessExited { status, .. } => {
                             AgentError::CliProcessExited { message, status }
                         }
-                        AgentError::NativeCliFailure { probe_disk, .. } => {
+                        AgentError::NativeCliFailure { disk_probe, .. } => {
                             AgentError::NativeCliFailure {
                                 message,
-                                probe_disk,
+                                disk_probe,
                             }
                         }
                         _ => AgentError::Execution(message),

@@ -1,5 +1,16 @@
 //! Error types for the guest agent.
 
+/// Disk-probe policy for a native CLI protocol or transport error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliDiskProbe {
+    /// Process/transport vanished or the selected error already proved disk exhaustion.
+    Always,
+    /// Opaque error: probe only when drained stderr explicitly reports disk exhaustion.
+    IfStderrExplicit,
+    /// Explained request or turn rejection: never probe even if params or stderr mention disk full.
+    Never,
+}
+
 /// Agent error type covering all failure modes.
 #[derive(thiserror::Error, Debug)]
 pub enum AgentError {
@@ -41,7 +52,7 @@ pub enum AgentError {
     NativeCliFailure {
         message: String,
         /// Decided before request parameters or unrelated stderr can enter the display message.
-        probe_disk: bool,
+        disk_probe: CliDiskProbe,
     },
 
     /// Codex rejected an app-server turn because its text input exceeded the
@@ -109,7 +120,7 @@ impl AgentError {
         use crate::failure_diagnostics::is_explicit_disk_full_message;
         match self {
             Self::CliProcessExited { .. } => true,
-            Self::NativeCliFailure { probe_disk, .. } => *probe_disk,
+            Self::NativeCliFailure { disk_probe, .. } => *disk_probe == CliDiskProbe::Always,
             Self::Io(error) | Self::SessionHistoryRead(error) => {
                 error.kind() == std::io::ErrorKind::StorageFull
             }
@@ -120,18 +131,34 @@ impl AgentError {
         }
     }
 
+    pub(crate) fn apply_stderr_disk_evidence(&mut self, stderr: &[String]) {
+        if let Self::NativeCliFailure { disk_probe, .. } = self
+            && *disk_probe == CliDiskProbe::IfStderrExplicit
+            && stderr
+                .iter()
+                .any(|line| crate::failure_diagnostics::is_explicit_disk_full_message(line))
+        {
+            *disk_probe = CliDiskProbe::Always;
+        }
+    }
+
     pub(crate) fn from_cli_io(message: String, error: &std::io::Error) -> Self {
         use std::io::ErrorKind;
+        let disk_probe = if matches!(
+            error.kind(),
+            ErrorKind::BrokenPipe
+                | ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::UnexpectedEof
+                | ErrorKind::StorageFull
+        ) {
+            CliDiskProbe::Always
+        } else {
+            CliDiskProbe::IfStderrExplicit
+        };
         Self::NativeCliFailure {
             message,
-            probe_disk: matches!(
-                error.kind(),
-                ErrorKind::BrokenPipe
-                    | ErrorKind::ConnectionReset
-                    | ErrorKind::ConnectionAborted
-                    | ErrorKind::UnexpectedEof
-                    | ErrorKind::StorageFull
-            ),
+            disk_probe,
         }
     }
 }

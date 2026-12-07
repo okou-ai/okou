@@ -61,11 +61,14 @@ fn explicit_disk_full_message_matches_whole_error_tokens() {
     for positive in [
         "ENOSPC",
         "write failed: ENOSPC",
+        "write failed:\\nENOSPC",
         "No space left on device",
         "os error 28",
+        "io error:\\nos error 28",
         "retry after os error 280: write failed (OS error 28)",
         "database or disk is full",
         "SQLITE_FULL: cannot commit",
+        "commit failed:\\r\\nSQLITE_FULL",
         "sqlite_full",
     ] {
         assert!(is_explicit_disk_full_message(positive), "{positive}");
@@ -77,6 +80,7 @@ fn explicit_disk_full_message_matches_whole_error_tokens() {
         "my_sqlite_fullness_metric",
         "os error 280",
         "os error 28_private_marker",
+        "c:\\\\nenospc",
     ] {
         assert!(!is_explicit_disk_full_message(negative), "{negative}");
     }

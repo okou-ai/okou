@@ -24,7 +24,6 @@ use crate::cli::{
 };
 use crate::env::Framework;
 use crate::error::AgentError;
-use crate::failure_diagnostics::is_explicit_disk_full_message;
 use crate::http::HttpClient;
 use crate::paths;
 
@@ -1086,12 +1085,8 @@ fn apply_stderr_disk_evidence(
         {
             cli.disk_full_signal = projector.settled_disk_full_signal(stderr);
         }
-        Err(NativeRunError::Execution(AgentError::NativeCliFailure { probe_disk, .. }))
-            if !*probe_disk =>
-        {
-            *probe_disk = stderr
-                .iter()
-                .any(|line| is_explicit_disk_full_message(line));
+        Err(NativeRunError::Execution(error)) => {
+            error.apply_stderr_disk_evidence(stderr);
         }
         _ => {}
     }

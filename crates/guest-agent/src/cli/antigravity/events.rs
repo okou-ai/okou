@@ -1602,31 +1602,7 @@ fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
         PromptFailure::Reported(None, EXECUTION_ERROR_MESSAGE)
     } else {
         PromptFailure::Opaque {
-            disk_full: rpc_error_has_disk_full_signal(error),
+            disk_full: error.has_explicit_disk_full_signal(),
         }
-    }
-}
-
-fn rpc_error_has_disk_full_signal(error: &JsonRpcError) -> bool {
-    is_explicit_disk_full_message(&error.message)
-        || error
-            .data
-            .as_ref()
-            .is_some_and(json_value_contains_explicit_disk_full)
-}
-
-fn json_value_contains_explicit_disk_full(value: &Value) -> bool {
-    match value {
-        Value::String(text) => is_explicit_disk_full_message(text),
-        Value::Array(items) => items.iter().any(json_value_contains_explicit_disk_full),
-        // RPC data may echo request parameters, prompts, or tool output alongside
-        // the error. Only follow diagnostic fields when descending into an object.
-        Value::Object(entries) => [
-            "error", "errors", "cause", "message", "detail", "details", "code", "errno", "reason",
-        ]
-        .iter()
-        .filter_map(|key| entries.get(*key))
-        .any(json_value_contains_explicit_disk_full),
-        Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
 }

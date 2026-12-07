@@ -227,6 +227,7 @@ pub(super) fn with_stderr_tail(mut error: AgentError, stderr: &[String]) -> Agen
     const MAX_TAIL_BYTES: usize = 4096;
     const TRUNCATED: &str = "[truncated] ";
 
+    error.apply_stderr_disk_evidence(stderr);
     let message = match &mut error {
         AgentError::Execution(message)
         | AgentError::NativeCliFailure { message, .. }

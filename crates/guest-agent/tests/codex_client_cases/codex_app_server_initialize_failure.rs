@@ -157,6 +157,31 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Invalid
         "{message}"
     );
     assert!(!error.warrants_disk_probe());
+
+    // An opaque internal RPC error uses disk-full stderr evidence when available.
+    let opaque_binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'SQLITE_FULL while persisting rollout' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let opaque_runtime = backend_runtime(root.path(), &opaque_binary)?;
+    let opaque_error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&opaque_runtime, None),
+    )
+    .await?
+    .expect_err("initialize failed with an internal RPC error");
+    let opaque_message = opaque_error.to_string();
+    assert!(
+        opaque_message.contains("Internal error"),
+        "{opaque_message}"
+    );
+    assert!(
+        opaque_message.contains("SQLITE_FULL while persisting rollout"),
+        "{opaque_message}"
+    );
+    assert!(opaque_error.warrants_disk_probe());
     Ok(())
 }
 

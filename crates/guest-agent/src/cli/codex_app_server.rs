@@ -248,14 +248,19 @@ impl From<CodexAppServerError> for AgentError {
             }
             CodexAppServerError::Disconnected { .. } => AgentError::NativeCliFailure {
                 message,
-                probe_disk: true,
+                disk_probe: crate::error::CliDiskProbe::Always,
             },
             CodexAppServerError::Io(error) => AgentError::from_cli_io(message, &error),
             CodexAppServerError::Rpc { error, .. } => AgentError::NativeCliFailure {
                 message,
-                probe_disk: !error.is_request_rejection()
-                    && crate::failure_diagnostics::is_explicit_disk_full_message(&error.message),
+                disk_probe: error.disk_probe_policy(),
             },
+            CodexAppServerError::Protocol(_) | CodexAppServerError::Json(_) => {
+                AgentError::NativeCliFailure {
+                    message,
+                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                }
+            }
             _ => AgentError::Execution(message),
         }
     }

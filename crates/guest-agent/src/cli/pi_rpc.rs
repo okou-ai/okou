@@ -770,6 +770,8 @@ impl PiRpcProjection {
         let assistant = self.assistant_terminal.take().unwrap_or_default();
         self.settled_disk_full_signal = assistant.failed
             && assistant.has_error_message
+            && assistant.model_request.is_none()
+            && !crate::failure_diagnostics::is_upstream_http_error_message(&assistant.result)
             && crate::failure_diagnostics::is_explicit_disk_full_message(&assistant.result);
         self.pending_retry = None;
         let mut result = serde_json::Map::from_iter([

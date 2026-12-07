@@ -141,7 +141,7 @@ async fn assert_full_home_completions() -> TestResult {
 
     // Reuse this one exhausted filesystem to retain the existing cause
     // precedence and successful/cancelled completion contracts under pressure.
-    let antigravity_metadata =
+    let native_only_metadata =
         session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
     let cases = [
         FullHomeCase {
@@ -200,6 +200,30 @@ async fn assert_full_home_completions() -> TestResult {
             expected_reason: Some("unknown"),
         },
         FullHomeCase {
+            label: "post-result-reap-fallback-exit",
+            framework: env::Framework::Pi,
+            exit_code: 143,
+            detail_source: FailureDetailSource::FallbackExitCode,
+            failure_message: None,
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: Some(CliTerminationReason::PostResultReap),
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "claude-http-400-echoing-disk-keyword",
+            framework: env::Framework::ClaudeCode,
+            exit_code: 1,
+            detail_source: FailureDetailSource::ClaudeResult,
+            failure_message: Some(
+                r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            ),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
             label: "provider-rate-limit",
             framework: env::Framework::Pi,
             exit_code: 1,
@@ -251,8 +275,8 @@ async fn assert_full_home_completions() -> TestResult {
         config.framework = case.framework;
         config.cli_agent_type = case.framework.agent_type().to_string();
         let case_metadata = match case.framework {
-            env::Framework::Antigravity => &antigravity_metadata,
-            _ => &metadata,
+            env::Framework::Pi => &metadata,
+            _ => &native_only_metadata,
         };
         let cli_result = cli::CliExecutionResult {
             exit_code: case.exit_code,
@@ -357,6 +381,34 @@ async fn assert_full_home_completions() -> TestResult {
                 }),
             },
             "guest_home_filesystem_full",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Internal error".into(),
+                    data: Some(json!({
+                        "detail": "SQLITE_FULL: database or disk is full"
+                    })),
+                }),
+            },
+            "guest_home_filesystem_full",
+        ),
+        (
+            CodexAppServerError::Rpc {
+                method: "turn/start".into(),
+                id: JsonRpcId::Number(3),
+                error: Box::new(JsonRpcError {
+                    code: -32603,
+                    message: "Internal error".into(),
+                    data: Some(json!({
+                        "params": {"prompt": "Explain SQLITE_FULL"}
+                    })),
+                }),
+            },
+            "unknown",
         ),
         (
             CodexAppServerError::Disconnected {

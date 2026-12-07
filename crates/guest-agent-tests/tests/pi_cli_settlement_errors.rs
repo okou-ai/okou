@@ -514,6 +514,31 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
             ExpectedTerminalResult::DiskError("SQLITE_FULL"),
             None,
         ),
+        (
+            "223",
+            serde_json::json!({
+                "role": "assistant",
+                "api": "openai-responses",
+                "stopReason": "error",
+                "content": [],
+                "errorMessage": "Invalid tool description: SQLITE_FULL",
+                "diagnostics": [{"type": "okou_model_request", "details": {"httpStatus": 400, "transportAttempts": 1}}]
+            }),
+            ExpectedTerminalResult::Exact("Invalid tool description: SQLITE_FULL"),
+            None,
+        ),
+        (
+            "224",
+            serde_json::json!({
+                "role": "assistant",
+                "api": "anthropic-messages",
+                "stopReason": "error",
+                "content": [],
+                "errorMessage": "provider HTTP 400: Invalid parameter: SQLITE_FULL"
+            }),
+            ExpectedTerminalResult::Exact("provider HTTP 400: Invalid parameter: SQLITE_FULL"),
+            None,
+        ),
     ] {
         run_settlement_case(
             &format!("00000000-0000-4000-8000-000000000{id}"),
