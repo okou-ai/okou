@@ -15,13 +15,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface PushRegistrationState {
@@ -86,6 +90,7 @@ internal constructor(
 
     private val mutablePermissionPrompted = MutableStateFlow(false)
     val permissionPrompted: StateFlow<Boolean> = mutablePermissionPrompted.asStateFlow()
+    private val permissionAction = Mutex()
 
     private val mutablePushAvailable = MutableStateFlow(applicationId != null)
     val pushAvailable: StateFlow<Boolean> = mutablePushAvailable.asStateFlow()
@@ -102,17 +107,38 @@ internal constructor(
         return available
     }
 
-    suspend fun hasPromptedPermission(): Boolean =
-        store.hasPromptedPermission().also { prompted ->
-            if (prompted) mutablePermissionPrompted.value = true
-        }
+    suspend fun hasPromptedPermission(): Boolean = permissionAction.withLock {
+        readPermissionPrompted()
+    }
 
-    suspend fun markPermissionPrompted(): Boolean {
-        val flipped = store.markPermissionPrompted()
-        if (flipped || store.hasPromptedPermission()) {
-            mutablePermissionPrompted.value = true
+    private suspend fun readPermissionPrompted(): Boolean =
+        mutablePermissionPrompted.value ||
+            store.hasPromptedPermission().also { prompted ->
+                if (prompted) mutablePermissionPrompted.value = true
+            }
+
+    suspend fun requestPermission(
+        userInitiated: Boolean,
+        launchIfEligible: (previouslyPrompted: Boolean) -> Boolean,
+    ): Boolean = permissionAction.withLock {
+        if (readPermissionPrompted()) return@withLock userInitiated && launchIfEligible(true)
+        val caller = currentCoroutineContext()
+        // Recording and presenting are separate operations. Release the reservation if the
+        // Activity stopped while DataStore was writing, including when its caller was
+        // cancelled.
+        withContext(NonCancellable) {
+            val reserved = store.setPermissionPrompted(true)
+            if (!reserved && !userInitiated) return@withContext false
+            var launched = false
+            try {
+                launched =
+                    caller.isActive && launchIfEligible(!reserved && readPermissionPrompted())
+                launched
+            } finally {
+                if (launched) mutablePermissionPrompted.value = true
+                else if (reserved) store.setPermissionPrompted(false)
+            }
         }
-        return flipped
     }
 
     fun onPermissionResult() {
@@ -121,9 +147,6 @@ internal constructor(
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
-        if (applicationId != null) {
-            scope.launch { mutablePushAvailable.value = tokenProvider.isAvailable() }
-        }
         scope.launch {
             authentication.state.distinctUntilChangedBy(AuthenticationState::pushKey).collect {
                 requestSync(cancelInFlight = true)
@@ -290,21 +313,20 @@ internal constructor(
             }
 
             store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
-            if (!mutablePermissionPrompted.value && store.hasPromptedPermission()) {
-                mutablePermissionPrompted.value = true
-            }
             ensureChannel()
 
             val targetApplicationId = applicationId
             val available = targetApplicationId != null && tokenProvider.isAvailable()
             mutablePushAvailable.value = available
-            if (!available) {
-                mutableState.value = PushRegistrationState.Unavailable
+            if (targetApplicationId != null && !notificationsEnabled()) {
+                unregisterWhenDisabled(session)
+                mutableState.value =
+                    if (available) PushRegistrationState.PermissionDenied
+                    else PushRegistrationState.Unavailable
                 return
             }
-
-            if (!notificationsEnabled()) {
-                unregisterWhenDisabled(session)
+            if (!available) {
+                mutableState.value = PushRegistrationState.Unavailable
                 return
             }
 
@@ -395,7 +417,6 @@ internal constructor(
     private suspend fun unregisterWhenDisabled(session: NativeSession) {
         val record = store.read()
         if (!record.hasRegistrationFor(apiOrigin, session.userId, session.sessionId)) {
-            mutableState.value = PushRegistrationState.PermissionDenied
             return
         }
         val (installationId, revision) =
@@ -404,7 +425,6 @@ internal constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IOException) {
-                mutableState.value = PushRegistrationState.PermissionDenied
                 return
             }
         try {
@@ -419,7 +439,6 @@ internal constructor(
         } catch (_: Exception) {
             // Keep attempted/confirmed state so a later foreground sync retries DELETE.
         }
-        mutableState.value = PushRegistrationState.PermissionDenied
     }
 
     private suspend fun resolveToken(): String? {

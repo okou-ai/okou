@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -76,6 +77,8 @@ object PushNotificationRenderer {
 
         val launchIntent =
             Intent(context, MainActivity::class.java).apply {
+                // PendingIntent identity excludes extras. Keep the full notification tag distinct.
+                data = Uri.fromParts("okou-notification", payload.notificationId, null)
                 flags =
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or

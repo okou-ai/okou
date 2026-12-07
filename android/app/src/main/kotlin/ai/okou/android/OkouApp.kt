@@ -89,6 +89,7 @@ import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactsDestination
@@ -199,9 +200,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -247,7 +246,8 @@ internal fun OkouApp(
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     pendingNotification: NotificationDestination? = null,
-    consumeNotification: (String) -> NotificationDestination? = { null },
+    notificationTaps: NotificationTapInbox? = null,
+    dismissHostOverlays: () -> Unit = {},
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -557,16 +557,8 @@ internal fun OkouApp(
         if (!showListNavigationFeedback) listNavigationErrors.clear()
     }
     val scope = rememberCoroutineScope()
-    var notificationRouteJob by remember(chats) { mutableStateOf<Job?>(null) }
-    DisposableEffect(chats) {
-        onDispose {
-            notificationRouteJob?.cancel()
-            notificationRouteJob = null
-        }
-    }
     fun cancelNotificationRouting() {
-        notificationRouteJob?.cancel()
-        notificationRouteJob = null
+        pendingNotification?.let { notificationTaps?.clearIfId(it.id) }
     }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
@@ -1154,6 +1146,7 @@ internal fun OkouApp(
             }
         }
     fun dismissOverlaysForDeepLink() {
+        dismissHostOverlays()
         if (workflowRoute.mode != WorkflowsMode.Closed) {
             restoreWorkflowFocus = false
             closeWorkflows(restoreSource = false)
@@ -1224,39 +1217,25 @@ internal fun OkouApp(
     LaunchedEffect(pendingNotification?.id, chats) {
         val targetNotification = pendingNotification ?: return@LaunchedEffect
         val activeChats = chats ?: return@LaunchedEffect
-        val consumed = consumeNotification(targetNotification.id) ?: return@LaunchedEffect
-        cancelNotificationRouting()
-        notificationRouteJob = scope.launch {
-            val currentJob = currentCoroutineContext()[Job]
-            dismissOverlaysForDeepLink()
-            val resolved =
-                try {
-                    activeChats.resolveThread(consumed.threadId)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    ThreadResolution.ReadFailed
-                }
-            if (notificationRouteJob === currentJob) {
-                notificationRouteJob = null
+        dismissOverlaysForDeepLink()
+        val origin = navigation
+        val resolved = activeChats.resolveThread(targetNotification.threadId)
+        // Keep the tap in the process inbox across recreation until its owner can finish routing.
+        val consumed = notificationTaps?.consume(targetNotification.id) ?: return@LaunchedEffect
+        if (navigation != origin) return@LaunchedEffect
+        when (resolved) {
+            is ThreadResolution.Found -> {
+                openChat(resolved.chat)
+                linkPosition =
+                    ConversationLinkPosition(
+                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
+                    )
             }
-            when (resolved) {
-                is ThreadResolution.Found -> {
-                    openChat(resolved.chat)
-                    linkPosition =
-                        ConversationLinkPosition(
-                            destination =
-                                ConversationFindTarget(consumed.runId, null, isRun = true),
-                        )
-                }
-                ThreadResolution.Missing -> {
-                    clearConversationLinks()
-                    navigation = navigation.copy(target = WorkspaceTarget.List)
+            ThreadResolution.Missing,
+            ThreadResolution.ReadFailed -> {
+                navigation = navigation.copy(target = WorkspaceTarget.List)
+                if (resolved == ThreadResolution.Missing) {
                     listNavigationErrors.add(FeedbackReceipt(missingChat))
-                }
-                ThreadResolution.ReadFailed -> {
-                    clearConversationLinks()
-                    navigation = navigation.copy(target = WorkspaceTarget.List)
                 }
             }
         }
@@ -1480,6 +1459,7 @@ internal fun OkouApp(
     }
 
     fun back() {
+        cancelNotificationRouting()
         val find = findVisit
         if (settings == null && find != null) {
             if (find.target == null) closeFind(returnToActions = true)

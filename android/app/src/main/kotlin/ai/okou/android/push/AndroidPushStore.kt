@@ -43,7 +43,6 @@ data class AndroidPushRecord(
     val revision: Long = 0L,
     val confirmed: ConfirmedPushBinding? = null,
     val attempted: AttemptedPushSession? = null,
-    val permissionPrompted: Boolean = false,
 )
 
 /** Installation-scoped push registration store kept out of Android device backups. */
@@ -85,26 +84,25 @@ internal constructor(
         }
     }
 
-    suspend fun hasPromptedPermission(): Boolean = read().permissionPrompted
-
-    /**
-     * Atomically records that the one-time Android 13+ notification permission prompt has been
-     * shown on this installation. Returns true only when transitioning from false to true.
-     */
-    suspend fun markPermissionPrompted(): Boolean = access.withLock {
+    suspend fun hasPromptedPermission(): Boolean =
         try {
-            var flipped = false
-            preferences.edit { prefs ->
-                if (prefs[PERMISSION_PROMPTED] != true) {
-                    prefs[PERMISSION_PROMPTED] = true
-                    flipped = true
-                }
-            }
-            flipped
+            preferences.data.first()[PERMISSION_PROMPTED] == true
         } catch (_: IOException) {
             false
         }
-    }
+
+    internal suspend fun setPermissionPrompted(prompted: Boolean): Boolean =
+        try {
+            var changed = false
+            preferences.edit { prefs ->
+                val wasPrompted = prefs[PERMISSION_PROMPTED] == true
+                changed = wasPrompted != prompted
+                if (changed) prefs[PERMISSION_PROMPTED] = prompted
+            }
+            changed
+        } catch (_: IOException) {
+            false
+        }
 
     /**
      * Atomically allocate/preserve [installationId], increment [revision], and optionally mark an
@@ -235,13 +233,6 @@ internal constructor(
                     null
                 }
             }
-        val permissionPrompted = prefs[PERMISSION_PROMPTED] == true
-        return AndroidPushRecord(
-            installationId,
-            revision,
-            confirmed,
-            attempted,
-            permissionPrompted,
-        )
+        return AndroidPushRecord(installationId, revision, confirmed, attempted)
     }
 }

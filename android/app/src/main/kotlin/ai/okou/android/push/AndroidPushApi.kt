@@ -23,7 +23,7 @@ interface AndroidPushService : Closeable {
     suspend fun reconcile(
         session: NativeSession,
         request: ReconcileAndroidNotificationsRequest,
-    ): ReconcileAndroidNotificationsResponse = ReconcileAndroidNotificationsResponse(emptyList())
+    ): ReconcileAndroidNotificationsResponse
 
     override fun close() = Unit
 }

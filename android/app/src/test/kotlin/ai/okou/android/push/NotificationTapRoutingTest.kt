@@ -107,6 +107,7 @@ class NotificationTapRoutingTest {
     private fun workspaceChatService(
         threads: List<Triple<String, String, Pair<String, String>>>,
         delayedThread: Triple<String, String, Pair<String, String>>? = null,
+        beforeEvents: suspend (Int) -> Unit = {},
     ): ChatListService {
         var eventReadCount = 0
         val replies =
@@ -116,6 +117,7 @@ class NotificationTapRoutingTest {
         return object : TestChatService() {
             override suspend fun chatEvents(since: Long?): ChatEvents {
                 eventReadCount++
+                beforeEvents(eventReadCount)
                 val floor = since ?: 0L
                 val rawEvents = buildList {
                     threads.forEachIndexed { index, (id, title, _) ->
@@ -210,11 +212,12 @@ class NotificationTapRoutingTest {
                 workspaceId = "org-b",
                 threadId = THREAD_B,
                 runId = RUN_B,
-                status = AndroidPushRunStatus.Failed,
-                notificationId = "$RUN_B:failed",
+                status = AndroidPushRunStatus.Completed,
+                notificationId = "$RUN_B:completed",
                 title = "Okou",
-                body = "Run B failed",
+                body = "Run B finished",
             )
+        assertEquals(payload1.notificationId.hashCode(), payload2.notificationId.hashCode())
         assertTrue(PushNotificationRenderer.showRunNotification(app, payload1))
         assertTrue(PushNotificationRenderer.showRunNotification(app, payload2))
 
@@ -226,7 +229,10 @@ class NotificationTapRoutingTest {
                 )
         val n2 =
             shadowOf(nm)
-                .getNotification("$RUN_B:failed", PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN)
+                .getNotification(
+                    payload2.notificationId,
+                    PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                )
         val intent1 = shadowOf(n1.contentIntent).savedIntent
         val intent2 = shadowOf(n2.contentIntent).savedIntent
 
@@ -257,18 +263,30 @@ class NotificationTapRoutingTest {
 
     @Test
     fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay() {
+        val catchupStarted = CompletableDeferred<Unit>()
+        val allowCatchup = CompletableDeferred<Unit>()
         app.chatServicesByWorkspace =
             mapOf(
                 "org-a" to
                     workspaceChatService(
-                        listOf(Triple(THREAD_A, "Target Thread A", RUN_A to "Completed answer A")),
-                    ),
+                        threads = emptyList(),
+                        delayedThread =
+                            Triple(THREAD_A, "Target Thread A", RUN_A to "Completed answer A"),
+                    ) { read ->
+                        if (read >= 2) {
+                            catchupStarted.complete(Unit)
+                            allowCatchup.await()
+                        }
+                    },
             )
         val scenario =
             ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
             )
         try {
+            waitUntilIdle { catchupStarted.isCompleted }
+            scenario.recreate()
+            allowCatchup.complete(Unit)
             waitUntilIdle {
                 compose
                     .onAllNodes(hasText("Completed answer A", substring = true))
@@ -294,6 +312,7 @@ class NotificationTapRoutingTest {
             }
             compose.onNodeWithText("Completed answer A", substring = true).assertDoesNotExist()
         } finally {
+            allowCatchup.complete(Unit)
             scenario.close()
         }
     }
@@ -650,7 +669,8 @@ class NotificationTapRoutingTest {
         const val THREAD_A = "11111111-1111-4111-8111-111111111111"
         const val THREAD_B = "22222222-2222-4222-8222-222222222222"
         const val THREAD_MISSING = "33333333-3333-4333-8333-333333333333"
-        const val RUN_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-        const val RUN_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        // Different canonical run IDs can produce the same 32-bit PendingIntent request code.
+        const val RUN_A = "bb2ced3f-0db7-4a95-be5f-24a3155878da"
+        const val RUN_B = "5e4346e0-942d-4c49-9a9d-7051fad14340"
     }
 }

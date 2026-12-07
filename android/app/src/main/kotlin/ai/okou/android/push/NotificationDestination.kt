@@ -6,8 +6,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val UUID_HEX = "[0-9a-fA-F]"
 internal val PushUuidPattern =
-    Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    Regex(
+        "$UUID_HEX{8}-$UUID_HEX{4}-[1-8]$UUID_HEX{3}-[89abAB]$UUID_HEX{3}-$UUID_HEX{12}|" +
+            "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff",
+    )
 
 internal const val MAX_NOTIFICATION_IDENTIFIER_LENGTH = 512
 
@@ -42,11 +46,7 @@ class NotificationTapInbox {
     }
 
     fun clearIfId(id: String) {
-        while (true) {
-            val current = mutable.value ?: return
-            if (current.id != id) return
-            if (mutable.compareAndSet(current, null)) return
-        }
+        consume(id)
     }
 
     fun clearUnlessUser(userId: String) {

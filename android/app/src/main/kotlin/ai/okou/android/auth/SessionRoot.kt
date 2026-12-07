@@ -23,7 +23,7 @@ import ai.okou.android.entryTopPadding
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
-import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
@@ -109,8 +109,8 @@ internal fun SessionRoot(
     updateToolbarAction: UpdateToolbarAction? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
-    pendingNotification: NotificationDestination? = null,
-    consumeNotification: (String) -> NotificationDestination? = { null },
+    notificationTaps: NotificationTapInbox? = null,
+    dismissHostOverlays: () -> Unit = {},
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
@@ -241,11 +241,12 @@ internal fun SessionRoot(
                             incomingShare.takeUnless {
                                 startupRecovery != null || workspaceSwitch?.failed == false
                             },
-                        consumeIncomingShare = { id ->
-                            consumeIncomingShare(id)?.also { avatarDismissToken++ }
-                        },
+                        consumeIncomingShare = consumeIncomingShare,
                         pendingNotification =
-                            pendingNotification
+                            notificationTaps
+                                ?.pending
+                                ?.collectAsStateWithLifecycle()
+                                ?.value
                                 ?.takeIf {
                                     it.userId == identity.userId &&
                                         it.workspaceId == identity.workspaceId
@@ -253,8 +254,10 @@ internal fun SessionRoot(
                                 ?.takeUnless {
                                     startupRecovery != null || workspaceSwitch?.failed == false
                                 },
-                        consumeNotification = { id ->
-                            consumeNotification(id)?.also { avatarDismissToken++ }
+                        notificationTaps = notificationTaps,
+                        dismissHostOverlays = {
+                            avatarDismissToken++
+                            dismissHostOverlays()
                         },
                     )
                 }

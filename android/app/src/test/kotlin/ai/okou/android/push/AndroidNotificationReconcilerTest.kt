@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
@@ -10,8 +11,6 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
-import ai.okou.android.api.generated.RegisterAndroidPushRequest
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.WorkspaceIdentity
@@ -23,7 +22,10 @@ import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chatEventWire
 import ai.okou.android.testAuthenticationState
 import android.Manifest
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -67,8 +69,12 @@ class AndroidNotificationReconcilerTest {
         val items = initial.toMutableList()
         val cancelledTags = mutableListOf<String>()
         var cancelAllCalls = 0
+        var reads = 0
 
-        override fun activeChatNotifications(): List<ActiveChatNotification> = items.toList()
+        override fun activeChatNotifications(): List<ActiveChatNotification> {
+            reads++
+            return items.toList()
+        }
 
         override fun cancel(tags: Collection<String>) {
             cancelledTags += tags
@@ -83,7 +89,7 @@ class AndroidNotificationReconcilerTest {
         }
     }
 
-    private class FakeReconcileService : AndroidPushService {
+    private class FakeReconcileService : TestAndroidPushService() {
         val requests = mutableListOf<Pair<NativeSession, ReconcileAndroidNotificationsRequest>>()
         var reconcileAction:
             suspend (
@@ -93,14 +99,6 @@ class AndroidNotificationReconcilerTest {
             { _, _ ->
                 ReconcileAndroidNotificationsResponse(emptyList())
             }
-
-        override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
-            Unit
-
-        override suspend fun unregister(
-            session: NativeSession,
-            request: UnregisterAndroidPushRequest,
-        ) = Unit
 
         override suspend fun reconcile(
             session: NativeSession,
@@ -132,16 +130,28 @@ class AndroidNotificationReconcilerTest {
                     runId = UUID.randomUUID().toString(),
                 ),
                 ActiveChatNotification(
+                    tag = "ownerless",
+                    userId = null,
+                    threadId = null,
+                    runId = null,
+                ),
+                ActiveChatNotification(
                     tag = "malformed-1",
                     userId = "user-a",
                     threadId = "not-a-uuid",
                     runId = "also-bad",
                 ),
+                ActiveChatNotification(
+                    tag = "invalid-variant",
+                    userId = "user-a",
+                    threadId = "11111111-1111-4111-1111-111111111111",
+                    runId = UUID.randomUUID().toString(),
+                ),
             )
         reconciler.reconcileNow()
         assertTrue(service.requests.isEmpty())
-        assertEquals(listOf("foreign-1"), tray.cancelledTags)
-        assertEquals(listOf("malformed-1"), tray.items.map { it.tag })
+        assertEquals(listOf("foreign-1", "ownerless"), tray.cancelledTags)
+        assertEquals(listOf("malformed-1", "invalid-variant"), tray.items.map { it.tag })
     }
 
     @Test
@@ -205,6 +215,7 @@ class AndroidNotificationReconcilerTest {
         runCurrent()
 
         // Starting as user-a clears user-b locally and reconciles only user-a.
+        assertEquals(1, tray.reads)
         assertEquals(listOf("user-b-1"), tray.cancelledTags)
         assertEquals(1, service.requests.size)
         assertEquals(
@@ -281,6 +292,33 @@ class AndroidNotificationReconcilerTest {
             )
         runCurrent()
         assertTrue(cancelledOnInactive)
+    }
+
+    @Test
+    fun failedAuthenticationKeepsNotificationsWhenAnEarlierResponseArrives() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val item =
+            ActiveChatNotification(
+                "notification-a",
+                "user-a",
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+            )
+        val tray = FakeNotificationTray(listOf(item))
+        val response = CompletableDeferred<ReconcileAndroidNotificationsResponse>()
+        val service =
+            FakeReconcileService().apply { reconcileAction = { _, _ -> response.await() } }
+        val reconciler =
+            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        reconciler.start()
+        runCurrent()
+        assertEquals(1, service.requests.size)
+        auth.state.value = auth.state.value.copy(failed = true)
+        runCurrent()
+        response.complete(ReconcileAndroidNotificationsResponse(listOf(item.tag)))
+        runCurrent()
+        assertEquals(listOf(item), tray.items)
     }
 
     @Test
@@ -493,11 +531,31 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
+    @Config(sdk = [24, 35])
     fun systemActiveNotificationTrayReadsPostedChatRunsAndCancelsByTagOrAll() {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        }
         val manager = app.getSystemService(NotificationManager::class.java)
         shadowOf(manager).setNotificationsEnabled(true)
+        val otherChannel = "unrelated"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    otherChannel,
+                    otherChannel,
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+        manager.notify(
+            "other",
+            PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            NotificationCompat.Builder(app, otherChannel)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .build(),
+        )
 
         val threadId = "11111111-1111-4111-8111-111111111111"
         val run1 = "22222222-2222-4222-8222-222222222222"
@@ -546,5 +604,6 @@ class AndroidNotificationReconcilerTest {
 
         tray.cancelAllChatNotifications()
         assertTrue(tray.activeChatNotifications().isEmpty())
+        assertEquals(listOf("other"), manager.activeNotifications.map { it.tag })
     }
 }

@@ -542,7 +542,7 @@ class ChatListModel(
 
     private class ListConfirmation(
         val needsRead: () -> Boolean,
-        val done: CompletableDeferred<Unit>,
+        val done: CompletableDeferred<Boolean>,
     )
 
     private class ReadConfirmation(
@@ -1966,19 +1966,12 @@ class ChatListModel(
             return ThreadResolution.Found(it)
         }
         val request = currentCoroutineContext()
-        awaitListRead { request.isActive && findThread() == null }
+        val readSucceeded = awaitListRead { request.isActive && findThread() == null }
         requireCurrent()
         findThread()?.let {
             return ThreadResolution.Found(it)
         }
-        val state = mutable.value
-        return if (
-            state.listPhase == ChatReadPhase.Ready && state.source == ChatListSource.Network
-        ) {
-            ThreadResolution.Missing
-        } else {
-            ThreadResolution.ReadFailed
-        }
+        return if (readSucceeded) ThreadResolution.Missing else ThreadResolution.ReadFailed
     }
 
     internal suspend fun resolveSearchChats(chatIds: Set<String>): Set<String> {
@@ -2013,12 +2006,12 @@ class ChatListModel(
         listReadRequests.trySend(Unit)
     }
 
-    private suspend fun awaitListRead(needsRead: () -> Boolean) {
-        val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+    private suspend fun awaitListRead(needsRead: () -> Boolean): Boolean {
+        val completion = CompletableDeferred<Boolean>(currentCoroutineContext()[Job])
         val batch = listReadBatch()
         batch.confirmations.add(ListConfirmation(needsRead, completion))
         listReadRequests.trySend(Unit)
-        completion.await()
+        return completion.await()
     }
 
     private suspend fun readPendingListBatch() {
@@ -2028,7 +2021,7 @@ class ChatListModel(
             batch?.confirmations.orEmpty().filter { confirmation ->
                 if (confirmation.needsRead()) true
                 else {
-                    confirmation.done.complete(Unit)
+                    confirmation.done.complete(false)
                     false
                 }
             }
@@ -2091,14 +2084,14 @@ class ChatListModel(
         listRebaseJob?.cancel()
         readyListRebase = null
         try {
-            readList(batch)
-            pending.forEach { it.done.complete(Unit) }
+            val succeeded = readList(batch)
+            pending.forEach { it.done.complete(succeeded) }
         } finally {
             pending.forEach { it.done.cancel() }
         }
     }
 
-    private suspend fun readList(batch: ListReadBatch) {
+    private suspend fun readList(batch: ListReadBatch): Boolean {
         restoreJob?.join()
         requireCurrent()
         // Explicit readbacks can outlive the visit that started them.
@@ -2137,6 +2130,7 @@ class ChatListModel(
             ) {
                 startListRebase(result.checkpoint)
             }
+            return true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -2179,6 +2173,7 @@ class ChatListModel(
                     )
                 }
             }
+            return false
         }
     }
 

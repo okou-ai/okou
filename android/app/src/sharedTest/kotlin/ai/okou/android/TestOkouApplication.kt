@@ -5,7 +5,11 @@ import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
@@ -55,6 +59,19 @@ import okio.Path.Companion.toOkioPath
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
+
+internal open class TestAndroidPushService : AndroidPushService {
+    override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
+        Unit
+
+    override suspend fun unregister(session: NativeSession, request: UnregisterAndroidPushRequest) =
+        Unit
+
+    override suspend fun reconcile(
+        session: NativeSession,
+        request: ReconcileAndroidNotificationsRequest,
+    ) = ReconcileAndroidNotificationsResponse(emptyList())
+}
 
 /** Compiled only into host/device tests. Production has no authentication bypass switch. */
 open class TestOkouApplication : OkouApplication() {
@@ -122,18 +139,7 @@ open class TestOkouApplication : OkouApplication() {
     override val notificationReconciler: AndroidNotificationReconciler
         get() = notificationReconcilerOverride ?: super.notificationReconciler
 
-    private val testPushService =
-        object : AndroidPushService {
-            override suspend fun register(
-                session: NativeSession,
-                request: ai.okou.android.api.generated.RegisterAndroidPushRequest,
-            ) = Unit
-
-            override suspend fun unregister(
-                session: NativeSession,
-                request: ai.okou.android.api.generated.UnregisterAndroidPushRequest,
-            ) = Unit
-        }
+    private val testPushService = TestAndroidPushService()
 
     override fun createPushRegistrar(): AndroidPushRegistrar {
         val scope = ensureTestPushScope()

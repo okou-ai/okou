@@ -6,6 +6,8 @@ import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
+import android.service.notification.StatusBarNotification
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,18 +43,27 @@ internal class SystemActiveNotificationTray(context: Context) : ActiveNotificati
     private fun manager(): NotificationManager? =
         appContext.getSystemService(NotificationManager::class.java)
 
+    private fun NotificationManager.activeChatRuns(): List<StatusBarNotification> =
+        try {
+            activeNotifications.filter { entry ->
+                entry.id == PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN &&
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        entry.notification.channelId ==
+                            PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS
+                    } else {
+                        entry.tag != null &&
+                            entry.notification.extras?.getString(
+                                PushNotificationRenderer.EXTRA_NOTIFICATION_ID,
+                            ) == entry.tag
+                    }
+            }
+        } catch (_: RuntimeException) {
+            emptyList()
+        }
+
     override fun activeChatNotifications(): List<ActiveChatNotification> {
         val manager = manager() ?: return emptyList()
-        val active =
-            try {
-                manager.activeNotifications
-            } catch (_: RuntimeException) {
-                return emptyList()
-            }
-        return active.mapNotNull { statusBarNotification ->
-            if (statusBarNotification.id != PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN) {
-                return@mapNotNull null
-            }
+        return manager.activeChatRuns().mapNotNull { statusBarNotification ->
             val tag =
                 statusBarNotification.tag?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val extras = statusBarNotification.notification?.extras
@@ -79,16 +90,7 @@ internal class SystemActiveNotificationTray(context: Context) : ActiveNotificati
 
     override fun cancelAllChatNotifications() {
         val manager = manager() ?: return
-        val active =
-            try {
-                manager.activeNotifications
-            } catch (_: RuntimeException) {
-                return
-            }
-        for (statusBarNotification in active) {
-            if (statusBarNotification.id != PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN) {
-                continue
-            }
+        for (statusBarNotification in manager.activeChatRuns()) {
             try {
                 manager.cancel(statusBarNotification.tag, statusBarNotification.id)
             } catch (_: RuntimeException) {
@@ -144,16 +146,15 @@ internal constructor(
             authentication.state
                 .distinctUntilChangedBy(AuthenticationState::reconcileKey)
                 .collect { snapshot ->
-                    if (!snapshot.initialized || snapshot.failed) return@collect
                     val session = snapshot.session
-                    if (session == null) {
-                        clearAllLocal()
-                    } else {
-                        clearOutsideUser(session.userId)
-                        if (snapshot.complete && session.active) {
+                    when {
+                        !snapshot.initialized || snapshot.failed -> cancelPendingWork()
+                        session == null -> clearAllLocal()
+                        snapshot.complete && session.active ->
                             requestReconcile(debounceMillis = 0L, cancelInFlight = true)
-                        } else {
+                        else -> {
                             cancelPendingWork()
+                            clearOutsideUser(session.userId)
                         }
                     }
                 }
@@ -256,10 +257,7 @@ internal constructor(
     private suspend fun clearOutsideUser(activeUserId: String) {
         withContext(ioDispatcher) {
             val staleTags =
-                tray
-                    .activeChatNotifications()
-                    .filter { it.userId != null && it.userId != activeUserId }
-                    .map { it.tag }
+                tray.activeChatNotifications().filter { it.userId != activeUserId }.map { it.tag }
             if (staleTags.isNotEmpty()) tray.cancel(staleTags)
         }
     }
@@ -269,12 +267,12 @@ internal constructor(
             val snapshot = authentication.state.value
             if (!snapshot.initialized || snapshot.failed || !snapshot.complete) return
             val session = snapshot.session?.takeIf { it.active } ?: return
+            val authKey = snapshot.reconcileKey()
 
             val active = withContext(ioDispatcher) { tray.activeChatNotifications() }
-            if (active.isEmpty()) return
+            if (active.isEmpty() || authentication.state.value.reconcileKey() != authKey) return
 
-            val foreignTags =
-                active.filter { it.userId != null && it.userId != session.userId }.map { it.tag }
+            val foreignTags = active.filter { it.userId != session.userId }.map { it.tag }
             if (foreignTags.isNotEmpty()) {
                 withContext(ioDispatcher) { tray.cancel(foreignTags) }
             }
@@ -290,15 +288,7 @@ internal constructor(
             if (candidates.isEmpty()) return
 
             for (batch in candidates.chunked(MAX_RECONCILE_BATCH_SIZE)) {
-                val liveBefore = authentication.state.value.session
-                if (
-                    liveBefore == null ||
-                        !liveBefore.active ||
-                        liveBefore.userId != session.userId ||
-                        liveBefore.sessionId != session.sessionId
-                ) {
-                    return
-                }
+                if (authentication.state.value.reconcileKey() != authKey) return
                 val request =
                     ReconcileAndroidNotificationsRequest(
                         notifications =
@@ -318,15 +308,7 @@ internal constructor(
                     } catch (_: Exception) {
                         return
                     }
-                val liveAfter = authentication.state.value.session
-                if (
-                    liveAfter == null ||
-                        !liveAfter.active ||
-                        liveAfter.userId != session.userId ||
-                        liveAfter.sessionId != session.sessionId
-                ) {
-                    return
-                }
+                if (authentication.state.value.reconcileKey() != authKey) return
                 val submittedTags = batch.mapTo(HashSet(batch.size)) { it.tag }
                 val toRemove = response.removeIdentifiers.filter { it in submittedTags }.distinct()
                 if (toRemove.isNotEmpty()) {

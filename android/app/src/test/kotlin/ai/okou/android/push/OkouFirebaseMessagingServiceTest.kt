@@ -1,11 +1,11 @@
 package ai.okou.android.push
 
 import ai.okou.android.R
+import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.testAuthenticationState
@@ -430,18 +430,13 @@ class OkouFirebaseMessagingServiceTest {
                     authentication = app.authentication,
                     store = AndroidPushStore.create(ioScope, { "install-rot" }) { storeFile },
                     service =
-                        object : AndroidPushService {
+                        object : TestAndroidPushService() {
                             override suspend fun register(
                                 session: NativeSession,
                                 request: RegisterAndroidPushRequest,
                             ) {
                                 uploaded += request
                             }
-
-                            override suspend fun unregister(
-                                session: NativeSession,
-                                request: UnregisterAndroidPushRequest,
-                            ) = Unit
                         },
                     tokenProvider = { PushTokenResult.Available("initial") },
                     apiOrigin = "https://api.okou.ai",

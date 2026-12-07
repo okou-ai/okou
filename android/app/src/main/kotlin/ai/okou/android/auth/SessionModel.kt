@@ -263,7 +263,6 @@ class SessionModel(
     private var workspaceSwitchJob: Job? = null
     private var notificationSwitchJob: Job? = null
     private var notificationSwitchId: String? = null
-    private var attemptedNotificationSwitchId: String? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -339,7 +338,6 @@ class SessionModel(
         notificationSwitchJob?.cancel()
         notificationSwitchJob = null
         notificationSwitchId = null
-        attemptedNotificationSwitchId = null
     }
 
     private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
@@ -348,8 +346,8 @@ class SessionModel(
             cancelNotificationSwitch()
             return
         }
-        if (attemptedNotificationSwitchId != null && attemptedNotificationSwitchId != pending.id) {
-            attemptedNotificationSwitchId = null
+        if (notificationSwitchId != null && notificationSwitchId != pending.id) {
+            cancelNotificationSwitch()
         }
         if (requiredUpdate || state.signingOut) return
         val snapshot = authentication.state.value
@@ -367,12 +365,7 @@ class SessionModel(
         }
         val activeWorkspaceId =
             state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
-        if (activeWorkspaceId == pending.workspaceId) {
-            if (notificationSwitchId == pending.id) {
-                notificationSwitchId = null
-            }
-            return
-        }
+        if (activeWorkspaceId == pending.workspaceId) return
         if (state.stage == SessionStage.AccessRemoved) {
             cancelNotificationSwitch()
             taps.clearIfId(pending.id)
@@ -386,10 +379,8 @@ class SessionModel(
             taps.clearIfId(pending.id)
             return
         }
-        if (notificationSwitchId == pending.id && notificationSwitchJob?.isActive == true) return
-        if (attemptedNotificationSwitchId == pending.id) {
-            cancelNotificationSwitch()
-            taps.clearIfId(pending.id)
+        if (notificationSwitchId == pending.id) {
+            if (notificationSwitchJob?.isActive != true) taps.clearIfId(pending.id)
             return
         }
         if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
@@ -401,7 +392,6 @@ class SessionModel(
         }
         cancelNotificationSwitch()
         notificationSwitchId = pending.id
-        attemptedNotificationSwitchId = pending.id
         notificationSwitchJob = viewModelScope.launch {
             try {
                 val knownMemberships = mutable.value.memberships
@@ -444,10 +434,7 @@ class SessionModel(
             } catch (_: Exception) {
                 taps.clearIfId(pending.id)
             } finally {
-                if (notificationSwitchId == pending.id) {
-                    notificationSwitchId = null
-                    notificationSwitchJob = null
-                }
+                if (notificationSwitchId == pending.id) notificationSwitchJob = null
             }
         }
     }

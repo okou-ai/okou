@@ -5,9 +5,9 @@ import ai.okou.android.MainActivity
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
+import ai.okou.android.TestAndroidPushService
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.NativeSession
 import android.Manifest
 import android.app.NotificationManager
@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -132,18 +133,13 @@ class NotificationOnboardingAndSettingsTest {
                 authentication = app.authentication,
                 store = store,
                 service =
-                    object : AndroidPushService {
+                    object : TestAndroidPushService() {
                         override suspend fun register(
                             session: NativeSession,
                             request: RegisterAndroidPushRequest,
                         ) {
                             onRegister()
                         }
-
-                        override suspend fun unregister(
-                            session: NativeSession,
-                            request: UnregisterAndroidPushRequest,
-                        ) = Unit
                     },
                 tokenProvider = provider,
                 apiOrigin = "https://api.okou.ai",
@@ -393,15 +389,14 @@ class NotificationOnboardingAndSettingsTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val firstCheckEntered = CompletableDeferred<Unit>()
         val releaseFirstCheck = CompletableDeferred<Boolean>()
-        var checkCalls = 0
+        val holdNextCheck = AtomicBoolean(false)
         val registrar =
             installPushRegistrar(
                 notificationsEnabled = { false },
                 tokenProvider =
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean {
-                            val call = ++checkCalls
-                            return if (call == 1) {
+                            return if (holdNextCheck.compareAndSet(true, false)) {
                                 firstCheckEntered.complete(Unit)
                                 releaseFirstCheck.await()
                             } else {
@@ -429,11 +424,13 @@ class NotificationOnboardingAndSettingsTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
+            waitUntilIdle { registrar.state.value == PushRegistrationState.PermissionDenied }
+            holdNextCheck.set(true)
             compose.onNodeWithContentDescription("Send").performClick()
             waitUntilIdle { firstCheckEntered.isCompleted }
 
             // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
-            // cancel before markPermissionPrompted() runs.
+            // cancel the automatic prompt.
             scenario.moveToState(Lifecycle.State.CREATED)
             releaseFirstCheck.complete(true)
             shadowOf(Looper.getMainLooper()).idle()

@@ -35,6 +35,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -133,7 +134,6 @@ class MainActivity : AppCompatActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) ingestNotificationTap(intent)
         else clearNotificationDestinationExtras(intent)
-        notificationsEnabled = pushRegistrar.notificationsEnabledNow()
         val authentication = session
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -148,10 +148,7 @@ class MainActivity : AppCompatActivity() {
             val sessionState by authentication.uiState.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
-            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
-            val pushAvailable by pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
             val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
-            val pendingNotification by notificationTaps.pending.collectAsStateWithLifecycle()
             val lifecycleState by lifecycle.currentStateAsState()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
@@ -262,6 +259,9 @@ class MainActivity : AppCompatActivity() {
                             )
                         },
                         notifications = {
+                            val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
+                            val pushAvailable by
+                                pushRegistrar.pushAvailable.collectAsStateWithLifecycle()
                             NotificationsSettings(
                                 status =
                                     resolveNotificationSettingStatus(
@@ -283,24 +283,15 @@ class MainActivity : AppCompatActivity() {
                                 ?.copy(detailsOpen = updateDetails.value),
                         incomingShare =
                             pendingShare.takeUnless { updateRequired || sessionState.signingOut },
-                        consumeIncomingShare = { id ->
-                            incomingShares.consume(id)?.also {
-                                updateDetails.value = false
-                                if (attempt is UpdateInstallAttempt.Explain) {
-                                    updateInstall.dismissExplanation(attempt)
-                                }
-                            }
-                        },
-                        pendingNotification =
-                            pendingNotification.takeUnless {
+                        consumeIncomingShare = incomingShares::consume,
+                        notificationTaps =
+                            notificationTaps.takeUnless {
                                 updateRequired || sessionState.signingOut
                             },
-                        consumeNotification = { id ->
-                            notificationTaps.consume(id)?.also {
-                                updateDetails.value = false
-                                if (attempt is UpdateInstallAttempt.Explain) {
-                                    updateInstall.dismissExplanation(attempt)
-                                }
+                        dismissHostOverlays = {
+                            updateDetails.value = false
+                            if (attempt is UpdateInstallAttempt.Explain) {
+                                updateInstall.dismissExplanation(attempt)
                             }
                         },
                     )
@@ -368,36 +359,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun maybePromptNotificationPermissionAfterSend() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (pushRegistrar.permissionPrompted.value || notificationActionJob?.isActive == true)
-            return
         if (
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
+            pushRegistrar.permissionPrompted.value ||
+                notificationActionJob?.isActive == true ||
+                !needsNotificationPermission() ||
+                pushRegistrar.hasPromptedPermission() ||
+                !pushRegistrar.isPushAvailable()
         ) {
             return
         }
-        if (!pushRegistrar.isPushAvailable()) return
-        if (pushRegistrar.hasPromptedPermission()) return
+        pushRegistrar.requestPermission(userInitiated = false) {
+            notificationActionJob?.isActive != true && launchNotificationPermissionIfStarted()
+        }
+    }
+
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+    private fun needsNotificationPermission() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+
+    private fun launchNotificationPermissionIfStarted(): Boolean {
         if (
             !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
-                notificationActionJob?.isActive == true
-        ) {
-            return
-        }
-        if (
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        if (!pushRegistrar.markPermissionPrompted()) return
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                !needsNotificationPermission()
+        )
+            return false
         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return true
     }
 
     private fun openNotificationSettingsOrRequestPermission() {
@@ -405,23 +396,21 @@ class MainActivity : AppCompatActivity() {
         notificationActionJob = lifecycleScope.launch {
             if (!pushRegistrar.isPushAvailable()) return@launch
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            val shouldRequestRuntime =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    ) != PackageManager.PERMISSION_GRANTED &&
-                    (!pushRegistrar.hasPromptedPermission() ||
-                        shouldShowRequestPermissionRationale(
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ))
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-            if (shouldRequestRuntime) {
-                pushRegistrar.markPermissionPrompted()
-                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
+            if (!needsNotificationPermission()) {
                 launchSystemNotificationSettings()
+                return@launch
+            }
+            pushRegistrar.requestPermission(userInitiated = true) { previouslyPrompted ->
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false
+                else if (
+                    previouslyPrompted &&
+                        !shouldShowRequestPermissionRationale(
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        )
+                ) {
+                    launchSystemNotificationSettings()
+                    false
+                } else launchNotificationPermissionIfStarted()
             }
         }
     }

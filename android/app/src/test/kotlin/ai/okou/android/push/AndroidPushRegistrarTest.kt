@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -68,7 +69,7 @@ class AndroidPushRegistrarTest {
         Dispatchers.resetMain()
     }
 
-    private class RecordingPushService : AndroidPushService {
+    private class RecordingPushService : TestAndroidPushService() {
         val registered = mutableListOf<Pair<NativeSession, RegisterAndroidPushRequest>>()
         val unregistered = mutableListOf<Pair<NativeSession, UnregisterAndroidPushRequest>>()
         var registerAction: suspend (NativeSession, RegisterAndroidPushRequest) -> Unit = { _, _ ->
@@ -204,12 +205,18 @@ class AndroidPushRegistrarTest {
         val storeFile = temporary.newFolder().resolve("push-disabled.preferences_pb")
         val store = AndroidPushStore.create(backgroundScope, { "install-2" }) { storeFile }
         var enabled = false
+        var available = true
         val registrar =
             AndroidPushRegistrar(
                 authentication = auth,
                 store = store,
                 service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
+                tokenProvider =
+                    object : PushTokenProvider {
+                        override suspend fun isAvailable() = available
+
+                        override suspend fun fetchToken() = PushTokenResult.Available("token-1")
+                    },
                 apiOrigin = "https://api.okou.ai",
                 applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
                 notificationsEnabled = { enabled },
@@ -229,13 +236,14 @@ class AndroidPushRegistrarTest {
         assertEquals(1, service.registered.size)
         assertEquals(1L, service.registered[0].second.revision)
 
-        // Revoke notifications at OS level -> sends DELETE at revision 2 and clears binding.
+        // Revocation still unregisters the existing binding if Play Services is now unavailable.
         enabled = false
+        available = false
         registrar.syncNow()
         assertEquals(1, service.unregistered.size)
         assertEquals("install-2", service.unregistered[0].second.installationId)
         assertEquals(2L, service.unregistered[0].second.revision)
-        assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+        assertEquals(PushRegistrationState.Unavailable, registrar.state.value)
         assertNull(store.read().confirmed)
 
         // Repeated sync while disabled does not send duplicate DELETEs.
@@ -245,6 +253,7 @@ class AndroidPushRegistrarTest {
         // If a later DELETE loses its response after advancing revision on disk, re-enabling
         // notifications must not trust the older confirmed revision and must POST again.
         enabled = true
+        available = true
         registrar.syncNow()
         assertEquals(3L, service.registered.last().second.revision)
 
@@ -779,8 +788,14 @@ class AndroidPushRegistrarTest {
                 assertTrue(service.unregistered.isEmpty())
 
                 assertFalse(registrar.hasPromptedPermission())
-                assertTrue(registrar.markPermissionPrompted())
-                assertFalse(registrar.markPermissionPrompted())
+                assertFalse(registrar.requestPermission(userInitiated = false) { false })
+                assertFalse(store.hasPromptedPermission())
+                assertTrue(registrar.requestPermission(userInitiated = false) { true })
+                assertFalse(
+                    registrar.requestPermission(userInitiated = false) {
+                        error("Duplicate prompt")
+                    },
+                )
                 assertTrue(registrar.permissionPrompted.value)
                 store.clearBindingsOutsideSession("https://api.okou.ai", null, null)
                 assertTrue(store.hasPromptedPermission())
@@ -793,7 +808,6 @@ class AndroidPushRegistrarTest {
             try {
                 val reopened = AndroidPushStore.create(scope2) { storeFile }
                 assertTrue(reopened.hasPromptedPermission())
-                assertFalse(reopened.markPermissionPrompted())
             } finally {
                 job2.cancelAndJoin()
             }

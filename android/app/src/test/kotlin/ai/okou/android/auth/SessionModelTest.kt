@@ -27,6 +27,8 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testImageContext
@@ -137,6 +139,7 @@ abstract class SessionModelTestFixture {
         preparePreferences: suspend MemberPreferencesCache.() -> Unit = {},
         prepareCache: (File) -> Unit = {},
         composerService: ChatComposerService = TestChatComposerService(),
+        notificationTaps: NotificationTapInbox? = null,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -201,6 +204,7 @@ abstract class SessionModelTestFixture {
                                 expansion,
                                 defaultModelStore,
                                 dispatcher,
+                                notificationTaps = notificationTaps,
                             )
                         }
                     },
@@ -332,6 +336,41 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SessionEntryModelTest : SessionModelTestFixture() {
+    @Test
+    fun tappingTheCurrentWorkspaceSupersedesAnEarlierNotificationSwitch() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        val allowSwitch = CompletableDeferred<Unit>()
+        val select = auth.selectAction
+        var selecting = false
+        auth.selectAction = { session, id ->
+            selecting = true
+            allowSwitch.await()
+            select(session, id)
+        }
+        check(auth = auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            val destination =
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-b",
+                    threadId = "11111111-1111-4111-8111-111111111111",
+                    runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    notificationId = "run-completed",
+                )
+            taps.submit(destination)
+            runCurrent()
+            assertTrue(selecting)
+            val current = destination.copy(id = "second-tap", workspaceId = "org-a")
+            taps.submit(current)
+            runCurrent()
+            allowSwitch.complete(Unit)
+            runCurrent()
+            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            assertEquals(current, taps.pending.value)
+        }
+    }
+
     @Test
     fun existingChatDatabaseWarmsWhileAuthenticationIsPending() {
         lateinit var database: File
