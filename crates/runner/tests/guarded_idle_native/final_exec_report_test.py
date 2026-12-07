@@ -12,6 +12,7 @@ import uuid
 
 import final_exec_report as final
 import guest_preparation_report_fixture as fixture
+import report_test
 
 
 def frame(kind, payload):
@@ -22,8 +23,9 @@ def frame(kind, payload):
 class FinalExecReportTests(unittest.TestCase):
     def setUp(self):
         fixture.prepare(self)
-        raw = self.collector["metadata"].pop("native_fixed_restore_policy_json")
-        self.collector["metadata"]["native_final_exec_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_fixed_restore_policy_json", "native_final_exec_policy_json"
+        )
         self.request = self.make_request()
         self.result = {"before":{"availableBytes":256*1024**2,"availableInodes":2048},
                        "after":{"availableBytes":256*1024**2,"availableInodes":2048},

@@ -18,8 +18,9 @@ import report_test
 class BatchReparkReportTests(batch_test.BatchAbaReportTests):
     def setUp(self):
         super().setUp()
-        raw = self.collector["metadata"].pop("native_batch_aba_policy_json")
-        self.collector["metadata"]["native_batch_repark_policy_json"] = raw
+        report_test.move_pressure_policy_fixture(
+            self, "native_batch_aba_policy_json", "native_batch_repark_policy_json"
+        )
         for event in self.events+self.witnesses:
             event["case"] = event["case"].replace("BatchAba-", "BatchRepark-")
         self.physical = []
