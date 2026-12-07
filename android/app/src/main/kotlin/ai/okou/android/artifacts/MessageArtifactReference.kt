@@ -317,6 +317,10 @@ private fun isValidCanonicalArtifactHash(hash: String): Boolean {
     return hash[12] in '1'..'8' && hash[16] in "89ab"
 }
 
+// Historical persisted messages may still reference legacy `/f/<user>/<dir>/<file>` or
+// `/artifacts/<user>/<dir>/<file>` paths on platform hosts (mirrors Web `parse-body-blocks.ts`).
+// Surface: historical messages -> new Android client. Remove together with Web once those
+// historical URLs are migrated or retired.
 private fun normalizedLegacyArtifactUrl(url: HttpUrl, webOrigin: String): HttpUrl? {
     val segments = url.encodedPath.trimStart('/').split('/')
     if (segments.size != 4) return null

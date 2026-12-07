@@ -512,7 +512,9 @@ private fun HistoryMarkdownContent(
         remember(content, artifactTurnKey, artifacts?.images != null) {
             val images = content.images.takeIf { artifacts?.images != null }.orEmpty()
             val cards = content.cards.takeIf { artifactTurnKey != null }.orEmpty()
-            (images + cards + content.actions).sortedBy { it.start }
+            (images + cards + content.actions).sortedWith(
+                compareBy<MarkdownInsert>({ it.start }, { it.end }),
+            )
         }
     if (inserts.isEmpty()) {
         ConversationLinkText(text, style, "$focusPrefix/0", links, modifier, alignment)
@@ -1030,7 +1032,10 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
 ): Sequence<String> = sequence {
     val visibleImages = images.takeIf { showImages }.orEmpty()
     val visibleCards = cards.takeIf { showCards }.orEmpty()
-    val inserts = (visibleImages + visibleCards + actions).sortedBy { it.start }
+    val inserts =
+        (visibleImages + visibleCards + actions).sortedWith(
+            compareBy<MarkdownInsert>({ it.start }, { it.end }),
+        )
     if (inserts.isEmpty()) {
         if (text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isNotEmpty()) {
             yield("$focusPrefix/0")
@@ -1815,14 +1820,24 @@ private fun renderHistoryMarkdownNode(
                     return false
                 }
                 val prevChar = rawSource[runEnd - 1]
+                val probeStart = rawSource[probeRange.first]
                 val atTokenTail = isBareUrlTokenTerminator(rawSource.getOrNull(probeRange.last + 1))
-                if (
-                    rawSource[probeRange.first] == '*' &&
-                        atTokenTail &&
-                        (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit()) &&
-                        "/mail/drafts/batch" !in rawSource.substring(runStart, runEnd)
-                ) {
-                    return false
+                val currentSlice = rawSource.substring(runStart, runEnd)
+                if (atTokenTail && "/mail/drafts/batch" !in currentSlice) {
+                    val trailingAsteriskEmphasis =
+                        probeStart == '*' &&
+                            (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit())
+                    val trailingUnderscoreEmphasis =
+                        probeStart == '_' &&
+                            prevChar in TrailingSentencePunctuation &&
+                            findBareUrlTokens(currentSlice)
+                                .lastOrNull()
+                                ?.value
+                                ?.trimEnd { it in TrailingSentencePunctuation }
+                                ?.let(::isWalletActionUrl) != true
+                    if (trailingAsteriskEmphasis || trailingUnderscoreEmphasis) {
+                        return false
+                    }
                 }
                 return true
             }
@@ -2139,6 +2154,17 @@ private fun renderHistoryMarkdownNode(
                 }
                 if (copiedImages > copyCount) return
                 if (images != null && images.size > imageCount) {
+                    val action =
+                        if (!inTable && actions != null && actionContext != null) {
+                            classifyConversationActionUrl(node.destination, actionContext)
+                        } else null
+                    if (action != null) {
+                        for (index in imageCount until images.size) {
+                            images[index] = images[index].copy(outerLink = null)
+                        }
+                        actions!!.add(MarkdownAction(length, length, action))
+                        return
+                    }
                     if (interactiveLinks && conversationLink(node.destination) != null) {
                         var offset = start
                         for (image in images.subList(imageCount, images.size)) {

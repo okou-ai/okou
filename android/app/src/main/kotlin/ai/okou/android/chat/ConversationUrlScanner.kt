@@ -297,7 +297,9 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
 
 private fun isInsideUnclosedHtmlAttribute(source: String, end: Int): Boolean {
     val lineStart = source.lastIndexOf('\n', end - 1) + 1
-    var index = lineStart
+    val firstLt = source.indexOf('<', lineStart)
+    if (firstLt < 0 || firstLt >= end) return false
+    var index = firstLt
     var inOpenTag = false
     var afterEquals = false
     var quote = '\u0000'
@@ -635,7 +637,10 @@ internal fun classifyConversationActionUrl(
     }
 
     if (path == PermissionSinglePath) {
-        // Historical permission links may use ref from before CLI 9.270.1.
+        // Historical persisted permission messages emitted before CLI 9.270.1 use `ref` instead
+        // of `connectorSlug` (mirrors Web `permission-action-block.ts`). Surface: historical
+        // messages -> new Android client. Remove together with Web once pre-9.270.1 transcripts
+        // are migrated or retired.
         val connectorSlug =
             searchUrl.queryParameter("connectorSlug") ?: searchUrl.queryParameter("ref")
         val permission = searchUrl.queryParameter("permission")

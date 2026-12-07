@@ -1,7 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.InlineArtifactImages
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -35,6 +40,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -293,6 +305,8 @@ class BareUrlMarkdownLayoutTest {
         val dunderUrl = "https://github.com/org/repo/blob/main/pkg/__init__.py"
         val batchStarTitle =
             "https://app.okou.ai/mail/drafts/batch?ids=11111111-1111-4111-8111-111111111111&title=Very*Hot*"
+        val walletDotUnderscore =
+            "https://login.link.com/auth?scope=payment_methods.agentic&sig=abc._def_"
         val inlineOpened = mutableListOf<ConversationLink>()
         val cardOpened = mutableListOf<String>()
         val source =
@@ -301,9 +315,13 @@ class BareUrlMarkdownLayoutTest {
 
             See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and 【https://a.okou.io/cccccccccc.png**Tag**】
 
+            Also https://a.okou.io/dddddddddd.png._Italic note_ and 【https://a.okou.io/eeeeeeeeee.png.__Bold note__】
+
             Code link: $dunderUrl
 
             Batch link: $batchStarTitle
+
+            Wallet link: $walletDotUnderscore
             """
                 .trimIndent()
         compose.setContent {
@@ -346,11 +364,21 @@ class BareUrlMarkdownLayoutTest {
             .onNode(hasText("cccccccccc.png") and hasClickAction())
             .performScrollTo()
             .performClick()
+        compose
+            .onNode(hasText("dddddddddd.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        compose
+            .onNode(hasText("eeeeeeeeee.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
         assertEquals(
             listOf(
                 "https://a.okou.io/j0cekeay38.png",
                 "https://a.okou.io/bbbbbbbbbb.png",
                 "https://a.okou.io/cccccccccc.png",
+                "https://a.okou.io/dddddddddd.png",
+                "https://a.okou.io/eeeeeeeeee.png",
             ),
             cardOpened,
         )
@@ -363,7 +391,17 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Tag】", substring = true).performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText(".Italic note and", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose
+            .onNodeWithText(".Bold note】", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("_Italic", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("__Bold", substring = true)).assertCountEquals(0)
         compose
             .onNodeWithText(dunderUrl, substring = true)
             .performScrollTo()
@@ -372,8 +410,12 @@ class BareUrlMarkdownLayoutTest {
             .onNodeWithText(batchStarTitle, substring = true)
             .performScrollTo()
             .performFirstLinkClick()
+        compose
+            .onNodeWithText(walletDotUnderscore, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
         assertEquals(
-            listOf(dunderUrl, batchStarTitle),
+            listOf(dunderUrl, batchStarTitle, walletDotUnderscore),
             inlineOpened.map { (it as ConversationLink.Web).url.toString() },
         )
     }
@@ -944,6 +986,102 @@ class BareUrlMarkdownLayoutTest {
                 .assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
+        val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
+        val pngBytes =
+            ByteArrayOutputStream()
+                .also {
+                    Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                        .compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                .toByteArray()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val openedLinks = mutableListOf<ConversationLink>()
+        val openedImages = mutableListOf<String>()
+        val source =
+            """
+            [Approve ![Banner]($imageRef) now](/connectors/github/connect?threadId=$otherThreadId)
+
+            [![First]($imageRef)](/connectors/accounts/11111111-1111-4111-8111-111111111111/select)[![Second]($imageRef)](/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1)
+            """
+                .trimIndent()
+        try {
+            ChatListApiFixture().use { api ->
+                val imgUrl = api.server.url("/files/banner.png").toString()
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifact-references/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png" ->
+                            MockResponse()
+                                .setHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"url":"$imgUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$imgUrl","downloadAllowed":true,"filename":"banner.png","contentType":"image/png","previewImageUrl":"$imgUrl","target":{"kind":"file","id":"file-banner"}}""",
+                                )
+                        "/files/banner.png" ->
+                            MockResponse()
+                                .setHeader("Content-Type", "image/png")
+                                .setBody(Buffer().write(pngBytes))
+                        else -> null
+                    }
+                }
+                val images =
+                    InlineArtifactImages(api.service.artifacts, scope) {
+                        ArtifactProblem.Temporary
+                    }
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            HistoryMarkdown(
+                                source = source,
+                                style = MaterialTheme.typography.bodyLarge,
+                                artifacts =
+                                    ChatArtifactActions(
+                                        threadId = threadId,
+                                        open = { _, _ -> },
+                                        openInlineImage = { link, _ -> openedImages += link },
+                                        restoreKey = null,
+                                        restored = {},
+                                        images = images,
+                                    ),
+                                messageId = "img-action",
+                                artifactTurnKey = "img-action",
+                                links =
+                                    ConversationLinkActions(
+                                        open = { link, _ -> openedLinks += link },
+                                        restoreKey = null,
+                                        restored = {},
+                                    ),
+                                actionContext = actionContext,
+                            )
+                        }
+                    }
+                }
+                compose
+                    .onAllNodesWithTag("conversation_unavailable_action_card")
+                    .assertCountEquals(3)
+                compose.onNodeWithText("Approve", substring = true).assertIsDisplayed()
+                compose.onNodeWithText("now", substring = true).assertIsDisplayed()
+                val bannerImage =
+                    hasContentDescription("Banner", substring = true) and hasClickAction()
+                compose.waitUntilExactlyOneExists(bannerImage, 5_000)
+                compose.onNode(bannerImage).performScrollTo().performClick()
+                assertTrue(openedLinks.isEmpty())
+                assertEquals(listOf(imageRef), openedImages)
+
+                val passages =
+                    conversationMarkdownFindPassages(
+                        source = source,
+                        artifactCards = true,
+                        imageNames = mapOf(imageRef to "banner.png"),
+                        actionContext = actionContext,
+                    )
+                assertTrue(passages.any { it.text.contains("Banner") })
+            }
+        } finally {
+            scope.cancel()
         }
     }
 }
