@@ -2,18 +2,95 @@
 """Build the native app; release promotion signs the identical CI artifact."""
 
 import argparse
+import hashlib
 import json
 import os
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 from debug_symbols import verify_symbols
 
 ROOT = Path(__file__).resolve().parents[1]
+AGENT_DESKTOP_VERSION = "1.4.0"
+AGENT_DESKTOP_ARCHIVE = f"agent-desktop-v{AGENT_DESKTOP_VERSION}-aarch64-apple-darwin.tar.gz"
+AGENT_DESKTOP_URL = (
+    "https://github.com/vercel-labs/agent-desktop/releases/download/"
+    f"v{AGENT_DESKTOP_VERSION}/{AGENT_DESKTOP_ARCHIVE}"
+)
+AGENT_DESKTOP_SHA256 = (
+    "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
+)
+AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
+
+
+def verify_sha256(path, expected):
+    with path.open("rb") as file:
+        actual = hashlib.file_digest(file, "sha256").hexdigest()
+    if actual != expected:
+        raise ValueError(
+            f"SHA-256 mismatch for {path}: expected {expected}, got {actual}"
+        )
+
+
+def resolve_agent_desktop_archive():
+    override = os.environ.get("OKOU_AGENT_DESKTOP_ARCHIVE")
+    if override:
+        archive = Path(override)
+        verify_sha256(archive, AGENT_DESKTOP_SHA256)
+        return archive
+    cache_dir = ROOT / ".cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    archive = cache_dir / AGENT_DESKTOP_ARCHIVE
+    if archive.is_file():
+        try:
+            verify_sha256(archive, AGENT_DESKTOP_SHA256)
+            return archive
+        except ValueError:
+            archive.unlink()
+    temp = cache_dir / f"{AGENT_DESKTOP_ARCHIVE}.tmp.{os.getpid()}"
+    request = Request(AGENT_DESKTOP_URL, headers={"User-Agent": "okou-desktop-build"})
+    try:
+        with urlopen(request, timeout=120) as response, temp.open("wb") as output:
+            shutil.copyfileobj(response, output)
+        verify_sha256(temp, AGENT_DESKTOP_SHA256)
+        temp.replace(archive)
+    finally:
+        temp.unlink(missing_ok=True)
+    return archive
+
+
+def stage_agent_desktop(app):
+    archive_path = resolve_agent_desktop_archive()
+    helpers_dir = app / "Contents/Helpers"
+    helpers_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(helpers_dir, 0o755)
+    extracted = set()
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for member in archive.getmembers():
+            name = Path(member.name).name
+            if member.name != name or name not in AGENT_DESKTOP_BINARIES:
+                raise ValueError(f"Unexpected entry in {archive_path.name}: {member.name}")
+            if not member.isfile():
+                raise ValueError(f"Expected regular file in {archive_path.name}: {member.name}")
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError(f"Unable to read {member.name} from {archive_path.name}")
+            destination = helpers_dir / name
+            destination.unlink(missing_ok=True)
+            with source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target)
+            os.chmod(destination, 0o755)
+            extracted.add(name)
+    missing = set(AGENT_DESKTOP_BINARIES) - extracted
+    if missing:
+        raise ValueError(f"Missing binaries in {archive_path.name}: {sorted(missing)}")
 
 
 def run(*args, **kwargs):
@@ -65,53 +142,15 @@ def build(version, development, output):
         shutil.rmtree(app)
     app.parent.mkdir(parents=True, exist_ok=True)
     run("ditto", ROOT / f".build-app/Build/Products/Release/{name}.app", app)
-    helper_root = ROOT / "ComputerUse"
-    run(
-        "swift",
-        "build",
-        "--package-path",
-        helper_root,
-        "-c",
-        "release",
-        "-j",
-        "4",
-        "--disable-automatic-resolution",
-    )
-    helper_bin = subprocess.check_output(
-        [
-            "swift",
-            "build",
-            "--package-path",
-            str(helper_root),
-            "-c",
-            "release",
-            "--show-bin-path",
-        ],
-        text=True,
-    ).strip()
-    # Executables in Contents/MacOS adopt the app's Info.plist, so the helper
-    # would register as a second foreground Okou app and bounce in the Dock.
-    helper = app / "Contents/Helpers/computer-use-helper"
-    run("ditto", Path(helper_bin) / "computer-use-helper", helper)
-    for framework in Path(helper_bin).glob("*.framework"):
-        run("ditto", framework, app / "Contents/Frameworks" / framework.name)
-    for resource in Path(helper_bin).glob("*.bundle"):
-        run("ditto", resource, app / "Contents/Resources" / resource.name)
-    run(
-        "install_name_tool",
-        "-add_rpath",
-        "@executable_path/../Frameworks",
-        helper,
-    )
+    # Executables in Contents/MacOS adopt the app's Info.plist, so bundled CLI
+    # helpers live in Contents/Helpers and do not register as foreground apps.
+    stage_agent_desktop(app)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)
     symbols.mkdir()
-    for source in (
-        ROOT / f".build-app/Build/Products/Release/{name}.app.dSYM",
-        Path(helper_bin) / "computer-use-helper.dSYM",
-    ):
-        run("ditto", source, symbols / source.name)
+    app_dsym = ROOT / f".build-app/Build/Products/Release/{name}.app.dSYM"
+    run("ditto", app_dsym, symbols / app_dsym.name)
     return app
 
 
@@ -182,9 +221,15 @@ def verify(app, version, development):
         assert config["platformUrl"] == "https://app.okou.ai"
         assert info.get("OkouSentryDSN"), "Production Desktop requires its Sentry DSN"
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
+    for helper_name in AGENT_DESKTOP_BINARIES:
+        helper_path = app / "Contents/Helpers" / helper_name
+        assert helper_path.is_file() and not helper_path.is_symlink(), helper_path
+        mode = stat.S_IMODE(helper_path.stat().st_mode)
+        assert mode & 0o111, f"Helper is not executable: {helper_path}"
+        assert (mode & 0o022) == 0, f"Helper must not be group/world writable: {helper_path}"
     for executable in (
         app / "Contents/MacOS" / name,
-        app / "Contents/Helpers/computer-use-helper",
+        *(app / "Contents/Helpers" / helper_name for helper_name in AGENT_DESKTOP_BINARIES),
     ):
         run("lipo", executable, "-verify_arch", "arm64")
     run(app / "Contents/MacOS" / info["CFBundleExecutable"], "--smoke-test", timeout=30)

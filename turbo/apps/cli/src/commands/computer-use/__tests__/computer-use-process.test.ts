@@ -87,11 +87,11 @@ test.each(["headers", "body", "websocket"] as const)(
       response.end(
         JSON.stringify({
           id: "command-process",
-          kind: "apps.list",
+          kind: "shell.cmd",
           status: complete ? "succeeded" : "running",
           hostId: "host-process",
           hostName: "Desktop",
-          payload: {},
+          payload: { command: "echo Chrome" },
           timeoutMs: 30_000,
           createdAt: "2026-10-12T00:00:00Z",
           claimedAt: "2026-10-12T00:00:01Z",
@@ -99,7 +99,28 @@ test.each(["headers", "body", "websocket"] as const)(
           ...(complete
             ? {
                 result: {
-                  apps: [{ name: "Chrome", bundleId: "com.google.Chrome" }],
+                  session: {
+                    id: "00000000-0000-4000-8000-000000000002",
+                    state: "open",
+                    initialCwd: "/Users/test",
+                    cwd: "/Users/test",
+                    commandState: "completed",
+                    exitCode: 0,
+                    shellExitCode: null,
+                    shellExitSignal: null,
+                    closeReason: null,
+                    oldestCursor: 0,
+                    endCursor: 7,
+                    cols: 120,
+                    rows: 40,
+                  },
+                  nextCursor: 7,
+                  lostBytes: 0,
+                  moreAvailable: false,
+                  reason: "command_completed",
+                  outputBase64: Buffer.from("Chrome\n", "utf8").toString(
+                    "base64",
+                  ),
                 },
               }
             : {}),
@@ -133,15 +154,14 @@ test.each(["headers", "body", "websocket"] as const)(
         ),
         compiled.entry,
         "computer-use",
-        "list-apps",
+        "shell",
+        "cmd",
+        "echo Chrome",
       ],
       {
         env: {
           ...process.env,
-          OKOU_TOKEN: capturedRunToken([
-            "computer-use:read",
-            "computer-use:write",
-          ]),
+          OKOU_TOKEN: capturedRunToken(["computer-use:shell:write"]),
           OKOU_API_BACKEND_URL: origin,
           SENTRY_DSN: "",
           VERCEL_AUTOMATION_BYPASS_SECRET: "",

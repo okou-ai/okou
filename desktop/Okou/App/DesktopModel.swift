@@ -46,7 +46,6 @@ final class DesktopModel: ObservableObject {
   ])
   @Published var runtime = RuntimeState()
   @Published var error: String?
-  private var permissionRefreshError: String?
   @Published var busy = false
   @Published var developerToolsAvailable = false
   @Published var developerToolsEnabled = false
@@ -55,7 +54,6 @@ final class DesktopModel: ObservableObject {
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
   @Published var showDiagnostics = false
-  @Published var browserPermissions: [String: JSONValue] = [:]
   let configuration: DesktopConfiguration
   let preferences: Preferences
   let executor: CommandExecutor
@@ -106,13 +104,8 @@ final class DesktopModel: ObservableObject {
       rejected: preferences.bool("desktopUpdateRequired")
         && preferences.string("desktopRejectedVersion") == version)
     keepAwake = preferences.bool("keepAwakeEnabled")
-    let telemetry = [
-      "OKOU_DESKTOP_SENTRY_DSN": Bundle.main.object(forInfoDictionaryKey: "OkouSentryDSN")
-        as? String ?? "",
-      "OKOU_DESKTOP_SENTRY_RELEASE": "okou-desktop@\(version)",
-    ]
     executor = CommandExecutor(
-      helper: NativeProcess(executable: Self.helperURL, environment: telemetry))
+      shells: ShellSessions(helpersDirectory: Self.helpersDirectoryURL))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     host = HostRuntime(
@@ -174,9 +167,15 @@ final class DesktopModel: ObservableObject {
       })
   }
   static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
-  // Outside Contents/MacOS, so the helper does not adopt this app's Dock identity.
-  static var helperURL: URL {
-    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/computer-use-helper")
+  // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
+  static var helpersDirectoryURL: URL {
+    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
+  }
+  static var agentDesktopURL: URL {
+    helpersDirectoryURL.appendingPathComponent("agent-desktop")
+  }
+  static var agentDesktopHelperURL: URL {
+    helpersDirectoryURL.appendingPathComponent("agent-desktop-macos-helper")
   }
   static func configureAuthentication(_ configuration: DesktopConfiguration) {
     // Start a new login after Electron migration. Native releases reuse this
@@ -195,7 +194,7 @@ final class DesktopModel: ObservableObject {
       sessionStarted = true
       await sessionCoordinator.start()
       guard !Task.isCancelled else { return }
-      do { try await refreshPermissions() } catch { self.error = error.localizedDescription }
+      await refreshPermissions()
       guard !Task.isCancelled else { return }
       startupComplete = true
       preparing = sessionCoordinator.state.preparing
@@ -206,11 +205,11 @@ final class DesktopModel: ObservableObject {
         while !Task.isCancelled {
           do {
             try await Task.sleep(for: .seconds(5))
-            if !runtime.busy && !busy { try await refreshPermissions() }
+            if !runtime.busy && !busy { await refreshPermissions() }
             shellSessionCount = await executor.shells.count()
             ticks += 1
             if ticks % 6 == 0 { await sessionCoordinator.synchronize() }
-          } catch is CancellationError { return } catch { self.error = error.localizedDescription }
+          } catch { return }
         }
       }
     }
@@ -362,20 +361,9 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  func refreshPermissions() async throws {
+  func refreshPermissions() async {
     guard !runtime.busy else { return }
-    let refreshed: JSONValue?
-    do { refreshed = try await executor.permissions() } catch {
-      permissionRefreshError = error.localizedDescription
-      throw error
-    }
-    guard var value = refreshed else { return }
-    // A successful refresh retires the banner left by an earlier refresh failure only.
-    if let failed = permissionRefreshError, self.error == failed { self.error = nil }
-    permissionRefreshError = nil
-    // macOS cannot inspect browser Automation without probing it. Retain the
-    // latest explicit probe for the same UI and heartbeat permission state.
-    value["automation"] = .object(browserPermissions)
+    let value = await executor.permissions()
     permissions = value
     await host.updatePermissions(value)
     didChange?()
@@ -383,26 +371,9 @@ final class DesktopModel: ObservableObject {
   }
   func requestPermission(screenRecording: Bool) {
     perform {
-      self.permissions = try await self.executor.requestPermission(screenRecording: screenRecording)
-      try await self.refreshPermissions()
+      self.permissions = await self.executor.requestPermission(screenRecording: screenRecording)
+      await self.refreshPermissions()
       if self.ready && !self.online { Task { await self.startHostIfSupported() } }
-    }
-  }
-  func probeBrowser(_ target: String) {
-    perform {
-      let helper = NativeProcess(executable: Self.helperURL, purpose: .browserAutomationProbe)
-      defer { Task { await helper.stop() } }
-      let response = try await helper.request(
-        .object(["kind": .string("permissions.probe_automation"), "target": .string(target)]))
-      guard response["status"].string == "succeeded" else {
-        throw DesktopFailure(
-          "automation_unavailable",
-          response["error"]["message"].string ?? "Browser Automation check failed")
-      }
-      var permission = response["result"]
-      permission["updatedAt"] = .string(ISO8601DateFormatter().string(from: Date()))
-      self.browserPermissions[target] = permission
-      try await self.refreshPermissions()
     }
   }
   func openPermissionSettings(_ pane: String) {
@@ -440,8 +411,6 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
-    // macOS may end the helper while the host drains during a logout or restart.
-    await executor.markAppTerminating()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()

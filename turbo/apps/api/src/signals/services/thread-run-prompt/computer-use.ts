@@ -21,8 +21,8 @@ export function createComputerUsePrompt(
         event && !automation
           ? [
               "# Computer Use",
-              "Find the Desktop connection with `okou remote list --json`. After confirming device access, pass its connection ID using the option shown by `okou computer-use list-apps --help`.",
-              "Desktop Shell uses the same Remote Device access policy. Pass the Desktop connection ID as `--connection-id` to Shell commands. See `okou computer-use shell --help` for session behavior.",
+              "Find the Desktop connection with `okou remote list --json`. After confirming device access, pass its connection ID as `--connection-id` to `okou computer-use shell` commands (see `okou computer-use shell --help` for session behavior).",
+              "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH in Desktop Shell) through `okou computer-use shell cmd` and follow the `computer-use` skill. When a screenshot is needed in the sandbox, capture it to `/tmp` on the Mac and pull it with `okou pipe` and `rsync`.",
             ].join("\n")
           : "";
       return {
@@ -43,7 +43,7 @@ export function createComputerUsePrompt(
               ...(automation
                 ? []
                 : [
-                    "Use Okou CLI computer-use commands to inspect apps, read app state, and perform desktop actions.",
+                    "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH in Desktop Shell) through `okou computer-use shell cmd` and follow the `computer-use` skill.",
                     "The computer may go offline while this run is active. If a command reports that the computer is unavailable or offline, ask the user to reconnect Okou Computer Use on that computer, then retry.",
                   ]),
             ].join(automation ? "\n\n" : "\n")

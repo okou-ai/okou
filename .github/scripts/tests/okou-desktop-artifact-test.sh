@@ -22,10 +22,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$other_app_dir/Contents/MacOS/Other"
 chmod +x "$okou_app_dir/Contents/MacOS/Okou"
 chmod +x "$other_app_dir/Contents/MacOS/Other"
 ln -s A "$okou_app_dir/Contents/Frameworks/Example.framework/Versions/Current"
-for bundle in Okou.app.dSYM computer-use-helper.dSYM; do
-  mkdir -p "$symbols_dir/$bundle/Contents/Resources/DWARF"
-  printf 'debug symbols\n' > "$symbols_dir/$bundle/Contents/Resources/DWARF/binary"
-done
+mkdir -p "$symbols_dir/Okou.app.dSYM/Contents/Resources/DWARF"
+printf 'debug symbols\n' > "$symbols_dir/Okou.app.dSYM/Contents/Resources/DWARF/binary"
 
 bash "$build_script" \
   "$commit_sha" \

@@ -24,12 +24,10 @@ if [[ ! -d "$okou_app_dir" || "$(basename "$okou_app_dir")" != "Okou.app" ]]; th
   echo "Desktop artifact requires an Okou.app directory: $okou_app_dir" >&2
   exit 1
 fi
-for bundle in Okou.app.dSYM computer-use-helper.dSYM; do
-  if [[ ! -d "$symbols_dir/$bundle" ]]; then
-    echo "Desktop artifact requires $symbols_dir/$bundle" >&2
-    exit 1
-  fi
-done
+if [[ ! -d "$symbols_dir/Okou.app.dSYM" ]]; then
+  echo "Desktop artifact requires $symbols_dir/Okou.app.dSYM" >&2
+  exit 1
+fi
 
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd -P)"

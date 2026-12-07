@@ -67,13 +67,31 @@ private final class RequestCount: @unchecked Sendable {
   var value: Int { lock.withLock { count } }
 }
 
+private actor AsyncGate {
+  private var released = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func wait() async {
+    if released { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+
+  func release() {
+    released = true
+    let pending = waiters
+    waiters.removeAll()
+    for waiter in pending { waiter.resume() }
+  }
+}
+
 private func commandResponse(_ id: String) -> JSONValue {
   let timestamp = ISO8601DateFormatter().string(from: Date())
   return .object([
     "status": .string("command"),
     "command": .object([
-      "id": .string(id), "kind": .string("apps.list"), "status": .string("running"),
-      "hostId": .null, "hostName": .null, "payload": .object([:]), "timeoutMs": .number(30_000),
+      "id": .string(id), "kind": .string("directories.list"), "status": .string("running"),
+      "hostId": .null, "hostName": .null, "payload": .object(["path": .string("~")]),
+      "timeoutMs": .number(30_000),
       "createdAt": .string(timestamp), "claimedAt": .string(timestamp), "completedAt": .null,
     ]),
   ])
@@ -112,8 +130,7 @@ private func notificationTestRuntime(
     api: APIClient(
       baseURL: URL(string: "https://api.example.test")!, version: "0.52.0", session: session,
       now: now, awakeNow: awakeNow),
-    executor: CommandExecutor(
-      helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+    executor: CommandExecutor(),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
     notifications: notifications, tokenProvider: tokenProvider, onChange: onChange)
 }
@@ -231,8 +248,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     defer { session.invalidateAndCancel() }
     let runtime = HostRuntime(
       api: APIClient(baseURL: server.baseURL, version: "0.54.11", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.54.11",
       notifications: NotificationBoundary(attachedOnStart: false),
       tokenProvider: { _ in "private-cached-token" },
@@ -1048,8 +1064,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.72", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.49.72",
       notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" },
@@ -1101,8 +1116,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.1", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.50.1",
       notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" },
@@ -1307,26 +1321,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let earlyHeartbeat = PendingResponse()
     let pendingHeartbeat = PendingResponse()
     let heartbeats = RequestCount()
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let release = directory.appendingPathComponent("release")
-    let marker = directory.appendingPathComponent("dispatched")
-    let helper = directory.appendingPathComponent("helper")
-    try """
-    #!/usr/bin/python3
-    import sys,json,time,pathlib
-    for line in sys.stdin:
-        r=json.loads(line)
-        if r['kind']=='permissions.state':
-            result={'accessibility':True,'screenRecording':True}
-        else:
-            pathlib.Path('\(marker.path)').write_text('once')
-            while not pathlib.Path('\(release.path)').exists(): time.sleep(0.01)
-            result={'apps':[{'name':'Test app'}]}
-        print(json.dumps({'id':r['id'],'status':'succeeded','result':result}),flush=True)
-    """.write(to: helper, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+    let dispatched = RequestCount()
+    let releaseGate = AsyncGate()
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [URLProtocolFixture.self]
     let session = URLSession(configuration: configuration)
@@ -1337,9 +1333,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let claimResponse: JSONValue = .object([
       "status": .string("command"),
       "command": .object([
-        "id": .string("running"), "kind": .string("apps.list"),
+        "id": .string("running"), "kind": .string("directories.list"),
         "status": .string("running"), "hostId": .null, "hostName": .null,
-        "payload": .object([:]), "timeoutMs": .number(60000),
+        "payload": .object(["path": .string("~")]), "timeoutMs": .number(60000),
         "createdAt": .string(timestamp), "claimedAt": .string(timestamp),
         "completedAt": .null,
       ]),
@@ -1362,9 +1358,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           transitions.notify("heartbeat-request", expectation: heartbeatReceived)
         }
       } else if path.hasSuffix("/complete") {
-        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "once")
+        XCTAssertEqual(dispatched.value, 1)
         XCTAssertEqual(connection.body["status"].string, "succeeded")
-        XCTAssertEqual(connection.body["result"]["apps"].array?.first?["name"].string, "Test app")
+        XCTAssertEqual(
+          connection.body["result"]["directories"].array?.first?["name"].string, "Test dir")
         connection.reply(.object([:]))
         reported.fulfill()
       } else if path.hasSuffix("/stop") {
@@ -1377,7 +1374,16 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(helper: NativeProcess(executable: helper)),
+      executor: CommandExecutor(directoryLister: { _, _ in
+        _ = dispatched.next()
+        await releaseGate.wait()
+        return .object([
+          "status": .string("succeeded"),
+          "result": .object([
+            "directories": .array([.object(["name": .string("Test dir"), "path": .string("/tmp/test")])])
+          ]),
+        ])
+      }),
       installationId: UUID().uuidString,
       hostName: "Test Mac", version: "0.49.71", notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" },
@@ -1389,7 +1395,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         if state.status == "stopping" { transitions.notify("stopping", expectation: stopping) }
       })
     await runtime.start()
-    // Make the early-heartbeat ordering deterministic instead of depending on helper startup speed.
+    // Make the early-heartbeat ordering deterministic instead of depending on dispatch speed.
     await fulfillment(of: [claimReceived, earlyHeartbeatReceived], timeout: 5)
     pendingClaim.reply(claimResponse)
     await fulfillment(of: [began], timeout: 3)
@@ -1401,7 +1407,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [heartbeatReceived], timeout: 5)
     pendingHeartbeat.reply(heartbeatResponse(pending: false))
     await fulfillment(of: [heartbeat], timeout: 5)
-    try Data().write(to: release)
+    await releaseGate.release()
     await fulfillment(of: [reported, stopped], timeout: 5, enforceOrder: true)
     await drain.value
     await secondDrain.value
@@ -1421,26 +1427,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let earlyHeartbeat = PendingResponse()
     let pendingHeartbeat = PendingResponse()
     let heartbeats = RequestCount()
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let release = directory.appendingPathComponent("release")
-    let marker = directory.appendingPathComponent("dispatched")
-    let helper = directory.appendingPathComponent("helper")
-    try """
-    #!/usr/bin/python3
-    import sys,json,time,pathlib
-    for line in sys.stdin:
-        r=json.loads(line)
-        if r['kind']=='permissions.state':
-            result={'accessibility':True,'screenRecording':True}
-        else:
-            pathlib.Path('\(marker.path)').write_text('once')
-            while not pathlib.Path('\(release.path)').exists(): time.sleep(0.01)
-            result={'apps':[{'name':'Test app'}]}
-        print(json.dumps({'id':r['id'],'status':'succeeded','result':result}),flush=True)
-    """.write(to: helper, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+    let dispatched = RequestCount()
+    let releaseGate = AsyncGate()
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [URLProtocolFixture.self]
     let session = URLSession(configuration: configuration)
@@ -1451,9 +1439,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let claimResponse: JSONValue = .object([
       "status": .string("command"),
       "command": .object([
-        "id": .string("running"), "kind": .string("apps.list"),
+        "id": .string("running"), "kind": .string("directories.list"),
         "status": .string("running"), "hostId": .null, "hostName": .null,
-        "payload": .object([:]), "timeoutMs": .number(60000),
+        "payload": .object(["path": .string("~")]), "timeoutMs": .number(60000),
         "createdAt": .string(timestamp), "claimedAt": .string(timestamp),
         "completedAt": .null,
       ]),
@@ -1476,9 +1464,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           transitions.notify("heartbeat-request", expectation: heartbeatReceived)
         }
       } else if path.hasSuffix("/complete") {
-        XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "once")
+        XCTAssertEqual(dispatched.value, 1)
         XCTAssertEqual(connection.body["status"].string, "succeeded")
-        XCTAssertEqual(connection.body["result"]["apps"].array?.first?["name"].string, "Test app")
+        XCTAssertEqual(
+          connection.body["result"]["directories"].array?.first?["name"].string, "Test dir")
         connection.reply(.object([:]))
         reported.fulfill()
       } else if path.hasSuffix("/stop") {
@@ -1491,7 +1480,16 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(helper: NativeProcess(executable: helper)),
+      executor: CommandExecutor(directoryLister: { _, _ in
+        _ = dispatched.next()
+        await releaseGate.wait()
+        return .object([
+          "status": .string("succeeded"),
+          "result": .object([
+            "directories": .array([.object(["name": .string("Test dir"), "path": .string("/tmp/test")])])
+          ]),
+        ])
+      }),
       installationId: UUID().uuidString,
       hostName: "Test Mac", version: "0.49.71", notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" },
@@ -1518,7 +1516,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [heartbeatReceived], timeout: 5)
     pendingHeartbeat.reply(upgradeRequiredResponse(minimum: "0.51.0"), status: 426)
     await fulfillment(of: [heartbeat], timeout: 5)
-    try Data().write(to: release)
+    await releaseGate.release()
     await fulfillment(of: [reported, stopped], timeout: 5, enforceOrder: true)
     await drain.value
     await secondDrain.value
@@ -1566,12 +1564,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     configuration.protocolClasses = [URLProtocolFixture.self]
     let session = URLSession(configuration: configuration)
     defer { session.invalidateAndCancel() }
-    // A missing helper proves that a retired claim never crosses the native boundary.
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(),
       installationId: installation, hostName: "Test Mac", version: "0.49.71",
       notifications: NotificationBoundary(),
       tokenProvider: { _ in await tokens.next() },
@@ -1597,10 +1593,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await drain.value
   }
 
-  func testExpiredServerClaimDoesNotStartNativeHelper() async throws {
+  func testExpiredServerClaimDoesNotDispatchDirectoryListing() async throws {
     let reported = expectation(description: "Expired claim was reported")
     let idle = expectation(description: "Expired command queue was drained")
     let claims = RequestCount()
+    let dispatched = RequestCount()
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [URLProtocolFixture.self]
     let session = URLSession(configuration: configuration)
@@ -1616,9 +1613,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
             .object([
               "status": .string("command"),
               "command": .object([
-                "id": .string("expired"), "kind": .string("apps.list"),
+                "id": .string("expired"), "kind": .string("directories.list"),
                 "status": .string("running"), "hostId": .null, "hostName": .null,
-                "payload": .object([:]), "timeoutMs": .number(1000),
+                "payload": .object(["path": .string("~")]), "timeoutMs": .number(1000),
                 "createdAt": .string("2026-10-07T00:00:00.000Z"),
                 "claimedAt": .string("2026-10-07T00:00:02.000Z"), "completedAt": .null,
               ]),
@@ -1639,13 +1636,16 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.71", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(directoryLister: { _, _ in
+        _ = dispatched.next()
+        return .object(["status": .string("succeeded"), "result": .object([:])])
+      }),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.49.71",
       notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
     await runtime.start()
     await fulfillment(of: [reported, idle], timeout: 3)
+    XCTAssertEqual(dispatched.value, 0)
     await runtime.stop()
   }
   func testAPIPreservesNonJSONErrorStatusAndResponseMetadata() async throws {
@@ -1888,8 +1888,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.0", session: session),
-      executor: CommandExecutor(
-        helper: NativeProcess(executable: URL(fileURLWithPath: "/nonexistent/helper"))),
+      executor: CommandExecutor(),
       installationId: UUID().uuidString, hostName: "Mac", version: "0.50.0",
       notifications: NotificationBoundary(),
       tokenProvider: { _ in "clerk-session" },

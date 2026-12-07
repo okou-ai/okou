@@ -63,17 +63,20 @@ def make_app(directory, value):
     for index, (relative, bundle) in enumerate(
         (
             ("MacOS/Okou", "Okou.app.dSYM"),
-            ("Helpers/computer-use-helper", "computer-use-helper.dSYM"),
+            ("Helpers/agent-desktop", None),
+            ("Helpers/agent-desktop-macos-helper", None),
         )
     ):
         source = directory / f"main-{index}.c"
         source.write_text(f"int main(void) {{ return {value + index}; }}\n")
         object_file = source.with_suffix(".o")
         binary = contents / relative
-        binary.parent.mkdir(parents=True)
+        binary.parent.mkdir(parents=True, exist_ok=True)
         run("xcrun", "clang", "-arch", "arm64", "-g", "-c", source, "-o", object_file)
         run("xcrun", "clang", "-arch", "arm64", object_file, "-o", binary)
-        run("dsymutil", binary, "-o", symbols / bundle)
+        binary.chmod(0o755)
+        if bundle is not None:
+            run("dsymutil", binary, "-o", symbols / bundle)
     return app, symbols
 
 
@@ -284,14 +287,6 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
         self.command("--upload", success=False)
         self.assertFalse(self.log.exists())
 
-    def test_helper_from_another_build_stops_upload(self):
-        shutil.copyfile(
-            self.other_app / "Contents/Helpers/computer-use-helper",
-            self.app / "Contents/Helpers/computer-use-helper",
-        )
-        self.command("--upload", success=False)
-        self.assertFalse(self.log.exists())
-
     def test_dsym_from_another_build_stops_upload(self):
         dwarf = Path("Okou.app.dSYM/Contents/Resources/DWARF/Okou")
         shutil.copyfile(self.other_app.parent / "dSYMs" / dwarf, self.symbols / dwarf)
@@ -313,7 +308,7 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
 
     def test_upload_verifies_all_symbols_and_waits_for_processing(self):
         result = self.command("--upload")
-        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", result.stdout)
+        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", result.stdout)
         self.assertCountEqual(self.remote_symbols, self.expected_symbols.values())
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         upload = calls[-1]
@@ -321,30 +316,24 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
         self.assertNotIn("test-token-kept-out-of-arguments", " ".join(upload))
         self.assertNotIn("--include-sources", upload)
 
-    def test_reuses_existing_app_while_uploading_helper_symbols(self):
-        self.remote_symbols.append(self.expected_symbols["Okou"])
-        result = self.command("--upload")
-        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", result.stdout)
-        self.assertCountEqual(self.remote_symbols, self.expected_symbols.values())
-
-    def test_rerun_verifies_both_existing_symbols(self):
+    def test_rerun_verifies_existing_symbols(self):
         self.command("--upload")
         rerun = self.command("--upload")
-        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", rerun.stdout)
+        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", rerun.stdout)
         self.assertCountEqual(self.remote_symbols, self.expected_symbols.values())
 
     def test_finds_exact_symbols_on_later_page(self):
         self.page_size = 1
-        symbol = self.expected_symbols["computer-use-helper"]
+        symbol = self.expected_symbols["Okou"]
         self.readback[symbol["debugId"]] = [{**symbol, "sha1": "0" * 40}, symbol]
         result = self.command("--upload")
-        self.assertIn("Verified 2 canonical dSYM UUIDs in Sentry", result.stdout)
+        self.assertIn("Verified 1 canonical dSYM UUIDs in Sentry", result.stdout)
 
     def test_missing_or_incorrect_remote_symbols_fail_the_command(self):
-        symbol = self.expected_symbols["computer-use-helper"]
+        symbol = self.expected_symbols["Okou"]
         for records in (
             [],
-            [{**symbol, "debugId": self.expected_symbols["Okou"]["debugId"]}],
+            [{**symbol, "debugId": "00000000-0000-0000-0000-000000000000"}],
             [{**symbol, "sha1": "0" * 40}],
             [{**symbol, "cpuName": "x86_64"}],
             [{**symbol, "data": {"features": ["symtab"]}}],
