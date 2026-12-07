@@ -30,6 +30,7 @@ connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connecto
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
 pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
 pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
+antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -258,6 +259,13 @@ case "${1:-}" in
           [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
@@ -939,6 +947,10 @@ case "${1:-}" in
         [ "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_PI_ROUTE_CLASS_READER_RETIRED_COMMIT-$MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/antigravity-member-profiles-independent-api")
+        [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT-$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/connector-resource-split")
         [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
@@ -1039,6 +1051,7 @@ run_resolver() {
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
     MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
     MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
+    MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -1283,6 +1296,14 @@ queue_rejection "Pi route class reader retirement rollback floor is not on main"
   MOCK_PI_ROUTE_CLASS_READER_RETIRED_ON_MAIN=0
 queue_rejection "Cannot read the Pi route class reader retirement rollback floor from main" '^(curl|ssh) ' '' '' \
   MOCK_PI_ROUTE_CLASS_READER_RETIRED_AVAILABLE=0
+queue_rejection "Rollback target predates the Antigravity member profiles retirement" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID=0
+queue_rejection "Antigravity member profiles rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN=0
+queue_rejection "Cannot read the Antigravity member profiles rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE=0
+queue_rejection "Missing or invalid Antigravity member profiles rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 

@@ -173,6 +173,7 @@ readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
+readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1073,6 +1074,23 @@ if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" origin
 fi
 if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Pi route class reader retirement: ${pi_route_class_reader_retired_commit}."
+fi
+
+# #54776 (#54791) removed all legacy /api/me/subscriptions/antigravity readers
+# and writers of antigravity_member_profiles, and migration 1703 drops the
+# table. Earlier APIs still query it, so they would fail against the contracted
+# schema.
+if ! antigravity_member_profiles_floor=$(git show "origin/main:${ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the Antigravity member profiles rollback floor from main."
+fi
+if [[ ! "$antigravity_member_profiles_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Antigravity member profiles rollback floor."
+fi
+if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" origin/main; then
+  fail "Antigravity member profiles rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Antigravity member profiles retirement: ${antigravity_member_profiles_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

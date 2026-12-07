@@ -4369,6 +4369,13 @@
       "when": 1796631937682,
       "tag": "1702_add_chat_thread_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 1703,
+      "version": "7",
+      "when": 1796639664307,
+      "tag": "1703_drop_antigravity_member_profiles",
+      "breakpoints": true
     }
   ]
 }
