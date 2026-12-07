@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.257.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.3...runner-rs-v0.257.4) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share original parked status claims ([#54726](https://github.com/okou-ai/okou/issues/54726)) ([df1feb0](https://github.com/okou-ai/okou/commit/df1feb0446351acc9b1b2fa73df183942a7306e7))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.257.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.257.2...runner-rs-v0.257.3) (2026-12-07)
 
 
