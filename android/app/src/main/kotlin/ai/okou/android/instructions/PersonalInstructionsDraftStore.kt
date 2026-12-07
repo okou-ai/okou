@@ -26,6 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Serializable
 data class InstructionsDraft(
@@ -60,12 +61,6 @@ class PersonalInstructionsDraftStore(
         val done = CompletableDeferred<InstructionsCommit>()
     }
 
-    private data class ConfirmedKey(
-        val workspaceKey: String,
-        val sessionId: String,
-        val authorizationScope: String,
-    )
-
     private val owner = SupervisorJob()
     private val scope = CoroutineScope(owner + dispatcher)
     private val io = Mutex()
@@ -73,7 +68,7 @@ class PersonalInstructionsDraftStore(
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
     private val confirmed =
-        TimedLruSnapshots<ConfirmedKey, PersonalInstructions>(
+        TimedLruSnapshots<WorkspaceIdentity, PersonalInstructions>(
             CONFIRMED_SNAPSHOT_CAPACITY,
             monotonicTimeSource(nowMillis),
         )
@@ -84,41 +79,54 @@ class PersonalInstructionsDraftStore(
     }
 
     // Like the editor registry, the confirmed snapshots are accessed on Main.
-    private fun confirmedKey(identity: WorkspaceIdentity) =
-        ConfirmedKey(
-            identity.workspaceStorageKey(),
-            identity.sessionId,
-            identity.authorizationScope,
-        )
+    private fun WorkspaceIdentity.withCanonicalOrigin() =
+        copy(apiOrigin = apiOrigin.toHttpUrl().toString())
 
     internal fun freshConfirmed(identity: WorkspaceIdentity): PersonalInstructions? =
-        confirmed.getFresh(confirmedKey(identity))
+        confirmed.getFresh(identity.withCanonicalOrigin())
 
     internal fun rememberConfirmed(identity: WorkspaceIdentity, value: PersonalInstructions) {
-        confirmed.put(confirmedKey(identity), value)
+        confirmed.put(identity.withCanonicalOrigin(), value)
     }
 
     internal fun forgetConfirmed(identity: WorkspaceIdentity) {
-        val workspaceKey = identity.workspaceStorageKey()
-        confirmed.retainEntries { key, snapshot ->
-            snapshot.takeUnless { key.workspaceKey == workspaceKey }
-        }
-        editors[workspaceKey]?.evictConfirmed()
+        val scope = identity.withCanonicalOrigin()
+        evictConfirmed { it == scope }
     }
 
-    internal fun clearConfirmed() {
-        confirmed.clear()
-        editors.values.forEach { it.evictConfirmed() }
+    internal fun forgetWorkspace(identity: WorkspaceIdentity) =
+        forgetSession(identity.apiOrigin, identity.userId, identity.sessionId, identity.workspaceId)
+
+    internal fun forgetSession(
+        apiOrigin: String,
+        userId: String,
+        sessionId: String,
+        workspaceId: String? = null,
+    ) {
+        val origin = apiOrigin.toHttpUrl().toString()
+        evictConfirmed {
+            it.apiOrigin == origin &&
+                it.userId == userId &&
+                it.sessionId == sessionId &&
+                (workspaceId == null || it.workspaceId == workspaceId)
+        }
+    }
+
+    private fun evictConfirmed(matches: (WorkspaceIdentity) -> Boolean) {
+        confirmed.retainEntries { scope, snapshot -> snapshot.takeUnless { matches(scope) } }
+        editors.values.filter { matches(it.identity) }.forEach { it.evictConfirmed() }
     }
 
     // Presentation controllers attach on Main. Only attached identities retain a shared editor.
     internal fun attach(
         identity: WorkspaceIdentity,
         connection: PersonalInstructionsOwner.Connection,
-    ): PersonalInstructionsOwner =
-        editors
-            .getOrPut(identity.workspaceStorageKey()) { PersonalInstructionsOwner(this, identity) }
-            .also { it.attach(connection) }
+    ): PersonalInstructionsOwner {
+        val scope = identity.withCanonicalOrigin()
+        return editors
+            .getOrPut(identity.workspaceStorageKey()) { PersonalInstructionsOwner(this, scope) }
+            .also { it.attach(scope, connection) }
+    }
 
     internal fun detach(
         identity: WorkspaceIdentity,

@@ -4,7 +4,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,10 +22,12 @@ import kotlinx.coroutines.launch
 /** One main-thread transaction owner per attached origin/user/workspace, shared by Activities. */
 internal class PersonalInstructionsOwner(
     private val store: PersonalInstructionsDraftStore,
-    initialIdentity: WorkspaceIdentity,
+    identity: WorkspaceIdentity,
 ) {
+    var identity = identity
+        private set
+
     class Connection(
-        val identity: WorkspaceIdentity,
         val service: PersonalInstructionsService,
         val scope: CoroutineScope,
         val authorized: () -> Boolean,
@@ -46,13 +47,13 @@ internal class PersonalInstructionsOwner(
         var job: Job? = null
     }
 
-    private val mutable = MutableStateFlow(PersonalInstructionsState())
-    val uiState = mutable.asStateFlow()
+    private var mutable = MutableStateFlow(PersonalInstructionsState())
+    val uiState
+        get() = mutable.asStateFlow()
+
     private val localScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connections = mutableSetOf<Connection>()
     private val openPanels = mutableSetOf<Connection>()
-    private var identity = initialIdentity
-    private var savedIdentity: WorkspaceIdentity? = null
     private var operation: Operation? = null
     private var restored = false
     private var journalPresent = false
@@ -60,23 +61,20 @@ internal class PersonalInstructionsOwner(
     private var started = false
     private var refreshBeforeSave = false
 
-    fun attach(connection: Connection) {
-        identity = connection.identity
-        operation
-            ?.takeIf { !it.connection.identity.sameConfirmedScope(connection.identity) }
-            ?.let {
-                finish(it, interrupted = true)
-                it.job?.cancel()
-            }
-        if (savedIdentity?.sameConfirmedScope(connection.identity) == false) {
-            store.forgetConfirmed(connection.identity)
-            evictConfirmed()
+    fun attach(next: WorkspaceIdentity, connection: Connection) {
+        if (identity != next) {
+            connections.forEach(Connection::retire)
+            store.forgetConfirmed(identity)
+            // Keep the workspace draft and its journal. Older windows keep observing the
+            // evicted flow and cannot read or change the replacement scope's confirmations.
+            mutable = MutableStateFlow(mutable.value.copy(saveConfirmed = false))
+            identity = next
         }
         connections += connection
     }
 
     fun evictConfirmed() {
-        savedIdentity = null
+        operation?.let(::interrupt)
         val state = mutable.value
         if (
             state.saved == null &&
@@ -86,35 +84,27 @@ internal class PersonalInstructionsOwner(
         ) {
             return
         }
-        val refreshing = state.request == InstructionsRequest.Refreshing
-        val hasOpenPanel = openPanels.any { it.current() }
         mutable.value =
             state.copy(
                 saved = null,
-                request = if (refreshing) InstructionsRequest.Reading else state.request,
                 read =
                     when {
                         state.read == InstructionsRead.Unavailable -> InstructionsRead.Unavailable
-                        refreshing || state.request == InstructionsRequest.Reading ->
-                            InstructionsRead.Idle
-                        hasOpenPanel -> InstructionsRead.Failed
+                        openPanels.any { it.current() } -> InstructionsRead.Failed
                         else -> InstructionsRead.Idle
                     },
                 refreshFailure = null,
-                initialReadStartedAt =
-                    if (refreshing) state.initialReadStartedAt ?: markContentReadStart()
-                    else state.initialReadStartedAt,
             )
+    }
+
+    private fun interrupt(op: Operation) {
+        finish(op, interrupted = true)
+        op.job?.cancel()
     }
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
-        operation
-            ?.takeIf { it.connection === connection }
-            ?.let {
-                finish(it, interrupted = true)
-                it.job?.cancel()
-            }
+        operation?.takeIf { it.connection === connection }?.let(::interrupt)
         connections -= connection
         if (connections.isNotEmpty()) return false
         localScope.cancel()
@@ -205,8 +195,7 @@ internal class PersonalInstructionsOwner(
         val state = mutable.value
         if (restoring || state.busy) return
         if (!joining && state.draft == null) {
-            val cached = if (restored) store.freshConfirmed(connection.identity) else null
-            savedIdentity = connection.identity.takeIf { cached != null }
+            val cached = if (restored) store.freshConfirmed(identity) else null
             mutable.value =
                 state.copy(
                     saved = cached,
@@ -251,13 +240,12 @@ internal class PersonalInstructionsOwner(
             connection.scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!restored) {
-                        val local = store.load(connection.identity)
+                        val local = store.load(identity)
                         requireCurrent(op)
                         restored = true
                         journalPresent = local.draft != null || !local.durable
                         refreshBeforeSave = local.draft?.attempted == true
-                        val cached = store.freshConfirmed(connection.identity)
-                        savedIdentity = connection.identity.takeIf { cached != null }
+                        val cached = store.freshConfirmed(identity)
                         mutable.value =
                             mutable.value.copy(
                                 saved = cached ?: local.draft?.base,
@@ -292,13 +280,8 @@ internal class PersonalInstructionsOwner(
         job.start()
     }
 
-    private fun rememberConfirmed(
-        confirmedIdentity: WorkspaceIdentity,
-        saved: PersonalInstructions,
-    ): PersonalInstructionsState {
-        identity = confirmedIdentity
-        savedIdentity = confirmedIdentity
-        store.rememberConfirmed(confirmedIdentity, saved)
+    private fun rememberConfirmed(saved: PersonalInstructions): PersonalInstructionsState {
+        store.rememberConfirmed(identity, saved)
         refreshBeforeSave = false
         return mutable.value.copy(
             saved = saved,
@@ -307,8 +290,8 @@ internal class PersonalInstructionsOwner(
         )
     }
 
-    private fun acceptRead(confirmedIdentity: WorkspaceIdentity, saved: PersonalInstructions) {
-        val next = rememberConfirmed(confirmedIdentity, saved)
+    private fun acceptRead(saved: PersonalInstructions) {
+        val next = rememberConfirmed(saved)
         val draft = next.draft
         when {
             draft == null && next.localFailure -> replaceDraft(null, next)
@@ -368,7 +351,7 @@ internal class PersonalInstructionsOwner(
                     // A new Save can refresh a stale base before sending its one conditional write.
                     val latest = op.connection.service.personalInstructions()
                     requireCurrent(op)
-                    val confirmed = rememberConfirmed(op.connection.identity, latest)
+                    val confirmed = rememberConfirmed(latest)
                     if (latest.content == attempt.content) {
                         replaceDraft(null, confirmed.copy(saveConfirmed = true))
                         return
@@ -385,10 +368,7 @@ internal class PersonalInstructionsOwner(
         requireCurrent(op)
         if (saved.content != attempt.content || saved.version == attempt.base.version)
             throw ApiFailure.IncompatibleResponse()
-        replaceDraft(
-            null,
-            rememberConfirmed(op.connection.identity, saved).copy(saveConfirmed = true),
-        )
+        replaceDraft(null, rememberConfirmed(saved).copy(saveConfirmed = true))
     }
 
     private fun rejectSave(op: Operation, error: Exception) {
@@ -397,7 +377,6 @@ internal class PersonalInstructionsOwner(
         val status = (error as? ApiFailure.Http)?.status
         val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
         val denied = status == 403 || status == 404
-        if (unauthenticated || denied) store.forgetConfirmed(op.connection.identity)
         val next =
             state.copy(
                 saved = if (unauthenticated || denied) null else state.saved,
@@ -421,6 +400,7 @@ internal class PersonalInstructionsOwner(
             replaceDraft(state.draft?.copy(attempted = false), next)
         } else mutable.value = next
         finish(op)
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
     }
 
@@ -430,7 +410,7 @@ internal class PersonalInstructionsOwner(
             try {
                 val saved = op.connection.service.personalInstructions()
                 requireCurrent(op)
-                acceptRead(op.connection.identity, saved)
+                acceptRead(saved)
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -448,7 +428,6 @@ internal class PersonalInstructionsOwner(
         val status = (error as? ApiFailure.Http)?.status
         val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
         val denied = status == 403 || status == 404
-        if (unauthenticated || denied) store.forgetConfirmed(op.connection.identity)
         val saved = if (unauthenticated || denied) null else state.saved
         val read =
             when {
@@ -457,8 +436,7 @@ internal class PersonalInstructionsOwner(
                 saved != null &&
                     (state.request == InstructionsRequest.Refreshing ||
                         state.draft?.attempted == true ||
-                        store.freshConfirmed(op.connection.identity) != null) ->
-                    InstructionsRead.RefreshFailed
+                        store.freshConfirmed(identity) != null) -> InstructionsRead.RefreshFailed
                 else -> InstructionsRead.Failed
             }
         val hasOpenPanel = openPanels.any { it.current() }
@@ -470,6 +448,7 @@ internal class PersonalInstructionsOwner(
                     if (read == InstructionsRead.RefreshFailed && hasOpenPanel) Any() else null,
             )
         finish(op)
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
         report(op.connection, error)
     }
 
@@ -508,8 +487,3 @@ internal class PersonalInstructionsOwner(
         }
     }
 }
-
-private fun WorkspaceIdentity.sameConfirmedScope(other: WorkspaceIdentity): Boolean =
-    workspaceStorageKey() == other.workspaceStorageKey() &&
-        sessionId == other.sessionId &&
-        authorizationScope == other.authorizationScope

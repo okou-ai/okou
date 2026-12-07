@@ -452,59 +452,57 @@ internal class ChatConnectorOptions(
         requestedIds: Set<String>,
         read: ConnectorRead<Map<String, ConnectorMemberPolicy>>,
     ) {
+        if (read.failure == ConnectorReadFailure.Unavailable) {
+            evictServicePolicies(slug)
+            onServicePoliciesAccessLost(slug)
+            return
+        }
         val current = mutable.value.details[slug]?.accounts?.data
         val ids = current?.map { it.id } ?: requestedIds
         val values = read.data
-        val unavailable = read.failure == ConnectorReadFailure.Unavailable
-        val retiringPolicies =
-            if (unavailable) {
-                recentPolicies.remove(slug)
-                detachPendingPoliciesFor(slug)
-            } else {
-                if (values != null) {
-                    val confirmedAt = checkNotNull(read.confirmedAt)
-                    putRecentPolicies(
-                        slug,
-                        ids.associateWith { TimedMemorySnapshot(values[it], confirmedAt) },
-                    )
-                }
-                emptyList()
-            }
+        if (values != null) {
+            val confirmedAt = checkNotNull(read.confirmedAt)
+            putRecentPolicies(
+                slug,
+                ids.associateWith { TimedMemorySnapshot(values[it], confirmedAt) },
+            )
+            if (current == null) return
+        }
         mutable.update { snapshot ->
+            val existing = snapshot.details[slug] ?: return@update snapshot
+            val policies =
+                if (values == null) read.retaining(existing.policies)
+                else read.copy(data = values.filterKeys(ids.toSet()::contains))
+            snapshot.copy(details = snapshot.details + (slug to existing.copy(policies = policies)))
+        }
+    }
+
+    fun discardServicePolicies(slug: String) {
+        cancelPolicyRead(slug)
+        evictServicePolicies(slug)
+    }
+
+    private fun evictServicePolicies(slug: String) {
+        recentPolicies.remove(slug)
+        val retiring = detachPendingPoliciesFor(slug)
+        mutable.update { snapshot ->
+            val detail = snapshot.details[slug]
             val details =
-                if (current != null || values == null && slug in snapshot.details) {
-                    val existing = snapshot.details[slug] ?: ChatConnectorDetails()
-                    val policies =
-                        if (values == null) read.retaining(existing.policies)
-                        else read.copy(data = values.filterKeys(ids.toSet()::contains))
-                    val updated = existing.copy(policies = policies)
-                    if (updated != existing) snapshot.details + (slug to updated)
-                    else snapshot.details
-                } else snapshot.details
-            val pending =
-                if (unavailable) snapshot.pendingPolicies.filterKeys { it.slug != slug }
-                else snapshot.pendingPolicies
-            val failures =
-                if (unavailable) snapshot.policyFailures.filterNot { it.value.slug == slug }
-                else snapshot.policyFailures
-            if (
-                details === snapshot.details &&
-                    pending.size == snapshot.pendingPolicies.size &&
-                    failures.size == snapshot.policyFailures.size
-            ) {
-                snapshot
-            } else {
-                snapshot.copy(
-                    details = details,
-                    pendingPolicies = pending,
-                    policyFailures = failures,
-                )
-            }
+                if (detail == null) snapshot.details
+                else {
+                    val denied =
+                        ConnectorRead<Map<String, ConnectorMemberPolicy>>(
+                            failure = ConnectorReadFailure.Unavailable,
+                        )
+                    snapshot.details + (slug to detail.copy(policies = denied))
+                }
+            snapshot.copy(
+                details = details,
+                pendingPolicies = snapshot.pendingPolicies.filterKeys { it.slug != slug },
+                policyFailures = snapshot.policyFailures.filterNot { it.value.slug == slug },
+            )
         }
-        retiringPolicies.forEach(Job::cancel)
-        if (unavailable) {
-            onServicePoliciesAccessLost(slug)
-        }
+        retiring.forEach(Job::cancel)
     }
 
     private fun withCachedPolicies(

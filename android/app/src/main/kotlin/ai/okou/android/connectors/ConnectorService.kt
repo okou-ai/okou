@@ -93,6 +93,8 @@ import ai.okou.android.api.generated.connectorOauthCompletion
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -322,8 +324,21 @@ class ConnectorService(private val api: ApiClient) {
         return result.permissions.map { ConnectorPermission(it.name, it.description) }
     }
 
-    internal suspend fun accounts(slug: String): List<ConnectorSavedAccount> =
-        accounts(slug, accountPolicies(slug))
+    internal suspend fun accounts(
+        slug: String,
+        onPoliciesUnavailable: () -> Unit = {},
+    ): List<ConnectorSavedAccount> {
+        val policies =
+            try {
+                accountPolicies(slug)
+            } catch (error: ApiFailure.Http) {
+                if (error.status !in 403..404) throw error
+                currentCoroutineContext().ensureActive()
+                onPoliciesUnavailable()
+                emptyMap()
+            }
+        return accounts(slug, policies)
+    }
 
     private suspend fun accounts(
         slug: String,

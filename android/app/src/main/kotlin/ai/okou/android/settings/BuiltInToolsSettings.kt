@@ -176,27 +176,15 @@ internal class BuiltInToolsSettings(
                     reportFailure = false,
                     retryIo = true,
                     onTerminalError = { terminalError = it },
-                ) {
-                    try {
-                        service.catalog()
-                    } catch (error: Exception) {
-                        if (error.isCatalogAccessDenied()) {
-                            evictCatalog(
-                                unavailable = true,
-                                callerJob = currentCoroutineContext()[Job],
-                            )
-                        }
-                        throw error
-                    }
-                }
+                    load = service::catalog,
+                )
             currentCoroutineContext().ensureActive()
+            if (terminalError.isCatalogAccessDenied()) {
+                evictCatalog(unavailable = true, callerJob = currentCoroutineContext()[Job])
+                return
+            }
             if (!authorized()) return
             if (families == null) {
-                val denied = terminalError.isCatalogAccessDenied()
-                if (denied) {
-                    evictCatalog(unavailable = true, callerJob = currentCoroutineContext()[Job])
-                    return
-                }
                 val failure =
                     if (state.value.catalog.value != null) SettingsRefreshFailure() else null
                 mutable.update {
@@ -516,7 +504,7 @@ internal class BuiltInToolsSettings(
                     if (reportFailure && authorized()) {
                         reportSessionFailure(error, currentCoroutineContext()[Job])
                     }
-                    error.takeIf { authorized() }
+                    error
                 }
             }
         if (failure != null) onTerminalError(failure)

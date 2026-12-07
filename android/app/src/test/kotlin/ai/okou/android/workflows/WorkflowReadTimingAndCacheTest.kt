@@ -14,12 +14,14 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -304,6 +306,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
     fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val service = Service()
+        val heldSave = CompletableDeferred<WorkflowDetail>()
         val rule = service.weeklyRule()
         service.detail = service.detail.copy(automations = listOf(rule))
         service.rulesRead = {
@@ -345,8 +348,9 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.foregroundChanged(true)
             runCurrent()
 
-            val heldSave = CompletableDeferred<WorkflowDetail>()
-            service.updateInstructions = { _, _ -> heldSave.await() }
+            service.updateInstructions = { _, _ ->
+                withContext(NonCancellable) { heldSave.await() }
+            }
             val opened = checkNotNull(model.state.value.detail).editableInstructions()
             val edited = opened.copy(value = opened.value.copy(instruction = "Pending edit"))
             model.edit(edited)
@@ -367,11 +371,27 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertNull(model.state.value.catalog)
 
             isAuthorized = true
+            service.connectionsRead = { setOf("gmail") }
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
+            runCurrent()
+            val replacementSave = CompletableDeferred<WorkflowDetail>()
+            service.updateInstructions = { _, _ -> replacementSave.await() }
+            model.edit(edited)
+            model.save(edited)
+            runCurrent()
+            assertTrue(model.state.value.writing)
             heldSave.complete(service.detail.copy(displayName = "Stale post-401 save"))
             runCurrent()
-            assertNull(model.state.value.detail)
+            assertEquals(service.detail.displayName, model.state.value.detail?.displayName)
+            assertTrue(model.state.value.writing)
+            replacementSave.complete(service.detail.copy(displayName = "New save"))
+            runCurrent()
+            assertEquals("New save", model.state.value.detail?.displayName)
+            assertFalse(model.state.value.writing)
         } finally {
             store.clear()
+            heldSave.complete(service.detail)
             runCurrent()
             Dispatchers.resetMain()
         }

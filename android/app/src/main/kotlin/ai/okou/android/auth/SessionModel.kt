@@ -352,7 +352,11 @@ class SessionModel(
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
         if (previousSession != null && !session.sameSignIn(previousSession)) {
             incomingShares?.clear()
-            instructionsDrafts.clearConfirmed()
+            instructionsDrafts.forgetSession(
+                apiOrigin,
+                previousSession.userId,
+                previousSession.sessionId,
+            )
         }
         observed = snapshot
         retire()
@@ -524,7 +528,7 @@ class SessionModel(
                 if (initialIdentity == null || role == null) {
                     initialIdentity?.let {
                         composerJournal.discardFirstInputs(it)
-                        instructionsDrafts.forgetConfirmed(it)
+                        instructionsDrafts.forgetWorkspace(it)
                     }
                     entrySelection = null
                     val entryFeedback =
@@ -842,7 +846,7 @@ class SessionModel(
             if (memberships.none { it.id == session.workspaceId }) {
                 session.workspaceIdentity()?.let {
                     composerJournal.discardFirstInputs(it)
-                    instructionsDrafts.forgetConfirmed(it)
+                    instructionsDrafts.forgetWorkspace(it)
                 }
                 retire()
                 publishSessionState(
@@ -1111,7 +1115,7 @@ class SessionModel(
             }
         snapshot.session?.workspaceIdentity()?.let {
             composerJournal.discardFirstInputs(it)
-            instructionsDrafts.forgetConfirmed(it)
+            instructionsDrafts.forgetWorkspace(it)
         }
         if (stage == SessionStage.AccessRemoved) incomingShares?.clear()
         retire()

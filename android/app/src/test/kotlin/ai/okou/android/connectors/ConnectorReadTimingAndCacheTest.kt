@@ -274,6 +274,75 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun directoryPolicyDenialKeepsReadableAccountsInBothSurfaces() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val picker = model.chatOptions
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            val pickerAccounts =
+                withTimeout(10.seconds) {
+                    picker.state
+                        .first {
+                            it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                        }
+                        .details
+                        .getValue(CONNECTOR_CALENDAR)
+                        .accounts
+                }
+            val ids = checkNotNull(pickerAccounts.data).map { it.id }
+            assertTrue(CONNECTOR_CALENDAR_PRIMARY in ids)
+            fixture.denyPolicyReads = true
+            model.pause()
+            model.resume()
+            val settled = model.await { state ->
+                state.accounts.failure == ConnectorReadFailure.Unavailable ||
+                    state.accounts.data?.all { it.policy == null } == true
+            }
+            assertEquals(ids, settled.selectedAccountContent?.map { it.id })
+            val pickerDetail = checkNotNull(picker.state.value.details[CONNECTOR_CALENDAR])
+            assertEquals(pickerAccounts, pickerDetail.accounts)
+            assertNull(pickerDetail.policies.data)
+            assertEquals(ConnectorReadFailure.Unavailable, pickerDetail.policies.failure)
+
+            fixture.denyPolicyReads = false
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
+            }
+        }
+
+    @Test
+    fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
+        withModel("slack") { fixture, model ->
+            val picker = model.chatOptions
+            picker.openOverview()
+            model.await { it.connected.data?.containsKey(CONNECTOR_CALENDAR) == true }
+            val captured = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            try {
+                fixture.overviewReplyStarted = captured
+                fixture.overviewReplyGate = release
+                model.enterDirectoryTab(connected = true)
+                assertTrue(withContext(Dispatchers.IO) { captured.await(10, TimeUnit.SECONDS) })
+                fixture.denyAccountReads = true
+                picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
+                            ConnectorReadFailure.Unavailable
+                    }
+                }
+                assertNull(model.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
+                release.countDown()
+                val overview = model.await { it.connected.startedAt == null }.connected.data
+                assertNull(overview?.get(CONNECTOR_CALENDAR))
+                assertNotNull(overview?.get("slack"))
+            } finally {
+                release.countDown()
+            }
+        }
+
+    @Test
     fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() {
         val clock = TestTimeSource()
         withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->

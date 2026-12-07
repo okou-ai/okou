@@ -285,6 +285,18 @@ class PersonalInstructionsStorageTest {
             runCurrent()
             assertEquals("Rescoped instructions", rescoped.uiState.value.saved?.content)
             assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
+            assertNull(keptWindow.uiState.value.saved)
+            readBehavior = { base }
+            keptWindow.refresh()
+            runCurrent()
+            assertNull(store.freshConfirmed(reauthenticatedIdentity))
+            assertEquals("Rescoped instructions", rescoped.uiState.value.saved?.content)
+
+            // A slower window may process the old sign-in or membership loss after recovery.
+            store.forgetSession(identity.apiOrigin, identity.userId, identity.sessionId)
+            store.forgetConfirmed(reauthenticatedIdentity)
+            assertEquals("Rescoped instructions", rescoped.uiState.value.saved?.content)
+            assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
         } finally {
             secondaryStore.clear()
             owners.clear()

@@ -209,6 +209,7 @@ class ConnectorModel(
         TimedLruSnapshots<String, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var browseJob: Job? = null
     private var connectedJob: Job? = null
+    private var accountsDeniedDuringOverview = emptySet<String>()
     private var inspectionJob: Job? = null
     private var matchesJob: Job? = null
     private var detailJob: Job? = null
@@ -332,11 +333,23 @@ class ConnectorModel(
         if (accounts && pendingAuthorizationTarget() == null && connectedJob?.isActive != true) {
             launchTracked({ connectedJob = it }) {
                 if (!canLoad()) return@launchTracked
+                accountsDeniedDuringOverview = emptySet()
                 val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { it.copy(connected = it.connected.starting(startedAt)) }
                 try {
                     load(service::connected) { read ->
-                        val value = read.data
+                        val value =
+                            read.data?.let { incoming ->
+                                // Keep any denial (or subsequent confirmation) newer than this
+                                // request.
+                                val denied = accountsDeniedDuringOverview
+                                if (denied.isEmpty()) incoming
+                                else
+                                    (incoming - denied) +
+                                        mutableState.value.connected.data.orEmpty().filterKeys {
+                                            it in denied
+                                        }
+                            }
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
                         if (unavailable) {
                             inspectionJob?.cancel()
@@ -359,6 +372,8 @@ class ConnectorModel(
                         if (value != null) inspectConnected(value)
                     }
                 } finally {
+                    if (connectedJob === coroutineContext.job)
+                        accountsDeniedDuringOverview = emptySet()
                     mutableState.update { state ->
                         if (state.connected.startedAt === startedAt)
                             state.copy(connected = state.connected.copy(startedAt = null))
@@ -550,32 +565,27 @@ class ConnectorModel(
                 { it.accounts },
                 { state, read -> state.copy(accounts = read) },
             ) {
-                load({ service.accounts(slug) }) { read ->
+                val callerJob = currentCoroutineContext().job
+                load({ readAccounts(slug) }) { read ->
                     if (read.data != null) publishAccounts(slug, read.data)
-                    else {
-                        val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                        if (unavailable) {
-                            invalidateRename(slug)
-                            chatOptions.discardServiceAccounts(slug)
-                            recentServices.getFresh(slug)?.let { cached ->
-                                putRecentService(slug, cached.copy(accounts = read))
-                            }
-                        }
+                    else if (read.failure == ConnectorReadFailure.Unavailable) {
+                        evictServiceAccounts(slug, callerJob)
+                        chatOptions.discardServiceAccounts(slug)
+                    } else {
                         mutableState.update { state ->
-                            state.copy(
-                                accounts = read.retaining(state.accounts),
-                                cachedAccounts = state.cachedAccounts.takeUnless { unavailable },
-                                connected =
-                                    if (unavailable)
-                                        state.connected.copy(
-                                            data = state.connected.data?.minus(slug),
-                                        )
-                                    else state.connected,
-                            )
+                            state.copy(accounts = read.retaining(state.accounts))
                         }
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun readAccounts(slug: String): List<ConnectorSavedAccount> {
+        val callerJob = currentCoroutineContext().job
+        return service.accounts(slug) {
+            evictServicePolicies(slug, callerJob)
+            chatOptions.discardServicePolicies(slug)
         }
     }
 
@@ -1033,7 +1043,7 @@ class ConnectorModel(
             it.copy(authorization = authorization)
         }
         val connected = service.accountIsConnected(target.slug, receipt)
-        val accounts = service.accounts(target.slug)
+        val accounts = readAccounts(target.slug)
         if (!authorized()) return
         if (
             !connected ||
@@ -1398,8 +1408,9 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServiceAccounts(slug: String) {
+    private fun evictServiceAccounts(slug: String, callerJob: Job? = null) {
         invalidateRename(slug)
+        if (connectedJob?.isActive == true) accountsDeniedDuringOverview += slug
         val denied =
             ConnectorRead<List<ConnectorSavedAccount>>(
                 failure = ConnectorReadFailure.Unavailable,
@@ -1408,7 +1419,7 @@ class ConnectorModel(
         recentServices.getFresh(slug)?.let { cached ->
             putRecentService(slug, cached.copy(accounts = denied))
         }
-        if (mutableState.value.slug == slug) {
+        if (mutableState.value.slug == slug && accountsJob !== callerJob) {
             accountsJob?.cancel()
             accountsJob = null
         }
@@ -1421,12 +1432,15 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServicePolicies(slug: String) {
+    private fun evictServicePolicies(slug: String, callerJob: Job? = null) {
         fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
             if (it.policy == null) it else it.copy(policy = null)
         }
 
-        val restartAccounts = mutableState.value.slug == slug && accountsJob?.isActive == true
+        val restartAccounts =
+            mutableState.value.slug == slug &&
+                accountsJob !== callerJob &&
+                accountsJob?.isActive == true
         if (restartAccounts) {
             accountsJob?.cancel()
             accountsJob = null

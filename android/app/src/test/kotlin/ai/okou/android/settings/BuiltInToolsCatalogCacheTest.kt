@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import org.junit.Assert.assertEquals
@@ -46,6 +48,46 @@ import org.junit.rules.TemporaryFolder
 @OptIn(ExperimentalCoroutinesApi::class)
 class BuiltInToolsCatalogCacheTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun aRetiredCatalogDenialCannotEvictTheReplacementRead() = runTest {
+        val families = listOf(DataToolFamily("finance", emptyMap()))
+        val oldResponse = CompletableDeferred<Unit>()
+        var read: suspend () -> List<DataToolFamily> = {
+            withContext(NonCancellable) {
+                oldResponse.await()
+                throw HttpRejection(403, null, null)
+            }
+        }
+        val service =
+            object : FixtureService() {
+                override suspend fun catalog() = read()
+            }
+        val settings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                service,
+                identity,
+                cache = null,
+                authorized = { true },
+                onSessionFailure = {},
+                catalogClock = TestTimeSource(),
+                notice = {},
+            )
+        try {
+            settings.show()
+            runCurrent()
+            read = { families }
+            settings.refresh()
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+            oldResponse.complete(Unit)
+            runCurrent()
+            assertEquals(families, settings.state.value.catalog.value)
+        } finally {
+            oldResponse.complete(Unit)
+        }
+    }
 
     @Test
     fun catalogUsesMonotonicClockIndependentlyOfWallClockAndRevalidatesSilentlyWhenFresh() =

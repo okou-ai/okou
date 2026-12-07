@@ -743,7 +743,6 @@ internal constructor(
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    // await cancellation / scope checks before publishing from a retired session.
                     action(detail)
                     if (authorized() && selected == detail.id)
                         mutable.value = mutable.value.copy(editing = null)
@@ -796,32 +795,35 @@ internal constructor(
                         readsAfterWrite.add(WorkflowReadScope.Detail)
                     }
                 } finally {
-                    if (writeJob === currentCoroutineContext()[Job]) writeJob = null
-                    val current = mutable.value
-                    val updatedToggles =
-                        if (
-                            ruleId != null &&
-                                current.toggles[ruleId]?.phase == WorkflowTogglePhase.Submitting
-                        )
-                            current.toggles - ruleId
-                        else current.toggles
-                    if (current.writing || updatedToggles !== current.toggles) {
-                        mutable.value = current.copy(writing = false, toggles = updatedToggles)
+                    if (writeJob === currentCoroutineContext()[Job]) {
+                        writeJob = null
+                        val current = mutable.value
+                        val updatedToggles =
+                            if (
+                                ruleId != null &&
+                                    current.toggles[ruleId]?.phase == WorkflowTogglePhase.Submitting
+                            )
+                                current.toggles - ruleId
+                            else current.toggles
+                        if (current.writing || updatedToggles !== current.toggles) {
+                            mutable.value = current.copy(writing = false, toggles = updatedToggles)
+                        }
+                        val pending = readsAfterWrite.toSet()
+                        readsAfterWrite.clear()
+                        if (authorized() && pending.isNotEmpty()) refresh(pending)
                     }
-                    val pending = readsAfterWrite.toSet()
-                    readsAfterWrite.clear()
-                    if (authorized() && pending.isNotEmpty()) refresh(pending)
                 }
             }
         writeJob = job
         job.start()
     }
 
-    private fun publishDetail(
+    private suspend fun publishDetail(
         response: WorkflowDetail,
         sequence: Long = ++readSequence,
         confirmsToggles: Boolean = true,
     ) {
+        currentCoroutineContext().ensureActive()
         val id = response.id
         if (!authorized() || selected != id) return
         val current = mutable.value
@@ -876,7 +878,7 @@ internal constructor(
             )
     }
 
-    private fun publishRules(
+    private suspend fun publishRules(
         detail: WorkflowDetail,
         rules: List<WorkflowAutomation>,
         savedRuleId: String? = null,
