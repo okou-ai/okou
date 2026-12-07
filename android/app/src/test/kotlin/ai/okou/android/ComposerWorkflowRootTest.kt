@@ -2,6 +2,7 @@ package ai.okou.android
 
 import android.graphics.Insets
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowInsets
 import androidx.activity.ComponentDialog
@@ -274,7 +275,10 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         compose.onNodeWithText("New chat").performClick()
         val input = readyInput()
-        input.performClick().performTextInput("Run /rel")
+        val draft = "Run /rel later"
+        val caret = TextRange(draft.lastIndexOf(' '))
+        input.performClick().performTextInput(draft)
+        input.performTextInputSelection(caret)
         val searchTag = hasTestTag("composer-workflow-search")
         val inlineTag = hasTestTag("composer-workflow-popup")
         compose.waitUntilExactlyOneExists(searchTag or inlineTag, 8_000)
@@ -284,9 +288,17 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             hasText("/release-check") and hasAnyAncestor(isDialog()),
             8_000,
         )
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog()
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        }
         compose.onNode(searchTag).assertDoesNotExist()
-        input.assertIsFocused().assertTextContains("Run /rel")
+        input.assertIsFocused().assertTextContains(draft)
+        assertEquals(
+            caret,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
         assertEquals(1, workflows.catalogReads.size)
 
         input.performTextReplacement("Run /dai")

@@ -874,13 +874,6 @@ internal fun ChatComposerField(
         SettingsSheet(
             title = stringResource(R.string.composer_workflow_title),
             onDismiss = ::closePicker,
-            modifier =
-                Modifier.onPreviewKeyEvent {
-                    if (it.key != Key.Escape) return@onPreviewKeyEvent false
-                    if (it.type == KeyEventType.KeyUp && !it.nativeKeyEvent.isCanceled)
-                        closePicker()
-                    true
-                },
             feedback = feedback,
             alwaysFullScreen = true,
         ) {
