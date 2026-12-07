@@ -54,21 +54,22 @@ describe("model provider firewall covers Pi Responses", () => {
 });
 
 describe("non-Pi endpoint compatibility", () => {
-  it("keeps unsupported providers and transports unavailable", () => {
+  it("keeps unsupported providers unavailable", () => {
     expect(
       getModelProviderPiEndpoint("claude-code-oauth-token", "openai-responses"),
     ).toBeUndefined();
-    expect(
-      getModelProviderPiEndpoint("openrouter-codex", "openai-codex-responses"),
-    ).toBeUndefined();
   });
 
-  it("leaves the ChatGPT Codex endpoint outside the PiLoop contract", () => {
-    expect(
-      getModelProviderPiEndpoint("codex-oauth-token", "openai-codex-responses"),
-    ).toStrictEqual({
-      baseUrl: "https://chatgpt.com/backend-api",
-      inferenceUrl: "https://chatgpt.com/backend-api/codex/responses",
-    });
+  it("keeps the ChatGPT subscription off every Pi transport", () => {
+    // Personal Codex subscriptions run only on native Codex; its firewall still
+    // injects the subscription credentials for that harness.
+    for (const api of ["openai-responses", "openai-completions"] as const) {
+      expect(
+        getModelProviderPiEndpoint("codex-oauth-token", api),
+      ).toBeUndefined();
+    }
+    expect(firewallAuthBases("codex-oauth-token")).toContain(
+      "https://chatgpt.com/backend-api",
+    );
   });
 });

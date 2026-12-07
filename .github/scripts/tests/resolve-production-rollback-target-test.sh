@@ -28,6 +28,7 @@ target_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 model_provider_placeholder_reader_floor=$(<"${repo_root}/.github/rollback-floors/model-provider-placeholder-reader")
 connector_resource_split_floor=$(<"${repo_root}/.github/rollback-floors/connector-resource-split")
 retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-billing-issuance")
+pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -242,6 +243,13 @@ case "${1:-}" in
           [ "${MOCK_RETIRED_BILLING_ISSUANCE_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_PI_CODEX_WRITER_RETIRED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_PI_CODEX_WRITER_RETIRED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_PI_CODEX_WRITER_RETIRED_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
@@ -915,6 +923,10 @@ case "${1:-}" in
         [ "${MOCK_RETIRED_BILLING_ISSUANCE_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RETIRED_BILLING_ISSUANCE_COMMIT-$MOCK_RETIRED_BILLING_ISSUANCE_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/pi-codex-writer-retired")
+        [ "${MOCK_PI_CODEX_WRITER_RETIRED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_PI_CODEX_WRITER_RETIRED_COMMIT-$MOCK_PI_CODEX_WRITER_RETIRED_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/connector-resource-split")
         [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
@@ -1013,6 +1025,7 @@ run_resolver() {
     MOCK_MODEL_PROVIDER_PLACEHOLDER_READER_FLOOR="$model_provider_placeholder_reader_floor" \
     MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR="$connector_resource_split_floor" \
     MOCK_RETIRED_BILLING_ISSUANCE_FLOOR="$retired_billing_issuance_floor" \
+    MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -1245,6 +1258,12 @@ queue_rejection "Rollback target predates the Data Router stateless MCP requests
   MOCK_DATA_ROUTER_STATELESS_MCP_API_TARGET_VALID=0
 queue_rejection "Rollback target predates Custom/Atom issuance retirement" '^(curl|ssh) ' '' '' \
   MOCK_RETIRED_BILLING_ISSUANCE_TARGET_VALID=0
+queue_rejection "Rollback target predates the Pi Codex writer retirement" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_TARGET_VALID=0
+queue_rejection "Pi Codex writer retirement rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_ON_MAIN=0
+queue_rejection "Cannot read the Pi Codex writer retirement rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_PI_CODEX_WRITER_RETIRED_AVAILABLE=0
 queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 

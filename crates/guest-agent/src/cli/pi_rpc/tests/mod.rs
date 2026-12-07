@@ -14,7 +14,7 @@ use super::*;
 #[test]
 fn model_failure_reason_requires_valid_runtime_evidence() {
     let message = json!({
-        "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+        "role": "assistant", "api": "openai-responses", "stopReason": "error",
         "errorMessage": "private provider detail",
         "diagnostics": [{"type": "okou_model_request", "details": {
             "httpStatus": 429, "transportAttempts": 1, "failureReason": "provider_rate_limited"
@@ -122,7 +122,7 @@ fn model_request_diagnostic_projects_chat_completions_messages() {
 #[test]
 fn model_request_evidence_tracks_completed_retries_and_clears_on_recovery() {
     let failed: Value = serde_json::from_str(include_str!(
-        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-rate-limit.json"
+        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))
     .expect("shared model boundary fixture");
     let failure = json!({"type": "message_end", "message": failed});
@@ -205,7 +205,7 @@ fn model_request_evidence_tracks_completed_retries_and_clears_on_recovery() {
 fn opaque_codex_bad_request_preserves_original_error_and_failed_outcome() {
     let error = r#"{"detail":"Bad Request"}"#;
     let failure = json!({"type": "message_end", "message": {
-        "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+        "role": "assistant", "api": "openai-responses", "stopReason": "error",
         "errorMessage": error,
         "diagnostics": [{"type": "okou_model_request", "details": {
             "httpStatus": 400, "transportAttempts": 1, "failureReason": "provider_bad_request"
@@ -230,7 +230,7 @@ fn opaque_codex_bad_request_preserves_original_error_and_failed_outcome() {
 #[test]
 fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
     let processing_failure: Value = serde_json::from_str(include_str!(
-            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-request-processing-error.json"
+            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-request-processing-error.json"
         ))
         .expect("shared request-processing failure fixture");
     for (message, reason, retries) in [
@@ -253,7 +253,7 @@ fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
         ),
     ] {
         let failure = json!({"type": "message_end", "message": {
-            "role": "assistant", "api": "openai-codex-responses", "stopReason": "error",
+            "role": "assistant", "api": "openai-responses", "stopReason": "error",
             "errorMessage": message,
             "diagnostics": [{"type": "okou_model_request", "details": {
                 "httpStatus": 200, "transportAttempts": 1, "failureReason": reason
@@ -291,7 +291,7 @@ fn semantic_http_success_keeps_failed_reason_and_observed_retries() {
 #[test]
 fn model_request_evidence_is_only_accepted_from_valid_failed_assistant_messages() {
     let failed: Value = serde_json::from_str(include_str!(
-        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-rate-limit.json"
+        "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))
     .expect("shared model boundary fixture");
     let mut aborted = failed.clone();

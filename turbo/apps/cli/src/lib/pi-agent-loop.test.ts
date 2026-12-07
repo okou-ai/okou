@@ -433,8 +433,8 @@ async function startSandboxHost(args: {
   /** History the Runner restored from the run's `resumeSession`, if any. */
   readonly restoredJsonl?: string;
   readonly providerBaseUrl: string;
-  readonly model?: "openrouter-v41" | "openrouter-luna" | "codex-luna";
-  readonly serviceTier?: "priority" | "fast";
+  readonly model?: "openrouter-v41" | "openrouter-luna";
+  readonly serviceTier?: "priority";
   readonly reportPreparationTiming?: boolean;
 }): Promise<RpcHost> {
   const agentDir = join(args.root, ".pi", "agent");
@@ -464,58 +464,31 @@ async function startSandboxHost(args: {
     OKOU_RUN_ID: RUN_ID,
     OKOU_PI_SESSION_ID: SESSION_ID,
     OKOU_PI_LAUNCH_PAYLOAD_FILE: payloadFile,
-    OKOU_PI_MODEL_CONFIG: JSON.stringify(
-      args.model === "codex-luna"
+    OKOU_PI_MODEL_CONFIG: JSON.stringify({
+      provider: "openrouter",
+      baseUrl: args.providerBaseUrl,
+      model: luna ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash",
+      ...(luna
         ? {
-            schemaVersion: 3,
-            dialect: "openai-codex-responses",
-            transport: "sse",
-            provider: "openai-codex",
-            baseUrl: args.providerBaseUrl,
-            model: "gpt-6-luna",
-            thinkingLevel: "low",
-            serviceTier: args.serviceTier,
-            credentialBindings: [
-              {
-                kind: "access-token",
-                environment: "CHATGPT_ACCESS_TOKEN",
-                secretName: "CHATGPT_ACCESS_TOKEN",
-              },
-              {
-                kind: "account-id",
-                environment: "CHATGPT_ACCOUNT_ID",
-                secretName: "CHATGPT_ACCOUNT_ID",
-              },
-            ],
+            thinkingLevel: "low" as const,
           }
-        : {
-            provider: "openrouter",
-            baseUrl: args.providerBaseUrl,
-            model: luna ? "openai/gpt-6-luna" : "deepseek/deepseek-v4.1-flash",
-            ...(luna
-              ? {
-                  thinkingLevel: "low" as const,
-                }
-              : {}),
-            ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
-            schemaVersion: 2,
-            dialect: "openai-responses",
-            transport: "sse",
-            credentialBindings: [
-              {
-                kind: "api-key",
-                environment: "OPENAI_API_KEY",
-                secretName: "OPENROUTER_API_KEY",
-              },
-            ],
-          },
-    ),
+        : {}),
+      ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
+      schemaVersion: 2,
+      dialect: "openai-responses",
+      transport: "sse",
+      credentialBindings: [
+        {
+          kind: "api-key",
+          environment: "OPENAI_API_KEY",
+          secretName: "OPENROUTER_API_KEY",
+        },
+      ],
+    }),
     ...(args.reportPreparationTiming
       ? { OKOU_PI_PREPARATION_TIMING: "1" }
       : {}),
     OPENAI_API_KEY: "pi-ownership-transfer-test-key",
-    CHATGPT_ACCESS_TOKEN: "opaque-access-token-placeholder",
-    CHATGPT_ACCOUNT_ID: "opaque-account-id-placeholder",
   };
   return new RpcHost({ cwd: args.root, agentDir, sessionDir, env });
 }
@@ -752,51 +725,6 @@ describe("sandbox Pi agent loop", () => {
     expect(resolved.model).not.toHaveProperty("sessionAffinityKey");
   });
 
-  it.each([2, 3] as const)(
-    "materializes exact subscription bindings from generation %s",
-    async (schemaVersion) => {
-      const env = piEnv({ OKOU_RUN_ID: RUN_ID });
-      env.OKOU_PI_MODEL_CONFIG = JSON.stringify({
-        schemaVersion,
-        ...(schemaVersion === 3 ? { serviceTier: "fast" } : {}),
-        dialect: "openai-codex-responses",
-        transport: "sse",
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api",
-        model: "gpt-6-luna",
-        thinkingLevel: "low",
-        credentialBindings: [
-          {
-            kind: "access-token",
-            environment: "CHATGPT_ACCESS_TOKEN",
-            secretName: "CHATGPT_ACCESS_TOKEN",
-          },
-          {
-            kind: "account-id",
-            environment: "CHATGPT_ACCOUNT_ID",
-            secretName: "CHATGPT_ACCOUNT_ID",
-          },
-        ],
-      });
-      delete env.OPENAI_API_KEY;
-      env.CHATGPT_ACCESS_TOKEN = "opaque-access-token-placeholder";
-      env.CHATGPT_ACCOUNT_ID = "opaque-account-id-placeholder";
-
-      await expect(piSandboxAgentConfigFromEnv(env)).resolves.toMatchObject({
-        model: {
-          provider: "openai-codex",
-          baseUrl: "https://chatgpt.com/backend-api",
-          model: "gpt-6-luna",
-          ...(schemaVersion === 3 ? { serviceTier: "fast" } : {}),
-          dialect: "openai-codex-responses",
-          transport: "sse",
-          apiKey: "opaque-access-token-placeholder",
-          accountId: "opaque-account-id-placeholder",
-        },
-      });
-    },
-  );
-
   it.each([
     {
       dialect: "openai-responses",
@@ -811,9 +739,9 @@ describe("sandbox Pi agent loop", () => {
       ],
     },
     {
+      // The retired Codex subscription route is no longer a readable launch.
       dialect: "openai-codex-responses",
       provider: "openai-codex",
-      serviceTier: "priority",
       credentialBindings: [
         {
           kind: "access-token",
@@ -828,7 +756,7 @@ describe("sandbox Pi agent loop", () => {
       ],
     },
   ])(
-    "rejects generation 3 $serviceTier on $dialect before credential materialization",
+    "rejects generation 3 $dialect route policy before credential materialization",
     async (route) => {
       const env = piEnv({ OKOU_RUN_ID: RUN_ID });
       env.OKOU_PI_MODEL_CONFIG = JSON.stringify({

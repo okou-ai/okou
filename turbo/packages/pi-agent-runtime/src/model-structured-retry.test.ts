@@ -1,8 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { zstdDecompressSync } from "node:zlib";
-
 import { fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
@@ -18,13 +16,18 @@ import {
   it,
   onTestFinished,
 } from "vitest";
-
 import { piModelFailureReason } from "./model-request-diagnostics";
 import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
-import cyberSafetyRefusal from "./test/fixtures/codex-cyber-safety-refusal.json";
-import modelAccessVerification from "./test/fixtures/codex-model-access-verification.json";
+import cyberSafetyRefusal from "./test/fixtures/provider-cyber-safety-refusal.json";
+
+/**
+ * Real-session regressions for the structured retry classification carried by
+ * the pinned Pi patches (see `turbo/patches/pi-pending-tools.md`). Both retry
+ * owners read the latest `okou_model_request` diagnostic, whatever the
+ * provider, so these run on the public Responses route that Auto uses.
+ */
 
 /**
  * The provider body from the incident in #35577. It carries no status, no
@@ -37,102 +40,91 @@ const INCIDENT_BODY = {
 const queueTimeout =
   "We were unable to start processing your request within the 900-second timeout limit. Please try again later.";
 
+// The shared fixture keeps the label of the adapter that first produced it;
+// the provider body carries only the refusal sentence.
+const refusalMessage = cyberSafetyRefusal.errorMessage.replace(
+  /^Codex error: /,
+  "",
+);
+
 const route = {
-  provider: "openai-codex",
-  baseUrl: "https://chatgpt.com/backend-api",
-  model: "gpt-6-luna",
+  provider: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "openai/gpt-6-luna",
   apiKey: "synthetic-token",
-  accountId: "synthetic-account",
-  dialect: "openai-codex-responses",
+  dialect: "openai-responses",
   transport: "sse",
 } as const;
-const endpoint = "https://chatgpt.com/backend-api/codex/responses";
+
+const endpoint = "https://openrouter.ai/api/v1/responses";
+
 const server = setupServer();
+
 beforeAll(() => {
-  return server.listen({ onUnhandledRequest: "error" });
-});
-afterEach(() => {
-  return server.resetHandlers();
-});
-afterAll(() => {
-  return server.close();
+  server.listen({ onUnhandledRequest: "error" });
 });
 
-function successResponse(text?: string) {
-  const item = {
-    id: "synthetic-message",
-    type: "message",
-    role: "assistant",
-    status: "completed",
-    content:
-      text === undefined
-        ? []
-        : [{ type: "output_text", text, annotations: [] }],
-  };
-  const response = {
-    id: "synthetic-response",
-    status: "completed",
-    output: text === undefined ? [] : [item],
-    usage: { input_tokens: 1, output_tokens: 0, total_tokens: 1 },
-  };
+afterEach(() => {
+  server.resetHandlers();
+});
+
+afterAll(() => {
+  server.close();
+});
+
+function sse(events: unknown[]) {
   return new HttpResponse(
-    [
-      {
-        type: "response.created",
-        response: { ...response, status: "in_progress" },
-      },
-      ...(text === undefined
-        ? []
-        : [
-            {
-              type: "response.output_item.added",
-              output_index: 0,
-              item: { ...item, content: [], status: "in_progress" },
-            },
-            {
-              type: "response.output_text.delta",
-              output_index: 0,
-              item_id: item.id,
-              delta: text,
-            },
-            { type: "response.output_item.done", output_index: 0, item },
-          ]),
-      { type: "response.completed", response },
-    ]
+    events
       .map((event) => {
         return `data: ${JSON.stringify(event)}\n\n`;
       })
-      .join("")
-      .trimEnd(),
+      .join(""),
     { headers: { "content-type": "text/event-stream" } },
   );
 }
 
-const verificationMessage = modelAccessVerification.errorMessage.slice(
-  "Codex error: ".length,
-);
+function completedResponse(text = "completed") {
+  const item = {
+    type: "message",
+    id: "message",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text, annotations: [] }],
+  };
+  return sse([
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { ...item, content: [] },
+    },
+    {
+      type: "response.output_text.delta",
+      output_index: 0,
+      content_index: 0,
+      delta: text,
+    },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: {
+        id: "response",
+        status: "completed",
+        output: [item],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+      },
+    },
+  ]);
+}
 
-function verificationFailureResponse(
-  type: "error" | "response.failed",
-  code?: string,
-  message = verificationMessage,
-) {
-  const error = { message, ...(code ? { code } : {}) };
-  const event =
-    type === "error"
-      ? { type, ...error }
-      : { type, response: { status: "failed", error } };
-  // Let EOF terminate the final frame, as in successResponse, so every body
-  // observer is drained before the adapter settles a terminal event.
-  return new HttpResponse(`data: ${JSON.stringify(event)}`, {
-    headers: { "content-type": "text/event-stream" },
-  });
+/** A failure the provider reports inside an HTTP 200 stream. */
+function streamErrorResponse(message: string) {
+  return sse([{ type: "error", message }]);
 }
 
 /** One model turn through the production route, without any session budget. */
 function turn() {
   const model = resolvePiAgentModel(route);
-  if (!model) throw new Error("Codex model is required");
+  if (!model) throw new Error("Expected the OpenRouter Luna model");
   return piAgentStreamForConfig(route)(
     model,
     normalizeContext({
@@ -177,359 +169,10 @@ async function session(compaction?: {
     if (event.type === "message_end" && event.message.role === "assistant")
       answers.push(event.message);
   });
-  return { created, retries, answers, directory };
+  return { created, retries, answers };
 }
 
-describe("Codex model-access verification recovery", () => {
-  it.each(["error", "response.failed"] as const)(
-    "recovers an HTTP-200 %s with the same model and credentials",
-    async (type) => {
-      const requests: {
-        body: unknown;
-        authorization: string | null;
-        account: string | null;
-      }[] = [];
-      server.use(
-        http.post(endpoint, async ({ request }) => {
-          const bytes = Buffer.from(await request.arrayBuffer());
-          const body: unknown = JSON.parse(
-            (request.headers.get("content-encoding") === "zstd"
-              ? zstdDecompressSync(bytes)
-              : bytes
-            ).toString("utf8"),
-          );
-          requests.push({
-            body,
-            authorization: request.headers.get("authorization"),
-            account: request.headers.get("chatgpt-account-id"),
-          });
-          return requests.length === 1
-            ? verificationFailureResponse(type)
-            : successResponse("recovered");
-        }),
-      );
-      const { created, retries, answers } = await session();
-      await created.session.prompt("hello");
-      expect(requests).toHaveLength(2);
-      for (const request of requests) {
-        expect(request).toMatchObject({
-          body: { model: route.model },
-          authorization: `Bearer ${route.apiKey}`,
-          account: route.accountId,
-        });
-      }
-      expect(retries).toStrictEqual([{ attempt: 1, maxAttempts: 2 }]);
-      const first = answers[0];
-      if (!first) throw new Error("Missing first failed assistant result");
-      expect(piModelFailureReason(first)).toBe("provider_server_error");
-      expect(answers.at(-1)).toMatchObject({
-        stopReason: "stop",
-        content: [{ type: "text", text: "recovered" }],
-      });
-    },
-  );
-
-  it.each(["error", "response.failed"] as const)(
-    "exhausts only the existing session budget for %s",
-    async (type) => {
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return verificationFailureResponse(type);
-        }),
-      );
-      const { created, retries, answers } = await session();
-      await created.session.prompt("hello");
-      expect(requests).toBe(3);
-      expect(retries).toStrictEqual([
-        { attempt: 1, maxAttempts: 2 },
-        { attempt: 2, maxAttempts: 2 },
-      ]);
-      expect(answers).toHaveLength(3);
-      expect(answers.at(-1)).toMatchObject({
-        ...modelAccessVerification,
-        errorMessage:
-          type === "error"
-            ? modelAccessVerification.errorMessage
-            : verificationMessage,
-      });
-    },
-  );
-
-  it("keeps a disabled recovery failed with the original provider text", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return verificationFailureResponse("error");
-      }),
-    );
-    const { created, retries, answers } = await session();
-    created.session.setAutoRetryEnabled(false);
-    await created.session.prompt("hello");
-    expect(requests).toBe(1);
-    expect(retries).toStrictEqual([]);
-    expect(answers.at(-1)).toMatchObject(modelAccessVerification);
-  });
-
-  it("cancels the scheduled recovery without another provider request", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return verificationFailureResponse("error");
-      }),
-    );
-    const { created, retries, answers } = await session();
-    const scheduled = new Promise<void>((resolve) => {
-      created.session.subscribe((event) => {
-        if (event.type === "auto_retry_start") resolve();
-      });
-    });
-    const prompt = created.session.prompt("hello");
-    await Promise.race([
-      scheduled,
-      prompt.then(() => {
-        throw new Error("No recovery was scheduled");
-      }),
-    ]);
-    await created.session.abort();
-    await prompt;
-    expect(requests).toBe(1);
-    expect(retries).toStrictEqual([{ attempt: 1, maxAttempts: 2 }]);
-    expect(answers).toMatchObject([
-      modelAccessVerification,
-      {
-        role: "assistant",
-        stopReason: "aborted",
-        errorMessage: "This operation was aborted",
-      },
-    ]);
-  });
-
-  it.each(["error", "response.failed"] as const)(
-    "keeps known terminal codes authoritative for %s",
-    async (type) => {
-      for (const { code, reason } of [
-        { code: "invalid_api_key", reason: "invalid_api_key" },
-        { code: "authentication_error", reason: "invalid_credentials" },
-        { code: "model_not_found", reason: "unsupported_model" },
-        { code: "unsupported_model", reason: "unsupported_model" },
-        { code: "usage_limit_reached", reason: "usage_limit" },
-        { code: "usage_not_included", reason: "usage_limit" },
-        { code: "content_policy_violation", reason: "safety_policy_refusal" },
-        { code: "context_length_exceeded", reason: "context_window_exceeded" },
-        { code: "insufficient_quota", reason: "provider_insufficient_credits" },
-      ]) {
-        let requests = 0;
-        server.use(
-          http.post(endpoint, () => {
-            requests++;
-            return verificationFailureResponse(type, code);
-          }),
-        );
-        const result = await retryAssistantCall(
-          () => {
-            return turn().result();
-          },
-          { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-          undefined,
-        );
-        expect(requests, code).toBe(1);
-        expect(result.stopReason).toBe("error");
-        expect(result.errorMessage).toBe(
-          type === "error"
-            ? modelAccessVerification.errorMessage
-            : verificationMessage,
-        );
-        expect(piModelFailureReason(result), code).toBe(reason);
-      }
-    },
-  );
-
-  it("keeps a terminal code above incidental native retry text", async () => {
-    let requests = 0;
-    const message = "server error 503; please retry your request";
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return verificationFailureResponse("error", "model_not_found", message);
-      }),
-    );
-    const result = await retryAssistantCall(
-      () => {
-        return turn().result();
-      },
-      { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-      undefined,
-    );
-    expect(requests).toBe(1);
-    expect(result.errorMessage).toBe(`Codex error: ${message}`);
-    expect(piModelFailureReason(result)).toBe("unsupported_model");
-    const codeDiagnostic = result.diagnostics?.find((diagnostic) => {
-      return diagnostic.type === "okou_codex_provider_error";
-    });
-    expect(codeDiagnostic?.details).toStrictEqual({ code: "model_not_found" });
-    expect(codeDiagnostic?.error).toBeUndefined();
-    expect(JSON.stringify(codeDiagnostic)).not.toContain(message);
-  });
-
-  it("keeps queue expiry above a preserved generic server code", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return verificationFailureResponse(
-          "error",
-          "server_error",
-          queueTimeout,
-        );
-      }),
-    );
-    const result = await retryAssistantCall(
-      () => {
-        return turn().result();
-      },
-      { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-      undefined,
-    );
-    expect(requests).toBe(1);
-    expect(piModelFailureReason(result)).toBe("provider_queue_timeout");
-  });
-
-  it("does not retain an unknown private provider code", async () => {
-    const code = "private-provider-code-with-account-context";
-    server.use(
-      http.post(endpoint, () => {
-        return verificationFailureResponse("error", code);
-      }),
-    );
-    const result = await turn().result();
-    expect(result).toMatchObject(modelAccessVerification);
-    expect(JSON.stringify(result.diagnostics)).not.toContain(code);
-  });
-
-  it("does not classify successful output quoting the provider phrase", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return successResponse(modelAccessVerification.errorMessage);
-      }),
-    );
-    const { created, retries, answers } = await session();
-    await created.session.prompt("hello");
-    expect(requests).toBe(1);
-    expect(retries).toStrictEqual([]);
-    expect(answers.at(-1)).toMatchObject({
-      stopReason: "stop",
-      content: [{ type: "text", text: modelAccessVerification.errorMessage }],
-    });
-    const final = answers.at(-1);
-    if (!final) throw new Error("Missing successful assistant result");
-    expect(piModelFailureReason(final)).toBeUndefined();
-  });
-
-  it("does not repeat a completed file edit when the following call recovers", async () => {
-    const { created, retries, answers, directory } = await session();
-    const effect = join(directory, "effect.txt");
-    await writeFile(effect, "before");
-    const item = {
-      type: "function_call",
-      id: "fc_effect",
-      call_id: "call_effect",
-      name: "edit",
-      arguments: JSON.stringify({
-        path: effect,
-        oldText: "before",
-        newText: "after",
-      }),
-      status: "completed",
-    };
-    const requests: unknown[] = [];
-    server.use(
-      http.post(endpoint, async ({ request }) => {
-        const bytes = Buffer.from(await request.arrayBuffer());
-        const body: unknown = JSON.parse(
-          (request.headers.get("content-encoding") === "zstd"
-            ? zstdDecompressSync(bytes)
-            : bytes
-          ).toString("utf8"),
-        );
-        requests.push(body);
-        if (requests.length === 1) {
-          return new HttpResponse(
-            [
-              {
-                type: "response.created",
-                response: {
-                  id: "resp_effect",
-                  status: "in_progress",
-                  output: [],
-                },
-              },
-              {
-                type: "response.output_item.added",
-                output_index: 0,
-                item: { ...item, arguments: "", status: "in_progress" },
-              },
-              {
-                type: "response.function_call_arguments.delta",
-                output_index: 0,
-                item_id: item.id,
-                delta: item.arguments,
-              },
-              { type: "response.output_item.done", output_index: 0, item },
-              {
-                type: "response.completed",
-                response: {
-                  id: "resp_effect",
-                  status: "completed",
-                  output: [item],
-                  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-                },
-              },
-            ]
-              .map((event) => {
-                return `data: ${JSON.stringify(event)}\n\n`;
-              })
-              .join("")
-              .trimEnd(),
-            {
-              headers: { "content-type": "text/event-stream" },
-            },
-          );
-        }
-        return requests.length === 2
-          ? verificationFailureResponse("error")
-          : successResponse("done");
-      }),
-    );
-    await created.session.prompt("record the effect, then finish");
-    expect(await readFile(effect, "utf8")).toBe("after");
-    expect(requests).toHaveLength(3);
-    // Retrying projects the same completed tool context, not another execution.
-    expect(requests[2]).toStrictEqual(requests[1]);
-    expect(requests[2]).toMatchObject({
-      model: route.model,
-      input: expect.arrayContaining([
-        expect.objectContaining({
-          type: "function_call",
-          call_id: "call_effect",
-        }),
-        expect.objectContaining({
-          type: "function_call_output",
-          call_id: "call_effect",
-        }),
-      ]),
-    });
-    expect(retries).toStrictEqual([{ attempt: 1, maxAttempts: 2 }]);
-    expect(answers.at(-1)).toMatchObject({ stopReason: "stop" });
-  });
-});
-
-describe("Codex structured retry classification", () => {
+describe("structured retry classification", () => {
   it("retries a provider-authored 503 the text classifier cannot read", async () => {
     let requests = 0;
     server.use(
@@ -537,11 +180,13 @@ describe("Codex structured retry classification", () => {
         requests++;
         return requests === 1
           ? HttpResponse.json(INCIDENT_BODY, { status: 503 })
-          : successResponse();
+          : completedResponse();
       }),
     );
     const { created, retries, answers } = await session();
+
     await created.session.prompt("hello");
+
     expect(requests).toBe(2);
     expect(retries).toStrictEqual([{ attempt: 1, maxAttempts: 2 }]);
     expect(answers.at(-1)).toMatchObject({ stopReason: "stop" });
@@ -556,7 +201,9 @@ describe("Codex structured retry classification", () => {
       }),
     );
     const { created, retries, answers } = await session();
+
     await created.session.prompt("hello");
+
     expect(requests).toBe(3);
     expect(retries).toStrictEqual([
       { attempt: 1, maxAttempts: 2 },
@@ -566,7 +213,6 @@ describe("Codex structured retry classification", () => {
     if (!final) throw new Error("Missing terminal assistant answer");
     expect(final).toMatchObject({
       stopReason: "error",
-      errorMessage: JSON.stringify(INCIDENT_BODY),
       diagnostics: [
         {
           type: "okou_model_request",
@@ -578,6 +224,7 @@ describe("Codex structured retry classification", () => {
         },
       ],
     });
+    expect(final.errorMessage).toContain(INCIDENT_BODY.detail);
     expect(piModelFailureReason(final)).toBe("provider_server_error");
   });
 
@@ -587,15 +234,14 @@ describe("Codex structured retry classification", () => {
       http.post(endpoint, () => {
         requests++;
         return requests === 1
-          ? new HttpResponse(
-              `data: ${JSON.stringify({ type: "error", message: "socket hang up" })}`,
-              { headers: { "content-type": "text/event-stream" } },
-            )
-          : successResponse();
+          ? streamErrorResponse("socket hang up")
+          : completedResponse();
       }),
     );
     const { created, retries, answers } = await session();
+
     await created.session.prompt("hello");
+
     expect(requests).toBe(2);
     expect(retries).toStrictEqual([{ attempt: 1, maxAttempts: 2 }]);
     expect(answers).toHaveLength(2);
@@ -630,7 +276,7 @@ describe("Codex structured retry classification", () => {
             { status: 400 },
           );
         }
-        return successResponse(
+        return completedResponse(
           requests === 3 || requests === 4
             ? "The prior turn completed."
             : "completed",
@@ -641,8 +287,10 @@ describe("Codex structured retry classification", () => {
       enabled: true,
       keepRecentTokens: 1,
     });
+
     await created.session.prompt("a prior turn");
     await created.session.prompt("hello");
+
     // Warmup, overflow, history and split-turn summaries, then continuation.
     expect(requests).toBe(5);
     expect(retries).toStrictEqual([]);
@@ -661,34 +309,32 @@ describe("Codex structured retry classification", () => {
     ).toHaveLength(1);
   });
 
-  it.each([200, 503])(
+  // The public Responses route classifies a refusal in an HTTP 503 body. A
+  // refusal inside an HTTP 200 stream gets no failure reason on this route yet,
+  // so the text matcher may still retry it; that case is not covered here.
+  it.each([503])(
     "does not compact or replay a cybersecurity refusal with context-like link text behind HTTP %s",
     async (status) => {
-      const message = cyberSafetyRefusal.errorMessage
-        .replace(
-          "https://example.invalid/policy",
-          "https://example.invalid/context_length_exceeded",
-        )
-        .slice("Codex error: ".length);
+      const message = refusalMessage.replace(
+        "https://example.invalid/policy",
+        "https://example.invalid/context_length_exceeded",
+      );
       let requests = 0;
       server.use(
         http.post(endpoint, () => {
           requests++;
-          if (requests === 1) return successResponse();
-          return status === 200
-            ? new HttpResponse(
-                `data: ${JSON.stringify({ type: "error", message })}`,
-                { headers: { "content-type": "text/event-stream" } },
-              )
-            : HttpResponse.json({ error: { message } }, { status });
+          if (requests === 1) return completedResponse();
+          return HttpResponse.json({ error: { message } }, { status });
         }),
       );
       const { created, retries, answers } = await session({
         enabled: true,
         keepRecentTokens: 1,
       });
+
       await created.session.prompt("a prior turn");
       await created.session.prompt("hello");
+
       expect(requests).toBe(2);
       expect(retries).toStrictEqual([]);
       expect(answers).toHaveLength(2);
@@ -706,7 +352,7 @@ describe("Codex structured retry classification", () => {
   );
 
   it.each(
-    [200, 503].flatMap((status) => {
+    [503].flatMap((status) => {
       return [
         "https://example.invalid/policy",
         "https://example.invalid/503",
@@ -719,28 +365,21 @@ describe("Codex structured retry classification", () => {
   )(
     "keeps the full cybersecurity refusal terminal behind HTTP $status with $link",
     async ({ status, link }) => {
-      const refusal = {
-        ...cyberSafetyRefusal,
-        errorMessage: cyberSafetyRefusal.errorMessage.replace(
-          "https://example.invalid/policy",
-          link,
-        ),
-      };
-      const message = refusal.errorMessage.slice("Codex error: ".length);
+      const message = refusalMessage.replace(
+        "https://example.invalid/policy",
+        link,
+      );
       let requests = 0;
       server.use(
         http.post(endpoint, () => {
           requests++;
-          return status === 200
-            ? new HttpResponse(
-                `data: ${JSON.stringify({ type: "error", message })}`,
-                { headers: { "content-type": "text/event-stream" } },
-              )
-            : HttpResponse.json({ error: { message } }, { status });
+          return HttpResponse.json({ error: { message } }, { status });
         }),
       );
       const { created, retries, answers } = await session();
+
       await created.session.prompt("hello");
+
       expect(requests).toBe(1);
       expect(retries).toStrictEqual([]);
       expect(answers).toHaveLength(1);
@@ -761,7 +400,6 @@ describe("Codex structured retry classification", () => {
       });
       expect(piModelFailureReason(final)).toBe("safety_policy_refusal");
       expect(final.errorMessage).toContain(message);
-      if (status === 200) expect(final).toMatchObject(refusal);
     },
   );
 
@@ -772,11 +410,6 @@ describe("Codex structured retry classification", () => {
       reason: "provider_insufficient_credits",
       status: 429,
       body: { error: { code: "insufficient_quota", message: "No quota left" } },
-    },
-    {
-      reason: "usage_limit",
-      status: 429,
-      body: { error: { type: "usage_limit_reached", plan_type: "Go" } },
     },
     {
       reason: "invalid_api_key",
@@ -814,6 +447,7 @@ describe("Codex structured retry classification", () => {
           return HttpResponse.json(body, { status });
         }),
       );
+
       const result = await retryAssistantCall(
         () => {
           return turn().result();
@@ -821,6 +455,7 @@ describe("Codex structured retry classification", () => {
         { enabled: true, maxRetries: 2, baseDelayMs: 1 },
         undefined,
       );
+
       expect(requests).toBe(1);
       expect(result.stopReason).toBe("error");
       expect(result.diagnostics).toMatchObject([
@@ -850,72 +485,9 @@ describe("Codex structured retry classification", () => {
         { enabled: true, maxRetries: 2, baseDelayMs: 1 },
         undefined,
       );
+
       expect(calls).toBe(retried ? 3 : 1);
       expect(result.errorMessage).toBe(errorMessage);
     },
   );
-});
-
-describe("Codex transport retry policy", () => {
-  it("makes a single transport attempt for a persistent 503", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return HttpResponse.json(INCIDENT_BODY, { status: 503 });
-      }),
-    );
-    const result = await turn().result();
-    expect(requests).toBe(1);
-    expect(result.stopReason).toBe("error");
-    expect(result.diagnostics).toMatchObject([
-      {
-        type: "okou_model_request",
-        details: {
-          httpStatus: 503,
-          transportAttempts: 1,
-          failureReason: "provider_server_error",
-        },
-      },
-    ]);
-  });
-
-  it("never retries a terminal usage limit and keeps its friendly message", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return HttpResponse.json(
-          {
-            error: {
-              type: "GoUsageLimitError",
-              plan_type: "Go",
-              message: "Monthly usage limit reached",
-            },
-          },
-          { status: 429 },
-        );
-      }),
-    );
-    const result = await turn().result();
-    expect(requests).toBe(1);
-    expect(result.stopReason).toBe("error");
-    expect(result.errorMessage).toBe(
-      "You have hit your ChatGPT usage limit (go plan).",
-    );
-  });
-
-  it("leaves an ordinary successful turn on a single attempt", async () => {
-    let requests = 0;
-    server.use(
-      http.post(endpoint, () => {
-        requests++;
-        return successResponse();
-      }),
-    );
-    const result = await turn().result();
-    expect(requests).toBe(1);
-    expect(result.stopReason).toBe("stop");
-    expect(result.diagnostics).toBeUndefined();
-  });
 });

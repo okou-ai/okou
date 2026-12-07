@@ -414,7 +414,7 @@ describe("Rust type bindings", () => {
     expect(firstRender).toContain("pub enum PiModelConfigV3 {");
     expect(firstRender).toContain("pub struct PiModelConfigV5 {");
     expect(firstRender).toContain(
-      "pub enum PiModelConfigV3OpenaiCodexResponsesServiceTier {",
+      "pub enum PiModelConfigV3OpenaiResponsesServiceTier {",
     );
     expect(firstRender).toContain("pub enum PiModelConfigV2Dialect {");
     expect(firstRender).toContain("pub enum PiModelConfigV2Provider {");
@@ -533,15 +533,15 @@ describe("Rust type bindings", () => {
       properties: {
         schemaVersion: { const: 2 },
         dialect: {
-          enum: ["openai-responses", "openai-codex-responses"],
+          enum: ["openai-responses"],
         },
         transport: { const: "sse" },
         provider: {
-          enum: ["openrouter", "openai-codex"],
+          enum: ["openrouter"],
         },
         credentialBindings: {
           minItems: 1,
-          maxItems: 2,
+          maxItems: 1,
         },
       },
     });

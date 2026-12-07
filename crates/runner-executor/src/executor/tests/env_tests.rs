@@ -50,6 +50,8 @@ fn pi_launch_config_for_test() -> serde_json::Value {
     json!({ "schemaVersion": 2 })
 }
 
+/// `openai-codex-responses` builds the retired Codex subscription route, which
+/// the Runner must now reject at every generation.
 fn pi_model_config_v2_for_test(dialect: &str) -> serde_json::Value {
     if dialect == "openai-codex-responses" {
         return json!({
@@ -1147,18 +1149,9 @@ fn pi_execution_context_rejects_an_unsupported_launch_schema_before_sandbox() {
 #[test]
 fn pi_execution_context_restricts_model_base_url_schemes_before_sandbox() {
     let v2_public = pi_model_config_v2_for_test("openai-responses");
-    let v2_codex = pi_model_config_v2_for_test("openai-codex-responses");
     let mut v3_public = v2_public.clone();
     v3_public["schemaVersion"] = json!(3);
-    let mut v3_codex = v2_codex.clone();
-    v3_codex["schemaVersion"] = json!(3);
-    let configs = [
-        pi_model_config_v5_for_test(),
-        v2_public,
-        v2_codex,
-        v3_public,
-        v3_codex,
-    ];
+    let configs = [pi_model_config_v5_for_test(), v2_public, v3_public];
 
     for (base_url, supported) in [
         ("http://provider.example/v1", true),
@@ -1190,32 +1183,46 @@ fn pi_execution_context_restricts_model_base_url_schemes_before_sandbox() {
 #[test]
 fn pi_execution_context_accepts_and_preserves_versioned_dialect_tiers() {
     for generation in [2, 3] {
-        for dialect in ["openai-responses", "openai-codex-responses"] {
-            for tier in [None, Some("priority"), Some("fast"), Some("default")] {
-                let mut context = pi_context_for_test();
-                let mut config = pi_model_config_v2_for_test(dialect);
-                config["schemaVersion"] = json!(generation);
-                if let Some(tier) = tier {
-                    config["serviceTier"] = json!(tier);
-                }
-                context.pi_model_config = Some(config.clone());
-                let supported = tier.is_none()
-                    || (dialect == "openai-responses" && tier == Some("priority"))
-                    || (generation == 3
-                        && dialect == "openai-codex-responses"
-                        && tier == Some("fast"));
-                assert_eq!(
-                    validate_context_for_test(&context).is_ok(),
-                    supported,
-                    "{config}"
-                );
-                if supported {
-                    let payload = build_run_payload_for_run(&context).unwrap();
-                    let forwarded: serde_json::Value =
-                        serde_json::from_str(&payload.pi_model_config).unwrap();
-                    assert_eq!(forwarded, config);
-                }
+        for tier in [None, Some("priority"), Some("fast"), Some("default")] {
+            let mut context = pi_context_for_test();
+            let mut config = pi_model_config_v2_for_test("openai-responses");
+            config["schemaVersion"] = json!(generation);
+            if let Some(tier) = tier {
+                config["serviceTier"] = json!(tier);
             }
+            context.pi_model_config = Some(config.clone());
+            let supported = tier.is_none() || tier == Some("priority");
+            assert_eq!(
+                validate_context_for_test(&context).is_ok(),
+                supported,
+                "{config}"
+            );
+            if supported {
+                let payload = build_run_payload_for_run(&context).unwrap();
+                let forwarded: serde_json::Value =
+                    serde_json::from_str(&payload.pi_model_config).unwrap();
+                assert_eq!(forwarded, config);
+            }
+        }
+    }
+}
+
+#[test]
+fn pi_execution_context_rejects_the_retired_codex_route_at_every_generation() {
+    for generation in [2, 3] {
+        for tier in [None, Some("fast")] {
+            let mut context = pi_context_for_test();
+            let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+            config["schemaVersion"] = json!(generation);
+            if let Some(tier) = tier {
+                config["serviceTier"] = json!(tier);
+            }
+            context.pi_model_config = Some(config.clone());
+            let error = validate_context_for_test(&context).unwrap_err();
+            assert!(
+                error.contains(&format!("Pi model config v{generation} is invalid")),
+                "{config}: {error}"
+            );
         }
     }
 }
@@ -1285,7 +1292,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
                 config["transport"] = json!("auto");
                 config
             },
@@ -1293,15 +1300,15 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
-                config["provider"] = json!("openrouter");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
+                config["provider"] = json!("openai-codex");
                 config
             },
-            "Pi Codex Responses route is invalid",
+            "Pi model config v2 is invalid",
         ),
         (
             {
-                let mut config = pi_model_config_v2_for_test("openai-codex-responses");
+                let mut config = pi_model_config_v2_for_test("openai-responses");
                 config["credentialBindings"] = json!([{
                     "kind": "access-token",
                     "environment": "CHATGPT_ACCESS_TOKEN",
@@ -1309,7 +1316,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
                 }]);
                 config
             },
-            "Pi credential bindings do not match the route dialect",
+            "Pi model config v2 is invalid",
         ),
         (
             {
@@ -1348,11 +1355,7 @@ fn pi_execution_context_rejects_invalid_or_future_v2_routes() {
                 config["schemaVersion"] = json!(generation);
             }
             let mut context = pi_context_for_test();
-            let expected = if generation == 3
-                && (config["transport"] == json!("auto")
-                    || (config["dialect"] == json!("openai-codex-responses")
-                        && config["provider"] == json!("openrouter")))
-            {
+            let expected = if generation == 3 && config["transport"] == json!("auto") {
                 "Pi model config v3 is invalid".to_string()
             } else {
                 expected.replace("v2", &format!("v{generation}"))
@@ -1385,7 +1388,7 @@ fn pi_execution_context_accepts_and_preserves_chat_completions_route() {
 
 #[test]
 fn pi_execution_context_rejects_invalid_chat_completions_routes() {
-    let codex_bindings =
+    let retired_codex_bindings =
         pi_model_config_v2_for_test("openai-codex-responses")["credentialBindings"].clone();
     let invalid_configs = [
         (
@@ -1435,8 +1438,8 @@ fn pi_execution_context_rejects_invalid_chat_completions_routes() {
         ),
         (
             "credentialBindings",
-            codex_bindings,
-            "Pi credential bindings do not match the route dialect",
+            retired_codex_bindings,
+            "Pi model config v5 is invalid",
         ),
         (
             "credentialBindings",
@@ -1492,7 +1495,6 @@ fn pi_execution_context_confines_chat_completions_to_its_generation() {
     for config in [
         pi_model_config_v5_for_test(),
         pi_model_config_v2_for_test("openai-responses"),
-        pi_model_config_v2_for_test("openai-codex-responses"),
     ] {
         let mut config = config;
         config["schemaVersion"] = json!(4);

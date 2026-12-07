@@ -1,5 +1,4 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { OPENAI_CODEX_MODELS } from "@earendil-works/pi-ai/providers/openai-codex.models";
 import { OPENROUTER_MODELS } from "@earendil-works/pi-ai/providers/openrouter.models";
 import {
   isOkouRunModel,
@@ -32,59 +31,6 @@ const AUTO_PI_DISPLAY_ESTIMATE = {
   },
 } as const satisfies { readonly cost: Model<Api>["cost"] };
 
-/**
- * ChatGPT subscription identities whose metadata Okou owns. Each borrows the
- * Codex protocol shape of a pinned catalog model and overrides only the
- * identity and OpenAI's published API prices; subscription context limits stay
- * in `model-limits.ts`.
- */
-const CODEX_PINNED_MODELS: Readonly<
-  Record<
-    string,
-    Readonly<{ base: string; name: string; cost: Model<Api>["cost"] }>
-  >
-> = {
-  "gpt-6.1-sol": {
-    base: "gpt-6-sol",
-    name: "GPT 6.1 Sol",
-    cost: {
-      input: 2,
-      output: 10,
-      cacheRead: 0.1,
-      cacheWrite: 2.5,
-      tiers: [
-        {
-          inputTokensAbove: 272_000,
-          input: 4,
-          output: 15,
-          cacheRead: 0.2,
-          cacheWrite: 5,
-        },
-      ],
-    },
-  },
-  // https://developers.openai.com/api/docs/models/gpt-6.1-terra
-  "gpt-6.1-terra": {
-    base: "gpt-6.1-sol",
-    name: "GPT 6.1 Terra",
-    cost: {
-      input: 1,
-      output: 5,
-      cacheRead: 0.05,
-      cacheWrite: 1.25,
-      tiers: [
-        {
-          inputTokensAbove: 272_000,
-          input: 2,
-          output: 7.5,
-          cacheRead: 0.1,
-          cacheWrite: 2.5,
-        },
-      ],
-    },
-  },
-};
-
 /** Product-owned Pi catalog entries for the independently named Okou models. */
 function okouSourceModel(
   provider: string,
@@ -114,9 +60,6 @@ function okouSourceModel(
 
 function providerModels(provider: string): readonly Model<Api>[] {
   switch (provider) {
-    case "openai-codex": {
-      return Object.values(OPENAI_CODEX_MODELS);
-    }
     case "openrouter": {
       return Object.values(OPENROUTER_MODELS);
     }
@@ -151,12 +94,6 @@ const OPENROUTER_COMPLETIONS_COMPAT = {
   sessionAffinityFormat: "openrouter",
 } as const satisfies NonNullable<Model<"openai-completions">["compat"]>;
 
-export function isCodexResponsesModel(
-  model: Model<Api>,
-): model is Model<"openai-codex-responses"> {
-  return model.api === "openai-codex-responses";
-}
-
 function catalogSourceModel(
   provider: string,
   model: string,
@@ -181,26 +118,6 @@ function catalogSourceModel(
   const okouModel = okouSourceModel(provider, model);
   if (okouModel) {
     return okouModel;
-  }
-  // Keep product-owned subscription metadata independent of upstream catalog
-  // updates; do not infer OpenRouter admission.
-  const pinned =
-    provider === "openai-codex" && Object.hasOwn(CODEX_PINNED_MODELS, model)
-      ? CODEX_PINNED_MODELS[model]
-      : undefined;
-  if (pinned) {
-    const base = providerModels(provider).find((entry) => {
-      return entry.id === pinned.base;
-    });
-    if (!base) return undefined;
-    return {
-      ...base,
-      id: model,
-      name: pinned.name,
-      contextWindow: 1_050_000,
-      maxTokens: 128_000,
-      cost: pinned.cost,
-    };
   }
   return providerModels(provider).find((candidate) => {
     return candidate.id === model;
@@ -236,18 +153,11 @@ function capturedAutoCatalogIdentity(config: PiAgentModelConfig): string {
 /** Resolve model metadata from Pi's provider catalog. */
 export function resolvePiAgentModel(
   config: PiAgentModelConfig,
-):
-  | Model<"openai-responses">
-  | Model<"openai-completions">
-  | Model<"openai-codex-responses">
-  | null {
-  const serviceTier = config.serviceTier;
-  if (
-    serviceTier !== undefined &&
-    (config.dialect === "openai-codex-responses"
-      ? serviceTier === "priority"
-      : serviceTier !== "priority")
-  ) {
+): Model<"openai-responses"> | Model<"openai-completions"> | null {
+  // Untyped callers can tamper with an otherwise valid config; only the public
+  // priority tier is a supported request policy.
+  const serviceTier: unknown = config.serviceTier;
+  if (serviceTier !== undefined && serviceTier !== "priority") {
     return null;
   }
   const source = sourceModel(
@@ -258,12 +168,6 @@ export function resolvePiAgentModel(
     return null;
   }
   const dialect = config.dialect;
-  if (dialect === "openai-responses" && config.provider === "openai-codex") {
-    return null;
-  }
-  if (dialect === "openai-codex-responses" && !isCodexResponsesModel(source)) {
-    return null;
-  }
   const base = {
     id: config.model,
     name: source.name,
@@ -293,22 +197,11 @@ export function resolvePiAgentModel(
     source.api === dialect && source.compat !== undefined
       ? source.compat
       : undefined;
-  return dialect === "openai-codex-responses"
-    ? {
-        ...base,
-        api: "openai-codex-responses",
-        // 0.86's Codex adapter resolves an unset `supportsStrictMode` to true
-        // and its catalog never sets the field. Keep strict JSON-schema tools
-        // off; enabling them is out of scope for the 0.86.1 upgrade.
-        // `supportsMidConvoSystemMessages` from the catalog is deliberately
-        // preserved, and asserted on the wire in model.test.ts.
-        compat: { ...compat, supportsStrictMode: false },
-      }
-    : {
-        ...base,
-        api: "openai-responses",
-        ...(compat !== undefined ? { compat } : {}),
-      };
+  return {
+    ...base,
+    api: "openai-responses",
+    ...(compat !== undefined ? { compat } : {}),
+  };
 }
 
 export function isPiAgentModelSupported(config: PiAgentModelConfig): boolean {

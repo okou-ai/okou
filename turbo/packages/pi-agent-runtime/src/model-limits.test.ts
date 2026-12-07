@@ -23,13 +23,6 @@ afterAll(() => {
   server.close();
 });
 
-const CODEX_MODELS = [
-  "gpt-6-sol",
-  "gpt-6-luna",
-  "gpt-5.6-sol",
-  "gpt-5.6-luna",
-] as const;
-
 function responsesModel(config: PiAgentModelConfig) {
   const model = resolvePiAgentModel(config);
   if (!model || model.api !== "openai-responses") {
@@ -111,48 +104,6 @@ describe("official Pi model limits at the provider boundary", () => {
         }),
       );
       expect(body).toMatchObject({ model, max_output_tokens: maxTokens });
-    },
-  );
-
-  it.each(CODEX_MODELS)(
-    "retains the official subscription default for %s",
-    (model) => {
-      const resolved = resolvePiAgentModel({
-        provider: "openai-codex",
-        model,
-        baseUrl: "https://chatgpt.com/backend-api",
-        apiKey: "synthetic-subscription-key",
-        accountId: "synthetic-subscription-account",
-        dialect: "openai-codex-responses",
-        transport: "sse",
-      });
-      expect(resolved).toMatchObject({
-        provider: "openai-codex",
-        id: model,
-        contextWindow: 272_000,
-        maxTokens: 128_000,
-      });
-    },
-  );
-
-  it.each(["gpt-6.1-sol", "gpt-6.1-terra"])(
-    "uses the official 500,000 subscription default for %s",
-    (model) => {
-      const resolved = resolvePiAgentModel({
-        provider: "openai-codex",
-        model,
-        baseUrl: "https://chatgpt.com/backend-api",
-        apiKey: "synthetic-subscription-key",
-        accountId: "synthetic-subscription-account",
-        dialect: "openai-codex-responses",
-        transport: "sse",
-      });
-      expect(resolved).toMatchObject({
-        provider: "openai-codex",
-        id: model,
-        contextWindow: 500_000,
-        maxTokens: 128_000,
-      });
     },
   );
 });

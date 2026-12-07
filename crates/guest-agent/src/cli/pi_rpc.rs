@@ -399,7 +399,7 @@ fn model_request_diagnostic(message: &Value) -> Option<ModelRequestDiagnostic> {
 fn model_request_details(message: &Value) -> Option<&Value> {
     if !matches!(
         message.get("api").and_then(Value::as_str),
-        Some("openai-codex-responses" | "openai-responses" | "openai-completions")
+        Some("openai-responses" | "openai-completions")
     ) {
         return None;
     }

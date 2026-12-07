@@ -24,14 +24,15 @@ describe("Auto and personal-subscription Pi execution", () => {
     "runs personal Codex subscription %s on the native Codex harness",
     (model) => {
       for (const tier of [undefined, "fast"] as const) {
-        expect(
-          isPiExecutionRoute({
-            catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, model),
-            modelProviderType: "codex-oauth-token",
-            runtimeProviderType: "codex-oauth-token",
-            codexServiceTier: tier,
-          }),
-        ).toBe(false);
+        const args = {
+          catalogModel: piCatalogModel(SEEDED_MODEL_CATALOG, model),
+          modelProviderType: "codex-oauth-token",
+          runtimeProviderType: "codex-oauth-token",
+          codexServiceTier: tier,
+        } as const;
+        expect(isPiExecutionRoute(args)).toBe(false);
+        // The retired Pi Codex route no longer resolves a runtime identity.
+        expect(piRouteCatalogIdentities(args)).toStrictEqual([]);
       }
     },
   );

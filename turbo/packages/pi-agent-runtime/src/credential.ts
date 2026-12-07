@@ -43,40 +43,13 @@ export async function materializePiExecutionRoute(args: {
     binding: PiAgentCredentialReference,
   ) => string | Promise<string>;
 }): Promise<PiAgentModelConfig> {
-  const config = structuredClone(args.route);
-
-  if (
-    config.dialect === "openai-responses" ||
-    config.dialect === "openai-completions"
-  ) {
-    const { credentialBindings, ...route } = config;
-    const binding = credentialBindings[0];
-    const credential = await resolvedCredentialValue({
-      binding,
-      resolveCredential: args.resolveCredential,
-    });
-    return {
-      ...route,
-      apiKey: credential,
-    };
-  }
-
-  const { credentialBindings, ...route } = config;
-  const [accessTokenBinding, accountIdBinding] = credentialBindings;
-  // Subscription credentials are one ordered bundle. The access token may be
-  // refreshed at this boundary, so the matching account ID must only be read
-  // after that refresh has settled.
-  const apiKey = await resolvedCredentialValue({
-    binding: accessTokenBinding,
-    resolveCredential: args.resolveCredential,
-  });
-  const accountId = await resolvedCredentialValue({
-    binding: accountIdBinding,
+  const { credentialBindings, ...route } = structuredClone(args.route);
+  const credential = await resolvedCredentialValue({
+    binding: credentialBindings[0],
     resolveCredential: args.resolveCredential,
   });
   return {
     ...route,
-    apiKey,
-    accountId,
+    apiKey: credential,
   };
 }

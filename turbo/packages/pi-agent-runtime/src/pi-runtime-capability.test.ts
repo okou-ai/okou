@@ -27,19 +27,6 @@ import { resolvePiAgentModel } from "./model-catalog";
  * module and the runtime disagree about any admitted route.
  */
 function resolvesInRuntime(identity: PiRuntimeIdentity): boolean {
-  if (identity.provider === "openai-codex") {
-    return (
-      resolvePiAgentModel({
-        dialect: "openai-codex-responses",
-        transport: "sse",
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api/codex",
-        apiKey: "capability-probe",
-        accountId: "capability-probe-account",
-        model: identity.model,
-      }) !== null
-    );
-  }
   return (
     resolvePiAgentModel({
       dialect: "openai-responses",
@@ -172,7 +159,6 @@ describe("pinned Pi runtime capability", () => {
     "resolves %s through the pinned Pi catalog",
     (model) => {
       const identities: readonly PiRuntimeIdentity[] = [
-        { provider: "openai-codex", model },
         { provider: "openrouter", model: `openai/${model}` },
       ];
       for (const identity of identities) {

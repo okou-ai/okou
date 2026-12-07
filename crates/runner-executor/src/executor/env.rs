@@ -173,7 +173,7 @@ fn validate_pi_v2_credential_bindings(
     let Some(bindings) = value.as_array() else {
         return Err("Pi model config credentialBindings is invalid".to_string());
     };
-    if !(1..=2).contains(&bindings.len()) {
+    if bindings.len() != 1 {
         return Err("Pi model config credentialBindings count is invalid".to_string());
     }
     let mut kinds: Vec<&str> = Vec::with_capacity(bindings.len());
@@ -204,44 +204,11 @@ fn validate_pi_v2_credential_bindings(
                     return Err("Pi API-key binding is invalid".to_string());
                 }
             }
-            "access-token" => {
-                if !has_exact_object_fields(
-                    object,
-                    &["kind", "environment", "secretName"],
-                    &["kind", "environment", "secretName"],
-                ) || object
-                    .get("environment")
-                    .and_then(serde_json::Value::as_str)
-                    != Some("CHATGPT_ACCESS_TOKEN")
-                    || object.get("secretName").and_then(serde_json::Value::as_str)
-                        != Some("CHATGPT_ACCESS_TOKEN")
-                {
-                    return Err("Pi access-token binding is invalid".to_string());
-                }
-            }
-            "account-id" => {
-                if !has_exact_object_fields(
-                    object,
-                    &["kind", "environment", "secretName"],
-                    &["kind", "environment", "secretName"],
-                ) || object
-                    .get("environment")
-                    .and_then(serde_json::Value::as_str)
-                    != Some("CHATGPT_ACCOUNT_ID")
-                    || object.get("secretName").and_then(serde_json::Value::as_str)
-                        != Some("CHATGPT_ACCOUNT_ID")
-                {
-                    return Err("Pi account-ID binding is invalid".to_string());
-                }
-            }
             _ => return Err("Pi credential binding kind is unsupported".to_string()),
         }
     }
     let valid_dialect_bindings = match dialect {
         "openai-responses" | "openai-completions" => kinds.as_slice() == ["api-key"],
-        "openai-codex-responses" => {
-            kinds.len() == 2 && kinds.contains(&"access-token") && kinds.contains(&"account-id")
-        }
         _ => false,
     };
     if !valid_dialect_bindings {
@@ -266,9 +233,6 @@ fn validate_pi_model_config_v3(value: &serde_json::Value) -> Result<(), String> 
         .map_err(|error| format!("Pi model config v3 is invalid: {error}"))?;
     let (base_url, model_name) = match &model {
         PiModelConfigV3::OpenaiResponses {
-            base_url, model, ..
-        }
-        | PiModelConfigV3::OpenaiCodexResponses {
             base_url, model, ..
         } => (base_url, model),
     };
@@ -379,18 +343,10 @@ fn validate_pi_model_config_dialect(
         "openai-completions" if provider != "openrouter" => {
             return Err("Pi Chat Completions provider is invalid".to_string());
         }
-        "openai-responses" if provider == "openai-codex" => {
+        "openai-responses" if provider != "openrouter" => {
             return Err("Pi public Responses provider is invalid".to_string());
         }
-        "openai-codex-responses"
-            if provider != "openai-codex"
-                || object.contains_key("catalogModel")
-                || (generation == PI_MODEL_CONFIG_CURRENT_GENERATION
-                    && object.contains_key("serviceTier")) =>
-        {
-            return Err("Pi Codex Responses route is invalid".to_string());
-        }
-        "openai-responses" | "openai-codex-responses" | "openai-completions" => {}
+        "openai-responses" | "openai-completions" => {}
         _ => return Err("Pi model config dialect is unsupported".to_string()),
     }
     // Serde Option accepts null; the new wire contract permits omission only.

@@ -7,8 +7,7 @@
  * model added only as catalog rows is admitted to Pi when its route points at
  * an upstream model listed here (for example a new catalog model whose
  * `openrouter-codex` route sends `openai/gpt-6-luna`). Only routes that pin
- * `catalogModel` (the Codex subscription and OpenRouter presets) resolve by
- * the catalog model ID.
+ * `catalogModel` (the OpenRouter presets) resolve by the catalog model ID.
  *
  * This is a leaf data module on purpose. `@okouai/core/pi-execution` is part of
  * the Platform browser bundle graph, so Pi admission must never reach for
@@ -31,7 +30,7 @@ export const AUTO_PI_RUNTIME_CAPABILITIES = {
   input: ["text", "image"],
 } as const;
 
-export const PI_CATALOG_PROVIDERS = ["openai-codex", "openrouter"] as const;
+export const PI_CATALOG_PROVIDERS = ["openrouter"] as const;
 
 export type PiCatalogProvider = (typeof PI_CATALOG_PROVIDERS)[number];
 
@@ -42,14 +41,6 @@ export interface PiRuntimeIdentity {
 }
 
 export const PI_RUNTIME_RESOLVABLE_MODELS = {
-  "openai-codex": [
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-sol",
-    "gpt-6-luna",
-    "gpt-5.6-sol",
-    "gpt-5.6-luna",
-  ],
   // Legacy identity remains resolvable for already-captured installed executions.
   openrouter: ["auto", "okou-1.0"],
 } as const satisfies Record<PiCatalogProvider, readonly string[]>;

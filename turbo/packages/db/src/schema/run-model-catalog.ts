@@ -58,10 +58,12 @@ export const runModelCatalog = pgTable(
       .notNull()
       .default(false),
     /**
-     * The family of Pi route rules that admits the model (only
-     * `gpt-codex` remains). NULL means the model is
-     * not Pi-eligible and runs on its vendor harness; a new model stays off
-     * Pi until an operator sets it.
+     * Retired: no application code reads or writes this column since #54688,
+     * because Auto is the only Pi route and its class is platform-owned. The
+     * declaration remains only so the ORM matches the migrated schema
+     * (`test:migration-consistency`); dropping the physical column needs a
+     * migration plus a rollback floor that excludes the earlier APIs, which
+     * still select it.
      */
     piRouteClass: varchar("pi_route_class", { length: 32 }),
     createdAt: timestamp("created_at").defaultNow().notNull(),

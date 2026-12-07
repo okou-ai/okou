@@ -417,7 +417,9 @@ describe("Pi sandbox execution contract", () => {
           },
         ],
       } as const;
-      const codexResponses = {
+      // Release 2 of #54688 retired the Codex subscription dialect; historical
+      // Codex configs are no longer readable launch input.
+      const retiredCodexResponses = {
         schemaVersion,
         dialect: "openai-codex-responses",
         transport: "sse",
@@ -440,11 +442,12 @@ describe("Pi sandbox execution contract", () => {
       } as const;
 
       expect(schema.parse(publicResponses)).toEqual(publicResponses);
-      expect(schema.parse(codexResponses)).toEqual(codexResponses);
       expect(piModelConfigSchema.parse(publicResponses)).toEqual(
         publicResponses,
       );
-      expect(piModelConfigSchema.parse(codexResponses)).toEqual(codexResponses);
+      expect(piModelConfigSchema.safeParse(retiredCodexResponses).success).toBe(
+        false,
+      );
 
       for (const serviceTier of [
         undefined,
@@ -454,25 +457,18 @@ describe("Pi sandbox execution contract", () => {
         "unknown",
         null,
       ]) {
-        for (const config of [publicResponses, codexResponses]) {
-          const candidate = {
-            ...config,
-            ...(serviceTier === undefined ? {} : { serviceTier }),
-          };
-          const expected =
-            serviceTier === undefined ||
-            (config.dialect === "openai-responses"
-              ? serviceTier === "priority"
-              : schemaVersion === 3 && serviceTier === "fast");
-          expect(piModelConfigSchema.safeParse(candidate).success).toBe(
-            expected,
+        const candidate = {
+          ...publicResponses,
+          ...(serviceTier === undefined ? {} : { serviceTier }),
+        };
+        const expected =
+          serviceTier === undefined || serviceTier === "priority";
+        expect(piModelConfigSchema.safeParse(candidate).success).toBe(expected);
+        expect(schema.safeParse(candidate).success).toBe(expected);
+        if (schemaVersion === 3) {
+          expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
+            false,
           );
-          expect(schema.safeParse(candidate).success).toBe(expected);
-          if (schemaVersion === 3) {
-            expect(piModelConfigV2Schema.safeParse(candidate).success).toBe(
-              false,
-            );
-          }
         }
       }
 
@@ -481,17 +477,11 @@ describe("Pi sandbox execution contract", () => {
         { ...publicResponses, extra: true },
         { ...publicResponses, thinkingLevel: "future" },
         { ...publicResponses, catalogModel: "x".repeat(513) },
-        { ...codexResponses, catalogModel: "gpt-6-luna" },
-        { ...codexResponses, provider: "openrouter" },
+        retiredCodexResponses,
+        { ...retiredCodexResponses, serviceTier: "fast" },
         { ...publicResponses, provider: "openai" },
-        {
-          ...codexResponses,
-          credentialBindings: [
-            codexResponses.credentialBindings[0],
-            codexResponses.credentialBindings[0],
-          ],
-        },
         { ...publicResponses, provider: "openai-codex" },
+        { ...publicResponses, dialect: "openai-codex-responses" },
         { ...publicResponses, credentialBindings: [] },
         {
           ...publicResponses,
@@ -521,23 +511,8 @@ describe("Pi sandbox execution contract", () => {
           ],
         },
         {
-          ...codexResponses,
-          credentialBindings: [codexResponses.credentialBindings[1]],
-        },
-        {
-          ...codexResponses,
-          serviceTier: "priority",
-        },
-        {
-          ...codexResponses,
-          credentialBindings: [
-            ...codexResponses.credentialBindings,
-            {
-              kind: "id-token",
-              environment: "CHATGPT_ID_TOKEN",
-              secretName: "CHATGPT_ID_TOKEN",
-            },
-          ],
+          ...publicResponses,
+          credentialBindings: [retiredCodexResponses.credentialBindings[1]],
         },
       ]) {
         expect(schema.safeParse(invalid).success).toBe(false);

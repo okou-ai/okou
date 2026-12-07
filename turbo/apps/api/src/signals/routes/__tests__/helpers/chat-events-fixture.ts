@@ -1055,7 +1055,7 @@ export function createChatEventsFixture(context: TestContext) {
     readonly answer: string;
     readonly outputTokens?: number;
     readonly responsesModel?: {
-      readonly provider: "openai" | "openai-codex" | "deepseek" | "openrouter";
+      readonly provider: "openai" | "deepseek" | "openrouter";
       readonly model: string;
     };
     readonly historyObjects: Map<string, Buffer>;

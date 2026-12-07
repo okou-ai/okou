@@ -522,20 +522,6 @@ const piModelCredentialBindingSchema = discriminatedUnion("kind", [
   })
     .strict()
     .readonly(),
-  object({
-    kind: literal("access-token"),
-    environment: zEnum(["CHATGPT_ACCESS_TOKEN"]),
-    secretName: zEnum(["CHATGPT_ACCESS_TOKEN"]),
-  })
-    .strict()
-    .readonly(),
-  object({
-    kind: literal("account-id"),
-    environment: zEnum(["CHATGPT_ACCOUNT_ID"]),
-    secretName: zEnum(["CHATGPT_ACCOUNT_ID"]),
-  })
-    .strict()
-    .readonly(),
 ]);
 
 /**
@@ -547,9 +533,9 @@ const piModelConfigVersionedSchema = object({
     literal(PI_MODEL_CONFIG_CURRENT_GENERATION),
     literal(PI_MODEL_CONFIG_DIALECT_TIER_GENERATION),
   ]),
-  dialect: zEnum(["openai-responses", "openai-codex-responses"]),
+  dialect: zEnum(["openai-responses"]),
   transport: literal("sse"),
-  provider: zEnum(["openrouter", "openai-codex"]),
+  provider: zEnum(["openrouter"]),
   baseUrl: url(),
   model: string().min(1).max(512),
   catalogModel: string().min(1).max(512).optional(),
@@ -562,77 +548,9 @@ const piModelConfigVersionedSchema = object({
     "xhigh",
     "max",
   ]).optional(),
-  serviceTier: zEnum(["priority", "fast", "ultrafast"]).optional(),
-  credentialBindings: array(piModelCredentialBindingSchema).min(1).max(2),
-})
-  .strict()
-  .superRefine((config, refinement) => {
-    const bindingKinds = config.credentialBindings.map((binding) => {
-      return binding.kind;
-    });
-    if (new Set(bindingKinds).size !== bindingKinds.length) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["credentialBindings"],
-        message: "Pi credential binding kinds must be unique",
-      });
-    }
-
-    if (config.dialect === "openai-responses") {
-      if (config.provider === "openai-codex") {
-        refinement.addIssue({
-          code: "custom",
-          path: ["provider"],
-          message: "Public Responses cannot use the OpenAI Codex catalog",
-        });
-      }
-      if (bindingKinds.length !== 1 || bindingKinds[0] !== "api-key") {
-        refinement.addIssue({
-          code: "custom",
-          path: ["credentialBindings"],
-          message: "Public Responses requires exactly one API-key binding",
-        });
-      }
-      return;
-    }
-
-    if (config.provider !== "openai-codex") {
-      refinement.addIssue({
-        code: "custom",
-        path: ["provider"],
-        message: "Codex Responses requires the OpenAI Codex catalog",
-      });
-    }
-    if (
-      bindingKinds.length !== 2 ||
-      !bindingKinds.includes("access-token") ||
-      !bindingKinds.includes("account-id")
-    ) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["credentialBindings"],
-        message:
-          "Codex Responses requires one access-token and one account-ID binding",
-      });
-    }
-    if (config.catalogModel !== undefined) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["catalogModel"],
-        message: "Codex Responses uses its provider model as the catalog model",
-      });
-    }
-    if (
-      config.schemaVersion === PI_MODEL_CONFIG_CURRENT_GENERATION &&
-      config.serviceTier !== undefined
-    ) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["serviceTier"],
-        message: "Codex Responses does not accept a public API service tier",
-      });
-    }
-  });
+  serviceTier: zEnum(["priority"]).optional(),
+  credentialBindings: array(piModelCredentialBindingSchema).length(1),
+}).strict();
 
 export const piModelConfigV2Schema = piModelConfigVersionedSchema
   .safeExtend({
@@ -649,13 +567,6 @@ export const piModelConfigV3Schema = discriminatedUnion("dialect", [
     transport: zEnum(["sse"]),
     provider: zEnum(["openrouter"]),
     serviceTier: zEnum(["priority"]).optional(),
-  }),
-  piModelConfigVersionedSchema.safeExtend({
-    schemaVersion: literal(PI_MODEL_CONFIG_DIALECT_TIER_GENERATION),
-    dialect: literal("openai-codex-responses"),
-    transport: zEnum(["sse"]),
-    provider: zEnum(["openai-codex"]),
-    serviceTier: zEnum(["fast", "ultrafast"]).optional(),
   }),
 ]).readonly();
 
