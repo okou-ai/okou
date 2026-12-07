@@ -288,6 +288,7 @@ internal class PersonalInstructionsOwner(
                     finish(op, interrupted = true)
                     throw cancelled
                 } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
                     rejectSave(op, error)
                 } finally {
                     finish(op)
@@ -359,6 +360,7 @@ internal class PersonalInstructionsOwner(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 error
             }
         val error = retryBoundedRead({ current(op) }, ::attempt)

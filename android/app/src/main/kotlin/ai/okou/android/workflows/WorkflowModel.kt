@@ -717,8 +717,9 @@ internal constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (authorized()) reportSessionFailure(error)
                 if (authorized() && selected == detail.id) {
-                    reportSessionFailure(error)
                     val status = (error as? ApiFailure.Http)?.status
                     val current = mutable.value
                     if (ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()) {
@@ -865,6 +866,14 @@ internal constructor(
         }
 
     private fun reportSessionFailure(error: Exception) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            catalogRead.receipt = null
+            rulesRead.receipt = null
+            connectionsRead.receipt = null
+            details.clear()
+        }
         if (
             error is ApiFailure.Unauthenticated ||
                 error is ApiFailure.UpdateRequired ||

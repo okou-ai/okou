@@ -5,16 +5,26 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkspaceWorkflowAutomationsItem
 import ai.okou.android.state.WorkflowTab
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -115,5 +125,123 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
         runCurrent()
         assertEquals("Updated release review", model.state.value.detail?.displayName)
         assertNull(model.state.value.detailReadStart)
+    }
+
+    @Test
+    fun unauthorizedReadsAndWritesEvictWorkflowSnapshotsAndReportAfterDeselect() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val service = Service()
+        val rule = service.weeklyRule()
+        service.detail = service.detail.copy(automations = listOf(rule))
+        service.rulesRead = {
+            listOf(WorkspaceWorkflowAutomationsItem(workflow = service.summary, automation = rule))
+        }
+        service.connectionsRead = { setOf("gmail") }
+        val store = ViewModelStore()
+        var isAuthorized = true
+        val failures = mutableListOf<Exception>()
+        val model =
+            ViewModelProvider(
+                store,
+                viewModelFactory {
+                    initializer {
+                        WorkflowModel(
+                            service,
+                            { isAuthorized },
+                            {
+                                isAuthorized = false
+                                failures += it
+                            },
+                        ) {
+                            testScheduler.currentTime
+                        }
+                    }
+                },
+            )[WorkflowModel::class.java]
+        try {
+            model.foregroundChanged(true)
+            model.visibilityChanged(true)
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertNotNull(model.state.value.catalog)
+            assertNotNull(model.state.value.rules)
+            assertNotNull(model.state.value.connections)
+            assertNotNull(model.state.value.detail)
+
+            // 401 on rules read evicts catalog, rules, connections, and detail snapshots.
+            service.rulesRead = { throw ApiFailure.Http(401, null, null, null) }
+            model.select(null)
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
+            runCurrent()
+            assertEquals(1, failures.size)
+            assertEquals(401, (failures.single() as? ApiFailure.Http)?.status)
+
+            val heldCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            val heldRules = CompletableDeferred<List<WorkspaceWorkflowAutomationsItem>>()
+            val heldConnections = CompletableDeferred<Set<String>>()
+            val heldDetail = CompletableDeferred<WorkflowDetail>()
+            service.catalogRead = { heldCatalog.await() }
+            service.rulesRead = { heldRules.await() }
+            service.connectionsRead = { heldConnections.await() }
+            service.detailRead = { heldDetail.await() }
+            model.visibilityChanged(false)
+            isAuthorized = true
+            model.visibilityChanged(true)
+            runCurrent()
+            assertNull(model.state.value.catalog)
+            assertNull(model.state.value.rules)
+            assertNull(model.state.value.connections)
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertNull(model.state.value.detail)
+
+            heldCatalog.complete(listOf(service.summary))
+            heldRules.complete(
+                listOf(
+                    WorkspaceWorkflowAutomationsItem(workflow = service.summary, automation = rule),
+                ),
+            )
+            heldConnections.complete(setOf("gmail"))
+            heldDetail.complete(service.detail)
+            model.select(null)
+            runCurrent()
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertNotNull(model.state.value.catalog)
+            assertNotNull(model.state.value.detail)
+
+            // An in-flight instruction save failing with Unauthenticated after deselecting the
+            // workflow still reports the session failure and evicts cached snapshots.
+            val heldSave = CompletableDeferred<WorkflowDetail>()
+            service.updateInstructions = { _, _ -> heldSave.await() }
+            val opened = checkNotNull(model.state.value.detail).editableInstructions()
+            val edited = opened.copy(value = opened.value.copy(instruction = "Updated"))
+            model.edit(edited)
+            model.save(edited)
+            runCurrent()
+            model.select(null)
+            heldSave.completeExceptionally(ApiFailure.Unauthenticated())
+            runCurrent()
+            assertEquals(2, failures.size)
+            assertTrue(failures.last() is ApiFailure.Unauthenticated)
+
+            val nextCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            val nextDetail = CompletableDeferred<WorkflowDetail>()
+            service.catalogRead = { nextCatalog.await() }
+            service.detailRead = { nextDetail.await() }
+            model.visibilityChanged(false)
+            isAuthorized = true
+            model.visibilityChanged(true)
+            runCurrent()
+            assertNull(model.state.value.catalog)
+            model.select(service.summary.id, WorkflowTab.Automations)
+            runCurrent()
+            assertNull(model.state.value.detail)
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
     }
 }

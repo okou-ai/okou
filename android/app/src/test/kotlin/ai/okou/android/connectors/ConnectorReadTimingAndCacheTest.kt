@@ -433,33 +433,84 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                                 }
                             assertEquals(readsBefore401 + 2, readsAfter401)
 
+                            val accountReadsAfter401 =
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-accounts/connections" to
+                                            CONNECTOR_CALENDAR)
+                                }
+                            clock += 10.minutes
                             fixture.unauthenticated = true
-                            standalone.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
-                            standalone.showOverview(opening = true)
+                            standalone.showOverview(opening = false)
                             withTimeout(10.seconds) {
                                 standalone.state.first {
                                     it.overview.failure == ConnectorReadFailure.Sustained
                                 }
                             }
                             assertTrue(standaloneFailures.last() is ApiFailure.Unauthenticated)
+
+                            // Recovering while staying on the open accounts subpage refreshes
+                            // evicted accounts and policies via showAccounts(opening = false).
                             fixture.unauthenticated = false
-                            standalone.showOverview(opening = true)
+                            standalone.showOverview(opening = false)
                             withTimeout(10.seconds) {
                                 standalone.state.first { it.overview.confirmedAt != null }
                             }
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
                             withTimeout(10.seconds) {
                                 standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                                    it.details[CONNECTOR_CALENDAR]?.accounts?.confirmedAt != null &&
+                                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt !=
+                                            null
                                 }
                             }
+                            val accountReadsAfterUnauthenticated =
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-accounts/connections" to
+                                            CONNECTOR_CALENDAR)
+                                }
                             val readsAfterUnauthenticated =
                                 fixture.chatConnectorReads.count {
                                     it ==
                                         ("/api/connector-account-access/policies" to
                                             CONNECTOR_CALENDAR)
                                 }
+                            assertEquals(accountReadsAfter401 + 1, accountReadsAfterUnauthenticated)
                             assertEquals(readsAfter401 + 1, readsAfterUnauthenticated)
+
+                            // After 10 minutes, showAccounts(opening = false) also refreshes stale
+                            // accounts and policies without requiring page re-entry.
+                            clock += 10.minutes
+                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                            withTimeout(10.seconds) {
+                                standalone.state.first {
+                                    it.details[CONNECTOR_CALENDAR]
+                                        ?.accounts
+                                        ?.confirmedAt
+                                        ?.elapsedNow() == 0.seconds &&
+                                        it.details[CONNECTOR_CALENDAR]
+                                            ?.policies
+                                            ?.confirmedAt
+                                            ?.elapsedNow() == 0.seconds
+                                }
+                            }
+                            assertEquals(
+                                accountReadsAfterUnauthenticated + 1,
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-accounts/connections" to
+                                            CONNECTOR_CALENDAR)
+                                },
+                            )
+                            assertEquals(
+                                readsAfterUnauthenticated + 1,
+                                fixture.chatConnectorReads.count {
+                                    it ==
+                                        ("/api/connector-account-access/policies" to
+                                            CONNECTOR_CALENDAR)
+                                },
+                            )
                         } finally {
                             store.clear()
                             withContext(NonCancellable) { modelJob.join() }

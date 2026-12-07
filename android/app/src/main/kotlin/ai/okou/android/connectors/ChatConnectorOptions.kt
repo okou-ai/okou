@@ -267,7 +267,7 @@ internal class ChatConnectorOptions(
         if (visible != previous) updateDetails(slug) { visible }
         // Account reads filter against the overview's connection IDs.
         if (snapshot.overview.confirmedAt == null) return
-        if (visible.accounts.data != null) {
+        if (visible.accounts.confirmedAt.isFreshMemorySnapshot()) {
             showPolicies(slug)
             return
         }
@@ -328,7 +328,7 @@ internal class ChatConnectorOptions(
             // A newly observed account may be absent from the older policy response.
             cancelPolicyRead(slug)
         }
-        if (accounts.isEmpty() || details.policies.confirmedAt != null) return
+        if (accounts.isEmpty() || details.policies.confirmedAt.isFreshMemorySnapshot()) return
         val ids = accounts.mapTo(HashSet()) { it.id }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {

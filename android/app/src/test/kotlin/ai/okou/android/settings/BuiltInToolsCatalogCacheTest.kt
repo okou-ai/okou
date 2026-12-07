@@ -214,6 +214,54 @@ class BuiltInToolsCatalogCacheTest {
             runCurrent()
             assertEquals(families, settings.state.value.catalog.value)
         }
+
+        // Workspace preference 401 also evicts catalogSnapshot even when onSessionFailure
+        // synchronously flips authorized to false.
+        var isAuthorized = true
+        var failDisabledTools = false
+        var holdCatalog: CompletableDeferred<List<DataToolFamily>>? = null
+        val workspaceService =
+            object : FixtureService() {
+                override suspend fun catalog(): List<DataToolFamily> =
+                    holdCatalog?.await() ?: families
+
+                override suspend fun disabledTools(): Set<String> {
+                    if (failDisabledTools) throw ApiFailure.Http(401, null, null, null)
+                    return emptySet()
+                }
+            }
+        val workspaceTools =
+            BuiltInToolsSettings(
+                backgroundScope,
+                workspaceService,
+                identity,
+                cache = null,
+                authorized = { isAuthorized },
+                onSessionFailure = { isAuthorized = false },
+                catalogClock = clock,
+                notice = {},
+            )
+        workspaceTools.show()
+        runCurrent()
+        assertEquals(families, workspaceTools.state.value.catalog.value)
+
+        failDisabledTools = true
+        workspaceTools.refresh()
+        runCurrent()
+        assertFalse(isAuthorized)
+
+        failDisabledTools = false
+        isAuthorized = true
+        val reloaded = CompletableDeferred<List<DataToolFamily>>()
+        holdCatalog = reloaded
+        workspaceTools.hidePage()
+        workspaceTools.show()
+        runCurrent()
+        assertNull(workspaceTools.state.value.catalog.value)
+        assertNotNull(workspaceTools.state.value.catalog.initialReadStartedAt)
+        reloaded.complete(families)
+        runCurrent()
+        assertEquals(families, workspaceTools.state.value.catalog.value)
     }
 
     @Test

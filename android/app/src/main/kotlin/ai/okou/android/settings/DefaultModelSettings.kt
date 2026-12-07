@@ -394,30 +394,29 @@ internal class DefaultModelSettings(
     }
 
     private suspend fun refreshCatalog() {
-        val failure =
-            retryBoundedRead(canRead = authorized) {
-                val options =
-                    try {
-                        loadOptions()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        onFailure(error)
-                        return@retryBoundedRead error.takeIf { authorized() }
-                    }
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) return@retryBoundedRead null
-                mutable.value =
-                    mutable.value.copy(
-                        options = options,
-                        catalogUnavailable = false,
-                        catalogReadStartedAt = null,
-                        settingsCatalogRefreshFailure = null,
-                    )
-                mutable.value.record?.let { publishConfirmed(it) }
-                null
-            } ?: return
+        retryBoundedRead(canRead = authorized) {
+            val options =
+                try {
+                    loadOptions()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    onFailure(error)
+                    return@retryBoundedRead error.takeIf { authorized() }
+                }
+            currentCoroutineContext().ensureActive()
+            if (!authorized()) return@retryBoundedRead null
+            mutable.value =
+                mutable.value.copy(
+                    options = options,
+                    catalogUnavailable = false,
+                    catalogReadStartedAt = null,
+                    settingsCatalogRefreshFailure = null,
+                )
+            mutable.value.record?.let { publishConfirmed(it) }
+            null
+        } ?: return
         val latest = mutable.value
         mutable.value =
             latest.copy(

@@ -133,6 +133,7 @@ internal abstract class WorkflowModelTestFixture {
             { _, _ ->
                 error("Unexpected automation update")
             }
+        var updateInstructions: (suspend (String, UpdateWorkflowRequest) -> WorkflowDetail)? = null
         val toggleRequests = mutableListOf<Pair<String, Boolean>>()
         val workflowUpdates = mutableListOf<UpdateWorkflowRequest>()
         var detailReads = 0
@@ -194,6 +195,9 @@ internal abstract class WorkflowModelTestFixture {
             request: UpdateWorkflowRequest,
         ): WorkflowDetail {
             workflowUpdates += request
+            updateInstructions?.let {
+                return it(id, request)
+            }
             detail =
                 detail.copy(instruction = (request.instruction as CanonicalOptional.Present).value)
             return detail

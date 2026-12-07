@@ -473,11 +473,13 @@ class ConnectorModel(
                     load({ service.detail(slug) }) { read ->
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
                         val deniedPermissions =
-                            ConnectorRead<List<ConnectorPermission>>(
-                                failure = read.failure,
-                                confirmedAt = read.confirmedAt,
-                            )
-                        if (unavailable) {
+                            if (unavailable)
+                                ConnectorRead<List<ConnectorPermission>>(
+                                    failure = read.failure,
+                                    confirmedAt = read.confirmedAt,
+                                )
+                            else null
+                        if (deniedPermissions != null) {
                             invalidateRename(slug)
                             permissionJob?.cancel()
                             permissionJob = null
@@ -492,8 +494,7 @@ class ConnectorModel(
                             state.copy(
                                 detail = read.retaining(state.detail),
                                 selectedPreview = state.selectedPreview.takeUnless { unavailable },
-                                permissions =
-                                    if (unavailable) deniedPermissions else state.permissions,
+                                permissions = deniedPermissions ?: state.permissions,
                             )
                         }
                     }

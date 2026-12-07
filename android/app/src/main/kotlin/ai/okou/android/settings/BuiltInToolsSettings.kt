@@ -157,8 +157,14 @@ internal class BuiltInToolsSettings(
                     reportFailure = false,
                     retryIo = true,
                     onTerminalError = { terminalError = it },
-                    load = service::catalog,
-                )
+                ) {
+                    try {
+                        service.catalog()
+                    } catch (error: Exception) {
+                        if (error.isCatalogAccessDenied()) catalogSnapshot = null
+                        throw error
+                    }
+                }
             currentCoroutineContext().ensureActive()
             if (!authorized()) return
             if (families == null) {
@@ -298,7 +304,7 @@ internal class BuiltInToolsSettings(
                     canWrite = authorized,
                     isSuperseded = { state.value.savingTools[id]?.enabled != attempted },
                     awaitSuperseded = { state.first { it.savingTools[id]?.enabled != attempted } },
-                    onError = onSessionFailure,
+                    onError = ::reportSessionFailure,
                 ) {
                     service.setEnabled(id, attempted)
                 } ?: return
@@ -371,7 +377,7 @@ internal class BuiltInToolsSettings(
                     canWrite = authorized,
                     isSuperseded = { state.value.pendingImage?.id != attempted },
                     awaitSuperseded = { state.first { it.pendingImage?.id != attempted } },
-                    onError = onSessionFailure,
+                    onError = ::reportSessionFailure,
                 ) {
                     service.selectImageModel(attempted) ?: defaultImageToolModel
                 } ?: return
@@ -429,12 +435,18 @@ internal class BuiltInToolsSettings(
                     throw error
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
-                    if (reportFailure && authorized()) onSessionFailure(error)
+                    if (reportFailure && authorized()) reportSessionFailure(error)
                     error.takeIf { authorized() }
                 }
             }
         if (failure != null) onTerminalError(failure)
         return value
+    }
+
+    private fun reportSessionFailure(error: Exception) {
+        if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
+            catalogSnapshot = null
+        onSessionFailure(error)
     }
 
     private fun cacheDisabled(value: Set<String>) {
