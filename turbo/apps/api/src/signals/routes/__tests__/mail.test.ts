@@ -3,7 +3,6 @@ import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
@@ -20,7 +19,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -56,10 +54,6 @@ const selections = setupApp({
   context,
   routes: chatThreadConnectorSelectionRoutes,
 })(chatThreadConnectorSelectionContract);
-const connectorAccess = setupApp({
-  context,
-  routes: chatConnectorAccessRoutes,
-})(chatConnectorAccessContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -411,21 +405,6 @@ async function download(
     contentType: response.headers.get("content-type"),
     content: new Uint8Array(await response.body.arrayBuffer()),
   };
-}
-
-async function setPolicy(
-  actor: ApiTestUser,
-  connectionId: string,
-  policy: "deny" | "allow-always",
-) {
-  await accept(
-    connectorAccess.updateAccountPolicy({
-      headers: as(actor),
-      params: { connectionId },
-      body: { target: GMAIL_TARGET, policy },
-    }),
-    [200],
-  );
 }
 
 async function reconnectRequiredSelection() {

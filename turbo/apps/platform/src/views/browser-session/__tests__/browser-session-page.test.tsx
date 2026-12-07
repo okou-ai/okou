@@ -246,7 +246,7 @@ test.each(["denied", "allowed"] as const)(
     try {
       await session.openPage();
       if (access === "denied") {
-        await expect(screen.findByText(denied)).resolves.toBeInTheDocument();
+        await screen.findByText(denied);
         expectDenied();
       } else {
         await pending.arrival.promise;
