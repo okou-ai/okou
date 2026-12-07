@@ -1936,8 +1936,22 @@ async fn execute_cli_inner(
         }
     };
 
+    drop(pi_rpc_response_tx);
+    drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();
+    let has_control_error = termination_runtime.has_control_error();
+    let has_control_termination = has_control_error || pi_user_cancelled;
     let mut active_input_error = None;
+    let mut record_writer_error = |error: AgentError| {
+        if has_control_termination {
+            log_warn!(
+                LOG_TAG,
+                "CLI stdin writer stopped after control termination: {error}"
+            );
+        } else {
+            active_input_error = Some(error);
+        }
+    };
     if let Some(handle) = stdin_write_handle.take() {
         if handle.is_finished() {
             match handle.await {
@@ -1948,13 +1962,13 @@ async fn execute_cli_inner(
                         "CLI stdin writer finished after CLI loop with error: {error}"
                     );
                     if active_input_controller.has_activity() {
-                        active_input_error = Some(error);
+                        record_writer_error(error);
                     }
                 }
                 Err(error) => {
                     log_warn!(LOG_TAG, "CLI stdin writer failed after CLI loop: {error}");
                     if active_input_controller.has_activity() {
-                        active_input_error = Some(AgentError::Execution(format!(
+                        record_writer_error(AgentError::Execution(format!(
                             "CLI stdin writer task failed during active-input quiescence: {error}"
                         )));
                     }
@@ -1969,16 +1983,16 @@ async fn execute_cli_inner(
             .await
             {
                 Ok(Ok(Ok(()))) => {}
-                Ok(Ok(Err(error))) => active_input_error = Some(error),
+                Ok(Ok(Err(error))) => record_writer_error(error),
                 Ok(Err(error)) => {
-                    active_input_error = Some(AgentError::Execution(format!(
+                    record_writer_error(AgentError::Execution(format!(
                         "CLI stdin writer task failed during active-input quiescence: {error}"
                     )));
                 }
                 Err(_) => {
                     handle.abort();
                     let _ = handle.await;
-                    active_input_error = Some(AgentError::Execution(
+                    record_writer_error(AgentError::Execution(
                         "CLI stdin writer did not quiesce after terminal close".to_string(),
                     ));
                 }
@@ -1990,15 +2004,24 @@ async fn execute_cli_inner(
         }
     }
 
+    if has_control_termination && active_input_controller.sink_in_flight() {
+        active_input_controller.mark_sink_stopped_after_consumer_exit();
+    }
     if let Err(error) = active_input_controller
         .finalize_steered_declarations()
         .await
         && active_input_error.is_none()
     {
-        active_input_error = Some(error);
+        if has_control_termination {
+            log_warn!(
+                LOG_TAG,
+                "Active-input cleanup failed after control termination: {error}"
+            );
+        } else {
+            active_input_error = Some(error);
+        }
     }
 
-    let has_control_error = termination_runtime.has_control_error();
     let event_error = if active_input_error.is_some() {
         active_input_error
     } else if has_control_error {
