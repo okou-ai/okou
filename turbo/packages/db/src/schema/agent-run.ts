@@ -55,7 +55,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
     // The local account binding survives deletion.
     check(
       "agent_runs_personal_capture_check",
-      sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token') OR COALESCE((
+      sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity') OR COALESCE((
           ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL AND
           ${table.modelLongContextMinTotalInputTokens} IS NULL AND
           (NOT (${table.launchSnapshot} IS NOT NULL AND ${table.status} IN ('pending', 'running')) OR
@@ -86,7 +86,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
           )) AND
           (${table.modelRuntimeModel} IS NULL OR (
             ${table.builtInModelKeyId} IS NOT NULL AND
-            ${table.modelRuntimeProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token')
+            ${table.modelRuntimeProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity')
           )) AND (NOT (
             ${table.launchSnapshot} IS NOT NULL AND ${table.status} IN ('pending', 'running') AND
             ${table.selectedModel} IS NOT DISTINCT FROM 'auto'
