@@ -35,7 +35,6 @@ import {
   getCatalogMain,
   getCatalogViewport,
   getRadioByName,
-  queryButtonByName,
   mockArtifactCatalogViewport,
 } from "./artifact-catalog-test-helpers.ts";
 
@@ -103,117 +102,60 @@ function itemFor(title: string): HTMLElement {
   return item;
 }
 
-test("Project switching restores loaded pages and keeps Favorites scoped", async () => {
-  const alpha = project("Scope Alpha");
-  const beta = project("Scope Beta");
-  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
-    return respond(200, {
-      projects: [alpha, beta],
-      latestEventId: null,
-      latestSeqId: 0,
-    });
+test("Older Library bookmarks open workspace artifacts and Favorites", async () => {
+  const projectId = project("Research").id;
+  const inProject = artifact({
+    id: FIRST_ID,
+    title: "Project report",
+    chatReference: { projectId },
   });
-
-  const first = artifact({ id: FIRST_ID, title: "Alpha first" });
-  const second = artifact({ id: SECOND_ID, title: "Alpha second" });
-  const other = artifact({ id: THIRD_ID, title: "Beta first" });
-  const global = artifact({ id: FOURTH_ID, title: "Outside projects" });
-  const betaRequested = context.mocks.deferred<void>();
-  const releaseBeta = context.mocks.deferred<void>();
-  const catalogCalls: string[] = [];
-  context.mocks.api(
-    artifactCatalogContract.list,
-    async ({ query, respond }) => {
-      if (!query.projectId) {
-        return respond(200, { artifacts: [global], nextCursor: null });
-      }
-      catalogCalls.push(query.projectId);
-      if (query.projectId === beta.id) {
-        if (!betaRequested.settled()) {
-          betaRequested.resolve();
-          await releaseBeta.promise;
-        }
-        return respond(200, {
-          projectId: beta.id,
-          artifacts: [other],
-          nextCursor: null,
-        });
-      }
-      expect(query.projectId).toBe(alpha.id);
-      return respond(200, {
-        projectId: alpha.id,
-        artifacts: query.cursor ? [second] : [first],
-        nextCursor: query.cursor ? null : "alpha-next",
-      });
-    },
-  );
-  context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
-    if (query.projectId !== alpha.id) {
-      return respond(200, {
-        projectId: query.projectId,
-        nextCursor: null,
-        favorites: [],
-      });
-    }
+  const inWorkspace = artifact({
+    id: SECOND_ID,
+    title: "Workspace report",
+    chatReference: { projectId: null },
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(200, {
-      projectId: alpha.id,
+      artifacts: query.projectId ? [inProject] : [inProject, inWorkspace],
       nextCursor: null,
-      favorites: [
-        { artifactId: first.id, artifact: first, createdAt: first.createdAt },
-      ],
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
+    return respond(200, {
+      favorites: query.projectId
+        ? []
+        : [
+            {
+              artifactId: inWorkspace.id,
+              artifact: inWorkspace,
+              createdAt: inWorkspace.createdAt,
+            },
+          ],
+      nextCursor: null,
     });
   });
 
-  await setupLibraryPage();
-  const findButton = (name: string) => {
-    return waitFor(() => {
-      return getButtonByName(name, getCatalogMain());
-    });
-  };
-  const choose = async (trigger: string, name: string) => {
-    click(await findButton(trigger));
-    const option = await waitFor(() => {
-      const item = queryAllByRoleFast("menuitemradio").find((candidate) => {
-        return candidate.textContent?.trim() === name;
-      });
-      if (!item) {
-        throw new Error(`Expected project option "${name}"`);
-      }
-      return item;
-    });
-    click(option);
-  };
-  await findButton("Preview Outside projects");
-  await choose("Project", alpha.name);
-  await findButton("Preview Alpha first");
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await findButton("Preview Alpha second");
-  await choose("Project: Scope Alpha", beta.name);
-  await betaRequested.promise;
+  await setupLibraryPage(`/artifacts?project=${projectId}`);
   await waitFor(() => {
     expect(
-      queryButtonByName("Preview Alpha first", getCatalogMain()),
-    ).toBeUndefined();
+      getButtonByName("Preview Project report", getCatalogMain()),
+    ).toBeVisible();
+    expect(
+      getButtonByName("Preview Workspace report", getCatalogMain()),
+    ).toBeVisible();
   });
-  await choose("Project: Scope Beta", alpha.name);
-  await findButton("Preview Alpha second");
-  releaseBeta.resolve();
-  expect(catalogCalls).toStrictEqual([alpha.id, alpha.id, beta.id]);
-  expect(
-    queryButtonByName("Preview Beta first", getCatalogMain()),
-  ).toBeUndefined();
-  click(getButtonByName("Favorites", getCatalogMain()));
-  await findButton("Preview Alpha first");
-  expect(
-    queryButtonByName("Preview Alpha second", getCatalogMain()),
-  ).toBeUndefined();
-  expect(location.search).toContain(`project=${alpha.id}`);
+  const favorites = getButtonByName("Favorites", getCatalogMain());
+  click(favorites);
+  await waitFor(() => {
+    expect(favorites).toHaveAttribute("aria-pressed", "true");
+    expect(
+      getButtonByName("Preview Workspace report", getCatalogMain()),
+    ).toBeVisible();
+    expect(within(getCatalogViewport()).getAllByRole("article")).toHaveLength(
+      1,
+    );
+  });
   expect(location.search).toContain("collection=favorites");
-
-  click(getButtonByName("Favorites", getCatalogMain()));
-  await choose("Project: Scope Alpha", beta.name);
-  await findButton("Preview Beta first");
-  expect(catalogCalls).toStrictEqual([alpha.id, alpha.id, beta.id, beta.id]);
 });
 
 test.each(["workspace", "project"] as const)(

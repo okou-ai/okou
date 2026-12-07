@@ -11,9 +11,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
   File,
-  Folder,
   LayoutGrid,
   List,
   Loader2,
@@ -23,12 +21,6 @@ import {
 } from "lucide-react";
 import {
   Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuRadioItemIndicator,
-  DropdownMenuTrigger,
   Input,
   RailViewport,
   ScrollArea,
@@ -70,11 +62,9 @@ import {
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
-  artifactLibraryProjectId$,
   clearArtifactLibraryFilters$,
   closeArtifactCatalogPreview$,
   setArtifactLibraryCollection$,
-  setArtifactLibraryProject$,
   loadMoreArtifactCatalog$,
   loadMoreArtifactCatalogNearEnd$,
   openArtifact$,
@@ -107,7 +97,6 @@ import {
   displayMediumDateFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { projects$ } from "../../signals/projects/projects.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
 import {
@@ -575,8 +564,7 @@ function ArtifactLibrarySearch() {
   };
   return (
     // The workflow list's search field, with a spinner in the icon's place
-    // while the server query runs. Sharing the row with the scope control, it
-    // keeps a fixed, narrower width.
+    // while the server query runs.
     <div
       data-artifact-search
       className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
@@ -721,14 +709,12 @@ function ArtifactLibraryCollectionToggle() {
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const collection = useGet(artifactLibraryCollection$);
   const setCollection = useSet(setArtifactLibraryCollection$);
-  if (enabled.state === "loading") {
-    // Hold the row while the switch resolves so the tabs and results below
-    // do not drop by a row once it arrives.
-    return <div aria-hidden="true" className="h-9" />;
-  }
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
+  const label = t(($) => {
+    return $.artifacts.favorites.title;
+  });
   return (
     <Button
       type="button"
@@ -737,86 +723,15 @@ function ArtifactLibraryCollectionToggle() {
         PAGE_TOOLBAR_TRIGGER_CLASS,
         "aria-pressed:bg-state-selected",
       )}
+      aria-label={label}
       aria-pressed={collection === "favorites"}
       onClick={() => {
         setCollection(collection === "favorites" ? "all" : "favorites");
       }}
     >
       <Star aria-hidden="true" />
-      {t(($) => {
-        return $.artifacts.favorites.title;
-      })}
+      <span className={PAGE_TOOLBAR_LABEL_CLASS}>{label}</span>
     </Button>
-  );
-}
-
-function ArtifactLibraryProjectFilter() {
-  const { t } = useTranslation();
-  const projects = useGet(projects$);
-  const projectId = useGet(artifactLibraryProjectId$);
-  const setProject = useSet(setArtifactLibraryProject$);
-  if (projects.length === 0 && !projectId) {
-    return null;
-  }
-
-  const selected = projects.find(({ id }) => {
-    return id === projectId;
-  });
-  const label = t(($) => {
-    return $.artifacts.library.projectFilter;
-  });
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="neutral"
-            aria-label={selected ? `${label}: ${selected.name}` : label}
-            className={cn(
-              PAGE_TOOLBAR_TRIGGER_CLASS,
-              "min-w-0 max-w-full shrink",
-              projectId && "bg-state-selected",
-            )}
-          />
-        }
-      >
-        <Folder aria-hidden="true" />
-        <span className="min-w-0 max-w-32 truncate">
-          {selected?.name ?? label}
-        </span>
-        <ChevronDown aria-hidden="true" className="size-3.5" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-w-64">
-        <DropdownMenuRadioGroup
-          value={projectId ?? ""}
-          onValueChange={(value) => {
-            setProject(value || null);
-          }}
-        >
-          <DropdownMenuRadioItem value="" closeOnClick>
-            <LayoutGrid aria-hidden="true" />
-            {t(($) => {
-              return $.artifacts.library.allArtifacts;
-            })}
-            <DropdownMenuRadioItemIndicator />
-          </DropdownMenuRadioItem>
-          {projects.map((project) => {
-            return (
-              <DropdownMenuRadioItem
-                key={project.id}
-                value={project.id}
-                closeOnClick
-              >
-                <Folder aria-hidden="true" />
-                <span className="min-w-0 truncate">{project.name}</span>
-                <DropdownMenuRadioItemIndicator />
-              </DropdownMenuRadioItem>
-            );
-          })}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -909,10 +824,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   return (
     // The header and toolbar stand above the scroll region instead of being
     // pinned inside it, so they paint no fill over the workspace canvas. Both
-    // follow the connectors page's 900px column and title block. The scope
-    // control leads the toolbar row with search and the view controls at its
-    // end, and drops above them once the column is too narrow to hold all
-    // three.
+    // follow the connectors page's 900px column and title block.
     <>
       <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10">
         <div className="mx-auto w-full max-w-[900px]">
@@ -933,21 +845,14 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
       </div>
       <div className="shrink-0 px-4 pt-6 sm:px-6">
         <div className="@container mx-auto flex w-full max-w-[900px] flex-col gap-3">
-          <div className="flex flex-col items-start gap-3 @3xl:flex-row @3xl:items-center">
-            <div className="flex min-w-0 max-w-full items-center gap-2">
-              <ArtifactLibraryProjectFilter />
+          <div className="flex items-center gap-2">
+            <ArtifactLibrarySearch />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <ArtifactLibraryViewToggle view={view} />
+              {/* Favorites keep their own order. Keep the sort control in place
+                  so switching collections never slides the search. */}
+              <ArtifactLibrarySort disabled={collection === "favorites"} />
               <ArtifactLibraryCollectionToggle />
-            </div>
-            {/* The workflow list's toolbar: search first, controls at the
-                end. */}
-            <div className="flex w-full items-center gap-2 @3xl:ml-auto @3xl:w-auto">
-              <ArtifactLibrarySearch />
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <ArtifactLibraryViewToggle view={view} />
-                {/* Stays in the row for Favorites, which keep their own
-                    order, so switching collections never slides the search. */}
-                <ArtifactLibrarySort disabled={collection === "favorites"} />
-              </div>
             </div>
           </div>
           {/* An overlaid scrollbar: a native one would add its own height to the
@@ -1126,12 +1031,8 @@ function ArtifactLibraryEmpty() {
   const search = useGet(artifactCatalogSearch$);
   const clearFilters = useSet(clearArtifactLibraryFilters$);
   const signal = useGet(pageSignal$);
-  const collection = useGet(artifactLibraryCollection$);
-  const project = useGet(artifactLibraryProjectId$);
-  const filtered = Boolean(
-    category || kind || search || (project && collection === "favorites"),
-  );
-  const emptyProject = Boolean(project && !filtered);
+  const favorites = useGet(artifactLibraryCollection$) === "favorites";
+  const filtered = Boolean(category || kind || search);
   return (
     // The workflow list's empty state: a page surface with the product's empty
     // illustration over a title and one sentence.
@@ -1148,30 +1049,22 @@ function ArtifactLibraryEmpty() {
         className="h-24 w-36 object-contain"
       />
       <h2 className="mt-3 text-sm font-medium text-foreground">
-        {emptyProject
-          ? t(($) => {
-              return $.artifacts.library.emptyProjectTitle;
-            })
-          : t(($) => {
-              return collection === "favorites" && !project
-                ? $.artifacts.favorites.emptyTitle
-                : $.artifacts.library.emptyTitle;
-            })}
+        {t(($) => {
+          return favorites
+            ? $.artifacts.favorites.emptyTitle
+            : $.artifacts.library.emptyTitle;
+        })}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {filtered
           ? t(($) => {
               return $.artifacts.library.emptyDescription;
             })
-          : emptyProject
-            ? t(($) => {
-                return $.artifacts.library.emptyProjectDescription;
-              })
-            : t(($) => {
-                return collection === "favorites"
-                  ? $.artifacts.favorites.emptyDescription
-                  : $.artifacts.catalog.emptyDescription;
-              })}
+          : t(($) => {
+              return favorites
+                ? $.artifacts.favorites.emptyDescription
+                : $.artifacts.catalog.emptyDescription;
+            })}
       </p>
       {filtered && (
         <Button
@@ -1410,13 +1303,7 @@ function useCollectionSwitching(): boolean {
   const loading = useLoadableState(artifactCatalogContent$) === "loading";
   const loaded = useLastResolved(artifactCatalogContentCollection$);
   const collection = useGet(artifactLibraryCollection$);
-  const contentQuery = useLastResolved(artifactCatalogContentIdentity$);
-  const projectId = useGet(artifactLibraryProjectId$);
-  return (
-    loading &&
-    ((loaded !== undefined && loaded !== collection) ||
-      (contentQuery !== undefined && contentQuery.projectId !== projectId))
-  );
+  return loading && loaded !== undefined && loaded !== collection;
 }
 
 /**
