@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         get() = (application as OkouApplication).notificationTaps
 
     private var notificationsEnabled by mutableStateOf(false)
+    private var notificationActionJob: Job? = null
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -391,7 +392,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openNotificationSettingsOrRequestPermission() {
-        lifecycleScope.launch {
+        if (notificationActionJob?.isActive == true) return
+        notificationActionJob = lifecycleScope.launch {
             if (!pushRegistrar.isPushAvailable()) return@launch
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             val shouldRequestRuntime =

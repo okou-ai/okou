@@ -481,6 +481,29 @@ class NotificationTapRoutingTest {
                     ?.identity
                     ?.workspaceId,
             )
+
+            // Non-sticking selectWorkspace drops the tap instead of looping.
+            var selectAttempts = 0
+            auth.selectAction = { _, _ -> selectAttempts++ }
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-b",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            assertEquals(1, selectAttempts)
+            assertEquals(
+                "org-a",
+                ViewModelProvider(activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.identity
+                    ?.workspaceId,
+            )
         } finally {
             controller.pause().stop().destroy()
         }

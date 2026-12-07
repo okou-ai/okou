@@ -139,6 +139,19 @@ class PushManifestAndChannelTest {
         assertTrue(PushNotificationRenderer.canPostNotifications(app))
         assertTrue(PushNotificationRenderer.showRunNotification(app, payload))
         assertEquals(1, shadowNm.allNotifications.size)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel =
+                checkNotNull(
+                    notificationManager.getNotificationChannel(
+                        PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
+                    ),
+                )
+            channel.importance = NotificationManager.IMPORTANCE_NONE
+            notificationManager.createNotificationChannel(channel)
+            assertFalse(PushNotificationRenderer.canPostNotifications(app))
+            assertFalse(PushNotificationRenderer.showRunNotification(app, payload))
+        }
     }
 }
 

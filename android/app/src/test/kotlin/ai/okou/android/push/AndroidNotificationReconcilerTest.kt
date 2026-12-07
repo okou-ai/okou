@@ -219,7 +219,21 @@ class AndroidNotificationReconcilerTest {
         assertTrue(tray.items.isEmpty())
         assertEquals(1, service.requests.size)
 
-        // Switching to user-b clears stale user-a tray entries locally before reconciling user-b.
+        // Switching accounts cancels an in-flight stale-session reconcile immediately and clears
+        // stale user-a tray entries locally before reconciling user-b.
+        val inFlightEntered = CompletableDeferred<Unit>()
+        var cancelledStale = false
+        service.reconcileAction = { session, _ ->
+            if (session.userId == "user-a") {
+                inFlightEntered.complete(Unit)
+                try {
+                    kotlinx.coroutines.delay(10_000L)
+                } finally {
+                    cancelledStale = true
+                }
+            }
+            ReconcileAndroidNotificationsResponse(emptyList())
+        }
         tray.items +=
             ActiveChatNotification(
                 tag = "stale-a",
@@ -227,11 +241,22 @@ class AndroidNotificationReconcilerTest {
                 threadId = UUID.randomUUID().toString(),
                 runId = UUID.randomUUID().toString(),
             )
+        auth.state.value = testAuthenticationState("user-a", "sess-a2", "org-a")
+        runCurrent()
+        assertTrue(inFlightEntered.isCompleted)
+
+        tray.items +=
+            ActiveChatNotification(
+                tag = "active-b",
+                userId = "user-b",
+                threadId = UUID.randomUUID().toString(),
+                runId = UUID.randomUUID().toString(),
+            )
         auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
         runCurrent()
+        assertTrue(cancelledStale)
         assertTrue("stale-a" in tray.cancelledTags)
-        assertTrue(tray.items.isEmpty())
-        assertEquals(1, service.requests.size)
+        assertEquals("user-b", service.requests.last().first.userId)
     }
 
     @Test

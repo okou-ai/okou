@@ -104,7 +104,9 @@ internal constructor(
 
     suspend fun markPermissionPrompted(): Boolean {
         val flipped = store.markPermissionPrompted()
-        mutablePermissionPrompted.value = true
+        if (flipped || store.hasPromptedPermission()) {
+            mutablePermissionPrompted.value = true
+        }
         return flipped
     }
 

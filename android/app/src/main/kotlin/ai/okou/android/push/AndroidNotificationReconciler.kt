@@ -151,7 +151,7 @@ internal constructor(
                     } else {
                         clearOutsideUser(session.userId)
                         if (snapshot.complete && session.active) {
-                            requestReconcile(debounceMillis = 0L)
+                            requestReconcile(debounceMillis = 0L, cancelInFlight = true)
                         }
                     }
                 }
@@ -170,13 +170,13 @@ internal constructor(
         withContext(ioDispatcher) { tray.cancelAllChatNotifications() }
     }
 
-    fun requestReconcile(debounceMillis: Long = 0L): Job {
+    fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job {
         val delayMs = debounceMillis.coerceAtLeast(0L)
         val previous: Job?
         val active: Job
         synchronized(jobLock) {
             val current = workerJob
-            if (current?.isActive == true) {
+            if (!cancelInFlight && current?.isActive == true) {
                 if (inFlight) {
                     val existing = nextRequestedDelayMillis
                     nextRequestedDelayMillis =

@@ -1190,18 +1190,6 @@ internal fun OkouApp(
             )
     }
 
-    LaunchedEffect(incomingShare?.id, composer, shareReady) {
-        val share = incomingShare ?: return@LaunchedEffect
-        val activeComposer = composer ?: return@LaunchedEffect
-        if (!shareReady) return@LaunchedEffect
-        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
-        dismissOverlaysForDeepLink()
-        activeComposer.receiveShare(consumed.text, consumed.uris)
-        conversations.open(ComposerTarget().key)
-        shareEpoch++
-        navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
-    }
-
     var notificationRouteJob by remember(chats) { mutableStateOf<Job?>(null) }
     DisposableEffect(chats) {
         onDispose {
@@ -1209,6 +1197,21 @@ internal fun OkouApp(
             notificationRouteJob = null
         }
     }
+
+    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+        val share = incomingShare ?: return@LaunchedEffect
+        val activeComposer = composer ?: return@LaunchedEffect
+        if (!shareReady) return@LaunchedEffect
+        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+        notificationRouteJob?.cancel()
+        notificationRouteJob = null
+        dismissOverlaysForDeepLink()
+        activeComposer.receiveShare(consumed.text, consumed.uris)
+        conversations.open(ComposerTarget().key)
+        shareEpoch++
+        navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
+    }
+
     LaunchedEffect(pendingNotification?.id, chats) {
         val targetNotification = pendingNotification ?: return@LaunchedEffect
         val activeChats = chats ?: return@LaunchedEffect

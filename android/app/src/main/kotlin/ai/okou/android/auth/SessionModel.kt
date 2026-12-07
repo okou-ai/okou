@@ -387,13 +387,8 @@ class SessionModel(
             try {
                 val knownMemberships = mutable.value.memberships
                 val authorized =
-                    if (knownMemberships.any { it.id == pending.workspaceId }) {
-                        true
-                    } else if (!membershipsComplete || knownMemberships.isEmpty()) {
+                    knownMemberships.any { it.id == pending.workspaceId } ||
                         authentication.memberships(session).any { it.id == pending.workspaceId }
-                    } else {
-                        false
-                    }
                 currentCoroutineContext().ensureActive()
                 if (
                     !authorized ||
@@ -414,13 +409,16 @@ class SessionModel(
                 }
                 currentCoroutineContext().ensureActive()
                 val updated = authentication.state.value
-                if (updated.session?.userId == pending.userId) {
+                if (
+                    updated.session?.userId == pending.userId &&
+                        updated.session.workspaceId == pending.workspaceId
+                ) {
                     reconcile(
                         updated,
-                        force =
-                            updated.session.workspaceId == pending.workspaceId &&
-                                mutable.value.stage == SessionStage.ChooseWorkspace,
+                        force = mutable.value.stage == SessionStage.ChooseWorkspace,
                     )
+                } else {
+                    taps.clearIfId(pending.id)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
