@@ -49,6 +49,7 @@ data class CachedProjects(
     val checkpoint: ProjectCheckpoint,
     val confirmedAt: Long,
     internal val hasArchiveMetadata: Boolean,
+    internal val rows: List<ConfirmedProject>? = null,
 )
 
 // Keep the existing related chat fields at the top level for older cache records.
@@ -687,18 +688,18 @@ internal constructor(
                             checkpoint.cursor.seqId,
                         ),
                     )
-                    dao.writeHistoryRows(
-                        threadId,
-                        checkpoint.rows.asSequence().filter {
-                            replacement || it.seqId > checkNotNull(stored).seqId
-                        },
-                    )
+                    val toWrite =
+                        if (replacement) checkpoint.rows
+                        else {
+                            val start =
+                                firstHistoryRowAfter(checkpoint.rows, checkNotNull(stored).seqId)
+                            checkpoint.rows.subList(start, checkpoint.rows.size)
+                        }
+                    dao.writeHistoryRows(threadId, toWrite.asSequence())
                     true
                 }
                 committedRevision?.let {
-                    val persisted =
-                        if (checkpoint.replaced) checkpoint.copy(replaced = false) else checkpoint
-                    CachedHistory(persisted, confirmedAt, it)
+                    CachedHistory(checkpoint.withoutReplaced(), confirmedAt, it)
                 }
             }
 
@@ -800,13 +801,14 @@ internal constructor(
                                             )
                                         },
                                     )
-                                replayProjects(checkpoint)
+                                val rows = replayProjects(checkpoint)
                                 currentCoroutineContext().ensureActive()
                                 checkCurrent()
                                 CachedProjects(
                                     checkpoint,
                                     scope.confirmedAt,
                                     scope.hasArchiveMetadata,
+                                    rows,
                                 )
                             }
                         }
@@ -990,6 +992,17 @@ internal constructor(
             active.compareAndSet(this, null)
         }
     }
+}
+
+private fun firstHistoryRowAfter(rows: List<HistoryEvent>, seqId: Long): Int {
+    if (rows.isEmpty() || rows.last().seqId <= seqId) return rows.size
+    var lo = 0
+    var hi = rows.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (rows[mid].seqId <= seqId) lo = mid + 1 else hi = mid
+    }
+    return lo
 }
 
 private fun chatDatabaseFactory(

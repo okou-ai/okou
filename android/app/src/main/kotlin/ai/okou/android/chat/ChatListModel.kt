@@ -410,14 +410,14 @@ internal fun ChatListUiState.canMarkAllRead(): Boolean {
     val unreadAt = indicators?.unreadAt ?: return false
     if (markingAllRead || unreadAt.isEmpty()) return false
     val unread = projectUnreadChatIds()
-    val chats = threads.associateBy { it.id }
+    if (unread.isEmpty()) return false
+    val candidates = unreadAt.keys.filterTo(hashSetOf()) { it in unread }
+    if (candidates.isEmpty()) return false
+    val chats = findChatsByIds(threads, candidates)
     val archivedProjects = projects.filter { it.archived == true }.mapTo(hashSetOf()) { it.id }
-    return unreadAt.keys.any { id ->
+    return candidates.any { id ->
         val chat = chats[id]
-        id in unread &&
-            chat?.muted != true &&
-            chat?.hidden != true &&
-            chat?.projectId !in archivedProjects
+        chat?.muted != true && chat?.hidden != true && chat?.projectId !in archivedProjects
     }
 }
 
@@ -591,14 +591,12 @@ class ChatListModel(
             candidates = {
                 val state = mutable.first { it.source != null && it.indicators != null }
                 withContext(dispatcher) {
-                    (state.threads
+                    (state.threadsByRecency
+                            .asSequence()
                             .filter { it.hidden != true }
-                            .sortedWith(
-                                compareByDescending<ConfirmedChat> { it.sortAt }
-                                    .thenByDescending { it.id },
-                            )
                             .take(100)
-                            .map { it.id } + checkNotNull(state.indicators).threads.keys)
+                            .map { it.id }
+                            .toList() + checkNotNull(state.indicators).threads.keys)
                         .distinct()
                 }
             },
@@ -2129,10 +2127,16 @@ class ChatListModel(
         requireCurrent()
         val previous = confirmed
         val checkpoint = result.checkpoint
+        val baselineCheckpoint = projection.confirmedCheckpoint
+        val baselineRows = projection.replayedRows
         val replayed =
             preparedProjection
-                ?: if (checkpoint === previous?.checkpoint) projection.replayedRows
-                else withContext(dispatcher) { replayChatList(checkpoint) }
+                ?: if (checkpoint === previous?.checkpoint && checkpoint === baselineCheckpoint)
+                    baselineRows
+                else
+                    withContext(dispatcher) {
+                        replayChatList(checkpoint, baselineCheckpoint, baselineRows)
+                    }
         requireCurrent()
         val refreshed = CachedChats(checkpoint, wallMillis())
         val saved =
@@ -2143,7 +2147,7 @@ class ChatListModel(
             } else persistChats(refreshed)
         val rows =
             if (saved.checkpoint === checkpoint) replayed
-            else withContext(dispatcher) { replayChatList(saved.checkpoint) }
+            else withContext(dispatcher) { replayChatList(saved.checkpoint, checkpoint, replayed) }
         requireCurrent()
         confirmed = saved
         val projectionChanged =

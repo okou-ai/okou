@@ -23,6 +23,7 @@ import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.chatTime
 import ai.okou.android.workflows.workflowDisplayTitle
 import android.content.Context
 import android.graphics.Bitmap
@@ -31,9 +32,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.ui.text.AnnotatedString
 import coil3.memory.MemoryCache
 import java.io.OutputStream
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -263,7 +262,6 @@ internal constructor(
             throw ApiFailure.IncompatibleResponse()
         }
         return withContext(Dispatchers.Default) {
-            val clock = artifactTimestampParser()
             ArtifactPage(
                 page.artifacts.map { item ->
                     when (item) {
@@ -272,7 +270,7 @@ internal constructor(
                                 item.id,
                                 item.title,
                                 ArtifactKind.SharedConversation,
-                                parseArtifactTimestamp(clock, item.createdAt),
+                                parseArtifactTimestamp(item.createdAt),
                                 item.thumbnail?.url,
                                 item.updatedAt,
                             )
@@ -292,7 +290,7 @@ internal constructor(
                                     ArtifactCatalogArtifactsItemVariant2Kind.AVATAR ->
                                         ArtifactKind.Avatar
                                 },
-                                parseArtifactTimestamp(clock, item.createdAt),
+                                parseArtifactTimestamp(item.createdAt),
                                 item.thumbnail?.url,
                                 item.updatedAt,
                             )
@@ -836,14 +834,7 @@ private val documentExtensions = setOf("txt", "md", "markdown", "csv", "tsv", "j
 internal fun artifactHttpsUrl(value: String): HttpUrl? =
     value.toHttpUrlOrNull()?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
 
-private fun artifactTimestampParser() =
-    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).apply {
-        timeZone = TimeZone.getTimeZone("UTC")
-        isLenient = false
-    }
-
-private fun parseArtifactTimestamp(parser: SimpleDateFormat, value: String): Long =
-    parser.parse(value)?.time ?: throw ApiFailure.IncompatibleResponse()
+internal fun parseArtifactTimestamp(value: String): Long = chatTime(value)
 
 private val mediaExtensionTypes =
     mapOf(
@@ -915,7 +906,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 id,
                 title,
                 kind,
-                parseArtifactTimestamp(artifactTimestampParser(), created),
+                parseArtifactTimestamp(created),
                 thumbnail,
                 updated,
             ),

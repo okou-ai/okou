@@ -318,7 +318,10 @@ internal class ProjectListOwner(
                 val cached = cache.loadProjects() ?: return@launch
                 requireCurrent()
                 if (state.source == ChatListSource.Network) return@launch
-                val restored = replayConfirmedProjects(cached.checkpoint, cached.hasArchiveMetadata)
+                val restored =
+                    cached.rows?.let {
+                        ConfirmedProjects(cached.checkpoint, it, cached.hasArchiveMetadata)
+                    } ?: replayConfirmedProjects(cached.checkpoint, cached.hasArchiveMetadata)
                 requireCurrent()
                 if (state.source != ChatListSource.Network) {
                     confirmedProjects = restored
@@ -350,7 +353,9 @@ internal class ProjectListOwner(
                 if (
                     disk != null && disk.checkpoint.cursor.seqId > candidate.checkpoint.cursor.seqId
                 )
-                    replayConfirmedProjects(disk.checkpoint, disk.hasArchiveMetadata)
+                    disk.rows?.let {
+                        ConfirmedProjects(disk.checkpoint, it, disk.hasArchiveMetadata)
+                    } ?: replayConfirmedProjects(disk.checkpoint, disk.hasArchiveMetadata)
                 else candidate
             requireCurrent()
             state = state.copy(cacheUnavailable = false)
