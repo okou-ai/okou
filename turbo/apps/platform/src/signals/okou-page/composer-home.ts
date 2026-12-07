@@ -19,6 +19,7 @@ export type HomeExploreKind = "search" | "research";
 /** The tray tabs that open without a composer task. */
 export type HomeTrayKind = HomeExploreKind | "quickActions";
 export type HomeCapability = HomeTrayKind | "create" | "workflow";
+type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
 
 /** What a capability card or the tray's close control swaps the home to. */
 export type HomeSwap =
@@ -290,25 +291,25 @@ function createHomeDiscoverySignals(
     },
   );
   const openCapability$ = command(
-    async ({ get, set }, capability: HomeCapability, signal: AbortSignal) => {
+    async ({ get, set }, target: HomeCapabilityTarget, signal: AbortSignal) => {
       set(internalMenuOpen$, true);
       set(internalMenuRevision$, (revision) => {
         return revision + 1;
       });
-      switch (capability) {
+      switch (target) {
         case "search":
         case "research":
         case "quickActions": {
-          set(openExplore$, capability);
-          break;
-        }
-        case "create": {
-          set(openTask$, get(creationTask.task$));
+          set(openExplore$, target);
           break;
         }
         case "workflow": {
           set(openWorkflow$, get(workflowKind$));
           break;
+        }
+        default: {
+          const task = target === "create" ? get(creationTask.task$) : target;
+          set(openTask$, task);
         }
       }
       await set(layout.sync$, signal);
