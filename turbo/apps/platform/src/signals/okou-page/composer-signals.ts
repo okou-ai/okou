@@ -81,6 +81,7 @@ import {
 } from "./chat-composer.ts";
 import { buildComposerAdditionalInfo } from "./composer-additional-info.ts";
 import type { ComposerProjectSignals } from "../projects/composer-project.ts";
+import type { ComposerWorkspaceSignals } from "./thread-workspace.ts";
 import {
   createConnectorCompletion,
   createComposerDraftActions,
@@ -257,7 +258,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 
 interface ComposerQueueSignals {
   readonly pendingEvents$: Computed<Promise<readonly ComposerPendingEvent[]>>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly removeQueuedMessage$: Command<Promise<void>, [string, AbortSignal]>;
   readonly removeAutomationEvent$: Command<
     Promise<void>,
@@ -292,6 +292,7 @@ export interface ComposerSignals {
   readonly threadId?: string;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
+  readonly workspace?: ComposerWorkspaceSignals;
   readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
   readonly pendingRemoteAccess: ReturnType<
     typeof createPendingRemoteAccessSignals
@@ -340,6 +341,7 @@ interface CreateComposerSignalsOptions {
   readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
+  readonly workspace?: ComposerWorkspaceSignals;
   readonly pendingRemoteAccess?: ReturnType<
     typeof createPendingRemoteAccessSignals
   >;
@@ -360,7 +362,6 @@ interface CreateComposerSignalsOptions {
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
   >;
   readonly cancelRun$: Command<Promise<void>, [AbortSignal]>;
-  readonly cancellationRecoveryPending$: ComposerQueueSignals["cancellationRecoveryPending$"];
   readonly removeQueuedMessage$: ComposerQueueSignals["removeQueuedMessage$"];
   readonly removeAutomationEvent$: ComposerQueueSignals["removeAutomationEvent$"];
 }
@@ -669,6 +670,7 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    ...(options.workspace ? { workspace: options.workspace } : {}),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
@@ -718,7 +720,6 @@ export function createComposerSignals(
     },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
-      cancellationRecoveryPending$: options.cancellationRecoveryPending$,
       removeQueuedMessage$: createRemoveQueuedMessage(
         options.removeQueuedMessage$,
         workflowComposer,

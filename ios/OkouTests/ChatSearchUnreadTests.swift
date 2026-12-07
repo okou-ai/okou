@@ -98,7 +98,7 @@ final class ChatSearchUnreadTests: XCTestCase {
     try await assertNewDeliveryIsRead(indicatorsFirst: false)
   }
 
-  func testNewServerDeliveryCanBeReadWhenIndicatorsPublishBeforeRecovery() async throws {
+  func testNewServerDeliveryCanBeReadWhenIndicatorsPublishBeforeHistory() async throws {
     try await assertNewDeliveryIsRead(indicatorsFirst: true)
   }
 
@@ -127,14 +127,14 @@ final class ChatSearchUnreadTests: XCTestCase {
     let thread = try XCTUnwrap(store.list.threads.first { $0.id == SearchUnreadFixture.id(1) })
     await store.setRead(thread, read: false)
 
-    let recoveryStarted = expectation(description: "Recovery waits for the newer indicators")
+    let historyStarted = expectation(description: "History waits for the newer indicators")
     let gate = SearchResponseGate()
     defer { gate.open() }
     fixture.state.value.withLock {
       $0.marker = "2026-10-19T12:01:00Z"
       $0.failNextRead = true
-      $0.recoveryGate = gate
-      $0.recoveryStarted = { recoveryStarted.fulfill() }
+      $0.historyGate = gate
+      $0.historyStarted = { historyStarted.fulfill() }
     }
     let refresh = Task { await store.refresh([.readCursor]) }
     addTeardownBlock {
@@ -142,7 +142,7 @@ final class ChatSearchUnreadTests: XCTestCase {
       gate.open()
       await refresh.value
     }
-    await fulfillment(of: [recoveryStarted], timeout: 3)
+    await fulfillment(of: [historyStarted], timeout: 3)
     await store.list.refreshIndicators()
     gate.open()
     await refresh.value
@@ -183,8 +183,8 @@ final class ChatSearchUnreadTests: XCTestCase {
     let (conversation, thread) = try await prepareUnreadDelivery(in: store, fixture: fixture)
 
     let indicatorsStarted = expectation(description: "New unread indicators reached HTTP")
-    let recoveryStarted =
-      indicatorsFirst ? expectation(description: "Conversation recovery reached HTTP") : nil
+    let historyStarted =
+      indicatorsFirst ? expectation(description: "Conversation history reached HTTP") : nil
     let readStarted =
       completion == .immediate ? nil : expectation(description: "New mark-read reached HTTP")
     let readCancelled =
@@ -201,8 +201,8 @@ final class ChatSearchUnreadTests: XCTestCase {
       $0.marker = "2026-10-19T12:01:00Z"
       $0.indicatorsStarted = { indicatorsStarted.fulfill() }
       if indicatorsFirst {
-        $0.recoveryGate = gate
-        $0.recoveryStarted = { recoveryStarted?.fulfill() }
+        $0.historyGate = gate
+        $0.historyStarted = { historyStarted?.fulfill() }
       } else {
         $0.indicatorsGate = gate
       }
@@ -221,8 +221,8 @@ final class ChatSearchUnreadTests: XCTestCase {
       gate.open()
       await resident.value
     }
-    if residentRefresh, let recoveryStarted {
-      await fulfillment(of: [recoveryStarted], timeout: 3)
+    if residentRefresh, let historyStarted {
+      await fulfillment(of: [historyStarted], timeout: 3)
     }
     // Capture the business result at the workspace's own completion boundary, before
     // a resident refresh could conceal an early return by finishing later.
@@ -238,15 +238,15 @@ final class ChatSearchUnreadTests: XCTestCase {
     }
     await fulfillment(of: [indicatorsStarted], timeout: 3)
     if indicatorsFirst {
-      if !residentRefresh, let recoveryStarted {
-        await fulfillment(of: [recoveryStarted], timeout: 3)
+      if !residentRefresh, let historyStarted {
+        await fulfillment(of: [historyStarted], timeout: 3)
       }
       await store.list.refreshIndicators()
       XCTAssertEqual(
         conversation.thread.unreadAt,
         ISO8601DateFormatter().date(from: "2026-10-19T12:01:00Z"))
     } else {
-      // A complete history/recovery operation still sees the manually unread delivery.
+      // A complete history operation still sees the manually unread delivery.
       await conversation.refresh(waitForCurrent: true)
       XCTAssertEqual(fixture.state.value.withLock { $0.writes }, ["read", "unread"])
     }

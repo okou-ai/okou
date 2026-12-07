@@ -11,15 +11,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-pub(super) fn target(runner: Uuid, path: &str) -> Option<(RunId, Uuid)> {
-    let rest = path.strip_prefix(&format!("/runners/{runner}/sandbox/runs/"))?;
-    let (run, command) = rest.split_once("/app-state/")?;
-    let parsed_run: RunId = run.parse().ok()?;
-    let parsed_command: Uuid = command.parse().ok()?;
-    (parsed_run.to_string() == run && parsed_command.to_string() == command)
-        .then_some((parsed_run, parsed_command))
-}
-
 fn ticket(
     token: &str,
     secret: &str,

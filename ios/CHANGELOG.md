@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+## [0.87.10](https://github.com/okou-ai/okou/compare/ios-v0.87.9...ios-v0.87.10) (2026-12-07)
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
 ## [0.87.9](https://github.com/okou-ai/okou/compare/ios-v0.87.8...ios-v0.87.9) (2026-12-06)
 
 

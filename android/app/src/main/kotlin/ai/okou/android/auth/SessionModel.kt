@@ -30,7 +30,10 @@ import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.PreferenceChange
+import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
@@ -52,11 +55,15 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -229,11 +236,19 @@ class SessionModel(
     private val incomingShares: IncomingShareInbox? = null,
     private val pushRegistrar: AndroidPushRegistrar? = null,
     private val pushForeground: PushForegroundTracker? = null,
+    private val notificationTaps: NotificationTapInbox? = null,
+    private val notificationReconciler: AndroidNotificationReconciler? = null,
 ) : ViewModel() {
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
     val uiState = mutable.asStateFlow()
     val account = authentication.account
+    private val mutableMessageAccepted =
+        MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    val messageAccepted: SharedFlow<Unit> = mutableMessageAccepted.asSharedFlow()
     private val workspaceFilters = mutableMapOf<Pair<String, String>, ChatListFilter>()
     private val pendingPreferences = mutableMapOf<Pair<String, String>, PreferenceChange>()
     private var observed: AuthenticationState? = null
@@ -246,6 +261,8 @@ class SessionModel(
     private var workspaceSetupReturn: Long? = null
     private var entrySelection: EntrySelection? = null
     private var workspaceSwitchJob: Job? = null
+    private var notificationSwitchJob: Job? = null
+    private var notificationSwitchId: String? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -264,6 +281,12 @@ class SessionModel(
         viewModelScope.launch {
             updatesRequired.collect { required ->
                 if (required && !requiredUpdate) enterRequiredUpdate()
+            }
+        }
+        if (notificationTaps != null) {
+            viewModelScope.launch {
+                combine(notificationTaps.pending, mutable) { pending, state -> pending to state }
+                    .collect { (pending, state) -> handleNotificationTap(pending, state) }
             }
         }
     }
@@ -309,6 +332,114 @@ class SessionModel(
     private fun cancelSignOut() {
         signOutJob?.cancel()
         signOutJob = null
+    }
+
+    private fun cancelNotificationSwitch() {
+        notificationSwitchJob?.cancel()
+        notificationSwitchJob = null
+        notificationSwitchId = null
+    }
+
+    private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
+        val taps = notificationTaps ?: return
+        if (pending == null) {
+            cancelNotificationSwitch()
+            return
+        }
+        if (notificationSwitchId != null && notificationSwitchId != pending.id) {
+            cancelNotificationSwitch()
+        }
+        if (requiredUpdate || state.signingOut) return
+        val snapshot = authentication.state.value
+        if (!snapshot.initialized || snapshot.failed) return
+        val session = snapshot.session
+        if (session == null || (!snapshot.complete && !session.choosingWorkspace)) {
+            if (session?.active == true) return
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        if (session.userId != pending.userId) {
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        if (state.stage == SessionStage.AccessRemoved) {
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        if (state.stage == SessionStage.Restoring || state.stage == SessionStage.UpdateRequired) {
+            return
+        }
+        if (state.stage == SessionStage.Unavailable && !state.working) {
+            cancelNotificationSwitch()
+            taps.clearIfId(pending.id)
+            return
+        }
+        val activeWorkspaceId =
+            state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
+        if (activeWorkspaceId == pending.workspaceId) return
+        if (notificationSwitchId == pending.id) {
+            if (notificationSwitchJob?.isActive != true) taps.clearIfId(pending.id)
+            return
+        }
+        if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
+            workspaceSwitchJob?.cancel()
+            workspaceSwitchJob = null
+            if (mutable.value.workspaceSwitch != null) {
+                setUiState(mutable.value.copy(workspaceSwitch = null))
+            }
+        }
+        cancelNotificationSwitch()
+        notificationSwitchId = pending.id
+        notificationSwitchJob = viewModelScope.launch {
+            try {
+                val knownMemberships = mutable.value.memberships
+                val authorized =
+                    knownMemberships.any { it.id == pending.workspaceId } ||
+                        authentication.memberships(session).any { it.id == pending.workspaceId }
+                currentCoroutineContext().ensureActive()
+                if (
+                    !authorized ||
+                        !authentication.state.value.session.sameSignIn(session) ||
+                        taps.pending.value?.id != pending.id
+                ) {
+                    taps.clearIfId(pending.id)
+                    return@launch
+                }
+                val live = authentication.state.value
+                val liveSession = live.session ?: return@launch
+                val needsSelect =
+                    !live.complete ||
+                        !liveSession.active ||
+                        liveSession.workspaceId != pending.workspaceId
+                if (needsSelect) {
+                    authentication.selectWorkspace(liveSession, pending.workspaceId)
+                }
+                currentCoroutineContext().ensureActive()
+                val updated = authentication.state.value
+                if (
+                    updated.complete &&
+                        updated.session?.active == true &&
+                        updated.session.userId == pending.userId &&
+                        updated.session.workspaceId == pending.workspaceId
+                ) {
+                    reconcile(
+                        updated,
+                        force = !needsSelect && mutable.value.stage == SessionStage.ChooseWorkspace,
+                    )
+                } else {
+                    taps.clearIfId(pending.id)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                taps.clearIfId(pending.id)
+            } finally {
+                if (notificationSwitchId == pending.id) notificationSwitchJob = null
+            }
+        }
     }
 
     private fun setUiState(state: SessionUiState) {
@@ -357,6 +488,7 @@ class SessionModel(
         val cachedPreferences =
             state.ready?.preferences?.uiState?.value?.localSnapshot ?: state.cachedPreferences
         requiredUpdate = true
+        cancelNotificationSwitch()
         cancelSignOut()
         retire()
         setUiState(
@@ -389,9 +521,37 @@ class SessionModel(
                 it.checkingWorkspace && observed?.session == snapshot.session
             }
         val previousSession = observed?.session
+        val previousIdentity = mutable.value.ready?.identity ?: mutable.value.opening?.identity
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
-        if (previousSession != null && !session.sameSignIn(previousSession)) {
-            incomingShares?.clear()
+        if (previousSession != null) {
+            val sessionEnded =
+                !session.sameSignIn(previousSession) ||
+                    snapshot.failed ||
+                    (!snapshot.complete && session?.choosingWorkspace != true)
+            if (sessionEnded) {
+                if (!session.sameSignIn(previousSession)) {
+                    incomingShares?.clear()
+                    cancelNotificationSwitch()
+                    if (session == null) notificationTaps?.clear()
+                    else notificationTaps?.clearUnlessUser(session.userId)
+                }
+                instructionsDrafts.forgetSession(
+                    apiOrigin,
+                    previousSession.userId,
+                    previousSession.sessionId,
+                )
+            } else if (
+                previousSession.workspaceId != null &&
+                    (!snapshot.complete ||
+                        session?.active != true ||
+                        session.workspaceId != previousSession.workspaceId)
+            ) {
+                previousSession.workspaceIdentity()?.let(instructionsDrafts::forgetWorkspace)
+            } else if (observed?.membershipAccess != snapshot.membershipAccess) {
+                (previousIdentity ?: previousSession.workspaceIdentity())?.let(
+                    instructionsDrafts::forgetWorkspace,
+                )
+            }
         }
         observed = snapshot
         retire()
@@ -399,9 +559,14 @@ class SessionModel(
             snapshot.failed ->
                 publishSessionState(SessionUiState(generation, SessionStage.Unavailable))
             !snapshot.initialized -> publishSessionState(SessionUiState(generation))
-            session == null -> publishSessionState(SessionUiState(generation, SessionStage.SignIn))
-            !snapshot.complete && !session.choosingWorkspace ->
+            session == null -> {
+                notificationTaps?.clear()
                 publishSessionState(SessionUiState(generation, SessionStage.SignIn))
+            }
+            !snapshot.complete && !session.choosingWorkspace -> {
+                if (!session.active) notificationTaps?.clear()
+                publishSessionState(SessionUiState(generation, SessionStage.SignIn))
+            }
             else ->
                 prepare(
                     snapshot,
@@ -526,6 +691,7 @@ class SessionModel(
                                 } ?: return@launch
                             requireCurrent(ticket, snapshot)
                             if (verified.membership != knownAccess) {
+                                instructionsDrafts.forgetConfirmed(preparedIdentity)
                                 retire()
                                 prepare(snapshot, verifiedAccess = verified)
                                 return@launch
@@ -560,7 +726,10 @@ class SessionModel(
                 }
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
-                    initialIdentity?.let(composerJournal::discardFirstInputs)
+                    initialIdentity?.let {
+                        composerJournal.discardFirstInputs(it)
+                        instructionsDrafts.forgetWorkspace(it)
+                    }
                     entrySelection = null
                     val entryFeedback =
                         mutable.value.entryFailure?.takeIf {
@@ -632,6 +801,7 @@ class SessionModel(
                         recovery,
                         chats.history,
                         chats,
+                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
                     )
                 }
                 val forYou =
@@ -774,6 +944,10 @@ class SessionModel(
                 verification == null || (verification.isCompleted && !verification.isCancelled)
             },
             initiallyInForeground = foreground.value,
+            onNotificationsMayBeRead =
+                notificationReconciler?.let { reconciler ->
+                    { debounceMillis -> reconciler.requestReconcile(debounceMillis) }
+                },
         )
     }
 
@@ -877,7 +1051,10 @@ class SessionModel(
             requireCurrent(ticket, snapshot)
             membershipsComplete = true
             if (memberships.none { it.id == session.workspaceId }) {
-                session.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+                session.workspaceIdentity()?.let {
+                    composerJournal.discardFirstInputs(it)
+                    instructionsDrafts.forgetWorkspace(it)
+                }
                 retire()
                 publishSessionState(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
@@ -1110,7 +1287,10 @@ class SessionModel(
     fun foregroundChanged(active: Boolean) {
         foreground.value = active
         pushForeground?.setForeground(this, active)
-        if (active && signOutJob == null) pushRegistrar?.onForeground()
+        if (active && signOutJob == null) {
+            pushRegistrar?.onForeground()
+            notificationReconciler?.requestReconcile(0L)
+        }
         if (active && workspaceSetupReturn != null) {
             reconcile(authentication.state.value)
             workspaceSetupReturn?.let(::retry)
@@ -1148,8 +1328,15 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
-        snapshot.session?.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
-        if (stage == SessionStage.AccessRemoved) incomingShares?.clear()
+        snapshot.session?.workspaceIdentity()?.let {
+            composerJournal.discardFirstInputs(it)
+            instructionsDrafts.forgetWorkspace(it)
+        }
+        if (stage == SessionStage.AccessRemoved) {
+            incomingShares?.clear()
+            cancelNotificationSwitch()
+            notificationTaps?.clear()
+        }
         retire()
         publishSessionState(SessionUiState(generation, stage))
         return true
@@ -1217,6 +1404,8 @@ class SessionModel(
         if (previous.signingOut || previous.working || previous.memberships.none { it.id == id })
             return
         if (mutable.value.ready?.identity?.workspaceId == id) return
+        cancelNotificationSwitch()
+        notificationTaps?.clear()
         if (previous.ready != null) {
             if (previous.workspaceSwitch?.failed == false) return
             setUiState(previous.copy(workspaceSwitch = WorkspaceSwitch(id)))
@@ -1314,6 +1503,9 @@ class SessionModel(
                 }
                 val activeSession = before.session ?: session
                 try {
+                    cancelNotificationSwitch()
+                    notificationTaps?.clear()
+                    if (activeSession != null) notificationReconciler?.clearSession(activeSession)
                     if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
                     currentCoroutineContext().ensureActive()
                     authentication.signOut()
@@ -1364,6 +1556,7 @@ class SessionModel(
 
     override fun onCleared() {
         pushForeground?.clearOwner(this)
+        cancelNotificationSwitch()
         cancelSignOut()
         retire()
     }

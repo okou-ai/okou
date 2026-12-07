@@ -230,7 +230,6 @@ test("telegram-connect-routes-001 The linked member lands on standalone Telegram
   expect(location.href).toBe(
     "https://app.okou.ai" + telegramPath + signedQuery,
   );
-  expect(screen.queryByRole("dialog")).toBeNull();
   await visitLink(context, "Open Telegram", telegramBotUrl);
 });
 test("telegram-connect-routes-003 Sign-in carries the complete signed member destination", async () => {

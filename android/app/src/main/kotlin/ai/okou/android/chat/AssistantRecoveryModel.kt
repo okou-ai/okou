@@ -204,7 +204,6 @@ class AssistantRecoveryModel(
             throw RecoveryUnavailable()
     }
 
-    /** Fresh command prerequisites never acquire/complete the history owner's detail query. */
     internal suspend fun validate(
         selected: RecoverySelection,
         generation: Long = revision,
@@ -220,9 +219,6 @@ class AssistantRecoveryModel(
             requireCurrent(selected, generation)
             val failure = withContext(dispatcher) { latestAssistantFailure(checkpoint) }
             if (failure?.id != selected.failureId) throw RecoveryUnavailable()
-            val detail = history.service.threadDetail(selected.threadId)
-            requireCurrent(selected, generation)
-            if (detail.cancellationRecoveryPending) throw RecoveryUnavailable()
             requireWritable(selected, generation)
             resources(selected, checkpoint, generation).also {
                 requireWritable(selected, generation)

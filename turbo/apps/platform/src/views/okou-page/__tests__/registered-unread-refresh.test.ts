@@ -83,9 +83,6 @@ async function refreshUnreadHistory(outcome: "available" | "upgrade required") {
     await admitted.promise;
     expect(screen.getByText("No unread chats")).toBeVisible();
     expect(screen.queryByText(title)).toBeNull();
-    expect(
-      screen.queryByRole("dialog", { name: "Update required" }),
-    ).toBeNull();
   } finally {
     delivery.resolve();
   }

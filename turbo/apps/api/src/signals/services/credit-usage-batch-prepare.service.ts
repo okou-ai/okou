@@ -1,6 +1,6 @@
 import { platformPaidCreditPolicies } from "./platform-paid-run.service";
 import { priceUsageEvents } from "./credit-usage-pricing";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { command } from "ccstate";

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.29.22](https://github.com/okou-ai/okou/compare/sandbox-v0.29.21...sandbox-v0.29.22) (2026-12-07)
+
+## [0.29.21](https://github.com/okou-ai/okou/compare/sandbox-v0.29.20...sandbox-v0.29.21) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
 ## [0.29.20](https://github.com/okou-ai/okou/compare/sandbox-v0.29.19...sandbox-v0.29.20) (2026-12-07)
 
 ## [0.29.19](https://github.com/okou-ai/okou/compare/sandbox-v0.29.18...sandbox-v0.29.19) (2026-12-07)

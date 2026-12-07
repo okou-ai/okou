@@ -135,6 +135,7 @@ import {
   chatThreadRenameContract as OriginalChatThreadRenameContract,
   chatThreadUnpinContract as OriginalChatThreadUnpinContract,
   chatThreadUsageContract as OriginalChatThreadUsageContract,
+  chatThreadWorkspaceContract as OriginalChatThreadWorkspaceContract,
   chatThreadsContract as OriginalChatThreadsContract,
 } from "../contracts/chat-threads";
 import {
@@ -157,6 +158,7 @@ import {
   chatThreadRenameContract,
   chatThreadUnpinContract,
   chatThreadUsageContract,
+  chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "./chat-threads";
 import { claudeCodeDeviceAuthContract as OriginalClaudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
@@ -915,6 +917,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatThreadRenameContract, OriginalChatThreadRenameContract],
   [chatThreadUnpinContract, OriginalChatThreadUnpinContract],
   [chatThreadUsageContract, OriginalChatThreadUsageContract],
+  [chatThreadWorkspaceContract, OriginalChatThreadWorkspaceContract],
   [chatThreadsContract, OriginalChatThreadsContract],
   [claudeCodeDeviceAuthContract, OriginalClaudeCodeDeviceAuthContract],
   [cliAuthApproveContract, OriginalCliAuthApproveContract],

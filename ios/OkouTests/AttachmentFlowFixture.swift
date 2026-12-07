@@ -89,7 +89,7 @@ final class AttachmentFlowFixture: Sendable {
       case let path where path.hasSuffix("/event-rows"):
         return try Self.historyResponse(request, state: state)
       case "/api/chat-threads/\(Self.threadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat/events":
         return await Self.sendResponse(
           request, state: state, failSend: failSend,

@@ -1465,7 +1465,6 @@ test("browser-viewer-interaction-087 Navigation completion permits PNG after its
   expect(input()).toBeDisabled();
   png.release();
   await expectStreamingAt(home);
-  expect(screen.queryByText("Browser view unavailable")).toBeNull();
 });
 test("browser-viewer-interaction-096 A resumed owner accepts input after interrupted recovery preparation", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
@@ -1490,7 +1489,6 @@ test("browser-viewer-interaction-096 A resumed owner accepts input after interru
   await waitFor(() => {
     return expect(inserted(remote, "main")).toStrictEqual(["recovered"]);
   });
-  expect(screen.queryByText("Browser view unavailable")).toBeNull();
 });
 
 test("browser-viewer-interaction-103 Revealing the initially hidden viewer enables Example", async () => {

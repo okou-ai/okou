@@ -248,6 +248,71 @@ test.each([
   },
 );
 test.each([
+  [
+    "Nano Banana 2",
+    "fal-ai/nano-banana-2",
+    "Nano Banana 2.1",
+    "google/gemini-nano-banana-2.1",
+  ],
+  [
+    "FLUX.2 Pro",
+    "fal-ai/flux-2-pro",
+    "FLUX 3.1 Image",
+    "black-forest-labs/flux-3-1-image",
+  ],
+  [
+    "Seedream 4",
+    "fal-ai/bytedance/seedream/v4/text-to-image",
+    "Seedream 5.5",
+    "bytedance-seed/seedream-5-5",
+  ],
+] as const)(
+  "Tools shows the saved %s label and saves the replacement only on selection",
+  async (legacyLabel, legacyModel, replacementLabel, replacementModel) => {
+    storedModel(legacyModel);
+    setBilling(context, () => {
+      return billing("pro", { planKey: "pro" });
+    });
+    const writes: (string | null)[] = [];
+    context.mocks.api(
+      userModelPreferenceContract.updateImageModel,
+      ({ body, respond }) => {
+        writes.push(body.selectedImageModel);
+        const preference = {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          ...imageModelPreferenceFieldsFor(body.selectedImageModel),
+          updatedAt: "2026-12-04T07:00:00.000Z",
+        };
+        context.mocks.data.userModelPreference(preference);
+        return respond(200, preference);
+      },
+    );
+    await setupPage({
+      context,
+      path: "/?settings=tools",
+      featureSwitches: { [FeatureSwitchKey.ExpandedImageModels]: true },
+    });
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+      expect(picker.textContent).toBe(legacyLabel);
+    });
+    click(picker);
+    const options = within(await screen.findByRole("listbox"));
+    const replacement = await options.findByText(replacementLabel);
+    expect(options.queryByText(legacyLabel)).not.toBeInTheDocument();
+    expect(writes).toStrictEqual([]);
+    click(replacement);
+    await waitFor(() => {
+      expect(writes).toStrictEqual([replacementModel]);
+      expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent(replacementLabel);
+    });
+  },
+);
+test.each([
   {
     role: "admin",
     dialogName: "Choose a plan",
@@ -296,7 +361,7 @@ test.each([
     expect(writes).toStrictEqual([]);
   },
 );
-test("paid-tools-settings-017 enabling image generation restores the picker with the member’s Ideogram choice", async () => {
+test("paid-tools-settings-017 enabling image generation restores the saved Ideogram choice without offering it in the picker", async () => {
   storedModel("ideogram/v4");
   let disabled = true;
   context.mocks.api(paidToolsContract.get, ({ respond }) => {
@@ -319,6 +384,9 @@ test("paid-tools-settings-017 enabling image generation restores the picker with
     return expect(model).toBeEnabled();
   });
   expect(model).toHaveTextContent("Ideogram 4");
+  click(model);
+  await screen.findByRole("option", { name: "Qwen Image 3 $$" });
+  expect(screen.queryByRole("option", { name: /Ideogram 4/u })).toBeNull();
 });
 test("paid-tools-settings-019 a failed preference write leaves Nano Banana 2 Lite selected and explains the failure", async () => {
   rejectImageSave();
@@ -327,13 +395,13 @@ test("paid-tools-settings-019 a failed preference write leaves Nano Banana 2 Lit
   await within(settings).findByText("Your image model was not saved.");
   expect(model).toHaveTextContent("Nano Banana 2 Lite");
 });
-test("paid-tools-settings-020 disabling image generation discards an unsaved Ideogram choice and clears its error", async () => {
+test("paid-tools-settings-020 disabling image generation discards an unsaved Qwen choice and clears its error", async () => {
   rejectImageSave();
   const settings = await openTools();
-  const model = await selectModel(settings, /Ideogram 4/u);
+  const model = await selectModel(settings, /Qwen Image 3/u);
   const view = within(settings);
   await view.findByText("Your image model was not saved.");
-  expect(model).toHaveTextContent("Ideogram 4");
+  expect(model).toHaveTextContent("Qwen Image 3");
   click(view.getByRole("switch", { name: "Image generation" }));
   await waitFor(() => {
     return expect(model).toBeDisabled();
@@ -430,7 +498,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
   expect(web).toBeChecked();
   saving = true;
   if (field === "image model") {
-    await selectModel(settings, /Ideogram 4/);
+    await selectModel(settings, /Qwen Image 3/);
   } else {
     click(web);
   }
@@ -479,7 +547,7 @@ test.each([
       return expect(current).toBeEnabled();
     });
     click(current);
-    await screen.findByRole("option", { name: /Ideogram 4/ });
+    await screen.findByRole("option", { name: /Qwen Image 3/ });
     expect(
       pending.tools.getByRole("switch", { name: "Web search" }),
     ).toBeChecked();
@@ -574,7 +642,7 @@ async function pendingImageWrite() {
     return expect(picker).toHaveTextContent("FLUX.2 Pro");
   });
   selecting = true;
-  await selectModel(panel, /Ideogram 4/);
+  await selectModel(panel, /Qwen Image 3/);
   await entered.promise;
   await controls.findByText("Saving…");
   async function switchWorkspace() {
@@ -592,7 +660,7 @@ async function pendingImageWrite() {
       return expect(fresh).toBeEnabled();
     });
     click(fresh);
-    await screen.findByRole("option", { name: /Ideogram 4/ });
+    await screen.findByRole("option", { name: /Qwen Image 3/ });
     watchOwner = true;
     await userEvent.keyboard("{Escape}");
     await waitFor(() => {
@@ -618,8 +686,12 @@ async function pendingImageWrite() {
 test("Original workspace control sends the selected image model after the write credential arrives", async () => {
   const save = await pendingImageWrite();
   await save.deliver();
-  await expect(save.saved.promise).resolves.toBe("ideogram/v4");
-  expect(save.savedModels.get("Bearer teams-A")).toBe("ideogram/v4");
+  await expect(save.saved.promise).resolves.toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
+  expect(save.savedModels.get("Bearer teams-A")).toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
   await waitFor(() => {
     return expect(
       save.controls.getByRole("combobox", { name: "Model" }),
@@ -680,8 +752,10 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
-  const model = await selectModel(settings, /Ideogram 4/u);
-  await expect(saved.promise).resolves.toBe("ideogram/v4");
+  const model = await selectModel(settings, /Qwen Image 3/u);
+  await expect(saved.promise).resolves.toBe(
+    "alibaba/qwen-image-3/text-to-image",
+  );
   await waitFor(() => {
     return expect(model).toBeEnabled();
   });

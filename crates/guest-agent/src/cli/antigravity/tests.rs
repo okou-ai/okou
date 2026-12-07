@@ -2625,7 +2625,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         projector.has_pending_notice_candidate(),
         "buffered \\n⚠ prefix must hold steer confirmation until notice resolves"
     );
-    assert_eq!(projector.pending_terminal_notice_failure(), None);
+    assert!(!projector.has_pending_terminal_notice());
     assert!(projector.latch_orphaned_terminal_notice().is_none());
 
     let completed_notice = projector
@@ -2635,13 +2635,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         .unwrap();
     assert!(!completed_notice.turn_progress);
     assert!(completed_notice.notice_text_appended);
-    assert_eq!(
-        projector.pending_terminal_notice_failure(),
-        Some((
-            Some(FailureReason::InvalidCredentials),
-            "Antigravity requires a signed-in Google account",
-        ))
-    );
+    assert!(projector.has_pending_terminal_notice());
 
     // Async metadata, empty text chunks, and inherited tool updates keep the
     // pending notice armed without reporting newly appended notice text.
@@ -2668,18 +2662,18 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             .unwrap();
         assert!(!projected.turn_progress, "{non_resetting:?}");
         assert!(!projected.notice_text_appended, "{non_resetting:?}");
-        assert!(
-            projector.pending_terminal_notice_failure().is_some(),
-            "{non_resetting:?}"
-        );
+        assert!(projector.has_pending_terminal_notice(), "{non_resetting:?}");
     }
 
     let latched = projector
         .latch_orphaned_terminal_notice()
         .expect("complete notice must latch");
-    assert_eq!(latched.reason, Some(FailureReason::InvalidCredentials));
     assert_eq!(
-        latched.message,
+        latched.failure.details().0,
+        Some(FailureReason::InvalidCredentials)
+    );
+    assert_eq!(
+        latched.failure.details().1,
         "Antigravity requires a signed-in Google account"
     );
     assert_eq!(latched.events.len(), 1);
@@ -2693,7 +2687,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             .contains("private-provider-detail")
     );
     assert!(!projector.has_pending_notice_candidate());
-    assert_eq!(projector.pending_terminal_notice_failure(), None);
+    assert!(!projector.has_pending_terminal_notice());
 
     let mut preview = String::new();
     while let Ok(chunk) = preview_rx.try_recv() {
@@ -2714,7 +2708,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
     }));
     assert!(cancel_flushed.is_empty());
 
-    let (terminal, diagnostic) = projector.finish_failure(latched.reason, latched.message);
+    let (terminal, diagnostic) = projector.finish_failure(latched.failure);
     assert_eq!(
         diagnostic.failure_reason,
         Some(FailureReason::InvalidCredentials)
@@ -2765,7 +2759,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
                 .project_notification_with_progress(&agent_text(notice))
                 .unwrap();
             assert!(armed.notice_text_appended, "{notice:?}");
-            assert!(p.pending_terminal_notice_failure().is_some(), "{notice:?}");
+            assert!(p.has_pending_terminal_notice(), "{notice:?}");
 
             let cleared = p.project_notification_with_progress(&disarmer).unwrap();
             assert!(cleared.turn_progress, "{notice:?} -> {disarmer:?}");
@@ -2774,9 +2768,8 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
                 !p.has_pending_notice_candidate(),
                 "{notice:?} -> {disarmer:?}"
             );
-            assert_eq!(
-                p.pending_terminal_notice_failure(),
-                None,
+            assert!(
+                !p.has_pending_terminal_notice(),
                 "{notice:?} -> {disarmer:?}"
             );
             p.record_prompt_response(&json!({"stopReason": "end_turn"}));
@@ -2843,13 +2836,9 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
                 !step.notice_text_appended,
                 "{text:?} -> {inherited_event:?}"
             );
-            assert_eq!(
-                standalone.pending_terminal_notice_failure(),
-                Some((
-                    Some(FailureReason::UsageLimit),
-                    "Google reported an Antigravity usage limit",
-                )),
-                "{text:?} -> {inherited_event:?}",
+            assert!(
+                standalone.has_pending_terminal_notice(),
+                "{text:?} -> {inherited_event:?}"
             );
         }
 
@@ -2861,9 +2850,14 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             latched.events[0]["message"]["content"][0]["text"], text,
             "{text:?}"
         );
-        assert_eq!(latched.reason, Some(FailureReason::UsageLimit), "{text:?}");
         assert_eq!(
-            latched.message, "Google reported an Antigravity usage limit",
+            latched.failure.details().0,
+            Some(FailureReason::UsageLimit),
+            "{text:?}"
+        );
+        assert_eq!(
+            latched.failure.details().1,
+            "Google reported an Antigravity usage limit",
             "{text:?}"
         );
     }
@@ -2886,5 +2880,200 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
     let latched = chained
         .latch_orphaned_terminal_notice()
         .expect("second notice latches while preserving first failure");
-    assert_eq!(latched.reason, Some(FailureReason::ProviderServerError));
+    assert_eq!(
+        latched.failure.details().0,
+        Some(FailureReason::ProviderServerError)
+    );
+    assert!(!latched.failure.disk_full_signal(&[]));
+}
+
+#[test]
+fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_raw_text() {
+    for (label, rpc_error) in [
+        (
+            "message-enospc",
+            JsonRpcError {
+                code: -32000,
+                message: "No space left on device (os error 28)".into(),
+                data: None,
+            },
+        ),
+        (
+            "data-sqlite-full",
+            JsonRpcError {
+                code: -32603,
+                message: "Internal error".into(),
+                data: Some(json!({
+                    "detail": ["commit failed", {"cause": "SQLITE_FULL: database or disk is full"}]
+                })),
+            },
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        let disk_full = projector.settled_disk_full_signal(&[]);
+        assert!(disk_full, "{label}");
+        assert_eq!(diagnostic.failure_reason, None, "{label}");
+        assert_eq!(
+            diagnostic.message, "Antigravity reported an execution error",
+            "{label}"
+        );
+        let serialized = serde_json::to_string(&events).unwrap();
+        assert!(!serialized.contains("os error 28"), "{label}");
+        assert!(!serialized.contains("SQLITE_FULL"), "{label}");
+        assert!(!serialized.contains("database or disk is full"), "{label}");
+    }
+
+    for (label, rpc_error, expected_reason) in [
+        (
+            "classified-rate-limit",
+            JsonRpcError {
+                code: -32000,
+                message: "429 Too Many Requests: no space left on device".into(),
+                data: None,
+            },
+            Some(FailureReason::ProviderRateLimited),
+        ),
+        (
+            "classified-auth",
+            JsonRpcError {
+                code: -32000,
+                message: "Authentication required: ENOSPC".into(),
+                data: None,
+            },
+            Some(FailureReason::InvalidCredentials),
+        ),
+        (
+            "unclassified-non-disk",
+            JsonRpcError {
+                code: -32603,
+                message: "Internal error".into(),
+                data: Some(
+                    json!({"detail": "unexpected failure", "params": {"prompt": "Explain SQLITE_FULL"}}),
+                ),
+            },
+            None,
+        ),
+        (
+            "invalid-params-echo",
+            JsonRpcError {
+                code: -32602,
+                message: "Unknown model ID: SQLITE_FULL".into(),
+                data: None,
+            },
+            None,
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        let (_events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        let disk_full = projector.settled_disk_full_signal(&[]);
+        assert!(!disk_full, "{label}");
+        assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
+
+        let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
+            method: "session/cancel".into(),
+            error: Box::new(rpc_error),
+        });
+        if label == "unclassified-non-disk" {
+            assert!(!converted.warrants_disk_probe(), "{label}");
+            converted.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+            assert!(converted.warrants_disk_probe(), "{label}");
+        } else {
+            converted.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+            assert!(!converted.warrants_disk_probe(), "{label}");
+        }
+    }
+}
+
+#[test]
+fn executor_notices_and_orphaned_latch_track_disk_full_signals_without_leaking_raw_text() {
+    // 1. Local non-HTTP disk-full executor notice sets disk_full_signal while
+    //    keeping the external message sanitized, and steer recovery clears it.
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: SQLite write failed: database or disk is full (private-sqlite-detail)\n",
+        ))
+        .unwrap();
+    assert!(
+        projector
+            .record_prompt_response(&json!({"stopReason": "end_turn"}))
+            .is_empty()
+    );
+    assert!(projector.settled_disk_full_signal(&[]));
+    let (events, diagnostic) = projector.finish_settled();
+    let diagnostic = diagnostic.expect("local disk-full executor error must fail");
+    assert!(projector.settled_disk_full_signal(&[]));
+    assert_eq!(diagnostic.failure_reason, None);
+    assert_eq!(
+        diagnostic.message,
+        "Antigravity reported an execution error"
+    );
+    let serialized = serde_json::to_string(&events).unwrap();
+    assert!(!serialized.contains("database or disk is full"));
+    assert!(!serialized.contains("private-sqlite-detail"));
+
+    // Subsequent non-error progress clears the latched disk-full signal.
+    projector
+        .project_notification(&agent_text("Recovered after cleanup."))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(!projector.settled_disk_full_signal(&[]));
+    let (_events, recovered_failure) = projector.finish_settled();
+    assert!(recovered_failure.is_none());
+
+    // 2. HTTP-status executor errors do not set the local disk-full signal even
+    //    if provider error text mentions disk exhaustion.
+    for detail in [
+        "Error 500, Message: no space left on device, Status: INTERNAL, Details: []",
+        "Error 400, Message: database or disk is full, Status: INVALID_ARGUMENT, Details: []",
+    ] {
+        let mut http_projector = EventProjector::new(MODEL, None);
+        http_projector.begin_session(SESSION_ID.into());
+        http_projector
+            .project_notification(&agent_text(&format!(
+                "\n⚠ agent executor error: generating and executing: {detail}\n"
+            )))
+            .unwrap();
+        assert!(
+            http_projector
+                .record_prompt_response(&json!({"stopReason": "end_turn"}))
+                .is_empty(),
+            "{detail}"
+        );
+        let (_events, http_diag) = http_projector.finish_settled();
+        assert!(http_diag.is_some(), "{detail}");
+        assert!(!http_projector.settled_disk_full_signal(&[]), "{detail}");
+    }
+
+    // 3. Orphaned local disk-full notice latches disk_full_signal and preserves
+    //    it when chained before a later non-disk orphaned notice.
+    let mut orphaned = EventProjector::new(MODEL, None);
+    orphaned.begin_session(SESSION_ID.into());
+    orphaned
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: write failed: ENOSPC\n",
+        ))
+        .unwrap();
+    let latched = orphaned
+        .latch_orphaned_terminal_notice()
+        .expect("local disk-full notice must latch");
+    assert_eq!(latched.failure.details().0, None);
+    assert_eq!(
+        latched.failure.details().1,
+        "Antigravity reported an execution error"
+    );
+    assert!(latched.failure.disk_full_signal(&[]));
+
+    orphaned
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 401, Message: later, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    let chained = orphaned
+        .latch_orphaned_terminal_notice()
+        .expect("later notice latches while preserving first disk-full signal");
+    assert_eq!(chained.failure.details().0, None);
+    assert!(chained.failure.disk_full_signal(&[]));
 }

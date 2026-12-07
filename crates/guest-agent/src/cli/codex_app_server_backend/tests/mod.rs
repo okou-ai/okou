@@ -54,6 +54,24 @@ fn execution_stderr_leaves_empty_tail_and_typed_failure_unchanged() {
 }
 
 #[test]
+fn execution_stderr_retains_text_without_treating_http_response_as_disk_evidence() {
+    for (line, probe) in [
+        (
+            "unexpected status 400 Bad Request: invalid parameter SQLITE_FULL",
+            false,
+        ),
+        ("could not persist rollout: SQLITE_FULL", true),
+    ] {
+        let error = with_stderr_tail(
+            AgentError::Execution("initialize failed".to_string()),
+            &[line.to_string()],
+        );
+        assert!(error.to_string().contains(line));
+        assert_eq!(error.warrants_disk_probe(), probe);
+    }
+}
+
+#[test]
 fn active_input_is_read_only_after_source_and_turn_are_ready() {
     assert!(!can_read_active_input(false, false));
     assert!(!can_read_active_input(false, true));

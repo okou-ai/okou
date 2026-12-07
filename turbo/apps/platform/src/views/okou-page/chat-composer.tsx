@@ -46,6 +46,7 @@ import {
   ComposerProjectControl,
   useComposerProjectMenuItem,
 } from "../projects/composer-project.tsx";
+import { ComposerWorkspaceControl } from "./composer-workspace.tsx";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
@@ -331,13 +332,11 @@ function ComposerStripRow({
   text,
   onRemove,
   removeAriaLabel,
-  cancellationRecoveryPending,
 }: {
   kind: "queued" | "automation-event";
   text: string;
   onRemove?: () => void;
   removeAriaLabel: string;
-  cancellationRecoveryPending?: boolean;
 }) {
   const { t } = useTranslation();
   const isAutomationEvent = kind === "automation-event";
@@ -362,17 +361,13 @@ function ComposerStripRow({
     : t(($) => {
         return $.chat.queue.queuedMessage;
       });
-  const itemDescription = cancellationRecoveryPending
+  const itemDescription = isAutomationEvent
     ? t(($) => {
-        return $.chat.queue.cancellationRecoveryPending;
+        return $.chat.queue.automationEventDescription;
       })
-    : isAutomationEvent
-      ? t(($) => {
-          return $.chat.queue.automationEventDescription;
-        })
-      : t(($) => {
-          return $.chat.queue.queuedMessageDescription;
-        });
+    : t(($) => {
+        return $.chat.queue.queuedMessageDescription;
+      });
   return (
     <div
       role="listitem"
@@ -424,39 +419,11 @@ function ComposerStripRow({
   );
 }
 
-function PendingItemsStripHeader({
-  label,
-  cancellationRecoveryPending,
-}: {
-  label: string | null;
-  cancellationRecoveryPending: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="px-5 pt-3 pb-2">
-      {label ? <p className="text-sm text-muted-foreground">{label}</p> : null}
-      {cancellationRecoveryPending ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className="mt-1 text-xs text-muted-foreground"
-        >
-          {t(($) => {
-            return $.chat.queue.cancellationRecoveryPending;
-          })}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
-  const cancellationRecoveryPending =
-    useLastResolved(signals.queue.cancellationRecoveryPending$) ?? false;
   const removeQueuedMessage = useSet(signals.queue.removeQueuedMessage$);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
@@ -507,10 +474,9 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   }
   return (
     <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
-      <PendingItemsStripHeader
-        label={label}
-        cancellationRecoveryPending={cancellationRecoveryPending}
-      />
+      <div className="px-5 pt-3 pb-2">
+        <p className="text-sm text-muted-foreground">{label}</p>
+      </div>
       <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
         {pendingEvents.map((item) => {
           return item.kind === "message" ? (
@@ -527,7 +493,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
               removeAriaLabel={t(($) => {
                 return $.chat.queue.removeQueuedMessage;
               })}
-              cancellationRecoveryPending={cancellationRecoveryPending}
             />
           ) : (
             <ComposerStripRow
@@ -548,7 +513,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
               removeAriaLabel={t(($) => {
                 return $.chat.queue.skipAutomationEvent;
               })}
-              cancellationRecoveryPending={cancellationRecoveryPending}
             />
           );
         })}
@@ -1648,6 +1612,7 @@ function TemplateDetailThemeList({
       </p>
       <ScrollArea.Root className="group relative mt-2 min-h-0 flex-1">
         <ScrollArea.Viewport
+          focusable={false}
           className={cn("h-full", SCROLL_FADE_Y_WHEN_OVERFLOWING)}
         >
           <ScrollArea.Content className="flex flex-col gap-2 pb-1">
@@ -2484,30 +2449,25 @@ function formatVoiceRecordingDuration(elapsedTime: number): string {
 
 const VOICE_MESSAGE_MAX_DURATION_MS =
   (MAX_VOICE_MESSAGE_SAMPLES / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000;
-/** The remaining time appears only for the last minute of a voice message. */
+/** A voice message's last minute counts down in place of its clock. */
 const VOICE_MESSAGE_TIME_LEFT_NOTICE_MS = 60_000;
 const VOICE_MESSAGE_TIME_LEFT_WARNING_MS = 10_000;
 
-function voiceMessageTimeLeft(elapsedTime: number): ReactNode {
+function formatVoiceMessageClock(elapsedTime: number): ReactNode {
   const remaining = VOICE_MESSAGE_MAX_DURATION_MS - elapsedTime;
   if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
-    return null;
+    return formatVoiceRecordingDuration(elapsedTime);
   }
-  return (
-    <span
-      className={
-        remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS
-          ? "text-destructive"
-          : "text-muted-foreground"
-      }
-    >
-      {i18n.t(
-        ($) => {
-          return $.chat.voice.timeLeft;
-        },
-        { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
-      )}
-    </span>
+  const timeLeft = i18n.t(
+    ($) => {
+      return $.chat.voice.timeLeft;
+    },
+    { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
+  );
+  return remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS ? (
+    <span className="text-destructive">{timeLeft}</span>
+  ) : (
+    timeLeft
   );
 }
 
@@ -2738,7 +2698,7 @@ function VoiceDraftLiveTray({
   const recording = phase === "recording";
   const handling = phase !== "starting" && !recording;
   const clockClassName = cn(
-    "w-10 shrink-0 text-sm tabular-nums transition-colors duration-300",
+    "min-w-10 shrink-0 whitespace-nowrap text-sm tabular-nums transition-colors duration-300",
     recording ? "text-foreground" : "text-muted-foreground",
   );
   const discardLabel = t(($) => {
@@ -2793,7 +2753,9 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {formatVoiceRecordingDuration}
+          {voiceMessagesEnabled
+            ? formatVoiceMessageClock
+            : formatVoiceRecordingDuration}
         </ElapsedTime>
       ) : (
         <time
@@ -2803,14 +2765,6 @@ function VoiceDraftLiveTray({
           {formatVoiceRecordingDuration(recordedDurationMs)}
         </time>
       )}
-      {recording && startedAt !== null && voiceMessagesEnabled ? (
-        <ElapsedTime
-          startTime={startedAt}
-          className="shrink-0 text-xs tabular-nums empty:hidden"
-        >
-          {voiceMessageTimeLeft}
-        </ElapsedTime>
-      ) : null}
       <VoiceLevelWaveform
         samples={samples}
         live={recording}
@@ -4228,6 +4182,7 @@ function ComposerIdleControls({
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         <ComposerProjectControl signals={signals} />
+        <ComposerWorkspaceControl signals={signals} />
         <ComposerTaskControls
           signals={signals}
           showImageModel={showImageModel}
@@ -4279,7 +4234,9 @@ function ComposerFooter({
         // instead of pressing on the one beside it, so the footer has no width
         // at which it has to be told to squeeze its gaps and padding shut.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        activeVoiceDraftStatus ? "px-2 pb-3 pt-3" : "px-4 pb-4 pt-1",
+        // The tray sits 12px from the card on three sides: the card's 24px
+        // radius minus the tray's 12px keeps both corners concentric.
+        activeVoiceDraftStatus ? "p-3" : "px-4 pb-4 pt-1",
       )}
     >
       <VoiceDraftFooter

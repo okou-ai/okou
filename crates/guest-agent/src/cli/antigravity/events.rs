@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::cli::CliFailureDiagnostic;
 use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::error::AgentError;
+use crate::failure_diagnostics::{is_explicit_disk_full_message, stderr_reports_disk_full};
 
 use super::acp::{AcpNotification, JsonRpcError};
 
@@ -123,10 +124,48 @@ impl UsageTotals {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PromptFailure {
+    Reported(Option<FailureReason>, &'static str),
+    Opaque { disk_full: bool },
+}
+
+impl PromptFailure {
+    pub(super) fn details(self) -> (Option<FailureReason>, &'static str) {
+        match self {
+            Self::Reported(reason, message) => (reason, message),
+            Self::Opaque { .. } => (None, EXECUTION_ERROR_MESSAGE),
+        }
+    }
+
+    fn from_pair((reason, message): (Option<FailureReason>, &'static str)) -> Self {
+        Self::Reported(reason, message)
+    }
+
+    pub(super) fn disk_full_signal(self, stderr: &[String]) -> bool {
+        match self {
+            Self::Reported(..) => false,
+            Self::Opaque { disk_full } => disk_full || stderr_reports_disk_full(stderr),
+        }
+    }
+
+    pub(super) fn disk_probe_policy(self) -> crate::error::CliDiskProbe {
+        use crate::error::CliDiskProbe;
+        match self {
+            Self::Reported(..) => CliDiskProbe::Never,
+            Self::Opaque { disk_full: true } => CliDiskProbe::Always,
+            Self::Opaque { disk_full: false } => CliDiskProbe::IfStderrExplicit,
+        }
+    }
+}
+
+pub(super) fn rpc_disk_probe_policy(error: &JsonRpcError) -> crate::error::CliDiskProbe {
+    classify_rpc_error(error).disk_probe_policy()
+}
+
 pub(super) struct LatchedOrphanedNotice {
     pub(super) events: Vec<Value>,
-    pub(super) reason: Option<FailureReason>,
-    pub(super) message: &'static str,
+    pub(super) failure: PromptFailure,
 }
 
 pub(super) struct ProjectedNotification {
@@ -180,11 +219,11 @@ pub(super) struct EventProjector<'a> {
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
     pending_notice: String,
-    /// Terminal prompt failure latched from a settled `"\n⚠ ..."` prompt error
+    /// Selected terminal RPC failure, or a prompt failure latched from a settled `"\n⚠ ..."` prompt error
     /// or a flushed standalone `"⚠ ..."` quota/credit notice, cleared only when
     /// subsequent non-error progress or a non-error settled reply proves the
     /// session recovered.
-    settled_prompt_failure: Option<(Option<FailureReason>, &'static str)>,
+    settled_prompt_failure: Option<PromptFailure>,
     usage: UsageTotals,
     completed_prompts: u64,
 }
@@ -276,8 +315,7 @@ impl<'a> EventProjector<'a> {
                 let turn_progress = self.active_text.as_ref().is_some_and(|active| {
                     active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
                 });
-                let notice_text_appended =
-                    non_empty_delta && self.pending_terminal_notice_failure().is_some();
+                let notice_text_appended = non_empty_delta && self.has_pending_terminal_notice();
                 ProjectedNotification {
                     events: Vec::new(),
                     turn_progress,
@@ -360,33 +398,27 @@ impl<'a> EventProjector<'a> {
         self.settled_prompt_failure.is_some()
     }
 
+    pub(super) fn settled_disk_full_signal(&self, stderr: &[String]) -> bool {
+        self.settled_prompt_failure
+            .is_some_and(|failure| failure.disk_full_signal(stderr))
+    }
+
     pub(super) fn has_pending_notice_candidate(&self) -> bool {
-        self.pending_notice.starts_with("\n⚠") || self.pending_terminal_notice_failure().is_some()
+        self.pending_notice.starts_with("\n⚠") || self.has_standalone_quota_or_credit_notice()
     }
 
-    /// Return the classified failure when the projector currently holds a
-    /// complete recognized terminal notice awaiting a prompt response (either a
-    /// `\n`-terminated `"\n⚠ ..."` prompt error in `pending_notice`, or a
-    /// standalone `"⚠ ..."` quota/credit notice in `active_text`).
-    pub(super) fn pending_terminal_notice_failure(
-        &self,
-    ) -> Option<(Option<FailureReason>, &'static str)> {
-        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
-            return Some(classify_executor_error(detail));
-        }
-        self.pending_standalone_quota_or_credit_failure()
+    /// Recognize a complete notice without classifying it before the prompt settles.
+    pub(super) fn has_pending_terminal_notice(&self) -> bool {
+        terminal_notice_detail(&self.pending_notice).is_some()
+            || self.has_standalone_quota_or_credit_notice()
     }
 
-    fn pending_standalone_quota_or_credit_failure(
-        &self,
-    ) -> Option<(Option<FailureReason>, &'static str)> {
-        if !self.pending_notice.is_empty() && self.pending_notice != "\n" {
-            return None;
-        }
-        self.active_text
-            .as_ref()
-            .filter(|active| !active.standalone_notice_disarmed)
-            .and_then(|active| standalone_quota_or_credit_failure(&active.text))
+    fn has_standalone_quota_or_credit_notice(&self) -> bool {
+        (self.pending_notice.is_empty() || self.pending_notice == "\n")
+            && self.active_text.as_ref().is_some_and(|active| {
+                !active.standalone_notice_disarmed
+                    && standalone_quota_or_credit_failure(&active.text).is_some()
+            })
     }
 
     /// Latch a buffered complete terminal notice when an orphaned steered
@@ -396,25 +428,18 @@ impl<'a> EventProjector<'a> {
     /// prompt failure.
     pub(super) fn latch_orphaned_terminal_notice(&mut self) -> Option<LatchedOrphanedNotice> {
         if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
-            let classified = classify_executor_error(detail);
-            let (reason, message) = *self.settled_prompt_failure.get_or_insert(classified);
+            let failure = *self
+                .settled_prompt_failure
+                .get_or_insert_with(|| classify_executor_error(detail));
             self.pending_notice.clear();
             let events = self.flush_active_text().into_iter().collect();
-            return Some(LatchedOrphanedNotice {
-                events,
-                reason,
-                message,
-            });
+            return Some(LatchedOrphanedNotice { events, failure });
         }
-        if self.pending_standalone_quota_or_credit_failure().is_some() {
+        if self.has_standalone_quota_or_credit_notice() {
             self.release_pending_notice();
             let events = self.flush_active_text().into_iter().collect();
-            let (reason, message) = self.settled_prompt_failure?;
-            return Some(LatchedOrphanedNotice {
-                events,
-                reason,
-                message,
-            });
+            let failure = self.settled_prompt_failure?;
+            return Some(LatchedOrphanedNotice { events, failure });
         }
         None
     }
@@ -434,7 +459,8 @@ impl<'a> EventProjector<'a> {
         if let Some(text_event) = self.flush_active_text() {
             events.push(text_event);
         }
-        if let Some((reason, message)) = self.settled_prompt_failure {
+        if let Some(failure) = self.settled_prompt_failure {
+            let (reason, message) = failure.details();
             let (result, diagnostic) = self.error_result(reason, message);
             events.push(result);
             return (events, Some(diagnostic));
@@ -468,11 +494,12 @@ impl<'a> EventProjector<'a> {
 
     pub(super) fn finish_failure(
         &mut self,
-        reason: Option<FailureReason>,
-        safe_message: &'static str,
+        failure: PromptFailure,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
         let mut events = self.flush_after_rpc_error();
-        let (result, diagnostic) = self.error_result(reason, safe_message);
+        self.settled_prompt_failure = Some(failure);
+        let (reason, message) = failure.details();
+        let (result, diagnostic) = self.error_result(reason, message);
         events.push(result);
         (events, diagnostic)
     }
@@ -481,8 +508,7 @@ impl<'a> EventProjector<'a> {
         &mut self,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        let (reason, safe_message) = classify_rpc_error(error);
-        self.finish_failure(reason, safe_message)
+        self.finish_failure(classify_rpc_error(error))
     }
 
     fn error_result(
@@ -526,7 +552,8 @@ impl<'a> EventProjector<'a> {
         let non_error_prose = if !active.standalone_notice_disarmed
             && let Some(failure) = standalone_quota_or_credit_failure(&active.text)
         {
-            self.settled_prompt_failure.get_or_insert(failure);
+            self.settled_prompt_failure
+                .get_or_insert_with(|| PromptFailure::from_pair(failure));
             false
         } else {
             !active.text.trim().is_empty()
@@ -613,7 +640,7 @@ impl<'a> EventProjector<'a> {
             .unwrap_or(self.completed_prompts);
         let inherited = started_at_prompt < self.completed_prompts;
         let hold_standalone_notice =
-            (duplicate || inherited) && self.pending_standalone_quota_or_credit_failure().is_some();
+            (duplicate || inherited) && self.has_standalone_quota_or_credit_notice();
         if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
             && !hold_standalone_notice
         {
@@ -668,8 +695,7 @@ impl<'a> EventProjector<'a> {
             return Ok((Vec::new(), !inherited));
         }
 
-        let hold_standalone_notice =
-            inherited && self.pending_standalone_quota_or_credit_failure().is_some();
+        let hold_standalone_notice = inherited && self.has_standalone_quota_or_credit_notice();
         if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
             && !hold_standalone_notice
         {
@@ -1506,7 +1532,7 @@ fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'
     }
 }
 
-fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str) {
+fn classify_executor_error(detail: &str) -> PromptFailure {
     let (cause, _) = unwrap_executor_wrappers(detail);
     let cause = cause
         .strip_prefix("failed to ")
@@ -1516,52 +1542,52 @@ fn classify_executor_error(detail: &str) -> (Option<FailureReason>, &'static str
 
     if let Some(inner) = parse_high_traffic_error(cause) {
         if let Some((429, message)) = inner.and_then(extract_http_error) {
-            return classify_http_error(429, message);
+            return PromptFailure::from_pair(classify_http_error(429, message));
         }
-        return (
+        return PromptFailure::Reported(
             Some(FailureReason::ProviderOverloaded),
             OVERLOADED_ERROR_MESSAGE,
         );
     }
     if let Some((status, message)) = extract_http_error(cause) {
-        return classify_http_error(status, message);
+        return PromptFailure::from_pair(classify_http_error(status, message));
     }
     if let Some(classified) = classify_quota_or_credit_detail(cause) {
-        return classified;
+        return PromptFailure::from_pair(classified);
     }
     if starts_with_auth_expired(cause) {
-        (
+        PromptFailure::Reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
         )
     } else if cause.starts_with(
         "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
     ) {
-        (
+        PromptFailure::Reported(
             Some(FailureReason::OutputTokenLimit),
             "Antigravity exceeded the model output token limit",
         )
     } else if cause.starts_with("A response attempt was blocked by content safety filters") {
-        (
+        PromptFailure::Reported(
             Some(FailureReason::SafetyPolicyRefusal),
             "Antigravity's model provider blocked the response under its safety policy",
         )
     } else {
-        (None, EXECUTION_ERROR_MESSAGE)
+        PromptFailure::Opaque { disk_full: is_explicit_disk_full_message(detail) }
     }
 }
 
-fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static str) {
+fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
     let msg_lower = error.message.to_ascii_lowercase();
     if starts_with_auth_expired(&error.message) {
-        (
+        PromptFailure::Reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
         )
     } else if msg_lower.starts_with("authentication required")
         || msg_lower.starts_with("authentication failed")
     {
-        (
+        PromptFailure::Reported(
             Some(FailureReason::InvalidCredentials),
             AUTHENTICATION_ERROR_MESSAGE,
         )
@@ -1576,10 +1602,15 @@ fn classify_rpc_error(error: &JsonRpcError) -> (Option<FailureReason>, &'static 
             .strip_prefix("(code 429)")
             .unwrap_or(rest)
             .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
-        classify_http_error(429, tail)
+        PromptFailure::from_pair(classify_http_error(429, tail))
     } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
-        classified
+        PromptFailure::from_pair(classified)
+    } else if error.is_request_rejection() || extract_http_error(&error.message).is_some() {
+        // Parse, request, method and parameter rejections are explained by the peer.
+        PromptFailure::Reported(None, EXECUTION_ERROR_MESSAGE)
     } else {
-        (None, EXECUTION_ERROR_MESSAGE)
+        PromptFailure::Opaque {
+            disk_full: error.has_explicit_disk_full_signal(),
+        }
     }
 }

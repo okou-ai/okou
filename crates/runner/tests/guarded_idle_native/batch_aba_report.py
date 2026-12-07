@@ -58,8 +58,9 @@ def validate(directory, *, cases=None, policy_key="native_batch_aba_policy_json"
             "accounting": blocked["accounting"], "allocated": [2,4096,1],
             "original_full_lease_active": True, "original_exit_polled_pending": True},
             "batch ABA pre-admission original custody missing")
-        held = clock(pool.get("pool_held_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-        status_held = clock(pool.get("status_held_ns"), held, events[1]["monotonic_ns"])
+        held, status_held = foreground.strict_held_lock_clocks(
+            pool, events[0]["monotonic_ns"], events[1]["monotonic_ns"], clock=clock,
+        )
         reserved = clock(pool.get("reserved_ns"), status_held, events[1]["monotonic_ns"])
         restored = clock(pool.get("restored_ns"), reserved, events[1]["monotonic_ns"])
         pending = clock(pool.get("heartbeat_pending_ns"), restored, events[1]["monotonic_ns"])

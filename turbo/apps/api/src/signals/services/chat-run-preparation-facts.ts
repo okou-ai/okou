@@ -20,8 +20,18 @@ export type PickedChatThread = Readonly<
   Pick<
     typeof chatThreads.$inferSelect,
     keyof typeof pickedThreadColumns | "id" | "userId"
-  > & { titled: boolean }
+  > & {
+    titled: boolean;
+    predecessorImageModel: { selectedImageModel: string | null } | null;
+  }
 >;
+
+export interface ThreadWorkspaceFacts {
+  readonly connectionId: string;
+  readonly deviceId: string;
+  readonly computerName: string;
+  readonly path: string;
+}
 
 /** Preparation facts only: neither a connector grant nor commit-time authority. */
 export interface ChatRunPreparationFacts {
@@ -32,6 +42,7 @@ export interface ChatRunPreparationFacts {
     readonly hostId: string;
     readonly displayName: string;
   } | null;
+  readonly threadWorkspace: ThreadWorkspaceFacts | null;
   readonly phoneUseGrant: {
     readonly deviceId: string;
     readonly grantId: string;

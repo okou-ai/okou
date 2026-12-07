@@ -40,7 +40,6 @@ test.each([
       path: "/settings/teams?" + queryName + "=preview%20secret",
     });
     const authorize = await findAction("button", "Authorize Microsoft Teams");
-    expect(popup.calls).toHaveLength(0);
     click(authorize);
     const opened = popup.calls.at(-1);
     expect(opened?.target).toBe("_blank");

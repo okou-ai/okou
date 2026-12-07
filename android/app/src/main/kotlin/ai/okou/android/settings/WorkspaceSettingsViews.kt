@@ -11,6 +11,8 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
@@ -23,6 +25,7 @@ import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updates.updateFocusOutline
+import android.content.Context
 import android.icu.util.Calendar
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -31,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -76,6 +82,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -271,6 +278,38 @@ internal fun SettingsWebAction(
     }
 }
 
+private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
+
+internal fun githubCommitUrl(commitSha: String): String =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build().toString()
+
+private fun openExternalUri(browser: UriHandler, context: Context, url: String) {
+    try {
+        browser.openUri(url)
+    } catch (_: IllegalArgumentException) {
+        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA) {
+    val browser = LocalUriHandler.current
+    val context = LocalContext.current
+    SettingsGroup {
+        SettingsRow(
+            stringResource(R.string.settings_developer_build_commit),
+            leading = { SettingsIcon(R.drawable.ic_code) },
+            supportingText = commitSha,
+            supportingTextStyle =
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            trailingIcon = R.drawable.ic_open_in_new,
+            onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
+        )
+    }
+}
+
 @Composable
 internal fun settingsWebClick(section: String): () -> Unit {
     val browser = LocalUriHandler.current
@@ -281,11 +320,7 @@ internal fun settingsWebClick(section: String): () -> Unit {
                 .newBuilder()
                 .addQueryParameter("settings", section)
                 .build()
-        try {
-            browser.openUri(url.toString())
-        } catch (_: IllegalArgumentException) {
-            Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
-        }
+        openExternalUri(browser, context, url.toString())
     }
 }
 
@@ -534,8 +569,8 @@ private fun ModelAccountRow(
         }
     val colors = MaterialTheme.colorScheme
     val isActive = account.isActive == true
-    val foreground = if (isActive) colors.onSecondaryContainer else colors.onSurface
-    val supportingColor = if (isActive) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val selectionEnabled = actionsEnabled && !account.needsReconnect
+    val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
     val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
@@ -576,12 +611,11 @@ private fun ModelAccountRow(
                 .focusRequester(rowFocus)
                 .semantics { if (groupSwitching) disabled() }
                 .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
-                .then(if (isActive) Modifier.background(colors.secondaryContainer) else Modifier)
                 .selectable(
                     selected = isActive,
                     interactionSource = null,
                     indication = settingsRowRipple,
-                    enabled = actionsEnabled && !account.needsReconnect,
+                    enabled = selectionEnabled,
                     role = Role.RadioButton,
                     onClick = { if (!groupSwitching) activateAccount(account.id) },
                 )
@@ -592,14 +626,14 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
-                account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                    Text(
-                        it.replaceFirstChar { letter -> letter.titlecase() },
-                        style = selectionStyle,
-                        color = supportingColor,
-                    )
-                }
-                if (showStacked) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+                        Text(
+                            it.replaceFirstChar { letter -> letter.titlecase() },
+                            style = selectionStyle,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         selection,
                         color = foreground,
@@ -608,14 +642,11 @@ private fun ModelAccountRow(
                     )
                 }
             }
-            if (!showStacked) {
-                Text(
-                    selection,
-                    color = foreground,
-                    style = selectionStyle,
-                    fontWeight = selectionWeight,
-                )
-            }
+            RadioButton(
+                selected = isActive,
+                onClick = null,
+                enabled = selectionEnabled && !groupSwitching,
+            )
         }
     }
 

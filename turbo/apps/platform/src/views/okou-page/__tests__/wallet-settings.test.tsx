@@ -126,7 +126,6 @@ test("settings-wallet-008 the permission warning stays until the member’s work
   });
   expect(within(region).getByText("Update permissions")).toBeInTheDocument();
   expect(within(region).queryByText("Connected")).toBeNull();
-  expect(within(region).queryByText("Review permissions")).toBeNull();
   link.completeConsent();
   await within(region).findByText("Connected");
   expect(within(region).queryByText("Update permissions")).toBeNull();

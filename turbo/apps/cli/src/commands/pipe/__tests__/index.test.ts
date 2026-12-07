@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createConnection, createServer, type AddressInfo } from "node:net";
 import { Command } from "commander";
 import { http, HttpResponse, ws } from "msw";
@@ -12,6 +13,8 @@ const API_BASE = "http://localhost:3000/api/computer-use";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
+const TEST_PIPE_SIG = "A".repeat(43);
+const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
 
 function createSandboxToken(capabilities: readonly string[]): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
@@ -25,12 +28,22 @@ function createSandboxToken(capabilities: readonly string[]): string {
 
 function startLocalRelay(): Promise<{
   readonly url: string;
+  readonly connections: () => number;
   readonly close: () => Promise<void>;
 }> {
   const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const pipes = new Map<string, Map<"client" | "host", RelaySocket>>();
+  let connections = 0;
   relayServer.on("connection", (socket, request) => {
+    connections += 1;
     const url = new URL(request.url ?? "/", "http://relay");
+    if (
+      url.searchParams.get("exp") !== String(TEST_PIPE_EXP) ||
+      url.searchParams.get("sig") !== TEST_PIPE_SIG
+    ) {
+      socket.close(1008, "Unauthorized");
+      return;
+    }
     const role: "client" | "host" =
       url.searchParams.get("role") === "host" ? "host" : "client";
     const peers =
@@ -83,6 +96,9 @@ function startLocalRelay(): Promise<{
       const { port } = relayServer.address() as AddressInfo;
       resolve({
         url: `ws://127.0.0.1:${port}`,
+        connections: () => {
+          return connections;
+        },
         close: () => {
           return new Promise<void>((done) => {
             for (const client of relayServer.clients) client.terminate();
@@ -115,11 +131,18 @@ const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
   throw new Error("process.exit called");
 });
 
-let relay: { readonly url: string; readonly close: () => Promise<void> };
+let relay: Awaited<ReturnType<typeof startLocalRelay>>;
 
 beforeEach(async () => {
   relay = await startLocalRelay();
   server.use(
+    http.post(`${API_BASE}/shell/pipes`, () => {
+      return HttpResponse.json({
+        pipeId: randomBytes(32).toString("base64url"),
+        exp: TEST_PIPE_EXP,
+        sig: TEST_PIPE_SIG,
+      });
+    }),
     ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
       return server.connect();
     }),
@@ -174,7 +197,7 @@ describe("okou pipe command", () => {
     ).rejects.toThrow("Expected a UUID for the Desktop connection");
   });
 
-  it("wakes the host via Desktop Shell, releases the shell session, forwards TCP, and cleans up signal listeners", async () => {
+  it("wakes the host via a self-exiting Desktop Shell session, forwards TCP, and cleans up signal listeners", async () => {
     const echo = createServer((socket) => {
       socket.on("data", (chunk: Buffer) => {
         socket.end(chunk);
@@ -221,17 +244,16 @@ describe("okou pipe command", () => {
             ),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 0,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 0,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 24,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },
@@ -280,19 +302,20 @@ describe("okou pipe command", () => {
     });
 
     expect(echoed).toBe("hello through okou pipe");
+    expect(shellRequests).toHaveLength(1);
     expect(shellRequests[0]).toMatchObject({
       kind: "shell.cmd",
       hostId: DESKTOP_CONNECTION_ID,
       newSession: true,
     });
-    expect(shellRequests[1]).toMatchObject({
-      kind: "shell.close",
-      hostId: DESKTOP_CONNECTION_ID,
-      sessionId: SHELL_SESSION_ID,
-    });
+    expect(String(shellRequests[0]?.command)).toMatch(/; exit$/);
 
     expect(hostState.pipeUrl).toBeDefined();
-    const terminator = new WebSocket(`${hostState.pipeUrl}?role=host`);
+    const terminatorUrl = new URL(hostState.pipeUrl!);
+    expect(terminatorUrl.searchParams.get("exp")).toBe(String(TEST_PIPE_EXP));
+    expect(terminatorUrl.searchParams.get("sig")).toBe(TEST_PIPE_SIG);
+    terminatorUrl.searchParams.set("role", "host");
+    const terminator = new WebSocket(terminatorUrl);
     terminator.addEventListener("open", () => {
       terminator.send(
         JSON.stringify({ type: "close", reason: "Remote test done" }),
@@ -307,7 +330,7 @@ describe("okou pipe command", () => {
     echo.close();
   });
 
-  it("fails and closes the shell session when the computer does not print the ready marker", async () => {
+  it("fails without another Shell request when the computer does not print the ready marker", async () => {
     const shellKinds: string[] = [];
     server.use(
       http.post(`${API_BASE}/shell/commands`, async ({ request }) => {
@@ -328,17 +351,16 @@ describe("okou pipe command", () => {
             ).toString("base64"),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 3,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 3,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 60,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },
@@ -362,7 +384,7 @@ describe("okou pipe command", () => {
       ]),
     ).rejects.toThrow("process.exit called");
 
-    expect(shellKinds).toEqual(["shell.cmd", "shell.close"]);
+    expect(shellKinds).toEqual(["shell.cmd"]);
     expect(errorSpy.mock.calls.flat().join("\n")).toContain(
       "Could not start the pipe host on the computer.",
     );
@@ -403,17 +425,16 @@ describe("okou pipe command", () => {
             ),
             session: {
               id: SHELL_SESSION_ID,
-              state: "open",
+              state: "closed",
               initialCwd: "/Users/test",
               cwd: "/Users/test",
-              commandState: "completed",
-              exitCode: 0,
-              shellExitCode: null,
+              commandState: "unknown",
+              exitCode: null,
+              shellExitCode: 0,
               shellExitSignal: null,
-              closeReason: null,
+              closeReason: "shell_exited",
               oldestCursor: 0,
               endCursor: 24,
-              idleRemainingSeconds: 900,
               cols: 120,
               rows: 40,
             },
@@ -444,5 +465,44 @@ describe("okou pipe command", () => {
     } finally {
       blocker.close();
     }
+  });
+
+  it("aborts before opening the relay or Desktop Shell when pipe grant authorization fails", async () => {
+    let shellCalled = false;
+    server.use(
+      http.post(`${API_BASE}/shell/pipes`, () => {
+        return HttpResponse.json(
+          {
+            error: {
+              message: "Missing required capability: computer-use:shell:write",
+              code: "FORBIDDEN",
+            },
+          },
+          { status: 403 },
+        );
+      }),
+      http.post(`${API_BASE}/shell/commands`, () => {
+        shellCalled = true;
+        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      }),
+    );
+
+    const localPort = await allocateFreePort();
+    await expect(
+      createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+        "node",
+        "okou",
+        "forward",
+        String(localPort),
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(relay.connections()).toBe(0);
+    expect(shellCalled).toBe(false);
+    expect(errorSpy.mock.calls.flat().join("\n")).toContain(
+      "Missing required capability: computer-use:shell:write",
+    );
   });
 });

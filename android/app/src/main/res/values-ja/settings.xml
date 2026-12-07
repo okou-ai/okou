@@ -117,4 +117,11 @@
     <string name="settings_timezone_save_rejected">タイムゾーンを保存できませんでした。以前のタイムゾーンに戻しました。</string>
     <string name="settings_timezone_schedule_update_failed">タイムゾーンを保存しました。朝のブリーフィングの配信時刻は更新できませんでした。</string>
     <string name="settings_model_catalog_refresh_failed">利用可能なモデルを更新できませんでした。前回読み込んだ一覧を表示しています。</string>
+    <string name="settings_notifications">通知</string>
+    <string name="settings_notifications_on">オン</string>
+    <string name="settings_notifications_off">オフ</string>
+    <string name="settings_notifications_unavailable">利用できません</string>
+    <string name="settings_notifications_unavailable_detail">プッシュ通知には Google Play 開発者サービスが必要です。</string>
+    <string name="settings_developer_options">開発者向けオプション</string>
+    <string name="settings_developer_build_commit">ビルドコミット</string>
 </resources>

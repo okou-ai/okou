@@ -419,15 +419,13 @@ describe("Runner execution and builtin firewalls", () => {
           }),
         ).toBeFalsy();
 
-        const [afterCancel, queue, thread] = await Promise.all([
+        const [afterCancel, queue] = await Promise.all([
           fixture.api.readRun(actor, pendingRunId),
           fixture.api.readRunQueue(actor),
-          fixture.chat.readThread(actor, firstRun.threadId),
         ]);
         expect(afterCancel.status).toBe("cancelled");
         expect(afterCancel.startedAt).toBeNull();
         expect(queue.body.concurrency.active).toBe(0);
-        expect(thread.cancellationRecoveryPending).toBeFalsy();
 
         const next = await dispatchChatRun({
           actor,

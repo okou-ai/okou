@@ -1,5 +1,6 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { cn } from "@okouai/ui/lib/utils";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Pause, Play, RotateCw } from "lucide-react";
@@ -12,10 +13,23 @@ const heights = Object.freeze([
 ]);
 
 const playerStyles = Object.freeze({
-  bubble: "h-11 w-48 gap-2 rounded-full bg-brand-subtle ps-2 pe-3",
+  bubble:
+    "h-11 w-48 gap-2 rounded-full bg-brand-subtle ps-2 pe-3 hover:bg-state-hover-overlay active:bg-state-pressed-overlay",
+  // The chip keeps its fill; its bare play icon carries the feedback.
   compact:
-    "h-9 w-26 gap-1.5 rounded-lg border border-border bg-background px-2",
+    "group/player h-9 w-26 gap-1.5 rounded-lg border border-border bg-background ps-1.25 pe-2",
 });
+
+const knobStyles = Object.freeze({
+  bubble: "size-7 bg-primary text-primary-foreground",
+  compact:
+    "size-6 text-foreground transition-[background-color,scale] duration-150 ease-out group-hover/player:bg-state-hover group-active/player:bg-state-pressed motion-safe:group-active/player:scale-90 motion-reduce:transition-none",
+});
+
+/** Play and Pause share the knob and swap by scaling through each other. */
+const KNOB_GLYPH_CLASS =
+  "absolute fill-current transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none";
+const HIDDEN_KNOB_GLYPH_CLASS = "scale-50 opacity-0";
 
 function ClipMetadata({ track }: { track: VoicePlayer["tracks"][number] }) {
   const url = useLoadable(track.resourceUrl$);
@@ -30,6 +44,49 @@ function ClipMetadata({ track }: { track: VoicePlayer["tracks"][number] }) {
         setDuration(Number.isFinite(duration) ? duration : null);
       }}
     />
+  );
+}
+
+function PlayerKnob({
+  variant,
+  failed,
+  playing,
+}: {
+  variant: "bubble" | "compact";
+  failed: boolean;
+  playing: boolean;
+}) {
+  const compact = variant !== "bubble";
+  const Icon = failed ? RotateCw : playing ? Pause : Play;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "relative flex shrink-0 items-center justify-center rounded-full",
+        knobStyles[variant],
+      )}
+    >
+      {compact && !failed ? (
+        <>
+          <Play
+            size={12}
+            className={cn(KNOB_GLYPH_CLASS, playing && HIDDEN_KNOB_GLYPH_CLASS)}
+          />
+          <Pause
+            size={12}
+            className={cn(
+              KNOB_GLYPH_CLASS,
+              !playing && HIDDEN_KNOB_GLYPH_CLASS,
+            )}
+          />
+        </>
+      ) : (
+        <Icon
+          size={compact ? 12 : 14}
+          className={failed ? undefined : "fill-current"}
+        />
+      )}
+    </span>
   );
 }
 
@@ -65,7 +122,6 @@ export function VoiceMessagePlayer({
       : t(($) => {
           return $.chat.messageDocument.playVoice;
         });
-  const Icon = failed ? RotateCw : playing ? Pause : Play;
   return (
     <button
       type="button"
@@ -76,17 +132,12 @@ export function VoiceMessagePlayer({
         );
       }}
       aria-label={label}
-      className={`inline-flex max-w-full shrink-0 items-center hover:bg-state-hover-overlay active:bg-state-pressed-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${playerStyles[variant]}`}
+      className={cn(
+        "inline-flex max-w-full shrink-0 items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        playerStyles[variant],
+      )}
     >
-      <span
-        aria-hidden="true"
-        className={`flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground ${compact ? "size-5" : "size-7"}`}
-      >
-        <Icon
-          size={compact ? 10 : 14}
-          className={failed ? undefined : "fill-current"}
-        />
-      </span>
+      <PlayerKnob variant={variant} failed={failed} playing={playing} />
       <svg
         aria-hidden="true"
         className={compact ? "h-4 min-w-0 flex-1" : "h-5 min-w-0 flex-1"}

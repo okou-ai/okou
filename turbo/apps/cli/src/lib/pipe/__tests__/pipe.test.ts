@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   createConnection,
@@ -14,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as RelaySocket } from "ws";
 import { server } from "../../../mocks/server";
 import { buildHostLaunchCommand } from "../../../commands/pipe/wake";
-import { connectPipe, createPipeUrl, serveForward } from "../client";
+import { buildSignedPipeUrl, connectPipe, serveForward } from "../client";
 import type { PipeConnection, PipeConnectionOptions } from "../connection";
 import { runPipeHost } from "../host";
 
@@ -24,6 +25,7 @@ type Role = "client" | "host";
 
 interface Relay {
   readonly url: string;
+  readonly pipeUrl: string;
   /** Abruptly cuts a role's connection, as a network drop would. */
   readonly drop: (role: Role) => void;
   /** Stops answering and forwarding for a role, like a link that died silently. */
@@ -40,18 +42,35 @@ interface Relay {
 
 const PAIRED = JSON.stringify({ type: "paired" });
 
+function testPipeGrant() {
+  return {
+    pipeId: randomBytes(32).toString("base64url"),
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    sig: randomBytes(32).toString("base64url"),
+  };
+}
+
 // Test double for the pipe Worker with the same semantics: one current socket
 // per role (a reconnect replaces the old one), "paired" on every (re)pairing,
 // frames without a peer are dropped, "ping" is answered with "pong", every
 // socket close is a drop, and only a peer's close message ends the pipe.
 function startRelay(): Promise<Relay> {
   const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const grant = testPipeGrant();
   const pipes = new Map<string, Map<Role, RelaySocket>>();
   const frozen = new Set<RelaySocket>();
   const muted = new Set<Role>();
   const forwarded = new Map<Role, number>();
   relayServer.on("connection", (socket, request) => {
     const url = new URL(request.url ?? "/", "http://relay");
+    if (
+      url.pathname !== `/v1/pipes/${grant.pipeId}` ||
+      url.searchParams.get("exp") !== String(grant.exp) ||
+      url.searchParams.get("sig") !== grant.sig
+    ) {
+      socket.close(4401, "Unauthorized");
+      return;
+    }
     const role: Role =
       url.searchParams.get("role") === "host" ? "host" : "client";
     const peers = pipes.get(url.pathname) ?? new Map<Role, RelaySocket>();
@@ -100,8 +119,10 @@ function startRelay(): Promise<Relay> {
   return new Promise((resolve) => {
     relayServer.on("listening", () => {
       const { port } = relayServer.address() as AddressInfo;
+      const url = `ws://127.0.0.1:${port}`;
       resolve({
-        url: `ws://127.0.0.1:${port}`,
+        url,
+        pipeUrl: buildSignedPipeUrl(grant, url),
         drop: (role) => {
           for (const peers of pipes.values()) peers.get(role)?.terminate();
         },
@@ -158,6 +179,7 @@ async function connectToInProcessHost(
   options: PipeConnectionOptions = {},
 ): Promise<PipeConnection> {
   connection = await connectPipe(
+    relay.pipeUrl,
     async (pipeUrl) => {
       const { log: _clientLog, ...hostOptions } = options;
       runPipeHost(
@@ -175,7 +197,7 @@ async function connectToInProcessHost(
         },
       );
     },
-    { ...options, pipeUrl: createPipeUrl(relay.url) },
+    options,
   );
   return connection;
 }
@@ -455,7 +477,7 @@ describe("pipe host launch command", () => {
     // Stand-in host script: records its arguments where the test can read them.
     const marker = join(directory, "started.txt");
     const script = `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, process.argv[2]);\n`;
-    const pipeUrl = createPipeUrl("wss://pipe.okou.site");
+    const pipeUrl = buildSignedPipeUrl(testPipeGrant(), "wss://pipe.okou.site");
     const command = buildHostLaunchCommand(script, pipeUrl);
 
     const { stdout } = await execFileAsync("sh", ["-c", command], {

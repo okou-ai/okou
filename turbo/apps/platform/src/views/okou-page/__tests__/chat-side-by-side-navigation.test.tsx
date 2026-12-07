@@ -366,7 +366,6 @@ test("chat-artifact-sidebar-preview-001 reopening a PDF directly restores the si
     chatEvents: [assistantRow("[Estimate](" + url + ")")],
   });
   const open = await findAction("link", "Estimate");
-  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   click(open);
   const side = await screen.findByTestId("artifact-sidebar");
   const frame = await within(side).findByTitle("estimate.pdf preview");

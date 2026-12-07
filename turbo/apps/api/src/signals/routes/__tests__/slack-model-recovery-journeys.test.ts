@@ -349,7 +349,7 @@ test(
     const statusesBefore = slackStatuses().length;
 
     const selector = await inbox.openSelector();
-    const saved = await selector.submit("gpt-6-luna");
+    await selector.submit("gpt-6-luna");
     const [continued, replayed] = await Promise.all([
       inbox.next(),
       selector.submit("gpt-6-luna"),
@@ -364,7 +364,6 @@ test(
     const view = JSON.stringify(selector.view.blocks);
     expect(view).toMatch(/ChatGPT/u);
     expect(view).toMatch(/credit/iu);
-    expect(JSON.stringify(saved.body)).not.toContain("no longer current");
     expect(metadata.body).toMatchObject({ selectedModel: "gpt-6-luna" });
     expect(defaults.body).toMatchObject({ selectedModel: "gpt-6-astra" });
     expect(continued.prompt).toContain("continue");

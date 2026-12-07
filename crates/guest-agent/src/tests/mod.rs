@@ -1,7 +1,8 @@
 use super::*;
 use guest_contracts::diagnostics::{
-    AgentFramework, CliObservedExitDiagnostic, CliTerminationDiagnostic, CliTerminationSignal,
-    FailureDetailSource, PromptMetadata, SessionHistoryStatus,
+    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, AgentFramework, CliObservedExitDiagnostic,
+    CliTerminationDiagnostic, CliTerminationSignal, FailureDetailSource, PromptMetadata,
+    SessionHistoryStatus,
 };
 use guest_telemetry::test_support::SandboxOpsOverrideGuard;
 use httpmock::prelude::*;
@@ -12,6 +13,23 @@ use std::sync::{Arc, LazyLock};
 mod disk_failure;
 
 static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn dns_prewarm_target_maps_each_framework() {
+    assert_eq!(
+        dns_prewarm_target(env::Framework::ClaudeCode),
+        Some("api.anthropic.com:443")
+    );
+    assert_eq!(
+        dns_prewarm_target(env::Framework::Codex),
+        Some("api.openai.com:443")
+    );
+    assert_eq!(
+        dns_prewarm_target(env::Framework::Antigravity),
+        Some("daily-cloudcode-pa.googleapis.com:443")
+    );
+    assert_eq!(dns_prewarm_target(env::Framework::Pi), None);
+}
 
 #[test]
 fn finalization_history_limit_errors_have_a_stable_failure_reason() {
@@ -169,6 +187,7 @@ impl SystemLogOverrideGuard {
 
 #[test]
 fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_case() {
+    let _test_state_guard = lock_test_state();
     let success_result = cli::JsonlResultSummary {
         num_turns: Some(1),
         status: cli::JsonlResultStatus::Success,
@@ -180,7 +199,7 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
         let termination = CliTerminationDiagnostic::new(termination_reason)
             .record_signal(CliTerminationSignal::Sigterm, Some(42), Some(1_000))
             .with_observed_exit_code(143);
-        cli::CliExecutionResult {
+        Ok(cli::CliExecutionResult {
             exit_code: 143,
             cli_observed_exit: Some(CliObservedExitDiagnostic::from_signal(libc::SIGTERM)),
             stderr_lines: Vec::new(),
@@ -192,7 +211,8 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
             failure_diagnostic: None,
             control_error: None,
             cli_termination: Some(termination),
-        }
+            disk_full_signal: false,
+        })
     };
     let successful_cleanup = make_result(
         success_result,
@@ -200,13 +220,19 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
         CliTerminationReason::PostResultReap,
     );
 
-    assert!(preserves_successful_post_result_cleanup(
+    let server = MockServer::start();
+    let mut config = test_guest_config(&server, Some("continue"));
+    let mut preserves_success = |framework, result| {
+        config.framework = framework;
+        failure_diagnostics::select_cli_failure(&config, None, result).is_none()
+    };
+    assert!(preserves_success(
         env::Framework::ClaudeCode,
-        &successful_cleanup,
+        &successful_cleanup
     ));
-    assert!(!preserves_successful_post_result_cleanup(
+    assert!(!preserves_success(
         env::Framework::Codex,
-        &successful_cleanup,
+        &successful_cleanup
     ));
 
     let late_error_result_after_successful_cleanup = make_result(
@@ -218,9 +244,9 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
         success_result,
         CliTerminationReason::PostResultReap,
     );
-    assert!(preserves_successful_post_result_cleanup(
+    assert!(preserves_success(
         env::Framework::ClaudeCode,
-        &late_error_result_after_successful_cleanup,
+        &late_error_result_after_successful_cleanup
     ));
 
     let error_cleanup = make_result(
@@ -232,9 +258,9 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
         },
         CliTerminationReason::PostResultReap,
     );
-    assert!(!preserves_successful_post_result_cleanup(
+    assert!(!preserves_success(
         env::Framework::ClaudeCode,
-        &error_cleanup,
+        &error_cleanup
     ));
 
     let stronger_termination = make_result(
@@ -242,9 +268,9 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
         success_result,
         CliTerminationReason::StuckToolWatchdog,
     );
-    assert!(!preserves_successful_post_result_cleanup(
+    assert!(!preserves_success(
         env::Framework::ClaudeCode,
-        &stronger_termination,
+        &stronger_termination
     ));
 }
 
@@ -751,6 +777,7 @@ async fn complete_after_workload_resource_limit(
         CompletionState {
             last_event_sequence: None,
             failure_message: (cli_exit_code != 0).then_some(error_message.as_str()),
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic,
             session_metadata,
         },
@@ -1012,6 +1039,7 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: None,
             session_metadata: None,
         },
@@ -1077,6 +1105,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: None,
             session_metadata: Some(&session_metadata),
         },
@@ -1145,6 +1174,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: None,
             session_metadata: Some(&session_metadata),
         },
@@ -1244,6 +1274,7 @@ async fn complete_execution_after_cli_failure_inner(
         CompletionState {
             last_event_sequence: None,
             failure_message: Some(failure_message),
+            disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: Some(failure_diagnostic.clone()),
             session_metadata: Some(&session_metadata),
         },

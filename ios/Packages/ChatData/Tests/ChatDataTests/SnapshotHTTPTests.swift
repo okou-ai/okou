@@ -85,7 +85,7 @@ final class SnapshotHTTPTests: XCTestCase {
       "local-gzip-test-session"
     }
 
-    let history = try await ChatSync(client: client).history(
+    let history = try await ChatSync(client: client).eventHistory(
       threadID: SnapshotLoopbackServer.threadID)
 
     XCTAssertEqual(history.messages.map(\.text), ["Gzip history works."])
@@ -284,9 +284,6 @@ private final class SnapshotLoopbackServer: Sendable {
         """
         {"rows":[],"cursor":{"lastEventId":"\(Self.lastEventID)","lastSeqId":2},"hasMore":false}
         """.utf8)
-      contentHeaders = "Content-Type: application/json\r\n"
-    case "/api/chat-threads/\(Self.threadID)":
-      body = Data("{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}".utf8)
       contentHeaders = "Content-Type: application/json\r\n"
     default:
       onUnhandledRequest(

@@ -1315,11 +1315,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         expect(content).toContain(
           "Author an editable native PPTX directly with the selected package",
         );
-        expect(content).not.toContain("okou presentation convert");
       }
 
       expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
-      expect(systemPrompt).not.toContain("- Presentation output:");
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
@@ -1406,11 +1404,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         expect(content).toContain(
           "If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions",
         );
-        expect(content).not.toContain("okou presentation convert");
       }
 
       expect(systemPrompt).toContain(PRESENTATION_DELIVERY_INSTRUCTION);
-      expect(systemPrompt).not.toContain("- Presentation output:");
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );

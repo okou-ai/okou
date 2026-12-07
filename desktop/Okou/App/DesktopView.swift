@@ -275,7 +275,7 @@ struct DesktopView: View {
     VStack(alignment: .leading, spacing: 12) {
       Label("Shell", systemImage: "terminal").fontWeight(.semibold)
       Text(
-        "Okou can run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and close after 15 minutes of inactivity."
+        "Okou can run interactive terminal commands as your account when authorized for this Mac. Sessions start in your home directory and stay open until closed."
       )
       .font(.system(size: 13)).foregroundStyle(muted)
       HStack {

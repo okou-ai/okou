@@ -539,7 +539,7 @@ private final class ComputerAuthorizationFixture: Sendable {
             isAuthorizationWrite: isAuthorizationWrite, state: &value)
         }
         if path == threadPath {
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if path == threadPath + "/metadata" {
           return ChatHTTPResponse(

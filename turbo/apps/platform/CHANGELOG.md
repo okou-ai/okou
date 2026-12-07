@@ -14,6 +14,109 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1237.0](https://github.com/okou-ai/okou/compare/app-v0.1236.0...app-v0.1237.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+    * @okouai/core bumped to 8.922.0
+    * @okouai/ui bumped to 1.27.0
+
+## [0.1236.0](https://github.com/okou-ai/okou/compare/app-v0.1235.0...app-v0.1236.0) (2026-12-07)
+
+
+### Features
+
+* add workspace folder browser in composer popover ([#54850](https://github.com/okou-ai/okou/issues/54850)) ([3865511](https://github.com/okou-ai/okou/commit/3865511bdb6664e4f1e8242034688098b2f5a1b7))
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Bug Fixes
+
+* **platform:** sort image model options by vendor ([#54853](https://github.com/okou-ai/okou/issues/54853)) ([ba1ca68](https://github.com/okou-ai/okou/commit/ba1ca68faa1c060513616504cece95c02e2c9741))
+* **ui:** paint scroll-area focus ring on root overlay and standardize focusable modes ([#54854](https://github.com/okou-ai/okou/issues/54854)) ([29527a6](https://github.com/okou-ai/okou/commit/29527a6ee8ef482a5775f11cf60c5131bd8d2cfc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+    * @okouai/core bumped to 8.921.0
+    * @okouai/ui bumped to 1.26.5
+
+## [0.1235.0](https://github.com/okou-ai/okou/compare/app-v0.1234.0...app-v0.1235.0) (2026-12-07)
+
+
+### Features
+
+* **app:** show create shortcuts in slash search ([#54839](https://github.com/okou-ai/okou/issues/54839)) ([26fef48](https://github.com/okou-ai/okou/commit/26fef487d839b9eb3f855e18cdf51bbf7d46f450))
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.1
+    * @okouai/core bumped to 8.920.0
+    * @okouai/ui bumped to 1.26.4
+
+## [0.1234.0](https://github.com/okou-ai/okou/compare/app-v0.1233.2...app-v0.1234.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+
+### Bug Fixes
+
+* **app:** open artifact source chats without a page reload ([#54827](https://github.com/okou-ai/okou/issues/54827)) ([302cb7b](https://github.com/okou-ai/okou/commit/302cb7b8c2e38240926a7327b08bf69c96730209))
+* **platform:** lighten the voice chip play control and tidy the recording tray ([#54836](https://github.com/okou-ai/okou/issues/54836)) ([3ff3bbd](https://github.com/okou-ai/okou/commit/3ff3bbd3479ff3e1ddb657a4e16622b96ebb5e03))
+
+
+### Refactoring
+
+* **platform:** bound browser input drain loop by pending receipts ([#54831](https://github.com/okou-ai/okou/issues/54831)) ([59a362d](https://github.com/okou-ai/okou/commit/59a362d039dbbeda485c0da74bd99e41cd3de236))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.0
+    * @okouai/core bumped to 8.919.0
+    * @okouai/ui bumped to 1.26.3
+
+## [0.1233.2](https://github.com/okou-ai/okou/compare/app-v0.1233.1...app-v0.1233.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **app:** remove project filtering from the artifact library ([#54795](https://github.com/okou-ai/okou/issues/54795)) ([6d73731](https://github.com/okou-ai/okou/commit/6d73731b771a4b4eb7bea9346c1a91950d20dd12))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+    * @okouai/core bumped to 8.918.0
+    * @okouai/ui bumped to 1.26.2
+
 ## [0.1233.1](https://github.com/okou-ai/okou/compare/app-v0.1233.0...app-v0.1233.1) (2026-12-07)
 
 

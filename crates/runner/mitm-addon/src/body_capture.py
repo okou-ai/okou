@@ -465,6 +465,16 @@ def _publish_captured_headers(
         log_entry[f"{side}_headers_truncated"] = True
 
 
+def _select_body_capture_source(
+    message: http.Message, stream_body: stream_capture.CapturedStreamBody | None
+) -> tuple[bytes | None, bool]:
+    """Return the raw log source and whether the retained stream prefix was capped."""
+    if stream_body is None:
+        return message.raw_content, False
+    truncated = stream_body.truncated
+    return bytes(stream_body.buffer), truncated
+
+
 def _add_request_capture_fields(flow: http.HTTPFlow, log_entry: dict) -> None:
     """Capture request headers/body under suppression and upload-completeness policy."""
     request_body_suppressed = bool(flow.metadata.get(metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE))
@@ -488,18 +498,15 @@ def _add_request_capture_fields(flow: http.HTTPFlow, log_entry: dict) -> None:
         log_entry["request_body_truncated"] = True
         return
 
-    request_stream_incomplete = False
-    request_stream_truncated = False
-    if request_stream_body is not None:
-        request_stream_incomplete = (
-            flow.metadata.get(metadata_keys.REQUEST_STREAM_COMPLETE) is not True
-        )
-        request_stream_truncated = request_stream_body.truncated
-        raw_request_body = bytes(request_stream_body.buffer)
-    else:
-        raw_request_body = flow.request.raw_content
-        if not raw_request_body:
-            return
+    request_stream_incomplete = (
+        request_stream_body is not None
+        and flow.metadata.get(metadata_keys.REQUEST_STREAM_COMPLETE) is not True
+    )
+    raw_request_body, request_stream_truncated = _select_body_capture_source(
+        flow.request, request_stream_body
+    )
+    if raw_request_body is None or (request_stream_body is None and not raw_request_body):
+        return
 
     _capture_body_fields(
         log_entry,
@@ -522,12 +529,9 @@ def _add_response_capture_fields(
     # Response headers
     if flow.response:
         stream_body = stream_capture.captured_response_stream_body(flow)
-        stream_truncated = False
-        if stream_body is not None:
-            stream_truncated = stream_body.truncated
-            raw_response_body = bytes(stream_body.buffer)
-        else:
-            raw_response_body = flow.response.raw_content
+        raw_response_body, stream_truncated = _select_body_capture_source(
+            flow.response, stream_body
+        )
         response_inspection = _inspect_headers_for_capture(
             flow.response.headers, inspect_body_dependencies=bool(raw_response_body)
         )

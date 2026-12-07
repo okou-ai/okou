@@ -1,6 +1,15 @@
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { agentRunColumns } from "../columns/agent-run";
 
-import { pgTable, index, check, text } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  index,
+  check,
+  integer,
+  text,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 const migrationColumns = {
@@ -8,6 +17,15 @@ const migrationColumns = {
   // Unused application columns retained for API versions that still name them
   // in INSERT projections. Drop them physically in a later release.
   summary: text("summary"),
+  modelLongContextMinTotalInputTokens: integer(
+    "model_long_context_min_total_input_tokens",
+  ),
+  reasoningEffort: varchar("reasoning_effort", {
+    length: 20,
+  }).$type<ReasoningEffort>(),
+  codexServiceTier: varchar("codex_service_tier", {
+    length: 20,
+  }).$type<CodexServiceTier | "ultrafast">(),
 };
 
 /**
@@ -55,7 +73,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
     // The local account binding survives deletion.
     check(
       "agent_runs_personal_capture_check",
-      sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token') OR COALESCE((
+      sql`${table.modelProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity') OR COALESCE((
           ${table.builtInModelKeyId} IS NULL AND ${table.modelUsageProvider} IS NULL AND
           ${table.modelLongContextMinTotalInputTokens} IS NULL AND
           (NOT (${table.launchSnapshot} IS NOT NULL AND ${table.status} IN ('pending', 'running')) OR
@@ -86,7 +104,7 @@ export const agentRuns = pgTable("agent_runs", migrationColumns, (table) => {
           )) AND
           (${table.modelRuntimeModel} IS NULL OR (
             ${table.builtInModelKeyId} IS NOT NULL AND
-            ${table.modelRuntimeProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token')
+            ${table.modelRuntimeProvider} NOT IN ('codex-oauth-token', 'claude-code-oauth-token', 'antigravity')
           )) AND (NOT (
             ${table.launchSnapshot} IS NOT NULL AND ${table.status} IN ('pending', 'running') AND
             ${table.selectedModel} IS NOT DISTINCT FROM 'auto'

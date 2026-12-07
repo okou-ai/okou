@@ -48,11 +48,7 @@ import {
   submitOpenAiImageJob$,
 } from "../services/openai-image-generation.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
-import {
-  completeRunBuiltInAdmission$,
-  isRunBuiltInAdmissionError,
-  startRunBuiltInAdmission$,
-} from "../services/run-built-in-admission.service";
+import { admitRunBuiltInImageGeneration$ } from "../services/run-built-in-admission.service";
 import { userModelPreference } from "../services/user-data.service";
 import { checkFreeImageQuota$ } from "../services/free-image-quota.service";
 import { resolveProviderReferenceUrls$ } from "../services/provider-reference-url.service";
@@ -181,10 +177,16 @@ const submitImageProviderWebhookJob$ = command(
 
     const falKey = env("FAL_KEY");
     if (!falKey) {
-      return serviceUnavailable(
+      const errorResponse = serviceUnavailable(
         "Fal image generation is not configured",
         "NOT_CONFIGURED",
       );
+      await set(
+        failBuiltInGenerationJob$,
+        { generationId: args.generationId, error: errorResponse.body.error },
+        signal,
+      );
+      return errorResponse;
     }
     const references = await set(resolveImageProviderReferences$, args, signal);
     if ("status" in references) {
@@ -416,30 +418,41 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     generationId,
   );
   signal.throwIfAborted();
-  const admission = await set(startRunBuiltInAdmission$, { runId }, signal);
-  if (isRunBuiltInAdmissionError(admission)) {
-    return admission;
-  }
-
-  await set(
-    createImageGenerationJob$,
+  const generationRequest = builtInGenerationRequestWithInternal(
+    imageRequestRecord(options),
     {
-      generationId,
-      orgId: auth.orgId,
-      userId: auth.userId,
-      runId,
-      request: builtInGenerationRequestWithInternal(
-        imageRequestRecord(options),
-        {
-          admissionId: admission?.id,
-          provider: options.provider,
-          providerTask:
-            options.provider === "openai" ? "image-response" : "image",
-        },
-      ),
+      provider: options.provider,
+      providerTask: options.provider === "openai" ? "image-response" : "image",
     },
-    signal,
   );
+  if (runId) {
+    const admissionError = await set(
+      admitRunBuiltInImageGeneration$,
+      {
+        runId,
+        generationId,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        request: generationRequest,
+      },
+      signal,
+    );
+    if (admissionError) {
+      return admissionError;
+    }
+  } else {
+    await set(
+      createImageGenerationJob$,
+      {
+        generationId,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        runId,
+        request: generationRequest,
+      },
+      signal,
+    );
+  }
 
   const submitError = await set(
     startImageProviderJob$,
@@ -453,11 +466,6 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (submitError) {
-    await set(completeRunBuiltInAdmission$, {
-      admission,
-      status: "failed",
-    });
-    signal.throwIfAborted();
     return submitError;
   }
 

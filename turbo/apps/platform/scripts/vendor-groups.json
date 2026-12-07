@@ -108,6 +108,7 @@
     "nth-check": 1,
     "onnxruntime-web": 5,
     "orderedmap": 3,
+    "p-limit": 1,
     "parse-entities": 1,
     "parse-numeric-range": 1,
     "parse5": 1,
@@ -162,6 +163,7 @@
     "vite:preload-helper": 5,
     "w3c-keyname": 3,
     "web-namespaces": 1,
+    "yocto-queue": 1,
     "zod": 4,
     "zwitch": 1
   }

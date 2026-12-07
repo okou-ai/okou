@@ -43,7 +43,25 @@ import { detach, Reason } from "../../../signals/utils.ts";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
-/** Preserve the label of a stored model even if the public catalog stops offering it. */
+const IMAGE_MODEL_PICKER_VENDORS = [
+  "OpenAI",
+  "Google",
+  "ByteDance",
+  "Recraft",
+  "Alibaba",
+  "Black Forest Labs",
+] as const satisfies readonly (typeof IMAGE_MODEL_CONFIGS)[ImageModel]["vendor"][];
+
+const IMAGE_MODELS_HIDDEN_WHEN_EXPANDED: ReadonlySet<ImageModel> = new Set([
+  "fal-ai/nano-banana-2",
+  "fal-ai/flux-2-pro",
+  "fal-ai/bytedance/seedream/v4/text-to-image",
+]);
+
+function imageModelLabel(model: ImageModel) {
+  return IMAGE_MODEL_CONFIGS[model].label;
+}
+
 function imageModelOptions(
   current: ImageModel | null,
   expandedModelsEnabled: boolean,
@@ -51,10 +69,20 @@ function imageModelOptions(
   const models: readonly ImageModel[] = expandedModelsEnabled
     ? [...PUBLIC_IMAGE_MODELS, ...EXPANDED_IMAGE_MODELS]
     : PUBLIC_IMAGE_MODELS;
-  const options =
+  const withCurrent =
     current && !models.includes(current) ? [...models, current] : models;
-  return options.map((value) => {
-    return { value, label: IMAGE_MODEL_CONFIGS[value].label };
+  const options = expandedModelsEnabled
+    ? withCurrent.filter((model) => {
+        return !IMAGE_MODELS_HIDDEN_WHEN_EXPANDED.has(model);
+      })
+    : withCurrent;
+  const sorted = IMAGE_MODEL_PICKER_VENDORS.flatMap((vendor) => {
+    return options.filter((model) => {
+      return IMAGE_MODEL_CONFIGS[model].vendor === vendor;
+    });
+  });
+  return sorted.map((value) => {
+    return { value, label: imageModelLabel(value) };
   });
 }
 
@@ -190,7 +218,7 @@ export function ImageModelPicker({
           }
         >
           {trigger?.leadingIcon}
-          <SelectValue />
+          <SelectValue>{current && imageModelLabel(current)}</SelectValue>
         </SelectTrigger>
         <SelectContent
           className="max-h-72"

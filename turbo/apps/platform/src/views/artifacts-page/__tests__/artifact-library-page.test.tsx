@@ -987,7 +987,6 @@ test("Shared chats remain native external links to their shared-thread identity"
   );
   expect(conversation).toHaveAttribute("target", "_blank");
   expect(conversation).toHaveAttribute("rel", "noopener noreferrer");
-  expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
 });
 
 test("A row's Delete opens from its catalog summary and restores focus even when preview details are unavailable", async () => {

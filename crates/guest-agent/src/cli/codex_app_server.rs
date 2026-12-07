@@ -246,6 +246,21 @@ impl From<CodexAppServerError> for AgentError {
             CodexAppServerError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
+            CodexAppServerError::Disconnected { .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: crate::error::CliDiskProbe::Always,
+            },
+            CodexAppServerError::Io(error) => AgentError::from_cli_io(message, &error),
+            CodexAppServerError::Rpc { error, .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: error.disk_probe_policy(),
+            },
+            CodexAppServerError::Protocol(_) | CodexAppServerError::Json(_) => {
+                AgentError::NativeCliFailure {
+                    message,
+                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                }
+            }
             _ => AgentError::Execution(message),
         }
     }

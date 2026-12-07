@@ -62,6 +62,7 @@ import {
   SESSION_HISTORY_ENCODING_IDENTITY,
   SESSION_HISTORY_ENCODING_ZSTD,
 } from "../contracts/runners";
+import { RUNNER_HEARTBEAT_GENERATION_HEADER } from "../contracts/runner-primitives";
 import {
   STORAGE_MANIFEST_MAX_FILES,
   STORAGE_MANIFEST_MAX_PATH_BYTES,
@@ -235,6 +236,14 @@ export const rustConstantBindings = [
     value: { kind: "string", value: OFFICIAL_RUNNER_TOKEN_PREFIX },
     rustDoc: [
       "Official token kind; the API still authenticates the secret and winning claim.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "HEARTBEAT_GENERATION_HEADER",
+    value: rustString(RUNNER_HEARTBEAT_GENERATION_HEADER),
+    rustDoc: [
+      "HTTP header identifying the target Runner heartbeat generation.",
     ],
   },
   {

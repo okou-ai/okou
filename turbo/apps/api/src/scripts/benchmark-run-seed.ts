@@ -1,5 +1,5 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { billingRunLifecycleConflictSet } from "@okouai/db/operations/billing-run-lifecycle";
 import { command } from "ccstate";
 import { count, isNotNull, min, ne, sql } from "drizzle-orm";

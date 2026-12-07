@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -125,6 +126,7 @@ internal constructor(
     private val details =
         TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private var detailLoad: Job? = null
+    private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
     internal fun visibilityChanged(open: Boolean, retainCurrentVisit: Boolean = false) {
@@ -195,7 +197,8 @@ internal constructor(
         if (
             newSelection &&
                 previousSelection != null &&
-                mutable.value.toggles.values.any { it.phase == WorkflowTogglePhase.Submitting }
+                (mutable.value.writing ||
+                    mutable.value.toggles.values.any { it.phase == WorkflowTogglePhase.Submitting })
         ) {
             // A receipt can arrive while this workflow is no longer selected.
             invalidateCachedDetail(previousSelection)
@@ -268,13 +271,16 @@ internal constructor(
     }
 
     private fun loadCatalog() {
+        var startedMark: TimeMark? = null
         refreshRange(
             catalogRead,
             started = {
+                val mark = markContentReadStart(readClock)
+                startedMark = mark
                 val current = mutable.value
                 mutable.value =
                     current.copy(
-                        catalogStartedAt = markContentReadStart(readClock),
+                        catalogStartedAt = mark,
                         catalogFailure =
                             current.catalogFailure.whileReading(current.catalog != null),
                     )
@@ -284,6 +290,11 @@ internal constructor(
             denied = ::clearAccess,
             failure = {
                 mutable.value = mutable.value.copy(catalogStartedAt = null, catalogFailure = it)
+            },
+            finished = {
+                if (startedMark != null && mutable.value.catalogStartedAt === startedMark) {
+                    mutable.value = mutable.value.copy(catalogStartedAt = null)
+                }
             },
         )
     }
@@ -329,36 +340,45 @@ internal constructor(
         receive: (T, Map<String, WorkflowDirectoryUpdate?>) -> Unit,
         denied: () -> Unit,
         failure: (WorkflowReadFailure) -> Unit,
+        finished: () -> Unit = {},
     ) {
         if (range.job?.isActive == true) return
-        range.job = viewModelScope.launch {
-            started()
-            retryReads(failure) {
-                val attempt = WorkflowRangeAttempt(++readSequence)
-                range.pending = attempt
-                val result =
-                    try {
-                        read(fetch)
-                    } finally {
-                        if (range.pending === attempt) range.pending = null
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                started()
+                try {
+                    retryReads(failure) {
+                        val attempt = WorkflowRangeAttempt(++readSequence)
+                        range.pending = attempt
+                        val result =
+                            try {
+                                read(fetch)
+                            } finally {
+                                if (range.pending === attempt) range.pending = null
+                            }
+                        if (!authorized()) return@retryReads null
+                        val error = result.exceptionOrNull()
+                        when {
+                            error.denied() -> {
+                                range.receipt = null
+                                denied()
+                                null
+                            }
+                            error != null -> error
+                            else -> {
+                                range.receipt =
+                                    TimedMemorySnapshot(attempt.sequence, readClock.markNow())
+                                receive(result.getOrThrow(), attempt.updates)
+                                null
+                            }
+                        }
                     }
-                if (!authorized()) return@retryReads null
-                val error = result.exceptionOrNull()
-                when {
-                    error.denied() -> {
-                        range.receipt = null
-                        denied()
-                        null
-                    }
-                    error != null -> error
-                    else -> {
-                        range.receipt = TimedMemorySnapshot(attempt.sequence, readClock.markNow())
-                        receive(result.getOrThrow(), attempt.updates)
-                        null
-                    }
+                } finally {
+                    if (isActive) finished()
                 }
             }
-        }
+        range.job = job
+        job.start()
     }
 
     private fun publishCatalog(
@@ -472,50 +492,53 @@ internal constructor(
                         },
                 )
         }
-        detailLoad = viewModelScope.launch {
-            mutable.value =
-                mutable.value.copy(
-                    detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
-                )
-            retryReads(::publishDetailFailure) {
-                val sequence = ++readSequence
-                val response = read {
-                    service.workflow(id).also {
-                        if (it.id != id) throw ApiFailure.IncompatibleResponse()
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                mutable.value =
+                    mutable.value.copy(
+                        detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
+                    )
+                retryReads(::publishDetailFailure) {
+                    val sequence = ++readSequence
+                    val response = read {
+                        service.workflow(id).also {
+                            if (it.id != id) throw ApiFailure.IncompatibleResponse()
+                        }
+                    }
+                    if (!authorized() || selected != id) return@retryReads null
+                    val detail = response.getOrNull()
+                    val error = response.exceptionOrNull()
+                    when {
+                        error.denied() ||
+                            (error as? ApiFailure.Http)?.status == 404 ||
+                            detail?.official != null -> {
+                            recordDetailUpdate(id, null, sequence)
+                            details.remove(id)
+                            val current = mutable.value
+                            mutable.value =
+                                current.copy(
+                                    catalog = current.catalog?.filterNot { it.id == id },
+                                    rules = current.rules?.minus(id),
+                                    detail = null,
+                                    detailFailure = WorkflowReadFailure.Unavailable,
+                                    editing = null,
+                                    savedRuleId = null,
+                                    toggles = emptyMap(),
+                                    issue = null,
+                                )
+                            null
+                        }
+                        detail != null -> {
+                            publishDetail(detail, sequence)
+                            null
+                        }
+                        else -> error
                     }
                 }
-                if (!authorized() || selected != id) return@retryReads null
-                val detail = response.getOrNull()
-                val error = response.exceptionOrNull()
-                when {
-                    error.denied() ||
-                        (error as? ApiFailure.Http)?.status == 404 ||
-                        detail?.official != null -> {
-                        recordDetailUpdate(id, null, sequence)
-                        details.remove(id)
-                        val current = mutable.value
-                        mutable.value =
-                            current.copy(
-                                catalog = current.catalog?.filterNot { it.id == id },
-                                rules = current.rules?.minus(id),
-                                detail = null,
-                                detailFailure = WorkflowReadFailure.Unavailable,
-                                editing = null,
-                                savedRuleId = null,
-                                toggles = emptyMap(),
-                                issue = null,
-                            )
-                        null
-                    }
-                    detail != null -> {
-                        publishDetail(detail, sequence)
-                        null
-                    }
-                    else -> error
-                }
+                if (isActive) mutable.value = mutable.value.copy(detailReadStart = null)
             }
-            if (isActive) mutable.value = mutable.value.copy(detailReadStart = null)
-        }
+        detailLoad = job
+        job.start()
     }
 
     private fun publishDetailFailure(failure: WorkflowReadFailure) {
@@ -613,7 +636,17 @@ internal constructor(
                         .first { !it }
                 },
             ) {
-                service.setAutomationEnabled(rule.id, enabled)
+                try {
+                    service.setAutomationEnabled(rule.id, enabled)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized() && !canRetryToggle(mutable.value)) {
+                        reportSessionFailure(error, currentCoroutineContext()[Job])
+                    }
+                    throw error
+                }
             }
         }
     }
@@ -708,82 +741,96 @@ internal constructor(
             }
         val submittedDraft = state.editor.takeIf { toggleTo == null }
         mutable.value = mutable.value.copy(writing = true, toggles = toggles, issue = null)
-        viewModelScope.launch {
-            try {
-                // await cancellation / scope checks before publishing from a retired session.
-                action(detail)
-                if (authorized() && selected == detail.id)
-                    mutable.value = mutable.value.copy(editing = null)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (authorized() && selected == detail.id) {
-                    reportSessionFailure(error)
-                    val status = (error as? ApiFailure.Http)?.status
-                    val current = mutable.value
-                    if (ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()) {
-                        // Keep the displayed detail. Reentering it must read before toggling again.
-                        invalidateCachedDetail(detail.id)
-                        mutable.value =
-                            current.copy(
-                                toggles =
-                                    current.toggles +
-                                        (ruleId to
-                                            WorkflowToggle(
-                                                toggleTo,
-                                                WorkflowTogglePhase.Checking,
-                                            )),
-                            )
-                    } else {
-                        val failure =
-                            when {
-                                creating && (status == null || status >= 500) ->
-                                    WorkflowWriteFailure.UncertainCreate
-                                error is ApiFailure.Network -> WorkflowWriteFailure.Network
-                                !creating && ruleId == null && status == 409 ->
-                                    WorkflowWriteFailure.Conflict
-                                else -> WorkflowWriteFailure.Failed
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    action(detail)
+                    if (authorized() && selected == detail.id)
+                        mutable.value = mutable.value.copy(editing = null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
+                    if (authorized() && selected == detail.id) {
+                        if (mutable.value.detail != null) {
+                            val status = (error as? ApiFailure.Http)?.status
+                            val current = mutable.value
+                            if (
+                                ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()
+                            ) {
+                                // Keep the displayed detail. Reentering it must read before
+                                // toggling
+                                // again.
+                                invalidateCachedDetail(detail.id)
+                                mutable.value =
+                                    current.copy(
+                                        toggles =
+                                            current.toggles +
+                                                (ruleId to
+                                                    WorkflowToggle(
+                                                        toggleTo,
+                                                        WorkflowTogglePhase.Checking,
+                                                    )),
+                                    )
+                            } else {
+                                val failure =
+                                    when {
+                                        creating && (status == null || status >= 500) ->
+                                            WorkflowWriteFailure.UncertainCreate
+                                        error is ApiFailure.Network -> WorkflowWriteFailure.Network
+                                        !creating && ruleId == null && status == 409 ->
+                                            WorkflowWriteFailure.Conflict
+                                        else -> WorkflowWriteFailure.Failed
+                                    }
+                                val rejectedDraft = submittedDraft.takeIf {
+                                    failure == WorkflowWriteFailure.Failed ||
+                                        failure == WorkflowWriteFailure.Conflict
+                                }
+                                mutable.value =
+                                    current.copy(
+                                        issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft),
+                                    )
                             }
-                        val rejectedDraft = submittedDraft.takeIf {
-                            failure == WorkflowWriteFailure.Failed ||
-                                failure == WorkflowWriteFailure.Conflict
                         }
-                        mutable.value =
-                            current.copy(issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft))
+                        readsAfterWrite.add(WorkflowReadScope.Detail)
+                    } else if (authorized()) {
+                        invalidateCachedDetail(detail.id)
                     }
-                    readsAfterWrite.add(WorkflowReadScope.Detail)
-                }
-            } finally {
-                if (authorized()) {
-                    val current = mutable.value
-                    mutable.value =
-                        current.copy(
-                            writing = false,
-                            toggles =
-                                if (
-                                    ruleId != null &&
-                                        current.toggles[ruleId]?.phase ==
-                                            WorkflowTogglePhase.Submitting
-                                )
-                                    current.toggles - ruleId
-                                else current.toggles,
-                        )
-                    val pending = readsAfterWrite.toSet()
-                    readsAfterWrite.clear()
-                    refresh(pending)
+                } finally {
+                    if (writeJob === currentCoroutineContext()[Job]) {
+                        writeJob = null
+                        val current = mutable.value
+                        val updatedToggles =
+                            if (
+                                ruleId != null &&
+                                    current.toggles[ruleId]?.phase == WorkflowTogglePhase.Submitting
+                            )
+                                current.toggles - ruleId
+                            else current.toggles
+                        if (current.writing || updatedToggles !== current.toggles) {
+                            mutable.value = current.copy(writing = false, toggles = updatedToggles)
+                        }
+                        val pending = readsAfterWrite.toSet()
+                        readsAfterWrite.clear()
+                        if (authorized() && pending.isNotEmpty()) refresh(pending)
+                    }
                 }
             }
-        }
+        writeJob = job
+        job.start()
     }
 
-    private fun publishDetail(
+    private suspend fun publishDetail(
         response: WorkflowDetail,
         sequence: Long = ++readSequence,
         confirmsToggles: Boolean = true,
     ) {
+        currentCoroutineContext().ensureActive()
         val id = response.id
-        if (!authorized() || selected != id) return
+        if (!authorized()) return
         val current = mutable.value
+        val selectedMatches = selected == id
         // This screen does not use the attached file bodies returned by GET.
         var detail =
             if (response.fileContents == null) response else response.copy(fileContents = null)
@@ -796,7 +843,11 @@ internal constructor(
             detail = detail.withRules(current.rules[id].orEmpty())
         }
         val toggles =
-            if (confirmsToggles && current.toggles.any { it.value.phase.needsReadback }) {
+            if (
+                selectedMatches &&
+                    confirmsToggles &&
+                    current.toggles.any { it.value.phase.needsReadback }
+            ) {
                 current.toggles
                     .mapNotNull { (ruleId, toggle) ->
                         val rule = detail.automations.firstOrNull { it.id == ruleId }
@@ -808,11 +859,15 @@ internal constructor(
                     }
                     .toMap()
             } else current.toggles
-        if (toggles.any { it.value.phase.needsReadback }) details.remove(id)
+        if (selectedMatches && toggles.any { it.value.phase.needsReadback }) details.remove(id)
         else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
+        val catalog =
+            current.catalog?.map { item ->
+                if (item.id == detail.id) update.applyTo(item) else item
+            }
         val rules =
             current.rules?.let { previous ->
                 when {
@@ -822,20 +877,24 @@ internal constructor(
                 }
             }
         mutable.value =
-            current.copy(
-                detail = detail,
-                editing = current.editingFor(detail),
-                detailFailure = null,
-                toggles = toggles,
-                catalog =
-                    current.catalog?.map { item ->
-                        if (item.id == detail.id) update.applyTo(item) else item
-                    },
-                rules = rules,
-            )
+            if (selectedMatches) {
+                current.copy(
+                    detail = detail,
+                    editing = current.editingFor(detail),
+                    detailFailure = null,
+                    toggles = toggles,
+                    catalog = catalog,
+                    rules = rules,
+                )
+            } else {
+                current.copy(
+                    catalog = catalog,
+                    rules = rules,
+                )
+            }
     }
 
-    private fun publishRules(
+    private suspend fun publishRules(
         detail: WorkflowDetail,
         rules: List<WorkflowAutomation>,
         savedRuleId: String? = null,
@@ -860,11 +919,47 @@ internal constructor(
             throw cancelled
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (authorized()) reportSessionFailure(error)
+            if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
             Result.failure(error)
         }
 
-    private fun reportSessionFailure(error: Exception) {
+    private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            if (catalogRead.job !== callerJob) catalogRead.invalidate()
+            else catalogRead.receipt = null
+            if (rulesRead.job !== callerJob) rulesRead.invalidate() else rulesRead.receipt = null
+            if (connectionsRead.job !== callerJob) connectionsRead.invalidate()
+            else connectionsRead.receipt = null
+            if (detailLoad !== callerJob) cancelDetailRead()
+            val retiringWrite = writeJob?.takeIf { it !== callerJob }
+            val cancelledOtherWrite = retiringWrite != null
+            if (cancelledOtherWrite) {
+                writeJob = null
+                readsAfterWrite.clear()
+            }
+            details.clear()
+            mutable.value =
+                mutable.value.copy(
+                    catalog = null,
+                    catalogStartedAt = null,
+                    rules = null,
+                    connections = null,
+                    detail = null,
+                    detailReadStart = null,
+                    catalogFailure = null,
+                    rulesFailure = null,
+                    connectionsFailure = null,
+                    detailFailure = null,
+                    writing = if (cancelledOtherWrite) false else mutable.value.writing,
+                    toggles = emptyMap(),
+                    editing = null,
+                    savedRuleId = null,
+                    issue = null,
+                )
+            retiringWrite?.cancel()
+        }
         if (
             error is ApiFailure.Unauthenticated ||
                 error is ApiFailure.UpdateRequired ||

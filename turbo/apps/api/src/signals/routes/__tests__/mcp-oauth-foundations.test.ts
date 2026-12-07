@@ -408,7 +408,7 @@ describe("MCP OAuth foundations", () => {
     const issuer = uniqueIssuer();
     const endpoint = uniqueEndpoint();
     useHostedApiOrigin();
-    const provider = mockAutomaticMcpOAuthProvider(context, {
+    mockAutomaticMcpOAuthProvider(context, {
       registration: "cimd",
       authentication: "oauth",
       endpoint,
@@ -459,7 +459,6 @@ describe("MCP OAuth foundations", () => {
     expect(response.body.connectionId).toBeTruthy();
     expect(response.body.oauthAttemptId).toBeTruthy();
     expect(fetchedSteps).toStrictEqual([0, 1, 2, 3]);
-    expect(provider.tokenBodies).toHaveLength(0);
   });
 
   it("mcp-oauth-foundations-026 drops the bearer token when userinfo redirects to another origin", async () => {

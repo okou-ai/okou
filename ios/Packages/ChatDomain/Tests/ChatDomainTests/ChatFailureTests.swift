@@ -9,7 +9,7 @@ final class ChatFailureTests: XCTestCase {
     let lateFailure = failed("late-failure", run: "old-run")
     for newer in [newInput, input("queued-input", run: nil)] {
       let history = try ChatEventProjection.history(
-        rows: [oldInput, newer, lateFailure], recovering: false)
+        rows: [oldInput, newer, lateFailure])
       XCTAssertNil(history.latestFailureID)
       XCTAssertTrue(history.messages.contains { $0.id == lateFailure.id })
     }
@@ -17,7 +17,7 @@ final class ChatFailureTests: XCTestCase {
       id: "completed", runId: "new-run", createdAt: .now, eventType: .runCompleted)
     XCTAssertNil(
       try ChatEventProjection.history(
-        rows: [oldInput, newInput, completed, lateFailure], recovering: false
+        rows: [oldInput, newInput, completed, lateFailure]
       ).latestFailureID)
   }
 
@@ -30,7 +30,7 @@ final class ChatFailureTests: XCTestCase {
       rows: [
         input("old-input", run: "old-run"), input("new-input", run: "new-run"), newestFailure,
         lateOutput
-      ], recovering: false)
+      ])
     XCTAssertEqual(history.latestFailureID, newestFailure.id)
     XCTAssertTrue(history.messages.contains { $0.id == lateOutput.id })
   }
@@ -121,7 +121,7 @@ final class ChatFailureTests: XCTestCase {
     let event = ChatEvent(
       id: "failure", runId: "run", createdAt: .now, eventType: .runFailed,
       failureReason: "execution_timeout")
-    let history = try ChatEventProjection.history(rows: [event], recovering: false)
+    let history = try ChatEventProjection.history(rows: [event])
     XCTAssertEqual(history.executionState, .failed)
     XCTAssertEqual(history.latestFailureID, "failure")
     XCTAssertFalse(try XCTUnwrap(history.messages.first).text.isEmpty)
@@ -147,7 +147,7 @@ final class ChatFailureTests: XCTestCase {
       id: "input", createdAt: .now, eventType: .inputPrompt,
       payload: .init(
         userMessage: .init(version: 1, parts: [.init(type: "text", text: "Next input")])))
-    let history = try ChatEventProjection.history(rows: [partial, failed], recovering: false)
+    let history = try ChatEventProjection.history(rows: [partial, failed])
     XCTAssertEqual(history.latestFailureID, "failure")
     XCTAssertEqual(history.messages.first?.text, "Saved answer")
     XCTAssertEqual(history.messages.last?.failure?.reason, "execution_timeout")
@@ -155,7 +155,7 @@ final class ChatFailureTests: XCTestCase {
       input, partial, ChatEvent(id: "stopped", createdAt: .now, eventType: .runCancelled)
     ] {
       XCTAssertNil(
-        try ChatEventProjection.history(rows: [failed, later], recovering: false).latestFailureID)
+        try ChatEventProjection.history(rows: [failed, later]).latestFailureID)
     }
   }
 

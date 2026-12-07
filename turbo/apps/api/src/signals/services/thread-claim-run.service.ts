@@ -210,7 +210,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 
 import {
   chatEvents,
@@ -615,6 +615,7 @@ interface ThreadRunContext {
   readonly identity: ThreadLaunchCommitInput["identity"];
   readonly callbacks: ThreadLaunchCommitInput["callbacks"];
   readonly launch: ThreadLaunchCommitInput["launch"];
+  readonly codexImageModelChanged: boolean;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
@@ -2529,6 +2530,8 @@ export function createThreadClaimRunObjects(
         return null;
       }
       const { input, runnerLaunch, callbacks, assembly } = resources;
+      const { predecessorImageModel } = input.args.threadContinuation;
+      const { launchSnapshot, selectedImageModel } = input.persisted;
       const { runId } = get(runIds$);
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
@@ -2554,6 +2557,12 @@ export function createThreadClaimRunObjects(
                 identity: { runId },
                 callbacks,
                 launch: runnerLaunch,
+                codexImageModelChanged:
+                  launchSnapshot.framework === "codex" &&
+                  selectedImageModel !== null &&
+                  predecessorImageModel !== null &&
+                  predecessorImageModel.selectedImageModel !==
+                    selectedImageModel,
                 networkPolicyInputs: input.networkPolicyInputs,
                 head,
                 launchRecord: claimLaunchRecord(
@@ -3212,13 +3221,9 @@ function modelLaunchMetadataValues(
 
 function agentRunLaunchMetadataInput(metadata: AgentRunMetadata): {
   readonly autonomyBudget: number | undefined;
-  readonly codexServiceTier: CodexServiceTier | null;
-  readonly reasoningEffort: ReasoningEffort | null;
 } {
   return {
     autonomyBudget: metadata.autonomyBudget,
-    codexServiceTier: metadata.codexServiceTier ?? null,
-    reasoningEffort: metadata.reasoningEffort ?? null,
   };
 }
 
@@ -3248,10 +3253,6 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
             modelPin.selectedModel,
             args.modelProvider.builtInModelRuntimeRoute.upstreamModel,
           ),
-          modelLongContextMinTotalInputTokens:
-            autoRunPricingLongContextMinTotalInputTokens(
-              modelPin.selectedModel,
-            ),
         }
       : {}),
     selectedImageModel: args.selectedImageModel,
@@ -3824,11 +3825,18 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,
       selectedModel: rows.modelSelection.selectedModel,
+      selectedImageModel: rows.selectedImageModel,
+      codexImageModelChanged: args.codexImageModelChanged,
       modelUsageProvider: metadata.modelUsageProvider,
       modelLongContextMinTotalInputTokens:
-        metadata.modelLongContextMinTotalInputTokens,
-      reasoningEffort: metadata.reasoningEffort,
-      codexServiceTier: metadata.codexServiceTier,
+        rows.modelProvider.builtInModelRuntimeRoute &&
+        isAutoSelectedModel(rows.modelSelection.selectedModel)
+          ? autoRunPricingLongContextMinTotalInputTokens(
+              rows.modelSelection.selectedModel,
+            )
+          : null,
+      reasoningEffort: rows.agentRunMetadata.reasoningEffort ?? null,
+      codexServiceTier: rows.agentRunMetadata.codexServiceTier ?? null,
     },
     facts: args.launch.facts,
     runnerGroup: args.launch.runnerGroup,

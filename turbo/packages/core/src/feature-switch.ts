@@ -62,6 +62,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerReport]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Show the Report tab and slash command in the web composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.IosChatImageStacks]: {
     maintainer: "yuma@okou.ai",
     description: "Stack consecutive chat images on iOS and swipe through them.",
@@ -112,11 +118,24 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ThreadWorkspace]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
     enabled: false,
     enabledUserHashes: ["032a75d8"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.McpFormElicitation]: {
+    maintainer: "liangyou@okou.ai",
+    description: "Answer MCP tool forms in chat or on a standalone page.",
+    enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
@@ -130,8 +149,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description:
       "Record daily check-ins in the app and process rewards asynchronously.",
-    enabled: false,
-    staffOptInOnly: true,
+    enabled: true,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",

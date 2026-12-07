@@ -4,6 +4,7 @@ import { chatRelationsRoutes } from "./chat-relations";
 import { chatThreadActivitySummaryRoutes } from "./chat-threads-activity-summary";
 import { chatThreadFollowupRoutes } from "./chat-threads-followup";
 import { chatInputStatusRoutes } from "./chat-input-status";
+import { chatThreadDetailTransforms } from "@okouai/api-contracts/client-transforms/chat-thread-detail";
 import { command, computed } from "ccstate";
 import {
   chatSearchContract,
@@ -40,6 +41,7 @@ import type { RouteEntry } from "../route-entry";
 import { chatThreadsArtifactsSyncRoutes } from "./chat-threads-artifacts-sync";
 import { chatThreadComputerUseHostRoutes } from "./chat-threads-computer-use-host";
 import { chatThreadConnectorSelectionRoutes } from "./chat-threads-connector-selections";
+import { chatThreadWorkspaceRoutes } from "./chat-threads-workspace";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
 import { chatThreadDeleteRoutes } from "./chat-threads-delete";
 import { chatThreadDraftGetRoutes } from "./chat-threads-draft-get";
@@ -412,9 +414,11 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       listChatThreadDraftsInner$,
     ),
   },
+  ...chatThreadWorkspaceRoutes,
   {
     route: chatThreadByIdContract.get,
     handler: authRoute({ requireOrganization: true }, getChatThreadInner$),
+    responseTransforms: chatThreadDetailTransforms,
   },
   {
     route: chatThreadArtifactsContract.list,

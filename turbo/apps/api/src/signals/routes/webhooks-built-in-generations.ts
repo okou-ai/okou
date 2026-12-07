@@ -24,10 +24,6 @@ import {
   readBuiltInGenerationRequestInternal,
   type BuiltInGenerationWebhookJob,
 } from "../services/built-in-generation.service";
-import {
-  completeRunBuiltInAdmission$,
-  type RunBuiltInAdmission,
-} from "../services/run-built-in-admission.service";
 import { verifyBuiltInGenerationProviderWebhookToken } from "../services/built-in-generation-provider-webhooks.service";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -81,28 +77,6 @@ function isErrorResponse(value: unknown): value is GenerationErrorResponse {
   }
   return isRecord(value.body.error);
 }
-
-function admissionForJob(
-  job: BuiltInGenerationWebhookJob,
-): RunBuiltInAdmission | null {
-  const internal = readBuiltInGenerationRequestInternal(job.request);
-  return internal.admissionId ? { id: internal.admissionId } : null;
-}
-
-const completeAdmissionForJob$ = command(
-  async (
-    { set },
-    args: {
-      readonly job: BuiltInGenerationWebhookJob;
-      readonly status: "completed" | "failed";
-    },
-  ): Promise<void> => {
-    await set(completeRunBuiltInAdmission$, {
-      admission: admissionForJob(args.job),
-      status: args.status,
-    });
-  },
-);
 
 function parseJobImageOptions(job: BuiltInGenerationWebhookJob): ImageOptions {
   const options = parseImageOptions(job.request);
@@ -528,11 +502,6 @@ const handleFalImageCompletion$ = command(
         { generationId: args.job.id, error: falResult.body.error },
         signal,
       );
-      await set(completeAdmissionForJob$, {
-        job: args.job,
-        status: "failed",
-      });
-      signal.throwIfAborted();
       return;
     }
     const falBillableUnits = await getFalImageBillableUnits(
@@ -549,11 +518,6 @@ const handleFalImageCompletion$ = command(
         { generationId: args.job.id, error: falBillableUnits.body.error },
         signal,
       );
-      await set(completeAdmissionForJob$, {
-        job: args.job,
-        status: "failed",
-      });
-      signal.throwIfAborted();
       return;
     }
     const generation = await downloadFalImage(
@@ -569,11 +533,6 @@ const handleFalImageCompletion$ = command(
         { generationId: args.job.id, error: generation.body.error },
         signal,
       );
-      await set(completeAdmissionForJob$, {
-        job: args.job,
-        status: "failed",
-      });
-      signal.throwIfAborted();
       return;
     }
     const imagePricing = await get(imagePricing$);
@@ -585,11 +544,6 @@ const handleFalImageCompletion$ = command(
         { generationId: args.job.id, error: pricing.body.error },
         signal,
       );
-      await set(completeAdmissionForJob$, {
-        job: args.job,
-        status: "failed",
-      });
-      signal.throwIfAborted();
       return;
     }
     const result = await set(
@@ -613,11 +567,6 @@ const handleFalImageCompletion$ = command(
       { generationId: args.job.id, result },
       signal,
     );
-    signal.throwIfAborted();
-    await set(completeAdmissionForJob$, {
-      job: args.job,
-      status: "completed",
-    });
     signal.throwIfAborted();
   },
 );
@@ -685,7 +634,6 @@ const postFalBuiltInGenerationWebhook$ = command(
         },
         signal,
       );
-      await set(completeAdmissionForJob$, { job, status: "failed" });
       signal.throwIfAborted();
       // A failure the caller caused is already carried by the job's public
       // error code; only a provider-side failure is actionable by an operator.

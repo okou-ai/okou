@@ -18,6 +18,13 @@ def observer(value, begin, end):
         raise ValueError("foreground observer did not complete a new joined real read inside the held wait")
 
 
+def strict_held_lock_clocks(evidence, begin, end, *, clock):
+    """Validate strictly ordered pool and status lock clocks in one window."""
+    held = clock(evidence.get("pool_held_ns"), begin, end)
+    status_held = clock(evidence.get("status_held_ns"), held, end)
+    return held, status_held
+
+
 def held_pool_observer(pool, begin, end, message):
     """Validate clocks and a joined read while the pool and status locks are held."""
     held, status_held, heartbeat_pending = [

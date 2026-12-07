@@ -9,6 +9,7 @@ public actor CommandExecutor {
   private var activeUploads: [String: Task<JSONValue, Never>] = [:]
   private let helper: NativeProcess
   public let shells: ShellSessions
+  public let directories: DirectoryBrowser
   private var shellPermissionId: String?
   private var shellPolicyRevision = -1
   private var shellConfigurationRevision = 0
@@ -21,7 +22,8 @@ public actor CommandExecutor {
     await shells.configure(permissionId: shellPermissionId, revision: shellConfigurationRevision)
   }
   public func supportedCapabilities() -> [String] {
-    let supported = Self.capabilities + ["app.state.direct-transfer"]
+    let supported =
+      Self.capabilities + DirectoryBrowser.capabilities + ["app.state.direct-transfer"]
     guard let shellPermissionId else { return supported }
     return supported + ShellSessions.capabilities + [
       "shell.permission:\(shellPermissionId)"
@@ -37,12 +39,15 @@ public actor CommandExecutor {
   private var latest: [String: String] = [:]
   private var snapshotOrder: [String] = []
   public init(
-    helper: NativeProcess, shells: ShellSessions = ShellSessions(),
+    helper: NativeProcess,
+    shells: ShellSessions = ShellSessions(),
+    directories: DirectoryBrowser = DirectoryBrowser(),
     uploadConfiguration: URLSessionConfiguration = .ephemeral
   ) {
     self.directUpload = DirectAppStateUpload(configuration: uploadConfiguration)
     self.helper = helper
     self.shells = shells
+    self.directories = directories
   }
   // An interrupted refresh has no new permission state; a later refresh owns recovery.
   public func permissions() async throws -> JSONValue? {
@@ -117,6 +122,13 @@ public actor CommandExecutor {
         }
         return await shells.execute(
           kind: command.kind, payload: command.payload, budget: budget.remaining)
+      }
+      if DirectoryBrowser.capabilities.contains(kind) {
+        let budget = try CommandBudget(command: command, claimStarted: claimStarted)
+        guard budget.remaining > 0 else {
+          throw DesktopFailure("command_timeout", "Directory listing expired before dispatch")
+        }
+        return await directories.list(path: command.payload.path, budget: budget.remaining)
       }
       guard Self.capabilities.contains(kind) else {
         throw DesktopFailure("unsupported_command", "Unsupported command: \(kind)")

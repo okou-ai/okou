@@ -22,6 +22,7 @@ use std::time::Duration;
 enum ExpectedTerminalResult<'a> {
     Completed(&'a str),
     Exact(&'a str),
+    DiskError(&'a str),
     UpstreamNonApiResponse,
 }
 
@@ -60,6 +61,7 @@ async fn run_settlement_case(
         r#"#!/bin/sh
 set -eu
 IFS= read -r state_command
+printf '%s\n' '{"type":"pi_preparation_timing","phase":"model_runtime","durationMs":1,"outcome":"success"}' >&2
 case "$state_command" in
   *'"type":"get_state"'*) ;;
   *) exit 21 ;;
@@ -135,6 +137,11 @@ fi
 
     std::env::set_current_dir(original_directory)?;
     assert_eq!(result.exit_code, i32::from(!completed));
+    assert_eq!(
+        result.disk_full_signal,
+        matches!(expected_result, ExpectedTerminalResult::DiskError(_)),
+        "{run_id}"
+    );
     assert_eq!(
         result.jsonl_result.as_ref().map(|summary| summary.status),
         Some(if completed {
@@ -450,7 +457,9 @@ fi
         .as_str()
         .ok_or_else(|| std::io::Error::other("terminal result text was not a string"))?;
     match expected_result {
-        ExpectedTerminalResult::Exact(expected) | ExpectedTerminalResult::Completed(expected) => {
+        ExpectedTerminalResult::Exact(expected)
+        | ExpectedTerminalResult::Completed(expected)
+        | ExpectedTerminalResult::DiskError(expected) => {
             assert_eq!(result, expected);
         }
         ExpectedTerminalResult::UpstreamNonApiResponse => {
@@ -480,6 +489,68 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
 -> Result<(), Box<dyn std::error::Error>> {
     let base_path = std::env::var_os("PATH").unwrap_or_default();
     let original_directory = std::env::current_dir()?;
+    for (id, message, expected, assistant_text) in [
+        (
+            "220",
+            serde_json::json!({
+                "role": "assistant", "stopReason": "error", "content": [], "errorMessage": "error"
+            }),
+            ExpectedTerminalResult::Exact("error"),
+            None,
+        ),
+        (
+            "221",
+            serde_json::json!({
+                "role": "assistant", "stopReason": "error", "content": [{"type":"text","text":"SQLITE_FULL"}]
+            }),
+            ExpectedTerminalResult::Exact("SQLITE_FULL"),
+            Some("SQLITE_FULL"),
+        ),
+        (
+            "222",
+            serde_json::json!({
+                "role": "assistant", "stopReason": "error", "content": [], "errorMessage": "SQLITE_FULL"
+            }),
+            ExpectedTerminalResult::DiskError("SQLITE_FULL"),
+            None,
+        ),
+        (
+            "223",
+            serde_json::json!({
+                "role": "assistant",
+                "api": "openai-responses",
+                "stopReason": "error",
+                "content": [],
+                "errorMessage": "Invalid tool description: SQLITE_FULL",
+                "diagnostics": [{"type": "okou_model_request", "details": {"httpStatus": 400, "transportAttempts": 1}}]
+            }),
+            ExpectedTerminalResult::Exact("Invalid tool description: SQLITE_FULL"),
+            None,
+        ),
+        (
+            "224",
+            serde_json::json!({
+                "role": "assistant",
+                "api": "anthropic-messages",
+                "stopReason": "error",
+                "content": [],
+                "errorMessage": "provider HTTP 400: Invalid parameter: SQLITE_FULL"
+            }),
+            ExpectedTerminalResult::Exact("provider HTTP 400: Invalid parameter: SQLITE_FULL"),
+            None,
+        ),
+    ] {
+        run_settlement_case(
+            &format!("00000000-0000-4000-8000-000000000{id}"),
+            &[message],
+            expected,
+            None,
+            assistant_text,
+            &base_path,
+            &original_directory,
+        )
+        .await?;
+    }
     for (run_id, messages, result, assistant_text) in [
         (
             "00000000-0000-4000-8000-000000000141",

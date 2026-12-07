@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.3](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.2...codex-mock-v0.13.3) (2026-12-07)
+
+## [0.13.2](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.1...codex-mock-v0.13.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** refresh the image model on codex resume ([#54826](https://github.com/okou-ai/okou/issues/54826)) ([c0288ab](https://github.com/okou-ai/okou/commit/c0288abf3800f2b7aa875f9d06cc6b96e3d302a8))
+
+## [0.13.1](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.0...codex-mock-v0.13.1) (2026-12-07)
+
 ## [0.13.0](https://github.com/okou-ai/okou/compare/codex-mock-v0.12.143...codex-mock-v0.13.0) (2026-12-07)
 
 

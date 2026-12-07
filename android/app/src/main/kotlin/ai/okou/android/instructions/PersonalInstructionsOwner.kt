@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,8 +22,11 @@ import kotlinx.coroutines.launch
 /** One main-thread transaction owner per attached origin/user/workspace, shared by Activities. */
 internal class PersonalInstructionsOwner(
     private val store: PersonalInstructionsDraftStore,
-    private val identity: WorkspaceIdentity,
+    identity: WorkspaceIdentity,
 ) {
+    var identity = identity
+        private set
+
     class Connection(
         val service: PersonalInstructionsService,
         val scope: CoroutineScope,
@@ -43,8 +47,10 @@ internal class PersonalInstructionsOwner(
         var job: Job? = null
     }
 
-    private val mutable = MutableStateFlow(PersonalInstructionsState())
-    val uiState = mutable.asStateFlow()
+    private var mutable = MutableStateFlow(PersonalInstructionsState())
+    val uiState
+        get() = mutable.asStateFlow()
+
     private val localScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connections = mutableSetOf<Connection>()
     private val openPanels = mutableSetOf<Connection>()
@@ -55,18 +61,60 @@ internal class PersonalInstructionsOwner(
     private var started = false
     private var refreshBeforeSave = false
 
-    fun attach(connection: Connection) {
+    fun attach(next: WorkspaceIdentity, connection: Connection) {
+        if (identity != next) {
+            store.forgetConfirmed(identity)
+            connections.forEach(Connection::retire)
+            openPanels.clear()
+            started = false
+            // Keep the workspace draft and its journal. Older windows keep observing the
+            // evicted flow and cannot read or change the replacement scope's confirmations.
+            mutable =
+                MutableStateFlow(
+                    mutable.value.copy(
+                        saved = null,
+                        read = InstructionsRead.Idle,
+                        refreshFailure = null,
+                        saveConfirmed = false,
+                    ),
+                )
+            identity = next
+        }
         connections += connection
+    }
+
+    fun evictConfirmed() {
+        operation?.let(::interrupt)
+        val state = mutable.value
+        if (
+            state.saved == null &&
+                state.refreshFailure == null &&
+                state.read != InstructionsRead.Ready &&
+                state.read != InstructionsRead.RefreshFailed
+        ) {
+            return
+        }
+        mutable.value =
+            state.copy(
+                saved = null,
+                read =
+                    when {
+                        state.read == InstructionsRead.Unavailable -> InstructionsRead.Unavailable
+                        openPanels.any { it.current() } -> InstructionsRead.Failed
+                        else -> InstructionsRead.Idle
+                    },
+                refreshFailure = null,
+            )
+    }
+
+    private fun interrupt(op: Operation) {
+        finish(op, interrupted = true)
+        op.job?.cancel()
     }
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
-        operation
-            ?.takeIf { it.connection === connection }
-            ?.let {
-                finish(it, interrupted = true)
-                it.job?.cancel()
-            }
+        operation?.takeIf { it.connection === connection }?.let(::interrupt)
         connections -= connection
         if (connections.isNotEmpty()) return false
         localScope.cancel()
@@ -122,14 +170,14 @@ internal class PersonalInstructionsOwner(
     fun edit(connection: Connection, content: String) {
         val state = mutable.value
         if (!connection.current() || !state.canEdit || content == state.content) return
-        val base = state.saved ?: return
+        val base = state.saved ?: state.draft?.base ?: return
         val next =
             state.copy(
                 draftRevision = state.draftRevision + 1,
                 saveRejected = false,
                 saveConfirmed = false,
             )
-        if (content == base.content && state.read != InstructionsRead.Failed)
+        if (state.saved != null && content == base.content && state.read != InstructionsRead.Failed)
             replaceDraft(null, next)
         else if (state.draft?.attempted == true)
             replaceDraft(InstructionsDraft(content, base), next)
@@ -156,7 +204,7 @@ internal class PersonalInstructionsOwner(
         openPanels += connection
         val state = mutable.value
         if (restoring || state.busy) return
-        if (!joining && state.draft == null) {
+        if (!joining) {
             val cached = if (restored) store.freshConfirmed(identity) else null
             mutable.value =
                 state.copy(
@@ -198,8 +246,8 @@ internal class PersonalInstructionsOwner(
                 refreshFailure = null,
                 initialReadStartedAt = initialReadStartedAt,
             )
-        op.job =
-            connection.scope.launch {
+        val job =
+            connection.scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     if (!restored) {
                         val local = store.load(identity)
@@ -232,11 +280,14 @@ internal class PersonalInstructionsOwner(
                     finish(op, interrupted = true)
                     throw cancelled
                 } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
                     failRead(op, error)
                 } finally {
                     if (operation === op) finish(op)
                 }
             }
+        op.job = job
+        job.start()
     }
 
     private fun rememberConfirmed(saved: PersonalInstructions): PersonalInstructionsState {
@@ -280,19 +331,22 @@ internal class PersonalInstructionsOwner(
             )
         // Accept a known-base intent synchronously, before a presentation can retire.
         val durable = if (refreshBeforeSave) null else checkNotNull(replaceDraft(attempt))
-        op.job =
-            connection.scope.launch {
+        val job =
+            connection.scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     submit(op, attempt, durable)
                 } catch (cancelled: CancellationException) {
                     finish(op, interrupted = true)
                     throw cancelled
                 } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
                     rejectSave(op, error)
                 } finally {
                     finish(op)
                 }
             }
+        op.job = job
+        job.start()
     }
 
     private suspend fun submit(
@@ -329,22 +383,35 @@ internal class PersonalInstructionsOwner(
 
     private fun rejectSave(op: Operation, error: Exception) {
         if (!current(op)) return
-        report(op.connection, error)
-        if (!current(op)) return
-        val status = (error as? ApiFailure.Http)?.status
-        val denied = status == 403 || status == 404
-        if (denied) store.forgetConfirmed(identity)
         val state = mutable.value
+        val status = (error as? ApiFailure.Http)?.status
+        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val denied = status == 403 || status == 404
         val next =
             state.copy(
-                read = if (denied) InstructionsRead.Unavailable else state.read,
-                refreshFailure = if (denied) null else state.refreshFailure,
+                saved = if (unauthenticated || denied) null else state.saved,
+                read =
+                    when {
+                        denied -> InstructionsRead.Unavailable
+                        unauthenticated -> InstructionsRead.Failed
+                        else -> state.read
+                    },
+                refreshFailure = if (unauthenticated || denied) null else state.refreshFailure,
                 saveRejected = true,
             )
         if (state.request == InstructionsRequest.Sending) {
-            refreshBeforeSave = status == null || status == 408 || status == 409 || status >= 500
+            refreshBeforeSave =
+                unauthenticated ||
+                    denied ||
+                    status == null ||
+                    status == 408 ||
+                    status == 409 ||
+                    status >= 500
             replaceDraft(state.draft?.copy(attempted = false), next)
         } else mutable.value = next
+        finish(op)
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
+        report(op.connection, error)
     }
 
     private suspend fun read(op: Operation) {
@@ -358,6 +425,7 @@ internal class PersonalInstructionsOwner(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 error
             }
         val error = retryBoundedRead({ current(op) }, ::attempt)
@@ -366,15 +434,16 @@ internal class PersonalInstructionsOwner(
 
     private fun failRead(op: Operation, error: Exception) {
         if (!current(op)) return
-        report(op.connection, error)
-        if (!current(op)) return
-        val denied = error is ApiFailure.Http && (error.status == 403 || error.status == 404)
-        if (denied) store.forgetConfirmed(identity)
         val state = mutable.value
+        val status = (error as? ApiFailure.Http)?.status
+        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val denied = status == 403 || status == 404
+        val saved = if (unauthenticated || denied) null else state.saved
         val read =
             when {
                 denied || state.read == InstructionsRead.Unavailable -> InstructionsRead.Unavailable
-                state.saved != null &&
+                unauthenticated -> InstructionsRead.Failed
+                saved != null &&
                     (state.request == InstructionsRequest.Refreshing ||
                         state.draft?.attempted == true ||
                         store.freshConfirmed(identity) != null) -> InstructionsRead.RefreshFailed
@@ -383,10 +452,14 @@ internal class PersonalInstructionsOwner(
         val hasOpenPanel = openPanels.any { it.current() }
         mutable.value =
             state.copy(
+                saved = saved,
                 read = read,
                 refreshFailure =
                     if (read == InstructionsRead.RefreshFailed && hasOpenPanel) Any() else null,
             )
+        finish(op)
+        if (unauthenticated || denied) store.forgetConfirmed(identity)
+        report(op.connection, error)
     }
 
     private fun report(connection: Connection, error: Exception) {

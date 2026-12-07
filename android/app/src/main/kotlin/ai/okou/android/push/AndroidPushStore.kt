@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -58,6 +59,7 @@ internal constructor(
         private val REVISION = longPreferencesKey("revision")
         private val CONFIRMED = stringPreferencesKey("confirmed_binding")
         private val ATTEMPTED = stringPreferencesKey("attempted_session")
+        private val PERMISSION_PROMPTED = booleanPreferencesKey("permission_prompted")
 
         fun create(
             scope: CoroutineScope,
@@ -81,6 +83,26 @@ internal constructor(
             AndroidPushRecord()
         }
     }
+
+    suspend fun hasPromptedPermission(): Boolean =
+        try {
+            preferences.data.first()[PERMISSION_PROMPTED] == true
+        } catch (_: IOException) {
+            false
+        }
+
+    internal suspend fun setPermissionPrompted(prompted: Boolean): Boolean =
+        try {
+            var changed = false
+            preferences.edit { prefs ->
+                val wasPrompted = prefs[PERMISSION_PROMPTED] == true
+                changed = wasPrompted != prompted
+                if (changed) prefs[PERMISSION_PROMPTED] = prompted
+            }
+            changed
+        } catch (_: IOException) {
+            false
+        }
 
     /**
      * Atomically allocate/preserve [installationId], increment [revision], and optionally mark an

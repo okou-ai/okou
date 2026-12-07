@@ -209,7 +209,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                                 .setResponseCode(404)
                         path.endsWith("/event-rows") -> rows(request)
                         path.endsWith("/mark-read") -> json("""{"lastReadAt":"$CHAT_DATE"}""")
-                        else -> json("""{"lastReadAt":null,"cancellationRecoveryPending":false}""")
+                        else -> json("""{"lastReadAt":null}""")
                     }
                 else -> null
             }

@@ -793,24 +793,30 @@ configured exemption.
 ### Chat scrollbars
 
 Compose `ScrollArea.Root`, `ScrollArea.Viewport`, `ScrollArea.Content`, and
-`ScrollBar` from `@okouai/ui`. The viewport supplies a 2px inset focus outline
-only when it is in the keyboard tab order (explicit `tabIndex >= 0`, or Base
-UI's default `tabIndex={0}` while overflowing); programmatic full-pane
-scrollers (`tabIndex={-1}`, such as the chat transcript and `PageScrollArea`)
-keep `outline-none` so clicking inside the pane and pressing a keyboard
-shortcut does not flash a viewport-wide ring. Suspend a tabbable viewport's
-edge mask while that viewport matches `:focus-visible` so its outline can paint
-in full.
+`ScrollBar` from `@okouai/ui`. `ScrollArea.Root` paints the 2px inset focus
+ring on an `::after` overlay above the viewport whenever a focus-ring-enabled,
+tabbable viewport matches `:focus-visible`. Painting on the root rather than
+using a negative `outline-offset` on the scrolling viewport keeps WebKit's
+composited scroll contents (WebKit bug 227061) and viewport edge masks from
+covering or clipping the ring.
 
-Decide whether the viewport is a focus target before deciding its outline;
-never change `tabIndex` only to hide or show the ring. Any `tabindex`,
-including `-1`, lets a pointer press on empty space focus the viewport, so
-`-1` keeps focus there without an indicator. A viewport whose content is only
-text, such as a Markdown table or code block, keeps Base UI's tab stop and
-outline. A viewport that code focuses keeps `tabIndex={-1}`. A viewport whose
-items are all links or buttons, such as the chat list, passes
-`focusable={false}`: it has no `tabindex`, keyboard users move and scroll
-through its items, and a pointer press on its empty space leaves it unfocused.
+Decide whether the viewport is a focus target before deciding its ring; never
+change `tabIndex` only to hide or show the ring. Any `tabindex`, including
+`-1`, lets a pointer press focus the viewport, so `-1` keeps focus there
+without an indicator:
+
+- **Interactive lists** (sidebar chat list, artifact category tabs, model
+  panel, capability tray, Get Started pickers, template filmstrip and theme
+  list): pass `focusable={false}`. The viewport has no `tabindex` and no focus
+  ring; keyboard users move and scroll through the items, and a pointer press
+  on empty space leaves the viewport unfocused.
+- **Non-interactive overflowing content** (Markdown tables and fenced code
+  blocks): pass `focusable="native"`. The viewport omits `tabindex` so pointer
+  clicks and text selection never focus it, while browsers with native
+  keyboard-focusable scrollers (Chrome 132+, Firefox) still allow Tab focus and
+  show the root's overlay ring.
+- **Programmatic full-pane scrollers** (chat transcript, `PageScrollArea`):
+  keep `tabIndex={-1}` with no container focus ring.
 
 The vertical track is 10px wide with 1px padding, a transparent left
 border, and a flexible rounded `bg-border` thumb. Base UI hides it when content

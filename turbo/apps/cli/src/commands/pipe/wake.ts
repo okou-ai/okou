@@ -22,7 +22,8 @@ const DETACHED_LAUNCHER = [
 /**
  * Builds the Desktop Shell command that writes the self-contained host
  * script and starts it detached, so the pipe outlives the Shell session.
- * Only Node.js 22+ is required on the computer.
+ * The command then exits the shell: the one-off session ends on the computer
+ * even when the CLI never receives the result. Only Node.js 22+ is required.
  */
 export function buildHostLaunchCommand(
   hostScript: string,
@@ -43,7 +44,9 @@ export function buildHostLaunchCommand(
     `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && mv -f ${temp} ${script}`,
     `node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' "$HOME/.okou/pipe/host.log"`,
     STARTED_ECHO,
-  ].join(" && ");
+  ]
+    .join(" && ")
+    .concat("; exit");
   if (command.length > MAX_SHELL_COMMAND_LENGTH) {
     throw new Error(
       `The pipe host launch command is ${command.length} characters; Desktop Shell accepts ${MAX_SHELL_COMMAND_LENGTH}`,
@@ -87,7 +90,6 @@ export async function wakeDesktopHost(
     realtime: true,
   });
   let output = "";
-  let sessionId: string | undefined;
   // Report nothing on stdout; the command's output is its own.
   await waitForComputerUseCommand(
     created,
@@ -95,23 +97,10 @@ export async function wakeDesktopHost(
     async (operation) => {
       const result = desktopShellResultSchema.parse(operation.result);
       output = decodeOutput(result.outputBase64);
-      sessionId = result.session?.id;
       return "";
     },
     { progress: false },
   );
-  if (sessionId) {
-    // The host is detached; release the Shell session slot right away.
-    await createDesktopShellCommand({
-      kind: "shell.close",
-      hostId: connectionId,
-      sessionId,
-      waitMs: 10_000,
-      realtime: true,
-    }).catch(() => {
-      // Idle cleanup closes the session if this request fails.
-    });
-  }
   if (!output.includes(STARTED_MARKER)) {
     throw new Error(
       `Could not start the pipe host on the computer.\n${output.trim()}`,

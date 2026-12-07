@@ -14,6 +14,7 @@ import {
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
   chatThreadComputerUseHostContract,
+  chatThreadWorkspaceContract,
   chatThreadModelSelectionContract,
   chatThreadEventsContract,
   chatThreadUsageContract,
@@ -153,14 +154,6 @@ export const chatThreadHandlers = [
     });
   }),
 
-  // GET /api/chat-threads/:id (thread detail)
-  mockApi(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: "2026-03-10T00:00:00Z",
-      cancellationRecoveryPending: false,
-    });
-  }),
-
   // GET /api/chat-threads/:id/metadata
   mockApi(chatThreadMetadataContract.get, ({ respond }) => {
     return respond(404, {
@@ -192,6 +185,43 @@ export const chatThreadHandlers = [
   // POST /api/chat-threads/:id/computer-use-host
   mockApi(chatThreadComputerUseHostContract.update, ({ respond }) => {
     return respond(204);
+  }),
+
+  // GET /api/chat-threads/recent-workspaces
+  mockApi(chatThreadWorkspaceContract.recent, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  }),
+
+  // GET /api/chat-threads/:id/workspace
+  mockApi(chatThreadWorkspaceContract.get, ({ respond }) => {
+    return respond(200, { workspace: null });
+  }),
+
+  // PUT /api/chat-threads/:id/workspace
+  mockApi(chatThreadWorkspaceContract.update, ({ body, respond }) => {
+    return respond(200, { workspace: body.workspace });
+  }),
+
+  // POST /api/chat-threads/workspaces/directories
+  mockApi(chatThreadWorkspaceContract.browseDirectories, ({ respond }) => {
+    return respond(200, {
+      commandId: "b0000000-0000-4000-a000-000000000099",
+      status: "queued",
+    });
+  }),
+
+  // GET /api/chat-threads/workspaces/directories/:commandId
+  mockApi(chatThreadWorkspaceContract.getDirectoryListing, ({ respond }) => {
+    return respond(200, {
+      status: "succeeded",
+      listing: {
+        path: "/Users/okou",
+        parentPath: "/Users",
+        homePath: "/Users/okou",
+        directories: [],
+        truncated: false,
+      },
+    });
   }),
 
   // POST /api/chat-thread-unreads/mark-read

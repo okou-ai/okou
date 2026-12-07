@@ -21,6 +21,7 @@ import type {
   chatThreadRenameContract as OriginalChatThreadRenameContract,
   chatThreadUnpinContract as OriginalChatThreadUnpinContract,
   chatThreadUsageContract as OriginalChatThreadUsageContract,
+  chatThreadWorkspaceContract as OriginalChatThreadWorkspaceContract,
   chatThreadsContract as OriginalChatThreadsContract,
 } from "../contracts/chat-threads";
 import type { ClientDescriptor } from "./types";
@@ -420,6 +421,66 @@ export const chatThreadUsageContract: ClientDescriptor<
   read: {
     method: "POST",
     path: "/api/chat-threads/:id/usage",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+};
+
+export const chatThreadWorkspaceContract: ClientDescriptor<
+  typeof OriginalChatThreadWorkspaceContract
+> = {
+  recent: {
+    method: "GET",
+    path: "/api/chat-threads/recent-workspaces",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+    },
+  },
+  get: {
+    method: "GET",
+    path: "/api/chat-threads/:id/workspace",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  update: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/workspace",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  browseDirectories: {
+    method: "POST",
+    path: "/api/chat-threads/workspaces/directories",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
+  getDirectoryListing: {
+    method: "GET",
+    path: "/api/chat-threads/workspaces/directories/:commandId",
     statuses: {
       200: true,
       400: true,

@@ -905,7 +905,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             model.refreshList()
             runCurrent()
             assertEquals(2, detailReads)
-            detail.complete(ThreadDetail(null, false))
+            detail.complete(ThreadDetail(null))
             runCurrent()
             assertEquals(listOf(preview), model.uiState.value.acceptedNewChats)
 
@@ -968,7 +968,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(preview), model.uiState.value.acceptedNewChats)
             assertEquals(1, detailReads)
 
-            previousDetail.complete(ThreadDetail(null, false))
+            previousDetail.complete(ThreadDetail(null))
             runCurrent()
             assertEquals(listOf(preview), model.uiState.value.acceptedNewChats)
             assertEquals(2, detailReads)
@@ -1544,8 +1544,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                         throw ApiFailure.Network(IOException("Response lost"))
                     }
 
-                    override suspend fun threadDetail(threadId: String) =
-                        ThreadDetail(CHAT_DATE, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(CHAT_DATE)
                 }
                 .apply { statusRead = { unread } }
         withCatchUpModel(source) { model ->
@@ -1591,8 +1590,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                         )
                     else Indicators(emptyMap(), emptyMap())
 
-                override suspend fun threadDetail(threadId: String) =
-                    ThreadDetail(lastReadAt, false)
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(lastReadAt)
 
                 override suspend fun historySnapshot(threadId: String): Nothing =
                     throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
@@ -1671,7 +1669,7 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
                             HistoryPage(listOf(event), latestReply, false)
                         }
 
-                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
                     override suspend fun markRead(
                         threadId: String,
@@ -5508,8 +5506,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                         throw ApiFailure.Network(IOException("Response lost"))
                     }
 
-                    override suspend fun threadDetail(threadId: String) =
-                        ThreadDetail(confirmedAt, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(confirmedAt)
                 }
                 .apply {
                     statusRead = {
@@ -5556,8 +5553,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                         throw ApiFailure.Network(IOException("Response lost"))
                     }
 
-                    override suspend fun threadDetail(threadId: String) =
-                        ThreadDetail(lastReadAt, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(lastReadAt)
                 }
                 .apply { statusRead = { Indicators(emptyMap(), emptyMap()) } }
         withCatchUpModel(source) { model ->
@@ -5595,8 +5591,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                     override suspend fun markUnread(threadId: String): ReadState =
                         throw ApiFailure.Network(IOException("Unread response lost"))
 
-                    override suspend fun threadDetail(threadId: String) =
-                        ThreadDetail(lastReadAt, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(lastReadAt)
                 }
                 .apply {
                     statusRead = {
@@ -5655,7 +5650,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 
                     override suspend fun markUnread(threadId: String) = ReadState(null)
 
-                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
                 }
                 .apply {
                     statusRead = {
@@ -5702,7 +5697,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                         return ReadState(null)
                     }
 
-                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null, false)
+                    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
                 }
                 .apply {
                     statusRead = {
@@ -5750,7 +5745,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                     }
 
                     override suspend fun threadDetail(threadId: String): ThreadDetail {
-                        val snapshot = ThreadDetail(confirmedReadAt, false)
+                        val snapshot = ThreadDetail(confirmedReadAt)
                         // Another client marks unread before the trailing indicators request.
                         confirmedReadAt = null
                         return snapshot

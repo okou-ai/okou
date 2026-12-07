@@ -23,6 +23,7 @@ import {
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import { createComputerUseResultSubscription } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
+import { createPipeGrant } from "../services/pipe-grant";
 import { remoteDeviceMode$ } from "../services/remote-device-access";
 
 const computerUseHostNotAuthorized = Object.freeze({
@@ -143,6 +144,9 @@ const commandCreateInner$ = command(
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
     }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
+    }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
     }
@@ -224,6 +228,9 @@ const writeCommandCreateInner$ = command(
 
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
+    }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
     }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
@@ -325,6 +332,9 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         ? "No accessible Desktop connection found. Check okou remote list --json and request device access if needed with okou remote request-access <device-id> --reason <purpose>."
         : "No linked computer-use host found",
     );
+  }
+  if (result.status === "device_access_required") {
+    return computerUseHostNotAuthorized;
   }
   if (result.status === "host_ambiguous") {
     return conflict(
@@ -473,6 +483,20 @@ const computerUseHostListAuthOptions = {
   requiredCapability: "computer-use:write",
 } as const;
 
+const pipeCreateBody$ = bodyResultOf(desktopShellContract.createPipe);
+const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(pipeCreateBody$);
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  return {
+    status: 200 as const,
+    body: createPipeGrant(),
+  };
+});
+
 export const computerUseRoutes: readonly RouteEntry[] = [
   ...computerUseSessionHostRoutes,
   {
@@ -483,6 +507,17 @@ export const computerUseRoutes: readonly RouteEntry[] = [
         requiredCapability: "computer-use:shell:write",
       },
       shellCreateInner$,
+    ),
+  },
+  {
+    route: desktopShellContract.createPipe,
+    handler: authRoute(
+      {
+        ...computerUseAuthOptions,
+        accept: ["agent"],
+        requiredCapability: "computer-use:shell:write",
+      },
+      pipeCreateInner$,
     ),
   },
   {

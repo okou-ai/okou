@@ -13,6 +13,7 @@ struct BoundaryCase {
     name: &'static str,
     script: &'static str,
     expected_code: &'static str,
+    expected_disk_probe: bool,
 }
 
 #[tokio::test]
@@ -22,11 +23,13 @@ async fn guest_fails_closed_before_pi_rpc_startup() -> Result<(), Box<dyn std::e
             name: "closed-before-startup",
             script: "exec >&-",
             expected_code: "PI_HANDOFF_BOUNDARY_MISSING",
+            expected_disk_probe: true,
         },
         BoundaryCase {
             name: "not-json-before-startup",
             script: "printf '%s\\n' 'not json'",
             expected_code: "PI_HANDOFF_BOUNDARY_INVALID",
+            expected_disk_probe: false,
         },
     ];
     let original_directory = std::env::current_dir()?;
@@ -93,10 +96,15 @@ async fn guest_fails_closed_before_pi_rpc_startup() -> Result<(), Box<dyn std::e
 
         let control_error = result
             .control_error
-            .unwrap_or_else(|| panic!("{} boundary case must fail", case.name))
-            .to_string();
+            .unwrap_or_else(|| panic!("{} boundary case must fail", case.name));
+        assert_eq!(
+            control_error.warrants_disk_probe(),
+            case.expected_disk_probe,
+            "{}",
+            case.name
+        );
         assert!(
-            control_error.contains(case.expected_code),
+            control_error.to_string().contains(case.expected_code),
             "{} boundary case produced unexpected error: {control_error}",
             case.name
         );

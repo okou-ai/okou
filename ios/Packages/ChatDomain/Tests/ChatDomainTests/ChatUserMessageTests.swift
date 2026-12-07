@@ -312,7 +312,7 @@ final class ChatUserMessageTests: XCTestCase {
         row(3, model: "model-a", tier: "priority", run: 11),
         row(4, model: "model-b", tier: "priority", run: 12),
         row(5, model: "model-b", tier: "ultrafast", run: 13)
-      ], recovering: false
+      ]
     ).messages
     XCTAssertNil(messages[0].modelChange)
     XCTAssertNil(messages[1].modelChange)
@@ -332,7 +332,7 @@ final class ChatUserMessageTests: XCTestCase {
         .init(
           id: identity(1), createdAt: .now, eventType: .inputRejected,
           payload: .init(userMessage: document), inputError: "Unavailable")
-      ], recovering: false)
+      ])
     let message = try XCTUnwrap(result.messages.first)
     XCTAssertEqual(message.userMessage, document)
     XCTAssertEqual(message.inputError, "Unavailable")
@@ -354,7 +354,7 @@ final class ChatUserMessageTests: XCTestCase {
         ChatEvent(
           id: identity(index + 1), createdAt: .now, eventType: .inputPrompt,
           payload: .init(userMessage: document))
-      }, recovering: false)
+      })
   }
 
   private func storedMessage(_ parts: String) throws -> ChatUserMessage {

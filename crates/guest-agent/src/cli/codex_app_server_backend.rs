@@ -349,6 +349,30 @@ async fn run_codex_app_server(
             notification_state.thread_started_emitted = true;
         }
 
+        if native_resumed
+            && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
+            && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
+        {
+            let text = format!(
+                "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
+            );
+            race_with_heartbeat(
+                client.request_value(
+                    "thread/inject_items",
+                    json!({
+                        "threadId": thread_identity.wire_id,
+                        "items": [{
+                            "type": "message",
+                            "role": "developer",
+                            "content": [{ "type": "input_text", "text": text }],
+                        }],
+                    }),
+                ),
+                heartbeat_monitor,
+            )
+            .await?;
+        }
+
         let turn_response = race_with_heartbeat(
             client.request_value(
                 "turn/start",
@@ -776,10 +800,13 @@ async fn steer_active_input(
                 frame.uuid
             );
             Ok(CodexSteerOutcome::RejectedInactiveTurn(
-                AgentError::Execution(format!(
-                    "codex app-server active input steer failed for input {}: {error}",
-                    frame.uuid
-                )),
+                AgentError::NativeCliFailure {
+                    message: format!(
+                        "codex app-server active input steer failed for input {}: {error}",
+                        frame.uuid
+                    ),
+                    disk_probe: crate::error::CliDiskProbe::Never,
+                },
             ))
         }
         Err(error) => {
@@ -799,6 +826,12 @@ async fn steer_active_input(
                     let error = match error {
                         AgentError::CliProcessExited { status, .. } => {
                             AgentError::CliProcessExited { message, status }
+                        }
+                        AgentError::NativeCliFailure { disk_probe, .. } => {
+                            AgentError::NativeCliFailure {
+                                message,
+                                disk_probe,
+                            }
                         }
                         _ => AgentError::Execution(message),
                     };
@@ -920,13 +953,7 @@ fn app_server_error(error: CodexAppServerError) -> AgentError {
             max_chars,
         };
     }
-    let message = error.to_string();
-    match error {
-        CodexAppServerError::ChildExited { status, .. } => {
-            AgentError::CliProcessExited { message, status }
-        }
-        _ => AgentError::Execution(message),
-    }
+    error.into()
 }
 
 fn codex_input_too_large_counts(error: &CodexAppServerError) -> Option<(u64, u64)> {

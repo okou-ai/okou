@@ -10,7 +10,7 @@ final class ChatShareGroupTests: XCTestCase {
         output("work", runID: "run"), output("answer", runID: "run"),
         ChatEvent(id: "done", runId: "run", createdAt: .now, eventType: .runCompleted),
         input("queued", runID: nil)
-      ], recovering: false)
+      ])
     let groups = ChatShareGroup.groups(in: history)
     XCTAssertEqual(groups.map(\.eventIDs), [["question", "context"], ["answer"]])
     XCTAssertEqual(
@@ -32,7 +32,7 @@ final class ChatShareGroupTests: XCTestCase {
         ChatEvent(
           id: "revoke", revokesEventId: "revoked", createdAt: .now, eventType: .controlRevoke),
         attachment, output("answer", runID: "run")
-      ], recovering: false)
+      ])
     XCTAssertEqual(
       ChatShareGroup.groups(in: history).map(\.eventIDs), [["attachment"], ["answer"]])
     XCTAssertEqual(ChatShareGroup.answerEventIDs("answer", in: history), ["attachment", "answer"])

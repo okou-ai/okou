@@ -6,7 +6,7 @@ import {
   type WechatSendAccess,
 } from "./wechat-access.service";
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
-import { monotonicNow, nowDate } from "../../lib/time";
+import { monotonicNow } from "../../lib/time";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { and, eq } from "drizzle-orm";
@@ -233,7 +233,7 @@ export const dispatchWechatChatDelivery$ = command(
     const db = set(writeDb$);
     const [callback] = await db
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -262,14 +262,7 @@ export const dispatchWechatChatDelivery$ = command(
       eq(agentRunCallbacks.status, "pending"),
     );
     if (!delivery.ok) {
-      const message =
-        delivery.error instanceof Error
-          ? delivery.error.message
-          : "WeChat reply delivery failed";
-      await db
-        .update(agentRunCallbacks)
-        .set({ status: "failed", lastError: message.slice(0, 4000) })
-        .where(owned);
+      await db.update(agentRunCallbacks).set({ status: "failed" }).where(owned);
       signal.throwIfAborted();
       log.error("WeChat reply delivery failed", {
         callbackId,
@@ -279,11 +272,7 @@ export const dispatchWechatChatDelivery$ = command(
     }
     await db
       .update(agentRunCallbacks)
-      .set(
-        delivery.value === "unknown"
-          ? { status: "failed", lastError: "WECHAT_DELIVERY_UNKNOWN" }
-          : { status: "delivered", deliveredAt: nowDate(), lastError: null },
-      )
+      .set({ status: delivery.value === "unknown" ? "failed" : "delivered" })
       .where(owned);
     signal.throwIfAborted();
   },

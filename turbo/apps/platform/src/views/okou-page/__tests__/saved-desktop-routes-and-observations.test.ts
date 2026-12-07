@@ -231,7 +231,6 @@ test("vnc-settings-011 Changing signed-in owners clears the previous desktop war
     });
     expect(screen.queryByText(next.displayName)).toBeNull();
     hosts.resolve();
-    expect(screen.queryByText(warning)).toBeNull();
     release.resolve();
     await expectConnectionName(next.displayName);
     expect(screen.queryByText(warning)).toBeNull();

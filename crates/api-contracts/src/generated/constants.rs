@@ -163,6 +163,9 @@ pub mod runners {
     /// Guest terminal cleanup: TERM grace plus kill, removal, and output drain.
     pub const GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS: u64 = 6750;
 
+    /// HTTP header identifying the target Runner heartbeat generation.
+    pub const HEARTBEAT_GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
+
     /// Official token kind; the API still authenticates the secret and winning claim.
     pub const OFFICIAL_RUNNER_TOKEN_PREFIX: &str = "vm0_official_";
 

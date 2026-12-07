@@ -36,6 +36,7 @@ import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorsPage
+import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
@@ -527,8 +528,9 @@ class FormAndChoiceControlsTest {
     }
 
     @Test
-    fun modelAccountRowsHighlightActiveAccountWithSecondaryContainerAndKeepQuotaDistinct() {
+    fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val activeEmail = "personal.account@example.test"
         val active =
             RecoverySubscriptionsSubscriptionsItem(
                 id = "active",
@@ -537,43 +539,75 @@ class FormAndChoiceControlsTest {
                 framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
-                accountEmail = "active@example.test",
+                accountEmail = activeEmail,
                 needsReconnect = false,
                 lastRefreshErrorCode = null,
             )
         val standby =
             active.copy(id = "standby", isActive = false, accountEmail = "other@example.test")
-        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby)))
+        val reconnect =
+            standby.copy(
+                id = "expired",
+                accountEmail = "expired@example.test",
+                needsReconnect = true,
+            )
+        val state =
+            mutableStateOf(
+                WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby, reconnect))),
+            )
         compose.setContent {
             OkouTheme(dark = false) {
                 Column(Modifier.width(360.dp)) {
-                    ModelAccounts("Workspace", state, 600.dp, activateAccount = {})
+                    ModelAccounts(
+                        "Workspace",
+                        state.value,
+                        600.dp,
+                        activateAccount = {
+                            state.value =
+                                state.value.copy(
+                                    switching = mapOf(ModelAccountProvider.ChatGPT to it),
+                                )
+                        },
+                    )
                 }
             }
         }
 
-        val activeRow = compose.onNodeWithText("active@example.test")
+        val activeRow = compose.onNodeWithText(activeEmail)
         val standbyRow = compose.onNodeWithText("other@example.test")
         activeRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsSelected()
+            .assertTextContains("Currently in use")
         standbyRow
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsNotSelected()
-        assertContainsColor(activeRow.captureToImage().toPixelMap(), colors.secondaryContainer)
-        assertFalse(
-            containsColor(standbyRow.captureToImage().toPixelMap(), colors.secondaryContainer),
-        )
+            .assertTextContains("Select")
+        val activePixels = activeRow.captureToImage().toPixelMap()
+        val standbyPixels = standbyRow.captureToImage().toPixelMap()
+        assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
+        assertTrue(sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow))
+        assertFalse(containsColor(activePixels, colors.secondaryContainer))
+        assertContainsColor(activePixels, colors.primary)
+        assertContainsColor(standbyPixels, colors.onSurfaceVariant)
+        assertEquals(1, textLayout(activeEmail).lineCount)
         val activeEmailBounds =
-            compose
-                .onNodeWithText("active@example.test", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+            compose.onNodeWithText(activeEmail, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val quotaBounds =
             compose
                 .onAllNodesWithText("Quota temporarily unavailable")[0]
                 .getUnclippedBoundsInRoot()
         assertEquals(activeEmailBounds.left, quotaBounds.left)
         assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
+
+        compose
+            .onNodeWithText("expired@example.test")
+            .assertIsNotEnabled()
+            .assertTextContains("Reconnect required")
+        compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
+
+        standbyRow.performClick().assertIsNotEnabled().assertTextContains("Switching…")
+        activeRow.assertIsNotEnabled().assertIsSelected()
     }
 
     @Test
@@ -736,13 +770,15 @@ class FormAndChoiceControlsTest {
         assertTrue("Expected $target in $label", containsColor(pixels, target))
     }
 
-    private fun textColor(text: String): Color {
+    private fun textColor(text: String): Color = textLayout(text).layoutInput.style.color
+
+    private fun textLayout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
             assertTrue(it(layouts))
         }
-        return layouts.single().layoutInput.style.color
+        return layouts.single()
     }
 }

@@ -451,7 +451,6 @@ class NativeRealtimeTest {
             val followup = AtomicReference<String?>()
             val interrupted = AtomicReference<JsonObject?>()
             val publishControl = AtomicBoolean()
-            val terminal = AtomicBoolean()
             fixture.commandResponse = { request ->
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 when {
@@ -480,11 +479,6 @@ class NativeRealtimeTest {
                     }
                     else -> null
                 }
-            }
-            fixture.historyDetail = {
-                jsonResponse(
-                    """{"lastReadAt":null,"cancellationRecoveryPending":${publishControl.get() && !terminal.get()}}""",
-                )
             }
             fixture.historyRows = { request ->
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
@@ -531,16 +525,6 @@ class NativeRealtimeTest {
                                 ),
                             )
                         }
-                    if (terminal.get())
-                        add(
-                            historyEventWire(
-                                "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-                                57,
-                                type = "run.cancelled",
-                                payload = "null",
-                                run = activeRun,
-                            ),
-                        )
                 }
                     .map { ai.okou.android.chat.HistoryEvent.decode(it) }
                 val last = rows.last()
@@ -627,16 +611,6 @@ class NativeRealtimeTest {
                     it.id == followup.get() && it.runId == null
                 } == true,
             )
-            terminal.set(true)
-            external.invalidate(
-                ChatChanges(
-                    messageThreads = setOf(CHAT_PERSONAL),
-                    detailThreads = setOf(CHAT_PERSONAL),
-                ),
-            )
-            condition {
-                chats?.history?.uiState?.value?.detail?.cancellationRecoveryPending == false
-            }
             // A later failed run uses the installed recovery card and a new literal continue.
             val recovery = RecoveryApiFixture(fixture)
             recovery.model = null

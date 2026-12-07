@@ -4,18 +4,48 @@ import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
 
+const ROOT_FOCUS_RING_CLASS =
+  "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:rounded-[inherit] after:ring-2 after:ring-inset after:ring-ring has-[>[data-slot=scroll-area-viewport][data-focus-ring]:not([tabindex='-1']):focus-visible]:after:block";
+
+function ScrollAreaRoot({
+  className,
+  ...props
+}: ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+  return (
+    <ScrollAreaPrimitive.Root
+      {...props}
+      data-slot="scroll-area-root"
+      className={(state) => {
+        return cn(
+          // Paint the inset focus ring on an overlay above the viewport so
+          // neither WebKit's composited scroll contents (WebKit bug 227061)
+          // nor viewport edge masks can cover or clip it. The pseudo-element
+          // is only generated while a focus-ring-enabled, tabbable viewport
+          // matches `:focus-visible`.
+          ROOT_FOCUS_RING_CLASS,
+          typeof className === "function" ? className(state) : className,
+        );
+      }}
+    />
+  );
+}
+
 type ViewportProps = ComponentProps<typeof ScrollAreaPrimitive.Viewport>;
 
 type ScrollAreaViewportProps =
   | (ViewportProps & { readonly focusable?: true })
   | (Omit<ViewportProps, "tabIndex"> & {
       /**
-       * `false` when every item inside is itself focusable, such as a list of
-       * links. Keyboard users reach and scroll the content through those
-       * items, so the viewport stays out of the tab order and a pointer press
-       * on its empty space does not move focus into it.
+       * `false`: every item inside is itself focusable (links, buttons, tabs).
+       * Omits `tabindex` and never shows a container focus ring.
+       *
+       * `"native"`: non-interactive overflowing content (Markdown tables, code
+       * blocks). Omits `tabindex` so pointer clicks and text selection never
+       * focus the viewport, while browsers with native keyboard-focusable
+       * scrollers (Chrome 132+, Firefox) still allow Tab focus and show the
+       * container focus ring.
        */
-      readonly focusable: false;
+      readonly focusable: false | "native";
     });
 
 function ScrollAreaViewport({
@@ -24,31 +54,23 @@ function ScrollAreaViewport({
   ...props
 }: ScrollAreaViewportProps) {
   const tabIndex = "tabIndex" in props ? props.tabIndex : undefined;
+  const omitTabIndex = focusable !== true;
+  const focusRing =
+    focusable === "native" ||
+    (focusable === true && (tabIndex === undefined || tabIndex >= 0));
   return (
     <ScrollAreaPrimitive.Viewport
       {...props}
       // Base UI always writes a tabIndex for `scrollable-region-focusable`,
       // and any tabindex, including -1, lets a pointer press focus the
       // viewport. An explicit `undefined` takes precedence over that default
-      // and omits the attribute; the descendants satisfy the rule instead.
-      {...(focusable ? {} : { tabIndex: undefined })}
+      // and omits the attribute.
+      {...(omitTabIndex ? { tabIndex: undefined } : {})}
       data-slot="scroll-area-viewport"
+      data-focus-ring={focusRing ? "" : undefined}
       className={(state) => {
-        // Draw the inset focus outline only when the viewport is in the
-        // keyboard tab order (explicit `tabIndex >= 0`, or Base UI's default
-        // `tabIndex={0}` while overflowing). Programmatic-only viewports with
-        // `tabIndex={-1}` (such as full-pane chat transcripts and page
-        // scrollers) remain pointer-focusable, so a `:focus-visible` outline
-        // would flash around the entire pane on click followed by any shortcut.
-        const tabbable =
-          focusable &&
-          (tabIndex !== undefined
-            ? tabIndex >= 0
-            : state.hasOverflowX || state.hasOverflowY);
         return cn(
           "outline-none",
-          tabbable &&
-            "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
           typeof className === "function" ? className(state) : className,
         );
       }}
@@ -57,7 +79,7 @@ function ScrollAreaViewport({
 }
 
 export const ScrollArea = {
-  Root: ScrollAreaPrimitive.Root,
+  Root: ScrollAreaRoot,
   Viewport: ScrollAreaViewport,
   Content: ScrollAreaPrimitive.Content,
 };

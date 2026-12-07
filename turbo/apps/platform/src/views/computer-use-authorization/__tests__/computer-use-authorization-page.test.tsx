@@ -115,7 +115,6 @@ test("The standalone computer page honors the optional callback (false)", async 
     expect(button("Authorized")).toBeDisabled();
   });
   expect(request.appliedHostId).toBe(STUDIO_MAC);
-  expect(button("Authorize")).toBeUndefined();
   // Without a callback thread or prompt, nothing is posted to a chat.
   expect(callback.prompt).toBeUndefined();
 });

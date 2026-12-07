@@ -114,7 +114,7 @@ public final class PermissionHTTPFixture: Sendable {
           )
         }
         if request.httpMethod == "GET", path == threadPath {
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if request.httpMethod == "POST", path == "/api/chat/events" {
           let body =

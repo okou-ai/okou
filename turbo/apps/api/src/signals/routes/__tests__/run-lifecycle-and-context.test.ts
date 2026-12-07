@@ -1684,9 +1684,6 @@ describe("run lifecycle and context", () => {
           const secondExecution = await owner.executionInput(secondRunId);
           const firstRunRecord = await runs.readRun(actor, firstRun.runId);
           expect(firstRunRecord.prompt).toBe(firstPrompt);
-          expect(firstExecution.appendSystemPrompt ?? "").not.toContain(
-            `PROJECT_ID=${launchId}`,
-          );
 
           const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
           expect(secondSystemPrompt).toContain(

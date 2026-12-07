@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.2.0...pipe-worker-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* authenticate okou pipe relay connections ([#54822](https://github.com/okou-ai/okou/issues/54822)) ([c08a62a](https://github.com/okou-ai/okou/commit/c08a62a1c0952f5620b912dab0015fe57be7b905))
+
 ## [0.2.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.1.0...pipe-worker-v0.2.0) (2026-12-07)
 
 

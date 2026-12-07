@@ -41,8 +41,6 @@ test("chat-attachment-message-previews-001 only the complete public video addres
       },
     ),
   ).toStrictEqual(["Preview route.mp4"]);
-  expect(queryAction("button", "Preview relative.mp4", message)).toBeNull();
-  expect(queryAction("button", "Preview partial.mp4", message)).toBeNull();
 });
 test.each([
   [

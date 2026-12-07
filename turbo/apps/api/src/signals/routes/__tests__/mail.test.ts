@@ -3,7 +3,6 @@ import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
@@ -20,7 +19,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -39,7 +37,6 @@ import {
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -57,10 +54,6 @@ const selections = setupApp({
   context,
   routes: chatThreadConnectorSelectionRoutes,
 })(chatThreadConnectorSelectionContract);
-const connectorAccess = setupApp({
-  context,
-  routes: chatConnectorAccessRoutes,
-})(chatConnectorAccessContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -412,21 +405,6 @@ async function download(
     contentType: response.headers.get("content-type"),
     content: new Uint8Array(await response.body.arrayBuffer()),
   };
-}
-
-async function setPolicy(
-  actor: ApiTestUser,
-  connectionId: string,
-  policy: "deny" | "allow-always",
-) {
-  await accept(
-    connectorAccess.updateAccountPolicy({
-      headers: as(actor),
-      params: { connectionId },
-      body: { target: GMAIL_TARGET, policy },
-    }),
-    [200],
-  );
 }
 
 async function reconnectRequiredSelection() {
@@ -1123,29 +1101,6 @@ describe("POST /api/mail/drafts/link", () => {
     const decision = await download(actor, mailDraftId, "3");
     expect(decision.content).toStrictEqual(text);
     expect(decision.contentType).toBe("application/octet-stream");
-  });
-  it("mail-026 follows member account eligibility when the Chat owner links a Gmail draft", async () => {
-    const { actor, gmail, thread } = await gmailMember();
-    const orgId = actor.orgId;
-    if (!orgId) {
-      throw new Error("Expected a workspace member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: actor.userId, orgId },
-      { memberConnectorAccountAccess: true },
-    );
-    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
-    await setPolicy(actor, gmail.connectionId, "deny");
-    const denied = await link(actor, thread.id, "r-draft");
-    expect(denied.status).toBe(409);
-    expect(denied.body).toMatchObject({
-      error: { message: "Connect and allow Gmail in this Chat first" },
-    });
-    await setPolicy(actor, gmail.connectionId, "allow-always");
-    await expect(link(actor, thread.id, "r-draft")).resolves.toMatchObject({
-      status: 200,
-    });
   });
 
   async function connectGmailFast(

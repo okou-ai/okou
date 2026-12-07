@@ -632,9 +632,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     fun outcomeReadFailureDoesNotCancelAnIndependentPendingMetadataQuery() = runTest {
         for (retry in listOf(false, true)) withControls { f ->
             val intent = f.acceptStop()
-            f.api.historyDetail = {
-                jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
-            }
+            f.api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
             if (retry) {
                 val before = f.history.uiState.value.confirmation!!.revision
                 f.controls.check(CHAT_PERSONAL)
@@ -645,8 +643,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 runCurrent()
                 f.controls.refreshRecovery(CHAT_PERSONAL)
                 f.history.uiState.first {
-                    it.detailPhase == ChatReadPhase.Ready &&
-                        it.detail?.cancellationRecoveryPending == true
+                    it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
                 }
             }
             val entered = CompletableDeferred<Unit>()
@@ -657,7 +654,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     entered.complete(Unit)
                     release.await()
                 }
-                jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
+                jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
             }
             try {
                 f.controls.refreshRecovery(CHAT_PERSONAL)
@@ -670,7 +667,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 assertEquals(RunControlPhase.Unknown, failed.phases[intent.id])
                 release.countDown()
                 val recovered = f.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
-                assertEquals(true, recovered.detail?.cancellationRecoveryPending)
+                assertEquals(CHAT_DATE, recovered.detail?.lastReadAt)
                 assertEquals(RunControlPhase.Unknown, f.controls.uiState.value.phases[intent.id])
                 assertEquals(listOf(intent), f.controls.uiState.value.pending)
                 assertEquals(1, f.remote.posts.size)
@@ -712,9 +709,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     val failed = f.controls.uiState.value
                     assertEquals(RunControlPhase.Checking, failed.phases[intent.id])
                     assertEquals(listOf(intent), failed.pending)
-                    f.api.historyDetail = {
-                        jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
-                    }
+                    f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
                     release.countDown()
                     f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Retryable }
                     f.controls.refreshRecovery(CHAT_PERSONAL)
@@ -729,11 +724,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun newerRecoveryReadSurvivesAnOlderOutcomeReadFailure() = runTest {
         withControls { f ->
-            f.api.historyDetail = {
-                jsonResponse(
-                    """{"lastReadAt":"$CHAT_DATE","cancellationRecoveryPending":false}""",
-                )
-            }
+            f.api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
             val intent = f.acceptStop()
             // The stop also refreshes detail. Finish that read before starting the overlap.
             f.history.uiState.first {
@@ -742,9 +733,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             val firstRead = AtomicBoolean(true)
-            f.api.historyDetail = {
-                jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
-            }
+            f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
             f.api.beforeHistoryResponse = { request ->
                 if (
                     request.requestUrl?.pathSegments?.last() == "event-rows" &&
@@ -759,15 +748,14 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 entered.await()
                 f.controls.refreshRecovery(CHAT_PERSONAL)
                 f.history.uiState.first {
-                    it.detailPhase == ChatReadPhase.Ready &&
-                        it.detail?.cancellationRecoveryPending == true
+                    it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == null
                 }
                 f.remote.failRows.set(true)
                 release.countDown()
                 val failed =
                     f.controls.uiState.first { it.phases[intent.id] == RunControlPhase.Unknown }
                 assertEquals(ChatReadPhase.Ready, f.history.uiState.value.detailPhase)
-                assertEquals(true, f.history.uiState.value.detail?.cancellationRecoveryPending)
+                assertNull(f.history.uiState.value.detail?.lastReadAt)
                 assertEquals(RunControlPhase.Unknown, failed.phases[intent.id])
                 assertEquals(listOf(intent), failed.pending)
                 assertEquals(1, f.remote.posts.size)
@@ -1156,9 +1144,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 }
                 f.controls.refreshRecovery(CHAT_PERSONAL)
                 f.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
-                f.api.historyDetail = {
-                    jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
-                }
+                f.api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
                 peer.history.open(thread(CHAT_IN_PROJECT))
                 peer.history.uiState.first {
                     it.thread?.id == CHAT_IN_PROJECT && it.phase == HistoryPhase.Ready
@@ -1167,11 +1153,11 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     peer.history.uiState.first {
                         it.thread?.id == CHAT_IN_PROJECT && it.detailPhase == ChatReadPhase.Ready
                     }
-                assertEquals(true, metadata.detail?.cancellationRecoveryPending)
+                assertEquals(CHAT_DATE, metadata.detail?.lastReadAt)
                 val requested = CompletableDeferred<Unit>()
                 f.api.historyDetail = {
                     requested.complete(Unit)
-                    jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":true}""")
+                    jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
                 }
                 peer.controls.check(CHAT_IN_PROJECT)
                 requested.await()
@@ -1181,18 +1167,15 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 assertEquals(ChatReadPhase.Failed, f.history.uiState.value.detailPhase)
                 assertEquals(CHAT_IN_PROJECT, peer.history.uiState.value.thread?.id)
                 assertTrue(f.remote.posts.isEmpty())
-                f.api.historyDetail = {
-                    jsonResponse("""{"lastReadAt":null,"cancellationRecoveryPending":false}""")
-                }
+                f.api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
                 f.controls.refreshRecovery(CHAT_PERSONAL)
-                assertEquals(
-                    false,
+                assertNull(
                     f.history.uiState
                         .first { it.detailPhase == ChatReadPhase.Ready }
                         .detail
-                        ?.cancellationRecoveryPending,
+                        ?.lastReadAt,
                 )
-                assertEquals(true, peer.history.uiState.value.detail?.cancellationRecoveryPending)
+                assertEquals(CHAT_DATE, peer.history.uiState.value.detail?.lastReadAt)
             }
         }
     }

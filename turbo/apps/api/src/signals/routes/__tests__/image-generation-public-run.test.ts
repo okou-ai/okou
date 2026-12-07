@@ -458,6 +458,14 @@ test(
       realtime: { channelName: `user:${image.userId}` },
     });
     await image.cancelRun();
+    const afterCancel = await accept(image.submit(), [403]);
+    expect(afterCancel.body).toStrictEqual({
+      error: {
+        code: "FORBIDDEN",
+        message: "This run is no longer active",
+      },
+    });
+    expect(image.requests).toHaveLength(1);
     await image.settle(body.generationId, successfulImage());
     await expect(
       readGeneration(image, body.generationId, image.session()),

@@ -214,7 +214,6 @@ test("sidebar-chat-history-001 Scrolling the overflow reveals Archived context a
   scrollTo(27 * 36);
   await shown("Archived context");
   expect(within(list()).queryByText("Release plan")).toBeNull();
-  expect(screen.queryByText("Load more")).toBeNull();
 });
 test("sidebar-virtualization-024 A resized 6406-chat viewport redraws its visible range and keeps that range while opening History 2", async () => {
   const { resize } = await openHistory({

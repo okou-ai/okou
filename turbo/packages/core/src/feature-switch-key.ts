@@ -11,10 +11,12 @@ export enum FeatureSwitchKey {
   ComposerVoiceMessages = "composerVoiceMessages",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageModelPicker = "composerImageModelPicker",
+  ComposerReport = "composerReport",
   ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   MailBatchSend = "mailBatchSend",
+  McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatThreadFork = "chatThreadFork",
   DailyCheckins = "dailyCheckins",
@@ -55,4 +57,5 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
   ToolsSettingsCards = "toolsSettingsCards",
+  ThreadWorkspace = "threadWorkspace",
 }

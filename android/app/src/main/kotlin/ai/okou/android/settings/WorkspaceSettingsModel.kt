@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -13,6 +14,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.ViewModel
@@ -20,6 +22,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -31,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 internal enum class ModelAccountProvider {
     ChatGPT,
@@ -71,12 +75,22 @@ internal fun SettingsRead<*>.isStale(nowMillis: Long): Boolean {
     return confirmedAt > nowMillis || contentReadCacheIsStale(confirmedAt, nowMillis)
 }
 
+private const val OKOU_DEBUG_FEATURE_SWITCH = "_debug"
+
+private val debugVisibleDestinations =
+    setOf(
+        SettingsDestination.Overview,
+        SettingsDestination.Instructions,
+        SettingsDestination.DeveloperOptions,
+    )
+
 private val accountsSerializer = ListSerializer(RecoverySubscriptionsSubscriptionsItem.serializer())
 
 private enum class WorkspaceSettingsResource(val cacheKey: String) {
     Accounts("accounts"),
     UsagePack("usage-pack"),
     WorkspaceCredits("workspace-credits"),
+    DebugOptions("debug-options"),
 }
 
 @Serializable
@@ -102,6 +116,7 @@ internal data class WorkspaceSettingsState(
     val accounts: SettingsRead<List<RecoverySubscriptionsSubscriptionsItem>> = SettingsRead(),
     val usagePack: SettingsRead<UsagePackCredits> = SettingsRead(),
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
+    val debugOptions: SettingsRead<Boolean> = SettingsRead(),
     val creditRefreshFailure: SettingsRefreshFailure? = null,
     val showWorkspaceCredits: Boolean = false,
     val switching: Map<ModelAccountProvider, String> = emptyMap(),
@@ -121,6 +136,7 @@ internal constructor(
     private val onSessionFailure: (Exception) -> Unit,
     private val cache: WorkspaceSettingsCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
@@ -150,8 +166,16 @@ internal constructor(
             )
         }
     internal val defaultModel =
-        DefaultModelSettings(viewModelScope, service, identity, defaultModelStore, authorized) {
-            reportSessionFailure(it)
+        DefaultModelSettings(
+            viewModelScope,
+            service,
+            identity,
+            defaultModelStore,
+            authorized,
+            nowMillis = nowMillis,
+            monotonicMillis = monotonicMillis,
+        ) {
+            reportSessionFailure(it, fromDefaultModel = true)
         }
     internal val builtInTools =
         service.builtInTools?.let {
@@ -161,8 +185,9 @@ internal constructor(
                 identity,
                 cache,
                 authorized,
-                ::reportSessionFailure,
+                { error -> reportSessionFailure(error, fromBuiltInTools = true) },
                 nowMillis = nowMillis,
+                catalogClock = monotonicTimeSource(monotonicMillis),
                 notice = ::reportActionFailure,
             )
         }
@@ -170,21 +195,31 @@ internal constructor(
     private var visible: SettingsDestination? = null
     private var restore: Job? = null
     private var restored = cache == null
+    private var debugRestore: Job? = null
+    private var debugRestored = cache == null
     private var accountsRead: Job? = null
     private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
     private var workspaceCreditsRead: Job? = null
+    private var debugOptionsRead: Job? = null
+    private var debugRefreshedForVisit = false
     private var creditFailureReported = false
 
     private data class PendingResetKey(val key: String, val baselineCredits: Long)
 
     private val refreshTokens = mutableMapOf<WorkspaceSettingsResource, Any>()
     private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
+    private val switchingJobs = mutableMapOf<ModelAccountProvider, Job>()
+    private val resettingJobs = mutableMapOf<String, Job>()
 
     internal fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
         visible = destination
-        if (destination == null) mutable.update { it.copy(actionFailures = emptyList()) }
+        if (destination == null) {
+            mutable.update { it.copy(actionFailures = emptyList()) }
+            debugRefreshedForVisit = false
+            debugOptionsRead?.cancel()
+        }
         if (destination != SettingsDestination.ModelAccounts) clearAccountRefreshFailure()
         if (destination != SettingsDestination.ModelAccounts) {
             accountsRefreshRequested = false
@@ -196,31 +231,57 @@ internal constructor(
             usagePackRead?.cancel()
             workspaceCreditsRead?.cancel()
         }
+        if (!debugRestored && debugRestore == null && destination in debugVisibleDestinations) {
+            debugRestore = viewModelScope.launch {
+                val debugOptions =
+                    restore(WorkspaceSettingsResource.DebugOptions, Boolean.serializer())
+                if (!authorized()) return@launch
+                mutable.update { it.copy(debugOptions = debugOptions) }
+                debugRestored = true
+                refreshDebugOptions()
+            }
+        }
         if (
             !restored &&
                 restore == null &&
                 destination in
                     setOf(SettingsDestination.ModelAccounts, SettingsDestination.CreditBalance)
         ) {
-            restore = viewModelScope.launch {
-                val accounts = restore(WorkspaceSettingsResource.Accounts, accountsSerializer)
-                val usagePack =
-                    restore(WorkspaceSettingsResource.UsagePack, UsagePackCredits.serializer())
-                val credits =
-                    if (mutable.value.showWorkspaceCredits)
-                        restore(
-                            WorkspaceSettingsResource.WorkspaceCredits,
-                            WorkspaceCreditSummary.serializer(),
-                        )
-                    else SettingsRead()
-                if (!authorized()) return@launch
-                mutable.update {
-                    it.copy(accounts = accounts, usagePack = usagePack, workspaceCredits = credits)
+            val job =
+                viewModelScope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        val accounts =
+                            restore(WorkspaceSettingsResource.Accounts, accountsSerializer)
+                        val usagePack =
+                            restore(
+                                WorkspaceSettingsResource.UsagePack,
+                                UsagePackCredits.serializer(),
+                            )
+                        val credits =
+                            if (mutable.value.showWorkspaceCredits)
+                                restore(
+                                    WorkspaceSettingsResource.WorkspaceCredits,
+                                    WorkspaceCreditSummary.serializer(),
+                                )
+                            else SettingsRead()
+                        if (!authorized()) return@launch
+                        mutable.update {
+                            it.copy(
+                                accounts = accounts,
+                                usagePack = usagePack,
+                                workspaceCredits = credits,
+                            )
+                        }
+                        restored = true
+                        refresh()
+                    } finally {
+                        if (restore === currentCoroutineContext()[Job]) restore = null
+                    }
                 }
-                restored = true
-                refresh()
-            }
+            restore = job
+            job.start()
         }
+        refreshDebugOptions()
         refresh()
     }
 
@@ -256,6 +317,26 @@ internal constructor(
 
     private fun canRead() = restored && authorized()
 
+    private fun canReadDebug() = debugRestored && authorized()
+
+    private fun refreshDebugOptions() {
+        if (!canReadDebug()) return
+        if (visible !in debugVisibleDestinations) return
+        if (debugRefreshedForVisit || debugOptionsRead?.isActive == true) return
+        debugOptionsRead = viewModelScope.launch {
+            read(
+                WorkspaceSettingsResource.DebugOptions,
+                Boolean.serializer(),
+                { OKOU_DEBUG_FEATURE_SWITCH in service.featureSwitches().enabled },
+                { mutable.value.debugOptions },
+                canContinue = ::canReadDebug,
+            ) { data ->
+                mutable.update { it.copy(debugOptions = data) }
+            }
+            if (visible != null) debugRefreshedForVisit = true
+        }
+    }
+
     private fun refresh() {
         if (!canRead()) return
         refreshAccounts()
@@ -267,36 +348,51 @@ internal constructor(
 
     private fun refreshUsagePack() {
         if (usagePackRead?.isActive == true) return
-        usagePackRead = viewModelScope.launch {
-            read(
-                WorkspaceSettingsResource.UsagePack,
-                UsagePackCredits.serializer(),
-                service::usagePackCredits,
-                { mutable.value.usagePack },
-                onCachedFailure = ::reportCreditRefreshFailure,
-            ) { data ->
-                mutable.update { it.copy(usagePack = data) }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    read(
+                        WorkspaceSettingsResource.UsagePack,
+                        UsagePackCredits.serializer(),
+                        service::usagePackCredits,
+                        { mutable.value.usagePack },
+                        onCachedFailure = ::reportCreditRefreshFailure,
+                    ) { data ->
+                        mutable.update { it.copy(usagePack = data) }
+                    }
+                } finally {
+                    if (usagePackRead === currentCoroutineContext()[Job]) usagePackRead = null
+                }
             }
-        }
+        usagePackRead = job
+        job.start()
     }
 
     private fun refreshWorkspaceCredits() {
         if (workspaceCreditsRead?.isActive == true) return
-        workspaceCreditsRead = viewModelScope.launch {
-            read(
-                WorkspaceSettingsResource.WorkspaceCredits,
-                WorkspaceCreditSummary.serializer(),
-                {
-                    val billing = service.recoveryBilling()
-                    WorkspaceCreditSummary(billing.credits, billing.creditBreakdown)
-                },
-                { mutable.value.workspaceCredits },
-                onCachedFailure = ::reportCreditRefreshFailure,
-                beforeFetch = ::confirmWorkspaceCreditAccess,
-            ) { data ->
-                mutable.update { it.copy(workspaceCredits = data) }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    read(
+                        WorkspaceSettingsResource.WorkspaceCredits,
+                        WorkspaceCreditSummary.serializer(),
+                        {
+                            val billing = service.recoveryBilling()
+                            WorkspaceCreditSummary(billing.credits, billing.creditBreakdown)
+                        },
+                        { mutable.value.workspaceCredits },
+                        onCachedFailure = ::reportCreditRefreshFailure,
+                        beforeFetch = ::confirmWorkspaceCreditAccess,
+                    ) { data ->
+                        mutable.update { it.copy(workspaceCredits = data) }
+                    }
+                } finally {
+                    if (workspaceCreditsRead === currentCoroutineContext()[Job])
+                        workspaceCreditsRead = null
+                }
             }
-        }
+        workspaceCreditsRead = job
+        job.start()
     }
 
     private suspend fun confirmWorkspaceCreditAccess(): Boolean {
@@ -333,30 +429,37 @@ internal constructor(
             return
         }
         if (accountsRead?.isActive == true) return
-        accountsRead = viewModelScope.launch {
-            clearAccountRefreshFailure()
-            read(
-                WorkspaceSettingsResource.Accounts,
-                accountsSerializer,
-                {
-                    val subscriptions = service.recoverySubscriptions().subscriptions
-                    val previousOrder =
-                        mutable.value.accounts.value
-                            .orEmpty()
-                            .mapIndexed { index, item -> item.id to index }
-                            .toMap()
-                    subscriptions
-                        .filter { it.provider != null }
-                        .sortedBy {
-                            previousOrder[it.id] ?: Int.MAX_VALUE
-                        }
-                },
-                { mutable.value.accounts },
-                onConfirmed = ::reconcilePendingResetKeys,
-            ) { data ->
-                mutable.update { it.copy(accounts = data) }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    clearAccountRefreshFailure()
+                    read(
+                        WorkspaceSettingsResource.Accounts,
+                        accountsSerializer,
+                        {
+                            val subscriptions = service.recoverySubscriptions().subscriptions
+                            val previousOrder =
+                                mutable.value.accounts.value
+                                    .orEmpty()
+                                    .mapIndexed { index, item -> item.id to index }
+                                    .toMap()
+                            subscriptions
+                                .filter { it.provider != null }
+                                .sortedBy {
+                                    previousOrder[it.id] ?: Int.MAX_VALUE
+                                }
+                        },
+                        { mutable.value.accounts },
+                        onConfirmed = ::reconcilePendingResetKeys,
+                    ) { data ->
+                        mutable.update { it.copy(accounts = data) }
+                    }
+                } finally {
+                    if (accountsRead === currentCoroutineContext()[Job]) accountsRead = null
+                }
             }
-        }
+        accountsRead = job
+        job.start()
     }
 
     private fun clearAccountRefreshFailure() {
@@ -383,52 +486,62 @@ internal constructor(
         mutable.update { latest ->
             latest.copy(switching = latest.switching + (provider to accountId))
         }
-        viewModelScope.launch {
-            try {
-                val reply =
-                    retryUnexecutedWrite(canWrite = authorized) {
-                        service.activateModelAccount(accountId)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val reply =
+                        retryUnexecutedWrite(canWrite = authorized) {
+                            service.activateModelAccount(accountId)
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
+                    if (reply.id != accountId || reply.isActive != true)
+                        throw ApiFailure.IncompatibleResponse()
+                    mutable.update { latest ->
+                        latest.copy(
+                            accounts =
+                                latest.accounts.copy(
+                                    value =
+                                        latest.accounts.value?.map {
+                                            if (it.provider == provider)
+                                                it.copy(isActive = it.id == accountId)
+                                            else it
+                                        },
+                                ),
+                            switching = latest.switching - provider,
+                        )
                     }
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) return@launch
-                if (reply.id != accountId || reply.isActive != true)
-                    throw ApiFailure.IncompatibleResponse()
-                mutable.update { latest ->
-                    latest.copy(
-                        accounts =
-                            latest.accounts.copy(
-                                value =
-                                    latest.accounts.value?.map {
-                                        if (it.provider == provider)
-                                            it.copy(isActive = it.id == accountId)
-                                        else it
-                                    },
-                            ),
-                        switching = latest.switching - provider,
-                    )
-                }
-                saveCachedAccounts()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                reportSessionFailure(error)
-                if (!authorized()) return@launch
-                mutable.update { it.copy(switching = it.switching - provider) }
-                reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
-            } finally {
-                if (
-                    currentCoroutineContext().isActive &&
-                        authorized() &&
-                        accountsRefreshRequested &&
-                        mutable.value.switching.isEmpty() &&
-                        mutable.value.resetting.isEmpty()
-                ) {
-                    accountsRefreshRequested = false
-                    refreshAccounts()
+                    saveCachedAccounts()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    reportSessionFailure(error)
+                    if (!authorized()) return@launch
+                    mutable.update { it.copy(switching = it.switching - provider) }
+                    reportActionFailure(SettingsNotice.ModelAccountSwitchFailed)
+                } finally {
+                    if (switchingJobs[provider] === currentCoroutineContext()[Job]) {
+                        switchingJobs.remove(provider)
+                    }
+                    mutable.update {
+                        if (provider in it.switching) it.copy(switching = it.switching - provider)
+                        else it
+                    }
+                    if (
+                        currentCoroutineContext().isActive &&
+                            authorized() &&
+                            accountsRefreshRequested &&
+                            mutable.value.switching.isEmpty() &&
+                            mutable.value.resetting.isEmpty()
+                    ) {
+                        accountsRefreshRequested = false
+                        refreshAccounts()
+                    }
                 }
             }
-        }
+        switchingJobs[provider] = job
+        job.start()
     }
 
     internal fun reset(accountId: String) {
@@ -449,61 +562,67 @@ internal constructor(
                 PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
             }
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
-        viewModelScope.launch {
-            var shouldRefresh = false
-            try {
-                val result =
-                    retryUnexecutedWrite(canWrite = authorized) {
-                        service.resetSubscription(accountId, pending.key)
-                    }
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) return@launch
-                pendingResetKeys.remove(accountId)
-                shouldRefresh = true
-                when (result.outcome) {
-                    ResetSubscriptionResultOutcome.RESET,
-                    ResetSubscriptionResultOutcome.ALREADYREDEEMED -> {
-                        updateAccountResetCredits(accountId) { current ->
-                            val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
-                            if (current != null) minOf(current, decremented) else decremented
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                var shouldRefresh = false
+                try {
+                    val result =
+                        retryUnexecutedWrite(canWrite = authorized) {
+                            service.resetSubscription(accountId, pending.key)
                         }
-                        saveCachedAccounts()
-                    }
-                    ResetSubscriptionResultOutcome.NOTHINGTORESET -> {
-                        reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
-                    }
-                    ResetSubscriptionResultOutcome.NOCREDIT -> {
-                        updateAccountResetCredits(accountId) { 0L }
-                        saveCachedAccounts()
-                        reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                reportSessionFailure(error)
-                if (!authorized()) return@launch
-                if (error is ApiFailure.Http && error.status == 404) {
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized()) return@launch
                     pendingResetKeys.remove(accountId)
                     shouldRefresh = true
-                }
-                reportActionFailure(SettingsNotice.ModelAccountResetFailed)
-            } finally {
-                mutable.update { it.copy(resetting = it.resetting - accountId) }
-                if (shouldRefresh) accountsRefreshRequested = true
-                if (
-                    currentCoroutineContext().isActive &&
-                        authorized() &&
-                        accountsRefreshRequested &&
-                        mutable.value.switching.isEmpty() &&
-                        mutable.value.resetting.isEmpty()
-                ) {
-                    accountsRefreshRequested = false
-                    refreshAccounts()
+                    when (result.outcome) {
+                        ResetSubscriptionResultOutcome.RESET,
+                        ResetSubscriptionResultOutcome.ALREADYREDEEMED -> {
+                            updateAccountResetCredits(accountId) { current ->
+                                val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
+                                if (current != null) minOf(current, decremented) else decremented
+                            }
+                            saveCachedAccounts()
+                        }
+                        ResetSubscriptionResultOutcome.NOTHINGTORESET -> {
+                            reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
+                        }
+                        ResetSubscriptionResultOutcome.NOCREDIT -> {
+                            updateAccountResetCredits(accountId) { 0L }
+                            saveCachedAccounts()
+                            reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    reportSessionFailure(error)
+                    if (!authorized()) return@launch
+                    if (error is ApiFailure.Http && error.status == 404) {
+                        pendingResetKeys.remove(accountId)
+                        shouldRefresh = true
+                    }
+                    reportActionFailure(SettingsNotice.ModelAccountResetFailed)
+                } finally {
+                    if (resettingJobs[accountId] === currentCoroutineContext()[Job]) {
+                        resettingJobs.remove(accountId)
+                    }
+                    mutable.update { it.copy(resetting = it.resetting - accountId) }
+                    if (shouldRefresh) accountsRefreshRequested = true
+                    if (
+                        currentCoroutineContext().isActive &&
+                            authorized() &&
+                            accountsRefreshRequested &&
+                            mutable.value.switching.isEmpty() &&
+                            mutable.value.resetting.isEmpty()
+                    ) {
+                        accountsRefreshRequested = false
+                        refreshAccounts()
+                    }
                 }
             }
-        }
+        resettingJobs[accountId] = job
+        job.start()
     }
 
     private fun updateAccountResetCredits(accountId: String, next: (Long?) -> Long) {
@@ -560,6 +679,7 @@ internal constructor(
         serializer: KSerializer<T>,
         fetch: suspend () -> T,
         state: () -> SettingsRead<T>,
+        canContinue: () -> Boolean = ::canRead,
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
         onConfirmed: (T) -> Unit = {},
@@ -579,7 +699,7 @@ internal constructor(
             var checkAccess = beforeFetch
             try {
                 val data =
-                    readWithBoundedRetry(::canRead) {
+                    readWithBoundedRetry(canContinue) {
                         if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
                         // A billing retry can reuse the role confirmed for this visible refresh.
                         checkAccess = null
@@ -639,12 +759,80 @@ internal constructor(
         mutable.update { it.copy(creditRefreshFailure = SettingsRefreshFailure()) }
     }
 
-    private fun reportSessionFailure(error: Exception) {
+    private fun reportSessionFailure(
+        error: Exception,
+        fromDefaultModel: Boolean = false,
+        fromBuiltInTools: Boolean = false,
+    ) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            if (!fromDefaultModel) defaultModel.evictCatalogOptions()
+            if (!fromBuiltInTools) builtInTools?.evictCatalog()
+        }
         if (
             error is ApiFailure.Unauthenticated ||
                 error is ApiFailure.UpdateRequired ||
                 error is ApiFailure.Http && error.status == 401
         )
             onSessionFailure(error)
+        if (!authorized()) {
+            synchronizeAfterSessionFailure()
+        }
+    }
+
+    private fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        accountsRefreshRequested = false
+        val retiringRestore = restore
+        restore = null
+        val retiringAccounts = accountsRead
+        accountsRead = null
+        val retiringUsagePack = usagePackRead
+        usagePackRead = null
+        val retiringCredits = workspaceCreditsRead
+        workspaceCreditsRead = null
+        val retiringSwitches = switchingJobs.values.toList()
+        switchingJobs.clear()
+        val retiringResets = resettingJobs.values.toList()
+        resettingJobs.clear()
+        refreshTokens.clear()
+        mutable.update { current ->
+            val accounts = current.accounts.withoutActiveRead()
+            val usagePack = current.usagePack.withoutActiveRead()
+            val workspaceCredits = current.workspaceCredits.withoutActiveRead()
+            if (
+                accounts == current.accounts &&
+                    usagePack == current.usagePack &&
+                    workspaceCredits == current.workspaceCredits &&
+                    current.switching.isEmpty() &&
+                    current.resetting.isEmpty()
+            ) {
+                current
+            } else {
+                current.copy(
+                    accounts = accounts,
+                    usagePack = usagePack,
+                    workspaceCredits = workspaceCredits,
+                    switching = emptyMap(),
+                    resetting = emptySet(),
+                )
+            }
+        }
+        retiringRestore?.cancel()
+        retiringAccounts?.cancel()
+        retiringUsagePack?.cancel()
+        retiringCredits?.cancel()
+        retiringSwitches.forEach(Job::cancel)
+        retiringResets.forEach(Job::cancel)
+        emailSubscription.synchronizeAfterSessionFailure()
+        proactive?.synchronizeAfterSessionFailure()
+        defaultModel.synchronizeAfterSessionFailure()
+        builtInTools?.synchronizeAfterSessionFailure()
     }
 }
+
+private fun <T> SettingsRead<T>.withoutActiveRead(): SettingsRead<T> =
+    if (refreshing || initialReadStartedAt != null) {
+        copy(refreshing = false, initialReadStartedAt = null)
+    } else this

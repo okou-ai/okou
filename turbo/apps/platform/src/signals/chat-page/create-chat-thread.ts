@@ -146,6 +146,7 @@ import { createBankingCardSignalsRegistry } from "./banking-action-block.ts";
 import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
+import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
@@ -197,10 +198,10 @@ import {
   type ChatForwardComposerFactory,
 } from "./chat-thread-feedback.ts";
 import { createForwardChatComposerSignals } from "../okou-page/workspace-composer-signals.ts";
+import { createThreadWorkspaceSignals } from "../okou-page/thread-workspace.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
-  createCancellationRecoverySignals,
   createRemoteChatThreadDraft,
   patchChatThreadComputerUseHost$,
   patchChatThreadDraft$,
@@ -1486,6 +1487,9 @@ interface EventTreeRegistries {
   readonly browserUserActionCardSignals: ReturnType<
     typeof createBrowserUserActionCardSignalsRegistry
   >;
+  readonly elicitationActionCardSignals: ReturnType<
+    typeof createElicitationActionCardSignalsRegistry
+  >;
   readonly computerUseAuthorizationCardSignals: ReturnType<
     typeof createComputerUseAuthorizationCardSignalsRegistry
   >;
@@ -1614,6 +1618,62 @@ function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   );
 }
 
+type UserActionCardDescriptorBlock = Extract<
+  CardDescriptorBlock,
+  {
+    type:
+      | "banking-action"
+      | "wallet-action"
+      | "browser-user-action"
+      | "elicitation-action";
+  }
+>;
+
+function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
+  return command(
+    ({ set }, descriptor: UserActionCardDescriptorBlock): MarkdownCardRef => {
+      switch (descriptor.type) {
+        case "banking-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.bankingCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "wallet-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.walletCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "browser-user-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.browserUserActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+        case "elicitation-action": {
+          return {
+            kind: descriptor.type,
+            signals: set(
+              cards.elicitationActionCardSignals.register$,
+              descriptor.descriptor,
+            ),
+          };
+        }
+      }
+    },
+  );
+}
+
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
@@ -1621,6 +1681,7 @@ function createCardRefRegistrar(
   const registerHostAuthorizationCardRef$ =
     createHostAuthorizationCardRefRegistrar(cards);
   const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
+  const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
     ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
       switch (descriptor.type) {
@@ -1659,33 +1720,6 @@ function createCardRefRegistrar(
         case "permission-action":
         case "permission-batch-action": {
           return set(registerPermissionCardRef$, descriptor);
-        }
-        case "banking-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.bankingCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.walletCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
         }
         case "unavailable-action": {
           return { kind: descriptor.type };
@@ -1732,9 +1766,10 @@ function createCardRefRegistrar(
             signals: cards.browserSessionSignals,
           };
         }
+        default: {
+          return set(registerUserActionCardRef$, descriptor);
+        }
       }
-      const exhaustive: never = descriptor;
-      return exhaustive;
     },
   );
 }
@@ -2055,13 +2090,41 @@ function createUserMessageRenderDocumentSignals(
   return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
+function createElicitationAnsweredEventIds(
+  chatEvents$: Computed<readonly ChatEvent[]>,
+): Computed<ReadonlySet<string>> {
+  return computed((get): ReadonlySet<string> => {
+    const answered = new Set<string>();
+    for (const event of get(chatEvents$)) {
+      if (event.seqId === undefined) {
+        continue;
+      }
+      if (event.eventType === "input.prompt") {
+        answered.add(event.id.toLowerCase());
+        if (event.revokesEventId !== undefined) {
+          answered.add(event.revokesEventId.toLowerCase());
+        }
+      } else if (
+        (event.eventType === "input.rejected" ||
+          event.eventType === "control.revoke") &&
+        event.revokesEventId !== undefined
+      ) {
+        answered.add(event.revokesEventId.toLowerCase());
+      }
+    }
+    return answered;
+  });
+}
+
 function createPagedEventResources({
   chatActionContext,
+  chatEvents,
   connector,
   onBrowserPageInput$,
   driveAccountRevision$,
 }: {
   readonly chatActionContext: ChatActionContext;
+  readonly chatEvents: ChatEventSignals;
   readonly connector: ComposerConnectorSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
@@ -2096,6 +2159,10 @@ function createPagedEventResources({
   const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
+  const elicitationActionCardSignals =
+    createElicitationActionCardSignalsRegistry(
+      createElicitationAnsweredEventIds(chatEvents.chatEvents$),
+    );
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
@@ -2123,6 +2190,7 @@ function createPagedEventResources({
       bankingCardSignals,
       walletCardSignals,
       browserUserActionCardSignals,
+      elicitationActionCardSignals,
       computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
       desktopShellAuthorizationCardSignals,
@@ -2488,6 +2556,7 @@ function createChatThreadMessagePipeline({
   const resources = createPagedEventResources({
     driveAccountRevision$,
     chatActionContext,
+    chatEvents,
     connector,
     onBrowserPageInput$,
   });
@@ -2687,7 +2756,6 @@ interface RunTrackingDeps {
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
   subscribeThinkingSummaries$: ThreadActivitySummarySignals["subscribe$"];
   automationSignals: Pick<ChatPanelSignals, "headerAutomations">;
-  cancellationRecovery: ReturnType<typeof createCancellationRecoverySignals>;
 }
 
 const INITIAL_RENDER_GROUP_COUNT = 5;
@@ -3124,48 +3192,41 @@ function createRunTracking({
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
   automationSignals,
-  cancellationRecovery,
 }: RunTrackingDeps) {
   const artifactHandlers = createArtifactRealtimeHandlers(messages);
 
-  const subscribeChatThread$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
-      L.debug("subscribeChatThread$ start", { threadId });
-      set(messages.sidebar.artifactDetails.restartRequests$, signal);
-      await set(messages.setup$, signal);
-      signal.throwIfAborted();
+  const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
+    L.debug("subscribeChatThread$ start", { threadId });
+    set(messages.sidebar.artifactDetails.restartRequests$, signal);
+    await set(messages.setup$, signal);
+    signal.throwIfAborted();
 
-      set(messages.subscribeBrowserSessions$, signal);
-      set(subscribeSessionOutput$, signal);
-      set(subscribeThinkingSummaries$, signal);
-      set(
-        subscribeChatThreadRealtime$,
-        {
-          threadId,
-          invalidations: {
-            threadDetail: [cancellationRecovery.reload$],
-            automations: [
-              automationSignals.headerAutomations.reloadAutomations$,
-            ],
-          },
-          handlers: {
-            ...artifactHandlers,
-            onWorkflowsChanged$,
-          },
+    set(messages.subscribeBrowserSessions$, signal);
+    set(subscribeSessionOutput$, signal);
+    set(subscribeThinkingSummaries$, signal);
+    set(
+      subscribeChatThreadRealtime$,
+      {
+        threadId,
+        invalidations: {
+          automations: [automationSignals.headerAutomations.reloadAutomations$],
         },
-        signal,
-      );
+        handlers: {
+          ...artifactHandlers,
+          onWorkflowsChanged$,
+        },
+      },
+      signal,
+    );
 
-      L.debug("subscribeChatThread$ catchup start", { threadId });
-      await Promise.all([
-        get(cancellationRecovery.pending$),
-        set(reloadMountedComposerWorkflows$, signal),
-        set(messages.catchUp$, signal),
-      ]);
-      signal.throwIfAborted();
-      L.debug("subscribeChatThread$ catchup done", { threadId });
-    },
-  );
+    L.debug("subscribeChatThread$ catchup start", { threadId });
+    await Promise.all([
+      set(reloadMountedComposerWorkflows$, signal),
+      set(messages.catchUp$, signal),
+    ]);
+    signal.throwIfAborted();
+    L.debug("subscribeChatThread$ catchup done", { threadId });
+  });
 
   return { subscribeChatThread$ };
 }
@@ -3698,7 +3759,6 @@ interface CreateChatThreadComposerSignalsOptions {
     typeof createComputerUseHostSelection
   >;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
@@ -3711,7 +3771,6 @@ interface ChatThreadComposerContext {
   readonly threadMeta$: Computed<ThreadMeta | null>;
   /** A dialog composer that leaves the thread's saved draft untouched. */
   readonly inPlace?: boolean;
-  readonly cancellationRecoveryPending$: Computed<Promise<boolean>>;
   readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
@@ -3810,8 +3869,13 @@ function createChatThreadComposerSignals(
       };
     },
   );
+  const workspace =
+    options.forward !== undefined || options.inPlace
+      ? undefined
+      : createThreadWorkspaceSignals(options.chatEvents.threadId);
   return createComposerSignals({
     connector: options.connector,
+    ...(workspace ? { workspace } : {}),
     draft: {
       signals: options.draft,
       load$: options.forward ? noOpComposerDraftAction$ : options.loadDraft$,
@@ -3835,7 +3899,6 @@ function createChatThreadComposerSignals(
     setCloudBrowserEnabled$: computerUseHostSelection.setCloudBrowserEnabled$,
     submitMessage$: createThreadSubmitMessageSignal(options),
     cancelRun$: messageActions.cancelRun$,
-    cancellationRecoveryPending$: options.cancellationRecoveryPending$,
     ...createThreadPendingActionSignals(options),
   });
 }
@@ -3901,7 +3964,6 @@ function createThreadComposerSignalsWithContext(
     modelSelection,
     computerUseHostSelection,
     messageActions,
-    cancellationRecoveryPending$: context.cancellationRecoveryPending$,
     connector,
     // A dialog composer opens with its own prepared draft, so it does not
     // request the thread's follow-up.
@@ -3934,7 +3996,6 @@ export function createThreadComposerSignals(
   } = {},
 ): ComposerSignals {
   const threadMeta$ = createThreadMeta(threadId);
-  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const draft = createDraftSignals();
   const threadDraft$ = createRemoteChatThreadDraft(threadId);
   return createThreadComposerSignalsWithContext(
@@ -3942,7 +4003,6 @@ export function createThreadComposerSignals(
     chatEvents,
     {
       threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
       forward: options.forward,
       onOptimisticSend: options.onOptimisticSend,
       inPlace: options.inPlace,
@@ -4063,14 +4123,10 @@ export function createChatPanelSignals(
     threadMeta$,
   );
   const container = createChatThreadContainerSignals();
-  const cancellationRecovery = createCancellationRecoverySignals(threadId);
   const composer = createThreadComposerSignalsWithContext(
     threadId,
     chatEvents,
-    {
-      threadMeta$,
-      cancellationRecoveryPending$: cancellationRecovery.pending$,
-    },
+    { threadMeta$ },
     draft,
     persistence,
   );
@@ -4125,7 +4181,6 @@ export function createChatPanelSignals(
     subscribeThinkingSummaries$: activity.subscribe$,
     subscribeSessionOutput$: sessionOutput.subscribe$,
     automationSignals: threadOwned,
-    cancellationRecovery,
   });
   const relations = createChatRelationSignals(threadId, messagePipeline);
   return {

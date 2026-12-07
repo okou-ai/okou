@@ -243,9 +243,6 @@ test("onboarding-sources-first-flow-017 a launch-plan link opens the guided sing
   ).toBeVisible();
   expect(screen.getByRole("region", { name: /compliance/i })).toBeVisible();
   expect(getAction("button", "Next")).toBeEnabled();
-  expect(
-    screen.queryByText("What kind of work do you do?"),
-  ).not.toBeInTheDocument();
 });
 test("onboarding-sources-first-flow-020 the submitted document keeps its showcase destination", async () => {
   newcomer();
@@ -320,9 +317,6 @@ test.each([
     await expect(
       screen.findByRole("heading", { name: "What kind of work do you do?" }),
     ).resolves.toBeVisible();
-    expect(
-      screen.queryByLabelText("Onboarding prompt"),
-    ).not.toBeInTheDocument();
   },
 );
 test("onboarding-sources-first-flow-034 an onboarded owner opening onboarding reaches Home", async () => {

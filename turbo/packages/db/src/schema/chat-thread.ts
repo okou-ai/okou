@@ -62,6 +62,11 @@ export const chatThreads = pgTable(
         .where(
           sql`${table.hidden} = false AND ${table.muted} = false AND ${table.lastTerminalAt} IS NOT NULL`,
         ),
+      index("chat_threads_user_workspace_idx")
+        .on(table.userId, table.orgId, table.updatedAt.desc())
+        .where(
+          sql`${table.workspaceConnectionId} IS NOT NULL AND ${table.workspacePath} IS NOT NULL`,
+        ),
     ];
   },
 );

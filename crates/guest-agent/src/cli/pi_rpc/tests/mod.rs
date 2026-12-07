@@ -1427,3 +1427,57 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     );
     assert!(child.wait().await.expect("cat should exit").success());
 }
+
+#[test]
+fn pi_boundary_and_projection_errors_classify_disk_probe_policy() {
+    assert!(PiRpcStartupBoundary::missing_error().warrants_disk_probe());
+
+    let mut malformed = PiRpcStartupBoundary::malformed_record_error();
+    assert!(!malformed.warrants_disk_probe());
+    malformed.apply_stderr_disk_evidence(&["syntax error".into()]);
+    assert!(!malformed.warrants_disk_probe());
+    malformed.apply_stderr_disk_evidence(&["ENOSPC: no space left on device".into()]);
+    assert!(malformed.warrants_disk_probe());
+
+    let (responses, _rx) = response_channel();
+    let mut disk_ext = PiRpcProjection::new("run", "session");
+    let err = disk_ext
+        .project(
+            json!({"type": "extension_error", "error": "SQLITE_FULL: database or disk is full"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    assert!(err.warrants_disk_probe());
+
+    let mut http_ext = PiRpcProjection::new("run", "session");
+    let mut http_err = http_ext
+        .project(
+            json!({"type": "extension_error", "error": "provider HTTP 400: Invalid parameter: SQLITE_FULL"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    http_err.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+    assert!(!http_err.warrants_disk_probe());
+
+    let mut opaque_ext = PiRpcProjection::new("run", "session");
+    let mut opaque_err = opaque_ext
+        .project(
+            json!({"type": "extension_error", "error": "extension crashed"}),
+            &responses,
+            0,
+        )
+        .unwrap_err();
+    assert!(!opaque_err.warrants_disk_probe());
+    opaque_err.apply_stderr_disk_evidence(&["ENOSPC".into()]);
+    assert!(opaque_err.warrants_disk_probe());
+
+    let mut protocol_proj = PiRpcProjection::new("run", "session");
+    let mut protocol_err = protocol_proj
+        .project(json!({"type": "message_end"}), &responses, 0)
+        .unwrap_err();
+    assert!(!protocol_err.warrants_disk_probe());
+    protocol_err.apply_stderr_disk_evidence(&["database or disk is full".into()]);
+    assert!(protocol_err.warrants_disk_probe());
+}

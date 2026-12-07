@@ -1,7 +1,15 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
+import { onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import {
@@ -23,6 +31,8 @@ import {
   type ThreadMailAction,
   type ThreadMailFilter,
 } from "./thread-mail.ts";
+
+export const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
 export interface MailDraftBatchRow extends MailSelectionItem {
   readonly signals: MailDraftSignals;
@@ -50,6 +60,13 @@ export interface MailDraftBatchSignals
   readonly drafts: readonly MailDraftSignals[];
   readonly rows$: Computed<Promise<readonly MailDraftBatchRow[]>>;
   readonly filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>;
+  readonly visible$: Computed<
+    Promise<{
+      readonly rows: readonly MailDraftBatchRow[];
+      readonly hasMore: boolean;
+    }>
+  >;
+  readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
   readonly selected$: Computed<ReadonlySet<string>>;
   readonly filter$: Computed<ThreadMailFilter>;
   readonly setFilter$: Command<void, [ThreadMailFilter]>;
@@ -162,34 +179,121 @@ function createMailDraftBatchExpansion(
   };
 }
 
+function createBatchScrollEndRef(
+  visibleLimit$: State<number>,
+  batchSize: number,
+) {
+  return onRef(
+    command(({ get, set }, marker: HTMLDivElement, signal: AbortSignal) => {
+      const viewport = marker.parentElement;
+      if (!viewport) {
+        return;
+      }
+      const limit = get(visibleLimit$);
+      const loadNearEnd = () => {
+        const height = viewport.clientHeight;
+        const remaining = viewport.scrollHeight - viewport.scrollTop - height;
+        if (height > 0 && remaining <= 160 && get(visibleLimit$) === limit) {
+          set(
+            visibleLimit$,
+            Math.min(batchSize, limit + MAIL_DRAFT_BATCH_PAGE_SIZE),
+          );
+        }
+      };
+      viewport.addEventListener("scroll", loadNearEnd, {
+        passive: true,
+        signal,
+      });
+      window.addEventListener("resize", loadNearEnd, { signal });
+      // A tall viewport may fit the entire first group without producing a scroll event.
+      loadNearEnd();
+    }),
+  );
+}
+
+function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
+  const filter$ = state<ThreadMailFilter>("all");
+  const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
+  const pages = Array.from(
+    { length: Math.ceil(drafts.length / MAIL_DRAFT_BATCH_PAGE_SIZE) },
+    (_, index) => {
+      const start = index * MAIL_DRAFT_BATCH_PAGE_SIZE;
+      return createMailDraftBatchRows(
+        drafts.slice(start, start + MAIL_DRAFT_BATCH_PAGE_SIZE),
+      );
+    },
+  );
+  const rows$ = computed(async (get) => {
+    const groups = await Promise.all(
+      pages.map((page) => {
+        return get(page);
+      }),
+    );
+    return groups.flat();
+  });
+  const filtered$ = computed(async (get) => {
+    const filter = get(filter$);
+    const rows = await get(rows$);
+    return filter === "all"
+      ? rows
+      : rows.filter((row) => {
+          return row.status === filter;
+        });
+  });
+  const visible$ = computed(async (get) => {
+    const limit = get(visibleLimit$);
+    if (get(filter$) === "all") {
+      // Known membership lets the first group render while later drafts are still loading.
+      const visiblePages = pages.slice(
+        0,
+        Math.ceil(limit / MAIL_DRAFT_BATCH_PAGE_SIZE),
+      );
+      const groups = await Promise.all(
+        visiblePages.map((page) => {
+          return get(page);
+        }),
+      );
+      return { rows: groups.flat(), hasMore: limit < drafts.length };
+    }
+    const filtered = await get(filtered$);
+    return { rows: filtered.slice(0, limit), hasMore: limit < filtered.length };
+  });
+  return {
+    rows$,
+    filtered$,
+    visible$,
+    scrollEndRef$: createBatchScrollEndRef(visibleLimit$, drafts.length),
+    filter$: computed((get) => {
+      return get(filter$);
+    }),
+    setFilter$: command(({ set }, filter: ThreadMailFilter) => {
+      set(filter$, filter);
+      set(visibleLimit$, MAIL_DRAFT_BATCH_PAGE_SIZE);
+    }),
+  };
+}
+
 function createMailDraftBatchSignals(
   descriptor: BatchRegistration,
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchSignals {
   const { drafts } = descriptor;
-  const filter$ = state<ThreadMailFilter>("all");
-  const initializedSelection$ = state(false);
+  const list = createMailDraftBatchList(drafts);
+  const initialSelection = new Set<string>();
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);
-  const rows$ = createMailDraftBatchRows(drafts);
-  const filtered$ = computed(async (get) => {
-    const rows = get(rows$);
-    const filter = get(filter$);
-    return (await rows).filter((row) => {
-      return filter === "all" || row.status === filter;
-    });
-  });
   const refresh$ = command(({ set }) => {
     for (const signals of drafts) {
       set(signals.reloadDraft$);
     }
   });
   const selection = createMailSelectionSignals(
-    rows$,
-    filtered$,
+    list.rows$,
+    list.filtered$,
     pending$,
     result$,
+    initialSelection,
   );
   const bulk = createMailBulkSignals(
     registry,
@@ -200,14 +304,12 @@ function createMailDraftBatchSignals(
   );
   const initializeSelection$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      if (get(initializedSelection$)) {
+      if (get(selection.selected$) !== initialSelection) {
         return;
       }
-      // Claim first-open initialization synchronously. A second route/card open
-      // must not overwrite a selection the person already changed while loading.
-      set(initializedSelection$, true);
-      const initialSelection = get(selection.selected$);
-      const ready = await get(selection.filteredDrafts$);
+      // An interrupted first open can retry. A later open or a manual choice
+      // replaces the initial set and takes precedence over this pending read.
+      const rows = await get(list.rows$);
       signal.throwIfAborted();
       if (
         get(selection.selected$) !== initialSelection ||
@@ -218,9 +320,13 @@ function createMailDraftBatchSignals(
       set(
         selection.selected$,
         new Set(
-          ready.map((row) => {
-            return row.mailDraftId;
-          }),
+          rows
+            .filter((row) => {
+              return row.ready;
+            })
+            .map((row) => {
+              return row.mailDraftId;
+            }),
         ),
       );
     },
@@ -242,8 +348,7 @@ function createMailDraftBatchSignals(
     href: descriptor.href,
     threadId,
     drafts,
-    rows$,
-    filtered$,
+    ...list,
     ...selection,
     selected$: computed((get) => {
       return get(selection.selected$);
@@ -258,13 +363,7 @@ function createMailDraftBatchSignals(
       }
       await set(bulk.confirm$, signal);
     }),
-    filter$: computed((get) => {
-      return get(filter$);
-    }),
-    setFilter$: command(({ set }, filter: ThreadMailFilter) => {
-      set(filter$, filter);
-    }),
-    ...createMailDraftBatchExpansion(descriptor.mailDraftIds, filtered$),
+    ...createMailDraftBatchExpansion(descriptor.mailDraftIds, list.filtered$),
     prepareRow$,
     initializeSelection$,
     result$: computed((get) => {

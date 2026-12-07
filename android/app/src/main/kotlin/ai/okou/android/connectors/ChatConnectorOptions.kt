@@ -106,9 +106,14 @@ internal class ChatConnectorOptions(
     private val authorized: () -> Boolean,
     private val clock: TimeSource,
     private val wallClock: Clock = Clock.System,
+    private val onOverviewAccessLost: () -> Unit = {},
+    private val onServiceAccountsAccessLost: (String) -> Unit = {},
+    private val onServicePoliciesAccessLost: (String) -> Unit = {},
+    private val onUnauthenticated: (Job?) -> Unit = {},
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
     private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
+    private val onPolicyUncertain: (String, String) -> Unit = { _, _ -> },
     private val canReportPolicyFailure: (ConnectorPolicyOrigin) -> Boolean = { true },
     private val onError: (Exception) -> Unit,
 ) {
@@ -163,10 +168,41 @@ internal class ChatConnectorOptions(
         }
     }
 
+    fun discardOverviewAccess() {
+        overviewRequest?.cancel()
+        overviewRequest = null
+        for (slug in
+            (mutable.value.details.keys + accountRequests.keys + policyRequests.keys).toSet()) {
+            cancelDetails(slug)
+        }
+        val retiringPolicies = detachAllPendingPolicies()
+        recentPolicies.clear()
+        mutable.update { previous ->
+            if (
+                previous.overview.data == null &&
+                    previous.overview.failure == ConnectorReadFailure.Unavailable &&
+                    previous.overview.confirmedAt == null &&
+                    previous.details.isEmpty() &&
+                    previous.pendingPolicies.isEmpty() &&
+                    previous.policyFailures.isEmpty()
+            ) {
+                previous
+            } else {
+                previous.copy(
+                    overview = ConnectorRead(failure = ConnectorReadFailure.Unavailable),
+                    details = emptyMap(),
+                    pendingPolicies = emptyMap(),
+                    policyFailures = emptyList(),
+                )
+            }
+        }
+        retiringPolicies.forEach(Job::cancel)
+    }
+
     fun discardServiceAccounts(slug: String) {
         cancelDetails(slug)
         recentPolicies.remove(slug)
-        cancelPendingPoliciesFor(slug)
+        val retiringPolicies = detachPendingPoliciesFor(slug)
         mutable.update { previous ->
             val pending = previous.pendingPolicies.filterKeys { it.slug != slug }
             val failures = previous.policyFailures.filterNot { it.value.slug == slug }
@@ -185,6 +221,7 @@ internal class ChatConnectorOptions(
                 )
             }
         }
+        retiringPolicies.forEach(Job::cancel)
     }
 
     fun showOverview(opening: Boolean) {
@@ -196,37 +233,48 @@ internal class ChatConnectorOptions(
         if (visible.confirmedAt.isFreshMemorySnapshot() || overviewRequest?.isActive == true) return
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
-                withConnectorReadClock<List<ChatConnectorSummary>>(
-                    clock,
-                    update = { transform ->
-                        mutable.update { current ->
-                            current.copy(overview = transform(current.overview))
-                        }
-                    },
-                ) {
-                    readOverview(previous.data)
+                try {
+                    val callerJob = coroutineContext.job
+                    withConnectorReadClock<List<ChatConnectorSummary>>(
+                        clock,
+                        update = { transform ->
+                            mutable.update { current ->
+                                current.copy(overview = transform(current.overview))
+                            }
+                        },
+                    ) {
+                        readOverview(previous.data, callerJob)
+                    }
+                } finally {
+                    if (overviewRequest === coroutineContext.job) overviewRequest = null
                 }
             }
         overviewRequest = request
         request.start()
     }
 
-    private suspend fun readOverview(previous: List<ChatConnectorSummary>?) {
+    private suspend fun readOverview(previous: List<ChatConnectorSummary>?, callerJob: Job) {
         retryConnectorRead(
             read = { service.chatOverview() },
             canRead = authorized,
-            onError = onError,
+            onError = { reportFailure(it, callerJob) },
             publish = { next ->
+                val unavailable = next.failure == ConnectorReadFailure.Unavailable
+                val retiringPolicies = if (unavailable) detachAllPendingPolicies() else emptyList()
                 mutable.update { snapshot ->
                     val details =
-                        if (next.data != null || next.failure == ConnectorReadFailure.Unavailable) {
+                        if (next.data != null || unavailable) {
                             reconcileDetails(snapshot, previous, next.data.orEmpty())
                         } else snapshot.details
                     snapshot.copy(
                         overview = next.cached().retaining(snapshot.overview),
                         details = details,
+                        pendingPolicies = if (unavailable) emptyMap() else snapshot.pendingPolicies,
+                        policyFailures = if (unavailable) emptyList() else snapshot.policyFailures,
                     )
                 }
+                retiringPolicies.forEach(Job::cancel)
+                if (unavailable) onOverviewAccessLost()
             },
         )
     }
@@ -267,7 +315,7 @@ internal class ChatConnectorOptions(
         if (visible != previous) updateDetails(slug) { visible }
         // Account reads filter against the overview's connection IDs.
         if (snapshot.overview.confirmedAt == null) return
-        if (visible.accounts.data != null) {
+        if (visible.accounts.confirmedAt.isFreshMemorySnapshot()) {
             showPolicies(slug)
             return
         }
@@ -276,43 +324,81 @@ internal class ChatConnectorOptions(
             updateDetails(slug) { it.copy(accounts = it.accounts.confirmed()) }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
-                withConnectorReadClock<List<ConnectorSavedAccount>>(
-                    clock,
-                    update = { transform ->
-                        updateDetails(slug) { it.copy(accounts = transform(it.accounts)) }
-                    },
-                ) {
-                    retryConnectorRead(
-                        read = { service.chatAccounts(summary) },
-                        canRead = authorized,
-                        onError = onError,
-                        publish = { next ->
-                            val accounts = next.cached()
-                            if (next.failure == ConnectorReadFailure.Unavailable) {
-                                recentPolicies.remove(slug)
-                                cancelPolicyRead(slug)
-                            }
-                            updateDetails(slug) {
-                                val policies =
-                                    when {
-                                        next.failure == ConnectorReadFailure.Unavailable ->
-                                            ConnectorRead()
-                                        next.data != null ->
-                                            cachedPolicies(
-                                                slug,
-                                                next.data.map { it.id },
-                                            )
-                                        else -> it.policies
-                                    }
-                                it.copy(
-                                    accounts = accounts.retaining(it.accounts),
-                                    policies = policies,
-                                )
-                            }
+                try {
+                    val callerJob = coroutineContext.job
+                    withConnectorReadClock<List<ConnectorSavedAccount>>(
+                        clock,
+                        update = { transform ->
+                            updateDetails(slug) { it.copy(accounts = transform(it.accounts)) }
                         },
-                    )
+                    ) {
+                        retryConnectorRead(
+                            read = { service.chatAccounts(summary) },
+                            canRead = authorized,
+                            onError = { reportFailure(it, callerJob) },
+                            publish = { next ->
+                                val accounts = next.cached()
+                                val unavailable = next.failure == ConnectorReadFailure.Unavailable
+                                val retiringPolicies =
+                                    if (unavailable) {
+                                        recentPolicies.remove(slug)
+                                        cancelPolicyRead(slug)
+                                        detachPendingPoliciesFor(slug)
+                                    } else emptyList()
+                                mutable.update { snapshot ->
+                                    val current = snapshot.details[slug] ?: ChatConnectorDetails()
+                                    val policies =
+                                        when {
+                                            unavailable -> ConnectorRead()
+                                            next.data != null ->
+                                                cachedPolicies(
+                                                    slug,
+                                                    next.data.map { it.id },
+                                                )
+                                            else -> current.policies
+                                        }
+                                    val updatedDetail =
+                                        current.copy(
+                                            accounts = accounts.retaining(current.accounts),
+                                            policies = policies,
+                                        )
+                                    val details =
+                                        if (updatedDetail != current)
+                                            snapshot.details + (slug to updatedDetail)
+                                        else snapshot.details
+                                    val pending =
+                                        if (unavailable)
+                                            snapshot.pendingPolicies.filterKeys { it.slug != slug }
+                                        else snapshot.pendingPolicies
+                                    val failures =
+                                        if (unavailable)
+                                            snapshot.policyFailures.filterNot {
+                                                it.value.slug == slug
+                                            }
+                                        else snapshot.policyFailures
+                                    if (
+                                        details === snapshot.details &&
+                                            pending.size == snapshot.pendingPolicies.size &&
+                                            failures.size == snapshot.policyFailures.size
+                                    ) {
+                                        snapshot
+                                    } else {
+                                        snapshot.copy(
+                                            details = details,
+                                            pendingPolicies = pending,
+                                            policyFailures = failures,
+                                        )
+                                    }
+                                }
+                                retiringPolicies.forEach(Job::cancel)
+                                if (unavailable) onServiceAccountsAccessLost(slug)
+                            },
+                        )
+                    }
+                    showPolicies(slug)
+                } finally {
+                    if (accountRequests[slug] === coroutineContext.job) accountRequests.remove(slug)
                 }
-                showPolicies(slug)
             }
         accountRequests[slug] = request
         request.start()
@@ -328,11 +414,12 @@ internal class ChatConnectorOptions(
             // A newly observed account may be absent from the older policy response.
             cancelPolicyRead(slug)
         }
-        if (accounts.isEmpty() || details.policies.confirmedAt != null) return
+        if (accounts.isEmpty() || details.policies.confirmedAt.isFreshMemorySnapshot()) return
         val ids = accounts.mapTo(HashSet()) { it.id }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
+                    val callerJob = coroutineContext.job
                     withConnectorReadClock<Map<String, ConnectorMemberPolicy>>(
                         clock,
                         update = { transform ->
@@ -348,7 +435,7 @@ internal class ChatConnectorOptions(
                         retryConnectorRead(
                             read = { service.accountPolicies(slug) },
                             canRead = authorized,
-                            onError = onError,
+                            onError = { reportFailure(it, callerJob) },
                             publish = { publishPolicies(slug, ids, it.cached()) },
                         )
                     }
@@ -366,6 +453,11 @@ internal class ChatConnectorOptions(
         requestedIds: Set<String>,
         read: ConnectorRead<Map<String, ConnectorMemberPolicy>>,
     ) {
+        if (read.failure == ConnectorReadFailure.Unavailable) {
+            evictServicePolicies(slug)
+            onServicePoliciesAccessLost(slug)
+            return
+        }
         val current = mutable.value.details[slug]?.accounts?.data
         val ids = current?.map { it.id } ?: requestedIds
         val values = read.data
@@ -375,17 +467,43 @@ internal class ChatConnectorOptions(
                 slug,
                 ids.associateWith { TimedMemorySnapshot(values[it], confirmedAt) },
             )
-        } else if (read.failure == ConnectorReadFailure.Unavailable) {
-            recentPolicies.remove(slug)
+            if (current == null) return
         }
-        if (current != null) {
-            updateDetails(slug) {
-                val policies =
-                    if (values == null) read.retaining(it.policies)
-                    else read.copy(data = values.filterKeys(ids.toSet()::contains))
-                it.copy(policies = policies)
-            }
+        mutable.update { snapshot ->
+            val existing = snapshot.details[slug] ?: return@update snapshot
+            val policies =
+                if (values == null) read.retaining(existing.policies)
+                else read.copy(data = values.filterKeys(ids.toSet()::contains))
+            snapshot.copy(details = snapshot.details + (slug to existing.copy(policies = policies)))
         }
+    }
+
+    fun discardServicePolicies(slug: String) {
+        cancelPolicyRead(slug)
+        evictServicePolicies(slug)
+    }
+
+    private fun evictServicePolicies(slug: String) {
+        recentPolicies.remove(slug)
+        val retiring = detachPendingPoliciesFor(slug)
+        mutable.update { snapshot ->
+            val detail = snapshot.details[slug]
+            val details =
+                if (detail == null) snapshot.details
+                else {
+                    val denied =
+                        ConnectorRead<Map<String, ConnectorMemberPolicy>>(
+                            failure = ConnectorReadFailure.Unavailable,
+                        )
+                    snapshot.details + (slug to detail.copy(policies = denied))
+                }
+            snapshot.copy(
+                details = details,
+                pendingPolicies = snapshot.pendingPolicies.filterKeys { it.slug != slug },
+                policyFailures = snapshot.policyFailures.filterNot { it.value.slug == slug },
+            )
+        }
+        retiring.forEach(Job::cancel)
     }
 
     private fun withCachedPolicies(
@@ -610,6 +728,7 @@ internal class ChatConnectorOptions(
     ) {
         var baseline = initialConfirmed
         var hasUnresolvedWrite = false
+        val callerJob = currentCoroutineContext()[Job]
         while (authorized()) {
             val attempted = mutable.value.pendingPolicies[key] ?: return
             val outcome =
@@ -621,7 +740,7 @@ internal class ChatConnectorOptions(
                     awaitSuperseded = {
                         mutable.first { it.pendingPolicies[key]?.version != attempted.version }
                     },
-                    onError = onError,
+                    onError = { reportFailure(it, callerJob) },
                     isDefinitivelyRejected = {
                         !it.hasUncertainResponse() || it.connectionFailed()
                     },
@@ -750,15 +869,20 @@ internal class ChatConnectorOptions(
         }
     }
 
-    private fun cancelPendingPoliciesFor(slug: String) {
+    private fun detachAllPendingPolicies(): List<Job> =
+        policyJobs.values.toList().also { policyJobs.clear() }
+
+    private fun detachPendingPoliciesFor(slug: String): List<Job> {
+        val retiring = mutableListOf<Job>()
         val iterator = policyJobs.entries.iterator()
         while (iterator.hasNext()) {
             val (key, job) = iterator.next()
             if (key.slug == slug) {
                 iterator.remove()
-                job.cancel()
+                retiring += job
             }
         }
+        return retiring
     }
 
     private fun handlePolicyWriteFailure(slug: String, connectionId: String, error: Exception) {
@@ -771,6 +895,8 @@ internal class ChatConnectorOptions(
         }
         val mayHaveSaved = error.hasUncertainResponse() && !error.connectionFailed()
         if (status != 403 && !mayHaveSaved) return
+        val refreshOverview = mayHaveSaved && overviewRequest?.isActive == true
+        if (refreshOverview) overviewRequest?.cancel()
         val interrupted = policyRequests[slug]?.job?.isActive == true
         cancelPolicyRead(slug)
         forgetPolicy(slug, connectionId)
@@ -785,7 +911,10 @@ internal class ChatConnectorOptions(
                 )
             }
             onPolicyAccessLost(slug, connectionId)
+        } else {
+            onPolicyUncertain(slug, connectionId)
         }
+        if (refreshOverview) showOverview(opening = false)
         if (interrupted) showPolicies(slug)
     }
 
@@ -844,6 +973,91 @@ internal class ChatConnectorOptions(
             if (next != current) snapshot.copy(details = snapshot.details + (slug to next))
             else snapshot
         }
+    }
+
+    internal fun evictCachedSnapshots(callerJob: Job? = null) {
+        if (overviewRequest != null && overviewRequest !== callerJob) {
+            overviewRequest?.cancel()
+            overviewRequest = null
+        }
+        val accountIterator = accountRequests.entries.iterator()
+        while (accountIterator.hasNext()) {
+            val (_, job) = accountIterator.next()
+            if (job !== callerJob) {
+                accountIterator.remove()
+                job.cancel()
+            }
+        }
+        val policyIterator = policyRequests.entries.iterator()
+        while (policyIterator.hasNext()) {
+            val (_, read) = policyIterator.next()
+            if (read.job !== callerJob) {
+                policyIterator.remove()
+                read.job.cancel()
+            }
+        }
+        val cancelledPolicies = mutableSetOf<ConnectorAccountKey>()
+        val policyWriteIterator = policyJobs.entries.iterator()
+        while (policyWriteIterator.hasNext()) {
+            val (key, job) = policyWriteIterator.next()
+            if (job !== callerJob) {
+                policyWriteIterator.remove()
+                cancelledPolicies += key
+                job.cancel()
+            }
+        }
+        recentPolicies.clear()
+        mutable.update { previous ->
+            val keepOverviewStart = callerJob != null && overviewRequest === callerJob
+            val overview =
+                ConnectorRead<List<ChatConnectorSummary>>(
+                    startedAt = previous.overview.startedAt.takeIf { keepOverviewStart },
+                )
+            val details =
+                previous.details.mapValues { (slug, detail) ->
+                    val keepAccountStart = callerJob != null && accountRequests[slug] === callerJob
+                    val keepPolicyStart =
+                        callerJob != null && policyRequests[slug]?.job === callerJob
+                    detail.copy(
+                        accounts =
+                            ConnectorRead(
+                                startedAt = detail.accounts.startedAt.takeIf { keepAccountStart },
+                            ),
+                        policies =
+                            ConnectorRead(
+                                startedAt = detail.policies.startedAt.takeIf { keepPolicyStart },
+                            ),
+                    )
+                }
+            val pendingPolicies =
+                if (cancelledPolicies.isEmpty()) previous.pendingPolicies
+                else previous.pendingPolicies - cancelledPolicies
+            if (
+                previous.overview == overview &&
+                    details == previous.details &&
+                    pendingPolicies == previous.pendingPolicies &&
+                    previous.policyFailures.isEmpty()
+            ) {
+                previous
+            } else {
+                previous.copy(
+                    overview = overview,
+                    details = details,
+                    pendingPolicies = pendingPolicies,
+                    policyFailures = emptyList(),
+                )
+            }
+        }
+    }
+
+    private fun reportFailure(error: Exception, callerJob: Job? = null) {
+        if (
+            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
+        ) {
+            evictCachedSnapshots(callerJob)
+            onUnauthenticated(callerJob)
+        }
+        onError(error)
     }
 
     private fun <T> ConnectorRead<T>.cached() =

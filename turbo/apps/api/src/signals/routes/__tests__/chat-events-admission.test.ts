@@ -642,10 +642,7 @@ describe("CHAT-02: web chat send and client ids (runs)", () => {
       if (!replacement?.runId) {
         throw new Error("Expected replacement event with Run ID");
       }
-      expect(threadDetail).toStrictEqual({
-        lastReadAt: null,
-        cancellationRecoveryPending: false,
-      });
+      expect(threadDetail).toStrictEqual({ lastReadAt: null });
 
       const execution = await fixture.api.executionInput(replacement.runId);
       expect(execution.prompt).toContain("Web prompt with client IDs");

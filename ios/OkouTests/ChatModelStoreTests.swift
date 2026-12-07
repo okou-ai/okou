@@ -136,7 +136,7 @@ final class ChatModelCommandTests: XCTestCase {
             body:
               "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
         case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
-          return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default:
           var response = try ModelHTTPFixtures.response(request)
           if path == "/api/v2/models", changed.withLock({ $0 }) {
@@ -338,7 +338,7 @@ final class ChatModelCommandTests: XCTestCase {
         return ChatHTTPResponse(
           body: "{\"rows\":[],\"cursor\":{\"lastEventId\":null,\"lastSeqId\":0},\"hasMore\":false}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata"
       where request.httpMethod == "GET":
         let metadata =

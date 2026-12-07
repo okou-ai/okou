@@ -422,7 +422,7 @@ fn process_comm_extracts_comm_with_spaces_and_parens() {
     let stat = stat_with_comm("firecracker (worker)", "S", "1100", "123456");
 
     assert_eq!(
-        process_comm(stat.as_bytes()),
+        StatLine::parse(stat.as_bytes()).and_then(|line| line.comm()),
         Some(&b"firecracker (worker)"[..])
     );
 }
@@ -431,13 +431,17 @@ fn process_comm_extracts_comm_with_spaces_and_parens() {
 fn process_comm_accepts_non_utf8_comm() {
     let stat = stat_bytes_with_comm(b"firecracker\xff", "S", "1100", "123456");
 
-    assert_eq!(process_comm(&stat), Some(&b"firecracker\xff"[..]));
+    assert_eq!(
+        StatLine::parse(&stat).and_then(|line| line.comm()),
+        Some(&b"firecracker\xff"[..])
+    );
 }
 
 #[test]
 fn process_comm_rejects_missing_delimiters() {
-    assert_eq!(process_comm(b"1234 firecracker) S 1 1"), None);
-    assert_eq!(process_comm(b"1234 (firecracker S 1 1"), None);
+    for stat in [b"1234 firecracker) S 1 1", b"1234 (firecracker S 1 1"] {
+        assert_eq!(StatLine::parse(stat).and_then(|line| line.comm()), None);
+    }
 }
 
 #[test]

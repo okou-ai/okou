@@ -117,4 +117,11 @@
     <string name="settings_timezone_save_rejected">無法儲存時區，已還原原值。</string>
     <string name="settings_timezone_schedule_update_failed">時區已儲存，無法更新晨報時間。</string>
     <string name="settings_model_catalog_refresh_failed">暫時無法重新整理可用模型，已保留上次載入的清單。</string>
+    <string name="settings_notifications">通知</string>
+    <string name="settings_notifications_on">已開啟</string>
+    <string name="settings_notifications_off">已關閉</string>
+    <string name="settings_notifications_unavailable">無法使用</string>
+    <string name="settings_notifications_unavailable_detail">推播通知需要 Google Play 服務。</string>
+    <string name="settings_developer_options">開發人員選項</string>
+    <string name="settings_developer_build_commit">建置提交</string>
 </resources>

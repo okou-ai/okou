@@ -95,8 +95,6 @@ final class StructuredMessageTests: XCTestCase {
           body: """
             {"rows":[\(rows.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"50000000-0000-4000-8000-000000000008","lastSeqId":8},"hasMore":false}
             """)
-      case "/api/chat-threads/\(thread)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
       default: throw URLError(.unsupportedURL)
       }
     }
@@ -104,7 +102,8 @@ final class StructuredMessageTests: XCTestCase {
     let scope = ChatCacheScope(
       apiBaseURL: fixture.baseURL, userID: "reader", workspaceID: "workspace")
     let cache = directory.cache(scope: scope)
-    let history = try await ChatSync(client: fixture.client, cache: cache).history(threadID: thread)
+    let history = try await ChatSync(client: fixture.client, cache: cache).eventHistory(
+      threadID: thread)
     XCTAssertEqual(history.messages.count, 8)
     XCTAssertEqual(history.messages[0].userMessage?.annotation?.kind, "slack")
     XCTAssertEqual(

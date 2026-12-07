@@ -4,10 +4,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 import { agentRuns } from "../src/runtime/agent-run";
-import {
-  billingRunAttribution,
-  type BillingRunTerminalStatus,
-} from "../src/schema/billing-run-attribution";
+import type { BillingRunTerminalStatus } from "../src/types";
+import { billingRunAttribution } from "../src/schema/billing-run-attribution";
 import {
   billingRunLifecycleConflictSet,
   billingRunLifecycleValues,

@@ -1,14 +1,12 @@
 import { array, object, string, uuid, type infer as zInfer } from "zod";
 
 export const MAIL_DRAFT_BATCH_PATH = "/mail/drafts/batch";
-export const MAIL_DRAFT_BATCH_LIMIT = 20;
 export const MAIL_DRAFT_BATCH_TITLE_LIMIT = 120;
 export const MAIL_DRAFT_BATCH_DEFAULT_TITLE = "Batch email";
 
 export const mailDraftBatchSchema = object({
   mailDraftIds: array(uuid())
     .min(1)
-    .max(MAIL_DRAFT_BATCH_LIMIT)
     .transform((ids) => {
       return [
         ...new Set(
@@ -27,15 +25,48 @@ export const mailDraftBatchSchema = object({
 
 export type MailDraftBatch = zInfer<typeof mailDraftBatchSchema>;
 
-/** Query parameters select drafts; they never authorize access or sending. */
+export const MAIL_DRAFT_BATCH_IDS_HASH = "#mailBatchIds=";
+
+/** Keep long memberships out of the HTTP request target, including on reload. */
+export function writeMailDraftBatchIds(
+  params: URLSearchParams,
+  key: "ids" | "mailBatchIds",
+  ids: readonly string[],
+): string {
+  const membership = ids.join(",");
+  if (membership.length > 2048) {
+    params.delete(key);
+    return `${MAIL_DRAFT_BATCH_IDS_HASH}${ids.length},${membership}`;
+  }
+  params.set(key, membership);
+  return "";
+}
+
+/** URL members select drafts; they never authorize access or sending. */
 export function parseMailDraftBatchParams(
   params: URLSearchParams,
+  hash = "",
 ): MailDraftBatch | null {
-  if (params.getAll("ids").length !== 1 || params.getAll("title").length > 1) {
+  const memberships = params.getAll("ids");
+  if (memberships.length > 1 || params.getAll("title").length > 1) {
     return null;
   }
+  let ids = memberships[0]?.split(",");
+  if (hash) {
+    if (ids || !hash.startsWith(MAIL_DRAFT_BATCH_IDS_HASH)) {
+      return null;
+    }
+    const [count, ...members] = hash
+      .slice(MAIL_DRAFT_BATCH_IDS_HASH.length)
+      .split(",");
+    // A link cut off after a valid UUID must never open a partial review.
+    if (count !== String(members.length)) {
+      return null;
+    }
+    ids = members;
+  }
   const parsed = mailDraftBatchSchema.safeParse({
-    mailDraftIds: params.get("ids")?.split(","),
+    mailDraftIds: ids,
     title: params.get("title") ?? undefined,
   });
   return parsed.success ? parsed.data : null;
@@ -44,7 +75,11 @@ export function parseMailDraftBatchParams(
 export function mailDraftBatchUrl(origin: string, batch: MailDraftBatch): URL {
   const validated = mailDraftBatchSchema.parse(batch);
   const url = new URL(MAIL_DRAFT_BATCH_PATH, origin);
-  url.searchParams.set("ids", validated.mailDraftIds.join(","));
+  url.hash = writeMailDraftBatchIds(
+    url.searchParams,
+    "ids",
+    validated.mailDraftIds,
+  );
   url.searchParams.set("title", validated.title);
   return url;
 }

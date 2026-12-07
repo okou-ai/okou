@@ -222,7 +222,7 @@ private final class SidebarDraftFixture: Sendable {
         return try ChatHTTPResponse(
           json: draft)
       case "/api/chat-threads/\(threadID)":
-        return ChatHTTPResponse(body: #"{"cancellationRecoveryPending":false}"#)
+        return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(threadID)/event-snapshot":
         return ChatHTTPResponse(
           status: 404,

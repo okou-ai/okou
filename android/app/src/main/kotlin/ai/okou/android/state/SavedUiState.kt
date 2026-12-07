@@ -71,6 +71,7 @@ internal enum class SettingsDestination {
     Account,
     ProactiveServices,
     BuiltInTools,
+    DeveloperOptions,
 }
 
 internal enum class SearchRoute {

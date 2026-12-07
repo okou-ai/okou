@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.OkouApplication
-import android.content.Context
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CancellationException
@@ -26,7 +25,7 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
                 ?: return
         val app = application as? OkouApplication ?: return
         runBlocking(Dispatchers.IO) {
-            handleRunNotification(this@OkouFirebaseMessagingService, app, payload)
+            handleRunNotification(app, payload)
         }
     }
 
@@ -36,32 +35,16 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
         const val PREFETCH_TIMEOUT_MS = 3_000L
 
         internal suspend fun handleRunNotification(
-            context: Context,
             app: OkouApplication,
             payload: AndroidPushPayload,
             authReadyTimeoutMillis: Long = AUTH_READY_TIMEOUT_MS,
             prefetchTimeoutMillis: Long = PREFETCH_TIMEOUT_MS,
-            renderNotification: (Context, AndroidPushPayload) -> Boolean =
-                PushNotificationRenderer::showRunNotification,
         ): Boolean {
-            val auth =
-                withTimeoutOrNull(authReadyTimeoutMillis) { app.authentication.awaitInitialized() }
-                    ?: return false
-            val session = auth.session
-            if (
-                !auth.initialized ||
-                    auth.failed ||
-                    !auth.complete ||
-                    session == null ||
-                    !session.active ||
-                    session.userId != payload.userId
-            ) {
-                return false
-            }
-            if (app.pushForeground.shouldSuppress(payload.userId, payload.workspaceId)) {
-                return false
-            }
-            val posted = renderNotification(context, payload)
+            withTimeoutOrNull(authReadyTimeoutMillis) { app.authentication.awaitInitialized() }
+                ?: return false
+            val result = app.notificationTray.post(payload)
+            if (result == NotificationPostResult.Skipped) return false
+            val posted = result == NotificationPostResult.Posted
             val warmThread =
                 app.pushForeground.warmerFor(payload.userId, payload.workspaceId) ?: return posted
             withTimeoutOrNull(prefetchTimeoutMillis) {

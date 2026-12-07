@@ -169,6 +169,7 @@ export const clientDescriptorManifest = [
       "chatThreadRenameContract",
       "chatThreadUnpinContract",
       "chatThreadUsageContract",
+      "chatThreadWorkspaceContract",
       "chatThreadsContract",
     ],
   },

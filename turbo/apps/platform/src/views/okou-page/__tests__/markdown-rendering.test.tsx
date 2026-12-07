@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   getAction,
@@ -207,4 +208,22 @@ test("markdown-interactions-003 run completion preserves one copy of each rich m
     return expect(screen.queryByLabelText("Stop")).toBeNull();
   });
   checkDigest();
+});
+
+test("clicking a Markdown table does not focus its scroll viewport", async () => {
+  await read(
+    "| Option | Experience | Limit |\n|---|---|---|\n| A | Drill down in the popover | Needs folder listing |",
+  );
+  const cell = await screen.findByText("Drill down in the popover", {
+    selector: "td",
+  });
+  const viewport = cell.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  expect(viewport).not.toBeNull();
+  expect(viewport).not.toHaveAttribute("tabindex");
+
+  const user = userEvent.setup({ delay: null });
+  await user.click(cell);
+  expect(viewport).not.toHaveFocus();
 });

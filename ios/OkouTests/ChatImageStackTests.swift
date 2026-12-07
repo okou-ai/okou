@@ -26,7 +26,7 @@ final class ChatImageStackTests: XCTestCase {
         event("third", [photo], at: now), event("file", [pdf], at: now),
         event("fourth", [photo], at: now),
         event("tomorrow", [photo], at: now.addingTimeInterval(86_400))
-      ], recovering: false)
+      ])
     let conversation = ConversationHistoryFixture(count: 0).conversation()
     defer { conversation.close() }
     let projection = ConversationProjection(store: conversation.graph)

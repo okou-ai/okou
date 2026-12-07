@@ -145,7 +145,7 @@ final class ConversationPresentation {
     guard !closed, !Task.isCancelled, refreshGeneration == generation,
       history?.persistedEventIDs == previousIDs
     else { return }
-    history = cached.withCancellationRecoveryPending(history?.executionState == .recovering)
+    history = cached
     pending.removeAll { cached.persistedEventIDs.contains($0.id) }
     reconcileProjection()
   }
@@ -173,31 +173,23 @@ final class ConversationPresentation {
       repeat {
         refreshAgain = false
         do {
-          let reads = try readResources.refresh()
-          // Both original reads belong to this refresh cycle.
-          defer { reads.cancel() }
-          let events: ChatHistory
+          let read = try readResources.refresh()
+          // The original read belongs to this refresh cycle.
+          defer { read.cancel() }
+          let result: ChatHistory
           do {
-            events = try await reads.history.value
+            result = try await read.value
           } catch let error as APIClientError where error.isResourceNotFound {
-            // A history subresource can be missing. Let the parallel parent read confirm it.
-            _ = try await reads.recovery.value
+            // A history subresource can be missing. Let the parent read confirm the chat.
+            try await readResources.confirmThreadAvailable()
             throw error
           }
-          // Keep a confirmed recovery visible until its independent read finishes.
-          let result = events.withCancellationRecoveryPending(
-            history?.executionState == .recovering)
           await messageMarkdown.prepareLatest(result.messages)
           try Task.checkCancellation()
           guard !closed, refreshGeneration == generation else { return }
           if history != result { history = result }
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
-          let recovering = try await reads.recovery.value
-          try Task.checkCancellation()
-          guard !closed, refreshGeneration == generation else { return }
-          let verified = events.withCancellationRecoveryPending(recovering)
-          if history != verified { history = verified }
           historySyncError = nil
           if !result.canStop { clearStopIssue() }
           await markVisibleDeliveryRead()
@@ -216,7 +208,7 @@ final class ConversationPresentation {
   }
 
   /// Revisit an indicator watermark without fetching history again. A resident
-  /// refresh still owns its history/recovery confirmation before this decision.
+  /// refresh still owns its history confirmation before this decision.
   func reconcileReadState() async {
     let generation = refreshGeneration
     if let refreshTask { await refreshTask.value }

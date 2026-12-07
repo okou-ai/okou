@@ -1,21 +1,22 @@
+import { builtInGenerationJobs } from "@okouai/db/schema/built-in-generation-job";
 import { command } from "ccstate";
-import { runBuiltInAdmissions } from "@okouai/db/schema/run-built-in-admission";
-import { and, eq, sql } from "drizzle-orm";
-import { discriminatedUnion, literal, object, uuid } from "zod";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { enum as zEnum, object } from "zod";
 
+import { resourceUnavailable } from "../../lib/error";
 import { writeDb$ } from "../external/db";
 import { nowDate, nowDateSql } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { settle } from "../utils";
+import {
+  builtInGenerationRequestWithInternal,
+  readBuiltInGenerationRequestInternal,
+} from "./built-in-generation.service";
 
 const RUN_BUILT_IN_MAX_IN_FLIGHT = 3;
 const RUN_BUILT_IN_MAX_STARTED = 50;
 const RUN_BUILT_IN_ADMISSION_TTL_MS = 30 * 60 * 1000;
-
-export interface RunBuiltInAdmission {
-  readonly id: string;
-}
 
 interface RunBuiltInAdmissionErrorBody {
   readonly error: {
@@ -24,19 +25,12 @@ interface RunBuiltInAdmissionErrorBody {
   };
 }
 
-type RunBuiltInAdmissionError = {
-  readonly status: 429;
-  readonly body: RunBuiltInAdmissionErrorBody;
-};
-
-type RunBuiltInAdmissionResult =
-  RunBuiltInAdmission | RunBuiltInAdmissionError | null;
-
-export function isRunBuiltInAdmissionError(
-  result: RunBuiltInAdmissionResult,
-): result is RunBuiltInAdmissionError {
-  return result !== null && "status" in result;
-}
+type RunBuiltInAdmissionError =
+  | {
+      readonly status: 429;
+      readonly body: RunBuiltInAdmissionErrorBody;
+    }
+  | ReturnType<typeof resourceUnavailable>;
 
 function runConcurrencyLimit(): RunBuiltInAdmissionError {
   return {
@@ -64,36 +58,50 @@ function runUsageLimit(): RunBuiltInAdmissionError {
 }
 
 const admissionRowSchema = object({
-  result: discriminatedUnion("outcome", [
-    object({ outcome: literal("admitted"), id: uuid() }),
-    object({ outcome: literal("concurrency_limit") }),
-    object({ outcome: literal("usage_limit") }),
+  outcome: zEnum([
+    "admitted",
+    "run_not_active",
+    "concurrency_limit",
+    "usage_limit",
   ]),
 });
 
-export const startRunBuiltInAdmission$ = command(
+export const admitRunBuiltInImageGeneration$ = command(
   async (
     { set },
     args: {
-      readonly runId: string | undefined;
+      readonly runId: string;
+      readonly generationId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly request: Record<string, unknown>;
     },
     signal: AbortSignal,
-  ): Promise<RunBuiltInAdmissionResult> => {
-    if (!args.runId) {
-      return null;
-    }
+  ): Promise<RunBuiltInAdmissionError | null> => {
     signal.throwIfAborted();
+    const persistedRequest = builtInGenerationRequestWithInternal(
+      args.request,
+      {
+        ...readBuiltInGenerationRequestInternal(args.request),
+        privateArtifacts: true,
+      },
+    );
     const writeDb = set(writeDb$);
-    const query = sql`SELECT public.start_run_built_in_admission(
-      ${args.runId}::uuid, ${nowDateSql(sql`NULL::timestamp`)},
-      ${RUN_BUILT_IN_MAX_IN_FLIGHT}, ${RUN_BUILT_IN_MAX_STARTED},
+    const query = sql`SELECT public.admit_run_built_in_image_generation(
+      ${args.runId}::uuid,
+      ${args.generationId}::uuid,
+      ${args.orgId}::text,
+      ${args.userId}::text,
+      ${JSON.stringify(persistedRequest)}::jsonb,
+      ${nowDateSql(sql`NULL::timestamp`)},
+      ${RUN_BUILT_IN_MAX_IN_FLIGHT},
+      ${RUN_BUILT_IN_MAX_STARTED},
       ${RUN_BUILT_IN_ADMISSION_TTL_MS}
-    ) AS result`;
-    const rowSchema = admissionRowSchema;
+    ) AS outcome`;
     let postCommitAbort = false;
     const execution = await settle(
       (async () => {
-        return parseRawRows(rowSchema, await writeDb.execute(query));
+        return parseRawRows(admissionRowSchema, await writeDb.execute(query));
       })(),
     );
     if (signal.aborted) {
@@ -108,53 +116,40 @@ export const startRunBuiltInAdmission$ = command(
     if (!row) {
       throw new Error("Run built-in admission returned no outcome");
     }
-    const result = row.result;
     if (postCommitAbort) {
-      // The submitted atomic attempt has committed. Release its concurrency
-      // slot before reporting cancellation; retain the attempted-start count.
-      if (result.outcome === "admitted") {
-        await set(completeRunBuiltInAdmission$, {
-          admission: { id: result.id },
-          status: "failed",
-        });
+      // The submitted atomic attempt has committed. Transition the newly created
+      // job to failed to release its concurrency slot while retaining started count.
+      if (row.outcome === "admitted") {
+        const now = nowDate();
+        await writeDb
+          .update(builtInGenerationJobs)
+          .set({
+            status: "failed",
+            error: {
+              code: "GENERATION_CANCELLED",
+              message: "Image generation request was cancelled before start.",
+            },
+            completedAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(builtInGenerationJobs.id, args.generationId),
+              inArray(builtInGenerationJobs.status, ["queued", "running"]),
+            ),
+          );
       }
       signal.throwIfAborted();
     }
-    if (result.outcome === "concurrency_limit") {
+    if (row.outcome === "run_not_active") {
+      return resourceUnavailable("This run is no longer active");
+    }
+    if (row.outcome === "concurrency_limit") {
       return runConcurrencyLimit();
     }
-    if (result.outcome === "usage_limit") {
+    if (row.outcome === "usage_limit") {
       return runUsageLimit();
     }
-    return { id: result.id };
-  },
-);
-
-export const completeRunBuiltInAdmission$ = command(
-  async (
-    { set },
-    args: {
-      readonly admission: RunBuiltInAdmission | null;
-      readonly status: "completed" | "failed";
-    },
-  ): Promise<void> => {
-    if (!args.admission) {
-      return;
-    }
-
-    const now = nowDate();
-    await set(writeDb$)
-      .update(runBuiltInAdmissions)
-      .set({
-        status: args.status,
-        completedAt: now,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(runBuiltInAdmissions.id, args.admission.id),
-          eq(runBuiltInAdmissions.status, "active"),
-        ),
-      );
+    return null;
   },
 );

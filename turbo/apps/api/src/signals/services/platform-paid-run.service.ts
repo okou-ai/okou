@@ -1,5 +1,5 @@
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import { writeDb$ } from "../external/db";

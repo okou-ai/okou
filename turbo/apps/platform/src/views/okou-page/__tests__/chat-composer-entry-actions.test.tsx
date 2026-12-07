@@ -551,29 +551,36 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
 });
 
 const CREATE_SHORTCUT_BUTTONS =
-  /^\/?(Presentation|Image|Document|Website|Chart)$/iu;
+  /^\/?(Presentation|Image|Document|Website|Chart|Report)(?:\s|$)/iu;
 
 async function setupCreateSlashShortcutPage({
   path,
   slashActions,
+  report = false,
 }: {
   readonly path: string;
   readonly slashActions: boolean;
+  readonly report?: boolean;
 }) {
   mockDesktopLayout();
-  mockTemplateChat();
+  const chat = mockTemplateChat();
   context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
     return respond(200, [
       composerWorkflow("image-review", "Review product images"),
+      composerWorkflow("report-review", "Review a report"),
     ]);
   });
   await setupPage({
     context,
     path,
-    featureSwitches: { [FeatureSwitchKey.SlashActions]: slashActions },
+    featureSwitches: {
+      [FeatureSwitchKey.SlashActions]: slashActions,
+      [FeatureSwitchKey.ComposerReport]: report,
+    },
   });
   await typeDraft(`${DRAFT} `);
   return {
+    chat,
     editor: await findComposerEditor(),
     user: userEvent.setup({ delay: null }),
   };
@@ -591,13 +598,11 @@ async function openCreateSlashQuery({
   user,
   editor,
   command,
-  tab,
   inputMode,
 }: {
   readonly user: ReturnType<typeof userEvent.setup>;
   readonly editor: HTMLElement;
   readonly command: string;
-  readonly tab: string;
   readonly inputMode: "keyboard-after-slash" | "paste-token";
 }): Promise<HTMLElement> {
   if (inputMode === "keyboard-after-slash") {
@@ -608,11 +613,7 @@ async function openCreateSlashQuery({
   await waitFor(() => {
     expect(editor).toHaveTextContent(`${DRAFT} /${command}`);
   });
-  const matches = await findSettledSlashMenu();
-  expect(
-    queryFastControl("button", new RegExp(`^/?${tab}$`, "iu"), matches),
-  ).toBeNull();
-  return matches;
+  return await findSettledSlashMenu();
 }
 
 function expectSlashShortcutConsumed(editor: HTMLElement): void {
@@ -623,11 +624,11 @@ function expectSlashShortcutConsumed(editor: HTMLElement): void {
 }
 
 test.each([
-  { path: "/", slashActions: true },
-  { path: `/chats/${THREAD_ID}`, slashActions: false },
+  { path: "/", slashActions: true, activation: "Enter" },
+  { path: `/chats/${THREAD_ID}`, slashActions: false, activation: "click" },
 ])(
-  "Typed /image opens the Image tab without advertising or sending and keeps /image-review ($path)",
-  async ({ path, slashActions }) => {
+  "Typed /image offers an Image action and opens its tab with $activation ($path)",
+  async ({ path, slashActions, activation }) => {
     const { editor, user } = await setupCreateSlashShortcutPage({
       path,
       slashActions,
@@ -643,13 +644,21 @@ test.each([
       user,
       editor,
       command: "image",
-      tab: "Image",
       inputMode: "keyboard-after-slash",
     });
+    const imageAction = await findFastControl(
+      "button",
+      /^Image\b/,
+      imageMatches,
+    );
     expect(
       queryFastControl("button", /\/image-review/, imageMatches),
     ).toBeInTheDocument();
-    await user.keyboard("{Enter}");
+    if (activation === "Enter") {
+      await user.keyboard("{Enter}");
+    } else {
+      await user.click(imageAction);
+    }
     await waitFor(() => {
       expect(queryFastControl("radio", "Image")).toHaveAttribute(
         "aria-checked",
@@ -657,6 +666,7 @@ test.each([
       );
     });
     expectSlashShortcutConsumed(editor);
+    expect(queryFastControl("radio", "Report")).toBeNull();
 
     await user.paste("/image-review");
     await findFastControl("button", /\/image-review/);
@@ -670,27 +680,33 @@ test.each([
       "aria-checked",
       "true",
     );
+    await user.paste(" /rep");
+    const reportMatches = await findSettledSlashMenu();
+    await findFastControl("button", /\/report-review/u, reportMatches);
+    expect(queryFastControl("button", "Report", reportMatches)).toBeNull();
   },
 );
 
-test("Typed /document, /website, /chart, and /presentation open their Create tabs without advertising or sending", async () => {
-  const { editor, user } = await setupCreateSlashShortcutPage({
+test("Create command prefixes offer their tabs and preserve the draft on selection", async () => {
+  const { chat, editor, user } = await setupCreateSlashShortcutPage({
     path: "/",
     slashActions: true,
+    report: true,
   });
   for (const [command, tab] of [
-    ["document", "Document"],
-    ["website", "Website"],
-    ["chart", "Chart"],
-    ["presentation", "Presentation"],
+    ["doc", "Document"],
+    ["web", "Website"],
+    ["ch", "Chart"],
+    ["p", "Presentation"],
+    ["rep", "Report"],
   ] as const) {
-    await openCreateSlashQuery({
+    const matches = await openCreateSlashQuery({
       user,
       editor,
       command,
-      tab,
       inputMode: "paste-token",
     });
+    await findFastControl("button", tab, matches);
     await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(queryFastControl("radio", tab)).toHaveAttribute(
@@ -700,6 +716,20 @@ test("Typed /document, /website, /chart, and /presentation open their Create tab
     });
     expectSlashShortcutConsumed(editor);
   }
+  expect(
+    screen.getByText(
+      "Describe the topic, audience, and sources for your report.",
+    ),
+  ).toBeInTheDocument();
+  await user.keyboard("{Enter}");
+  await waitFor(() => {
+    expect(chat.sentMessages.at(-1)?.parts).toStrictEqual(
+      expect.arrayContaining([
+        { type: "additional_info", text: "Create a report." },
+        { type: "text", text: expect.stringMatching(/Plan the offsite/u) },
+      ]),
+    );
+  });
 });
 
 test.each(["Add menu", "slash menu"] as const)(

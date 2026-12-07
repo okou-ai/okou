@@ -293,7 +293,7 @@ final class WorkspaceStartupTests: XCTestCase {
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read":
         oldMarkReadRequests.withLock { $0.append(request.httpMethod ?? "") }
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T12:00:00Z\"}")
@@ -334,7 +334,7 @@ final class WorkspaceStartupTests: XCTestCase {
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
       case "/api/chat-threads/\(storeThreadID)":
-        return ChatHTTPResponse(body: "{\"cancellationRecoveryPending\":false}")
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read":
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T10:00:00Z\"}")
       default: throw URLError(.unsupportedURL)

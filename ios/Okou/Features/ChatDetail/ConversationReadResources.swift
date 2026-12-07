@@ -3,23 +3,12 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// One resident conversation owns these independent reads. Confirmed history, delivery
+/// One resident conversation owns this history read. Confirmed history, delivery
 /// reconciliation and native projection remain in ConversationStore, not in this graph.
 /// The graph's values live in the workspace session's Store.
 @MainActor
 final class ConversationReadResources {
   private let lifecycleTasks: LifecycleTasks
-  struct Reads {
-    let history: Task<ChatHistory, Error>
-    let recovery: Task<Bool, Error>
-
-    // Cancel only this cycle's original work, never a replacement cycle's requests.
-    func cancel() {
-      history.cancel()
-      recovery.cancel()
-    }
-  }
-
   private let store: CCState.Store
   private let revision = CCState.State(0)
   private let lifetime = CCState.State(true)
@@ -29,7 +18,6 @@ final class ConversationReadResources {
   private let sleep: @Sendable (Duration) async throws -> Void
   private let didFail: @MainActor (Error) -> Void
   private var historyTask: Task<ChatHistory, Error>?
-  private var recoveryTask: Task<Bool, Error>?
   private var closed = false
 
   init(
@@ -53,7 +41,6 @@ final class ConversationReadResources {
   }
 
   private lazy var history = makeHistory()
-  private lazy var recovery = makeRecovery()
 
   private func makeHistory() -> Computed<Task<ChatHistory, Error>> {
     Computed { [weak self] get, options in
@@ -75,48 +62,33 @@ final class ConversationReadResources {
     }
   }
 
-  private func makeRecovery() -> Computed<Task<Bool, Error>> {
-    Computed { [weak self] get, options in
-      guard let self, !closed, try get(lifetime) else { throw CancellationError() }
-      _ = try get(revision)
-      let signal = options.signal
-      let task = Task<Bool, Error> { @MainActor [sync, threadID, sleep] in
-        let value = try await ChatReadRecovery.read("cancellation recovery", sleep: sleep) {
-          try await sync.cancellationRecoveryPending(threadID: threadID)
-        }
-        try Task.checkCancellation()
-        try signal.checkCancellation()
-        return value
-      }
-      lifecycleTasks.track(task)
-      recoveryTask = task
-      signal.onCancel { task.cancel() }
-      return task
-    }
-  }
-
   /// Semantic refresh/realtime/foreground entry points request a new cycle. Merely
   /// hiding a detail or cancelling a UI waiter does not invalidate resident reads.
-  func refresh() throws -> Reads {
+  /// The caller cancels only this cycle's original Task, never a replacement cycle's request.
+  func refresh() throws -> Task<ChatHistory, Error> {
     try Task.checkCancellation()
     guard !closed else { throw CancellationError() }
     pause()
     try store.set(reload)
     do {
-      // Start both original Tasks before awaiting either; recovery cannot gate messages.
-      return Reads(history: try store.get(history), recovery: try store.get(recovery))
+      return try store.get(history)
     } catch {
       pause()
       throw error
     }
   }
 
-  /// Background pause retires I/O; a later explicit refresh creates fresh Tasks.
+  /// A missing history subresource does not prove the chat is gone; only its parent read can.
+  func confirmThreadAvailable() async throws {
+    try await ChatReadRecovery.read("chat availability", sleep: sleep) {
+      try await sync.confirmThreadAvailable(threadID: threadID)
+    }
+  }
+
+  /// Background pause retires I/O; a later explicit refresh creates a fresh Task.
   func pause() {
     historyTask?.cancel()
     historyTask = nil
-    recoveryTask?.cancel()
-    recoveryTask = nil
   }
 
   func close() {
@@ -128,6 +100,5 @@ final class ConversationReadResources {
 
   isolated deinit {
     historyTask?.cancel()
-    recoveryTask?.cancel()
   }
 }

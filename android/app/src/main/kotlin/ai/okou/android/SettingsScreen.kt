@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,8 @@ internal fun SettingsScreen(
     tools: @Composable () -> Unit,
     myOkou: @Composable () -> Unit,
     account: @Composable () -> Unit = {},
+    notifications: @Composable (() -> Unit)? = null,
+    developerOptions: @Composable (() -> Unit)? = null,
 ) {
     workspace()
     SettingsSection(stringResource(R.string.settings_models)) { SettingsGroup { models() } }
@@ -65,7 +68,15 @@ internal fun SettingsScreen(
     SettingsSection(stringResource(R.string.settings_my_okou)) { SettingsGroup { myOkou() } }
     workspacePreferences()
     account()
-    if (appUpdates != null) {
-        SettingsSection(stringResource(R.string.on_this_device)) { SettingsGroup { appUpdates() } }
+    val deviceRows = listOfNotNull(notifications, appUpdates, developerOptions)
+    if (deviceRows.isNotEmpty()) {
+        SettingsSection(stringResource(R.string.on_this_device)) {
+            SettingsGroup {
+                deviceRows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    row()
+                }
+            }
+        }
     }
 }

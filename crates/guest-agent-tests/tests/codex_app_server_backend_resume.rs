@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 #[tokio::test]
-async fn codex_app_server_backend_resumes_existing_thread_id()
+async fn codex_app_server_backend_resumes_existing_thread_with_current_image_model()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let tmp = tempfile::tempdir()?;
@@ -36,6 +36,15 @@ async fn codex_app_server_backend_resumes_existing_thread_id()
     }
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let mut runtime = common::guest_runtime_from_process_env()?;
+    let image_model = "nano-banana-2.1";
+    runtime
+        .config
+        .user_env
+        .insert("OKOU_RUN_IMAGE_MODEL".to_string(), image_model.to_string());
+    runtime.config.user_env.insert(
+        "OKOU_CODEX_IMAGE_MODEL_CHANGED".to_string(),
+        "1".to_string(),
+    );
     common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
@@ -68,12 +77,28 @@ async fn codex_app_server_backend_resumes_existing_thread_id()
     assert_eq!(stored_id, canonical_resume_thread_id);
 
     let session_events = common::read_codex_session_history_events_for_runtime(&runtime)?;
+    let image_model_event = session_events
+        .iter()
+        .position(|event| {
+            event["type"] == "response_item"
+                && event["payload"]["role"] == "developer"
+                && event["payload"]["content"][0]["type"] == "input_text"
+                && event["payload"]["content"][0]["text"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(&format!("changed to `{image_model}`")))
+        })
+        .ok_or("missing developer image model instruction")?;
     let input_event = session_events
         .iter()
-        .find(|event| event.get("type").and_then(Value::as_str) == Some("mock.app_server.input"))
+        .position(|event| event["type"] == "mock.app_server.input")
         .ok_or("missing mock app-server input event")?;
+    assert!(image_model_event < input_event);
     assert_eq!(
-        input_event
+        session_events[input_event]["child_env_run_image_model"],
+        image_model
+    );
+    assert_eq!(
+        session_events[input_event]
             .get("thread_request_excludes_turns")
             .and_then(Value::as_bool),
         Some(true)

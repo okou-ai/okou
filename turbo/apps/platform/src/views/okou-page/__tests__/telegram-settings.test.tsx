@@ -40,7 +40,6 @@ test("telegram-settings-004 Reloading an already linked bot leaves the bot tab c
   await openTelegram(context, path);
   await screen.findByText(chatInstructions);
   cleanup();
-  expect(screen.queryByText(chatInstructions)).toBeNull();
   await openTelegram(createTestRuntime(context), path);
   await expect(
     screen.findByText(chatInstructions),

@@ -25,7 +25,7 @@ const MODEL_TOKEN_CATEGORIES = [
   "tokens.cache_creation",
 ] as const;
 
-/** The run's requested Codex service tier (`agent_runs.codex_service_tier`). */
+/** The run's requested Codex service tier. */
 type RunServiceTier = CodexServiceTier | null | undefined;
 
 function usagePricingKey(

@@ -39,13 +39,13 @@ function imageModelPicker() {
   return screen.findByRole("combobox", { name: "Image generation" });
 }
 
-async function chooseIdeogram() {
+async function chooseQwen() {
   const picker = await imageModelPicker();
   await waitFor(() => {
     expect(picker).toBeEnabled();
   });
   click(picker);
-  click(await screen.findByRole("option", { name: /^Ideogram 4 \$$/u }));
+  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
   return picker;
 }
 
@@ -92,22 +92,38 @@ test("The composer retains its chat model label in Image mode when the switch is
 });
 
 test.each([
-  { enabled: false, selectedLabel: "GPT Image 2", labels: [] },
+  {
+    enabled: false,
+    selectedLabel: "GPT Image 2",
+    optionNames: [
+      "GPT Image 2 $$$",
+      "GPT Image 2.5 Flare $$$ Pro",
+      "GPT Image 2.5 Sunburst $$$ Pro",
+      "Nano Banana 2 $$$ Pro",
+      "Nano Banana 2 Lite $$",
+      "Qwen Image 3 $$",
+      "FLUX.2 Pro $$",
+    ],
+  },
   {
     enabled: true,
     selectedLabel: "Seedream 5.5",
-    labels: [
-      /^Recraft V4\.1 Vector.*\$\$\$/u,
-      /^Seedream 5\.5.*\$\$/u,
-      /^Krea 2 Large.*\$\$\$/u,
-      /^Nano Banana 2\.1.*\$\$/u,
-      /^FLUX 3\.1 Image.*\$\$/u,
-      /^GPT Image 2\.6 Sunburst.*\$\$\$/u,
+    optionNames: [
+      "GPT Image 2 $$$",
+      "GPT Image 2.5 Flare $$$ Pro",
+      "GPT Image 2.5 Sunburst $$$ Pro",
+      "GPT Image 2.6 Sunburst $$$ Pro",
+      "Nano Banana 2 Lite $$",
+      "Nano Banana 2.1 $$",
+      "Seedream 5.5 $$",
+      "Recraft V4.1 Vector $$$ Pro",
+      "Qwen Image 3 $$",
+      "FLUX 3.1 Image $$",
     ],
   },
 ])(
-  "The expanded image model switch controls catalog visibility ($enabled)",
-  async ({ enabled, selectedLabel, labels }) => {
+  "The composer lists available image models by vendor priority (expanded models: $enabled)",
+  async ({ enabled, selectedLabel, optionNames }) => {
     configureChatModel();
     context.mocks.data.userModelPreference({
       selectedModel: "gpt-5.6-sol",
@@ -125,19 +141,11 @@ test.each([
       expect(picker).toHaveTextContent(selectedLabel);
     });
     click(picker);
-    await screen.findByRole("option", { name: /^Ideogram 4/u });
-    const options = screen.queryAllByRole("option", {
-      name: /^(?:Recraft V4\.1 Vector|Seedream 5\.5|Krea 2 Large|Nano Banana 2\.1|FLUX 3\.1 Image|GPT Image 2\.6 Sunburst)/u,
-    });
-    expect(
-      options.map((option) => {
-        return option.textContent;
-      }),
-    ).toStrictEqual(
-      labels.map((label) => {
-        return expect.stringMatching(label);
-      }),
-    );
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(optionNames.length);
+    for (const [index, option] of options.entries()) {
+      expect(option).toHaveAccessibleName(optionNames[index]);
+    }
   },
 );
 
@@ -171,10 +179,10 @@ async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
   const prompt = "Illustrate a lighthouse under a violet sky.";
   const editor = await findComposerEditor();
   await fill(editor, prompt);
-  const picker = await chooseIdeogram();
+  const picker = await chooseQwen();
   await held.promise;
   await waitFor(() => {
-    expect(picker).toHaveTextContent("Ideogram 4");
+    expect(picker).toHaveTextContent("Qwen Image 3");
     expect(picker).toBeEnabled();
   });
   return { prompt, chat, release };
@@ -186,7 +194,7 @@ test("Sending captures the selected image model before the default preference sa
   await waitFor(() => {
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
     expect(chat.sentMessages[0]?.parts).toContainEqual(
-      imageModelContextPart("ideogram/v4"),
+      imageModelContextPart("alibaba/qwen-image-3/text-to-image"),
     );
   });
   release.resolve();
@@ -197,7 +205,7 @@ test("Sending captures the selected image model before the default preference sa
   click(await findFastControl("button", "Tools", settings));
   await expect(
     within(settings).findByRole("combobox", { name: "Model" }),
-  ).resolves.toHaveTextContent("Ideogram 4");
+  ).resolves.toHaveTextContent("Qwen Image 3");
 });
 
 test("A rejected preference save keeps the selected image model for the run", async () => {
@@ -208,7 +216,7 @@ test("A rejected preference save keeps the selected image model for the run", as
   await waitFor(() => {
     expect(chat.runPrompts).toContainEqual(expect.stringContaining(prompt));
     expect(chat.sentMessages[0]?.parts).toContainEqual(
-      imageModelContextPart("ideogram/v4"),
+      imageModelContextPart("alibaba/qwen-image-3/text-to-image"),
     );
   });
   expect(screen.queryByText("Image model save failed")).toBeNull();
@@ -223,7 +231,7 @@ test("Rapid image model changes display immediately and save in selection order"
     async ({ body, respond }) => {
       const { selectedImageModel } = body;
       writes.push(selectedImageModel);
-      if (selectedImageModel === "ideogram/v4") {
+      if (selectedImageModel === "alibaba/qwen-image-3/text-to-image") {
         held.resolve();
         await release.promise;
       }
@@ -240,16 +248,19 @@ test("Rapid image model changes display immediately and save in selection order"
   );
   await openHome();
   click(await findFastControl("button", "Image"));
-  const picker = await chooseIdeogram();
+  const picker = await chooseQwen();
   await held.promise;
-  expect(picker).toHaveTextContent("Ideogram 4");
+  expect(picker).toHaveTextContent("Qwen Image 3");
   click(picker);
   click(await screen.findByRole("option", { name: /^Nano Banana 2 Lite /u }));
   expect(picker).toHaveTextContent("Nano Banana 2 Lite");
-  expect(writes).toStrictEqual(["ideogram/v4"]);
+  expect(writes).toStrictEqual(["alibaba/qwen-image-3/text-to-image"]);
   release.resolve();
   await waitFor(() => {
-    expect(writes).toStrictEqual(["ideogram/v4", "google/nano-banana-2-lite"]);
+    expect(writes).toStrictEqual([
+      "alibaba/qwen-image-3/text-to-image",
+      "google/nano-banana-2-lite",
+    ]);
     expect(picker).toHaveTextContent("Nano Banana 2 Lite");
   });
 });
@@ -264,7 +275,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   } as const;
   const saved = {
     ...stale,
-    selectedImageModel: "ideogram/v4",
+    selectedImageModel: "alibaba/qwen-image-3/text-to-image",
     updatedAt: "2026-12-04T07:00:00.000Z",
   } as const;
   let preference: UserModelPreferenceResponse = stale;
@@ -286,10 +297,10 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   click(await findFastControl("button", "Image"));
   await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
   const initialReads = reads;
-  const picker = await chooseIdeogram();
+  const picker = await chooseQwen();
   await waitFor(() => {
     expect(reads).toBeGreaterThan(initialReads);
-    expect(picker).toHaveTextContent("Ideogram 4");
+    expect(picker).toHaveTextContent("Qwen Image 3");
   });
   preference = {
     ...saved,

@@ -1,5 +1,81 @@
 # Changelog
 
+## [10.61.0](https://github.com/okou-ai/okou/compare/cli-v10.60.0...cli-v10.61.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.172.1
+    * @okouai/core bumped to 8.922.0
+    * @okouai/pi-agent-runtime bumped to 1.53.8
+
+## [10.60.0](https://github.com/okou-ai/okou/compare/cli-v10.59.1...cli-v10.60.0) (2026-12-07)
+
+
+### Features
+
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.172.0
+    * @okouai/core bumped to 8.921.0
+    * @okouai/pi-agent-runtime bumped to 1.53.7
+
+## [10.59.1](https://github.com/okou-ai/okou/compare/cli-v10.59.0...cli-v10.59.1) (2026-12-07)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.171.1
+    * @okouai/core bumped to 8.920.0
+    * @okouai/pi-agent-runtime bumped to 1.53.6
+
+## [10.59.0](https://github.com/okou-ai/okou/compare/cli-v10.58.0...cli-v10.59.0) (2026-12-07)
+
+
+### Features
+
+* authenticate okou pipe relay connections ([#54822](https://github.com/okou-ai/okou/issues/54822)) ([c08a62a](https://github.com/okou-ai/okou/commit/c08a62a1c0952f5620b912dab0015fe57be7b905))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.171.0
+    * @okouai/core bumped to 8.919.0
+    * @okouai/pi-agent-runtime bumped to 1.53.5
+
+## [10.58.0](https://github.com/okou-ai/okou/compare/cli-v10.57.3...cli-v10.58.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.4
+    * @okouai/core bumped to 8.918.0
+    * @okouai/pi-agent-runtime bumped to 1.53.4
+
 ## [10.57.3](https://github.com/okou-ai/okou/compare/cli-v10.57.2...cli-v10.57.3) (2026-12-07)
 
 

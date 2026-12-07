@@ -82,8 +82,9 @@ def validate(directory):
             "blank": blank, "profile_name": "vm0/default", "coverage": blocked["coverage"]},
             "original tail or incoming custody missing")
         inserted = clock(pool.get("inserted_ns"), events[0]["monotonic_ns"], events[1]["monotonic_ns"])
-        held = clock(pool.get("pool_held_ns"), inserted, events[1]["monotonic_ns"])
-        status_held = clock(pool.get("status_held_ns"), held, events[1]["monotonic_ns"])
+        held, status_held = foreground.strict_held_lock_clocks(
+            pool, inserted, events[1]["monotonic_ns"], clock=clock,
+        )
         polled = clock(pool.get("heartbeat_pending_ns"), status_held, events[1]["monotonic_ns"])
         revision = pool.get("revision")
         if not pressure.integer(revision, 1):

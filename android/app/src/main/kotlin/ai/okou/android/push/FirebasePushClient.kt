@@ -70,6 +70,8 @@ sealed interface PushTokenResult {
 
 fun interface PushTokenProvider {
     suspend fun fetchToken(): PushTokenResult
+
+    suspend fun isAvailable(): Boolean = true
 }
 
 internal class FirebasePushTokenProvider(
@@ -79,6 +81,11 @@ internal class FirebasePushTokenProvider(
     private val timeoutMillis: Long = 10_000L,
 ) : PushTokenProvider {
     private val appContext = context.applicationContext
+
+    override suspend fun isAvailable(): Boolean =
+        withContext(dispatcher) {
+            FirebasePushConfigs.forApplicationId(applicationId) != null && isPlayServicesAvailable()
+        }
 
     override suspend fun fetchToken(): PushTokenResult =
         withContext(dispatcher) {

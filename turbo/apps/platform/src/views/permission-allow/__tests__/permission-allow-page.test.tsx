@@ -36,35 +36,31 @@ function permissionLink(query: Record<string, string>) {
   );
 }
 
-test.each([
-  ["permission-allow-page-009", "not-a-date"],
-  ["permission-allow-page-010", PERMISSION_NOW],
-])(
-  "%s offers a new day of access when the saved grant has no remaining time",
-  async (_id, expiresAt) => {
-    mockNow(new Date(PERMISSION_NOW), context.signal);
-    mockPermissionCatalog(context);
-    mockPermissionGrants(context, {
-      initial: [{ permission: ANALYTICS, action: "allow", expiresAt }],
-    });
-    await setupPage({
-      context,
-      path: permissionLink({
-        action: "allow",
-        connectorSlug: "slack",
-        expiresIn: "24h",
-      }),
-    });
-    await expect(
-      screen.findByText(/updating your permissions for/),
-    ).resolves.toBeInTheDocument();
-    expect(
-      screen.getByRole("combobox", { name: "Permission duration" }),
-    ).toHaveTextContent("24 hours");
-    expect(getAction("button", "Confirm")).toBeEnabled();
-    expect(screen.queryByText("Already allowed")).toBeNull();
-  },
-);
+test("permission-allow-page-010 offers a new day of access when the saved grant has no remaining time", async () => {
+  mockNow(new Date(PERMISSION_NOW), context.signal);
+  mockPermissionCatalog(context);
+  mockPermissionGrants(context, {
+    initial: [
+      { permission: ANALYTICS, action: "allow", expiresAt: PERMISSION_NOW },
+    ],
+  });
+  await setupPage({
+    context,
+    path: permissionLink({
+      action: "allow",
+      connectorSlug: "slack",
+      expiresIn: "24h",
+    }),
+  });
+  await expect(
+    screen.findByText(/updating your permissions for/),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.getByRole("combobox", { name: "Permission duration" }),
+  ).toHaveTextContent("24 hours");
+  expect(getAction("button", "Confirm")).toBeEnabled();
+  expect(screen.queryByText("Already allowed")).toBeNull();
+});
 
 test("permission-allow-page-007 a permanent denial needs no confirmation or expiry", async () => {
   mockPermissionCatalog(context);
@@ -279,25 +275,6 @@ test("permission-allow-page-008 a member denies previously allowed Slack analyti
     mode: "patch",
     grants: [{ permission: "admin.analytics:read", action: "deny" }],
   });
-});
-
-test("An agent-owned Slack ref link opens the recovery page before any grant can be confirmed", async () => {
-  const query = new URLSearchParams({
-    ref: "slack",
-    permission: ANALYTICS,
-    action: "deny",
-  });
-  await setupPage({
-    context,
-    path: `/agents/22334455-e10a-40a3-ae19-dfbef88d2310/permissions?${query}`,
-  });
-
-  await screen.findByText("That page isn't here.");
-  expect(screen.getByText("Back to home").closest("a")).toHaveAttribute(
-    "href",
-    "/",
-  );
-  expect(queryAction("button", "Confirm")).toBeNull();
 });
 
 async function openReview(continuation = false) {

@@ -40,7 +40,6 @@ interface CreateImageGenerationJobArgs {
 
 interface BuiltInGenerationRequestInternal {
   readonly privateArtifacts?: boolean;
-  readonly admissionId?: string;
   readonly provider?: "openai" | "fal" | "minimax" | "joggai";
   readonly providerJobId?: string;
   readonly providerStatusUrl?: string;
@@ -100,7 +99,6 @@ export function builtInGenerationRequestWithInternal(
   return {
     ...request,
     [BUILT_IN_GENERATION_INTERNAL_REQUEST_KEY]: compactObject({
-      admissionId: internal.admissionId,
       privateArtifacts: internal.privateArtifacts,
       provider: internal.provider,
       providerJobId: internal.providerJobId,
@@ -130,8 +128,6 @@ export function readBuiltInGenerationRequestInternal(
   }
   return {
     privateArtifacts: parsePrivateArtifactsPolicy(value.privateArtifacts),
-    admissionId:
-      typeof value.admissionId === "string" ? value.admissionId : undefined,
     provider:
       value.provider === "openai" ||
       value.provider === "fal" ||

@@ -1,5 +1,4 @@
 import {
-  chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -79,12 +78,6 @@ async function details(
       return response;
     },
   );
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   const app = await startPage({
     context,
     ...pageOptions,
@@ -445,12 +438,6 @@ test("A hidden conversation opened by its link stays open and current after the 
       cloudBrowserEnabled: false,
     });
   });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
-    });
-  });
   const app = await startPage({
     context,
     ...pageOptions,
@@ -473,7 +460,6 @@ test("A hidden conversation opened by its link stays open and current after the 
   await waitFor(() => {
     expect(document.title).toContain(renamed);
   });
-  expect(screen.queryByText("Chat thread not found")).toBeNull();
   expect(queryFastControl("link", renamed)).toBeNull();
   await expect(findComposerEditor()).resolves.toBeVisible();
 });
@@ -546,12 +532,6 @@ async function replaceSnapshotUnderHiddenConversation(
       muted: false,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
-    });
-  });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: false,
     });
   });
   const app = await startPage({

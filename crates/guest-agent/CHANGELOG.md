@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.119.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.0...guest-agent-v0.119.1) (2026-12-07)
+
+## [0.119.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.2...guest-agent-v0.119.0) (2026-12-07)
+
+
+### Features
+
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+
+## [0.118.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.1...guest-agent-v0.118.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** refresh the image model on codex resume ([#54826](https://github.com/okou-ai/okou/issues/54826)) ([c0288ab](https://github.com/okou-ai/okou/commit/c0288abf3800f2b7aa875f9d06cc6b96e3d302a8))
+
+## [0.118.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.0...guest-agent-v0.118.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** settle orphaned antigravity steered prompts after terminal errors ([#54793](https://github.com/okou-ai/okou/issues/54793)) ([44db4cc](https://github.com/okou-ai/okou/commit/44db4cc00bf5214f4d2ef054cc30d070269f6bc1))
+
 ## [0.118.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.9...guest-agent-v0.118.0) (2026-12-07)
 
 

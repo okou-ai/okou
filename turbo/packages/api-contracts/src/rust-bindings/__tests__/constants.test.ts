@@ -279,6 +279,14 @@ const expectedBindings = [
     value: { kind: "string", value: "vm0_official_" },
   },
   {
+    rustModulePath: ["runners"],
+    rustConstName: "HEARTBEAT_GENERATION_HEADER",
+    value: rustString("x-okou-runner-heartbeat-generation"),
+    rustDoc: [
+      "HTTP header identifying the target Runner heartbeat generation.",
+    ],
+  },
+  {
     rustModulePath: ["client", "headers"],
     rustConstName: "CLIENT_VERSION_HEADER",
     value: rustString(CLIENT_VERSION_HEADER),

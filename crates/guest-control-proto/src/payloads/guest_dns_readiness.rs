@@ -1,6 +1,5 @@
 use super::process_termination::{
-    TerminationDecodeErrors, append_termination, decode_termination as decode_process_termination,
-    termination_encoded_len,
+    TerminationDecodeErrors, decode_termination as decode_process_termination,
 };
 use crate::ProtocolError;
 use crate::frame::encode_into;
@@ -270,7 +269,7 @@ fn result_payload_len(
     answer: &[u8],
     diagnostic: &str,
 ) -> usize {
-    termination_encoded_len(termination) + 4 + 1 + 2 + answer.len() + 2 + diagnostic.len()
+    termination.encoded_len() + 4 + 1 + 2 + answer.len() + 2 + diagnostic.len()
 }
 
 fn append_result_payload(
@@ -282,7 +281,7 @@ fn append_result_payload(
     diagnostic: &str,
     encoded: EncodedResultLengths,
 ) {
-    append_termination(payload, termination);
+    termination.append_encoded(payload);
     payload.extend_from_slice(&duration_ms.to_be_bytes());
     payload.push(u8::from(output_truncated) * RESULT_FLAG_OUTPUT_TRUNCATED);
     payload.extend_from_slice(&encoded.answer_len.to_be_bytes());

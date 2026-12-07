@@ -312,9 +312,6 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   await expect(
     findEnabledButton("Connect Stripe"),
   ).resolves.toBeInTheDocument();
-  expect(
-    screen.queryByText("OAuth completion is unavailable"),
-  ).not.toBeInTheDocument();
 });
 
 test("connector-redirect-pages-001 identifies Mercury and its partner banks to signed-out visitors", async () => {

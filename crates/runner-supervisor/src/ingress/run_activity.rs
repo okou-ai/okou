@@ -5,11 +5,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper::header::UPGRADE;
 use hyper::{Method, Request, Response, StatusCode};
 use runner_types::ids::RunId;
 
-use super::{IngressHandler, has_empty_body, response, uncached_json_response};
+use super::framing::validate_empty_control_request;
+use super::{IngressHandler, response, uncached_json_response};
 
 const ACTIVITY_QUERY_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -19,11 +19,8 @@ impl IngressHandler {
         request: Request<Incoming>,
         run_id: RunId,
     ) -> Response<Full<Bytes>> {
-        if request.method() != Method::GET {
-            return response(StatusCode::METHOD_NOT_ALLOWED, "");
-        }
-        if request.headers().contains_key(UPGRADE) || !has_empty_body(&request) {
-            return response(StatusCode::BAD_REQUEST, "");
+        if let Err(status) = validate_empty_control_request(&request, Method::GET) {
+            return response(status, "");
         }
         // This endpoint reports an unavailable assignment with 503.
         if !self.has_current_heartbeat_generation(&request) {
@@ -65,7 +62,7 @@ mod tests {
     use super::*;
     use crate::ingress::test_support::{HOST, RUNNER_VERSION, TOKEN};
     use crate::ingress::tests::{namespace, request};
-    use crate::ingress::{GENERATION_HEADER, IngressRuntime};
+    use crate::ingress::{HEARTBEAT_GENERATION_HEADER, IngressRuntime};
 
     struct StaticActivityReader {
         outcome: Result<Vec<u8>, io::ErrorKind>,
@@ -87,7 +84,7 @@ mod tests {
 
     fn activity_request(runner: RunnerProcessIdentity, run: RunId) -> String {
         format!(
-            "GET /runners/{}/control/runs/{run}/activity HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{GENERATION_HEADER}: {}\r\n\r\n",
+            "GET /runners/{}/control/runs/{run}/activity HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{HEARTBEAT_GENERATION_HEADER}: {}\r\n\r\n",
             runner.runner_id(),
             runner.heartbeat_generation(),
         )
@@ -138,7 +135,10 @@ mod tests {
             request(&socket, &req.replace(": 5\r\n", ": 9\r\n")).await.0,
             503
         );
-        let generation = format!("{GENERATION_HEADER}: {}\r\n", runner.heartbeat_generation());
+        let generation = format!(
+            "{HEARTBEAT_GENERATION_HEADER}: {}\r\n",
+            runner.heartbeat_generation()
+        );
         let duplicate = req.replacen(&generation, &format!("{generation}{generation}"), 1);
         assert_eq!(request(&socket, &duplicate).await.0, 503);
 

@@ -1,3 +1,4 @@
+import { createHmac, hkdfSync } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,18 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const TEST_MASTER_KEY = "0123456789abcdef".repeat(4);
+const TEST_SIGNING_SECRET = Buffer.from(
+  hkdfSync(
+    "sha256",
+    Buffer.from(TEST_MASTER_KEY, "hex"),
+    "",
+    "okou-pipe-signing-v1",
+    32,
+  ),
+).toString("hex");
+const PIPE_GRANT_TTL_SECONDS = 3 * 60 * 60;
 
 let miniflare: Miniflare;
 let baseUrl: URL;
@@ -23,6 +36,9 @@ beforeAll(async () => {
       cf: false,
       telemetry: { enabled: false },
       resourcePersistencePath: directory,
+      bindings: {
+        PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+      },
       durableObjects: {
         PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
       },
@@ -42,14 +58,45 @@ function pipeId(): string {
   );
 }
 
+function signPipe(
+  id: string,
+  exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
+  secretHex = TEST_SIGNING_SECRET,
+): { readonly exp: number; readonly sig: string } {
+  const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
+    .update(`v1:${id}:${exp}`)
+    .digest("base64url");
+  return { exp, sig };
+}
+
+function signedPipeUrl(
+  origin: URL,
+  id: string,
+  role: string,
+  grant = signPipe(id),
+): URL {
+  const url = new URL(`/v1/pipes/${id}`, origin);
+  url.searchParams.set("role", role);
+  url.searchParams.set("exp", String(grant.exp));
+  url.searchParams.set("sig", grant.sig);
+  return url;
+}
+
 interface Peer {
   readonly socket: WebSocket;
   readonly next: () => Promise<string | ArrayBuffer>;
   readonly closed: Promise<{ code: number; reason: string }>;
 }
 
-async function connect(id: string, role: string): Promise<Peer> {
-  const url = new URL(`/v1/pipes/${id}?role=${role}`, baseUrl);
+function connect(
+  id: string,
+  role: string,
+  grant = signPipe(id),
+): Promise<Peer> {
+  return openPeer(signedPipeUrl(baseUrl, id, role, grant));
+}
+
+async function openPeer(url: URL): Promise<Peer> {
   url.protocol = "ws:";
   const socket = new WebSocket(url.href);
   socket.binaryType = "arraybuffer";
@@ -71,7 +118,7 @@ async function connect(id: string, role: string): Promise<Peer> {
       resolve();
     });
     socket.addEventListener("error", () => {
-      reject(new Error(`Could not connect ${role}`));
+      reject(new Error("Could not connect to the pipe relay"));
     });
   });
   return {
@@ -87,16 +134,25 @@ async function connect(id: string, role: string): Promise<Peer> {
   };
 }
 
-async function listPendingDoAlarms(root: string): Promise<number> {
+async function listDoInstanceSqliteFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) await walk(full);
-      else if (entry.name.endsWith(".sqlite")) files.push(full);
+      else if (
+        entry.name.endsWith(".sqlite") &&
+        entry.name !== "metadata.sqlite"
+      )
+        files.push(full);
     }
   };
   await walk(join(root, "do"));
+  return files;
+}
+
+async function listPendingDoAlarms(root: string): Promise<number> {
+  const files = await listDoInstanceSqliteFiles(root);
   let alarms = 0;
   for (const file of files) {
     const db = new DatabaseSync(file);
@@ -181,6 +237,9 @@ describe("pipe relay", () => {
         cf: false,
         telemetry: { enabled: false },
         resourcePersistencePath: localDir,
+        bindings: {
+          PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+        },
         durableObjects: {
           PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
         },
@@ -189,50 +248,14 @@ describe("pipe relay", () => {
     let disposed = false;
     try {
       const localBaseUrl = await localMiniflare.ready;
-      const openLocal = async (id: string, role: string): Promise<Peer> => {
-        const url = new URL(`/v1/pipes/${id}?role=${role}`, localBaseUrl);
-        url.protocol = "ws:";
-        const socket = new WebSocket(url.href);
-        socket.binaryType = "arraybuffer";
-        const queue: Array<string | ArrayBuffer> = [];
-        const waiters: Array<(message: string | ArrayBuffer) => void> = [];
-        socket.addEventListener("message", (event: MessageEvent) => {
-          const data = event.data as string | ArrayBuffer;
-          const waiter = waiters.shift();
-          if (waiter) waiter(data);
-          else queue.push(data);
-        });
-        const closed = new Promise<{ code: number; reason: string }>(
-          (resolve) => {
-            socket.addEventListener("close", (event) => {
-              resolve({ code: event.code, reason: event.reason });
-            });
-          },
-        );
-        await new Promise<void>((resolve, reject) => {
-          socket.addEventListener("open", () => {
-            resolve();
-          });
-          socket.addEventListener("error", () => {
-            reject(new Error(`Could not connect ${role}`));
-          });
-        });
-        return {
-          socket,
-          closed,
-          next: async () => {
-            const queued = queue.shift();
-            if (queued !== undefined) return queued;
-            return new Promise((resolve) => {
-              waiters.push(resolve);
-            });
-          },
-        };
-      };
-
       const pairedId = pipeId();
-      const client = await openLocal(pairedId, "client");
-      const host = await openLocal(pairedId, "host");
+      const pairedGrant = signPipe(pairedId);
+      const client = await openPeer(
+        signedPipeUrl(localBaseUrl, pairedId, "client", pairedGrant),
+      );
+      const host = await openPeer(
+        signedPipeUrl(localBaseUrl, pairedId, "host", pairedGrant),
+      );
       await client.next();
       await host.next();
       client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
@@ -241,7 +264,9 @@ describe("pipe relay", () => {
       await client.closed;
 
       const loneId = pipeId();
-      const lone = await openLocal(loneId, "client");
+      const lone = await openPeer(
+        signedPipeUrl(localBaseUrl, loneId, "client"),
+      );
       lone.socket.close(1000, "cancelled");
       await lone.closed;
 
@@ -255,17 +280,18 @@ describe("pipe relay", () => {
     }
   });
 
-  it("keeps the peer open while the other side reconnects and pairs again", async () => {
+  it("keeps the peer open while the other side reconnects with the same grant", async () => {
     const id = pipeId();
-    const client = await connect(id, "client");
-    const firstHost = await connect(id, "host");
+    const grant = signPipe(id);
+    const client = await connect(id, "client", grant);
+    const firstHost = await connect(id, "host", grant);
     await client.next();
     await firstHost.next();
 
     // Any close without a close request is a drop, whatever its code.
     firstHost.socket.close(1000, "network went away");
     await firstHost.closed;
-    const host = await connect(id, "host");
+    const host = await connect(id, "host", grant);
 
     expect(JSON.parse(String(await host.next()))).toEqual({ type: "paired" });
     expect(JSON.parse(String(await client.next()))).toEqual({
@@ -275,6 +301,23 @@ describe("pipe relay", () => {
     expect(new Uint8Array((await host.next()) as ArrayBuffer)).toEqual(
       new Uint8Array([9]),
     );
+  });
+
+  it("closes connected peers at the signed expiry", async () => {
+    const id = pipeId();
+    // Allow both connections at least two seconds before the signed expiry.
+    const grant = signPipe(id, Math.ceil(Date.now() / 1000) + 2);
+    const [client, host] = await Promise.all([
+      connect(id, "client", grant),
+      connect(id, "host", grant),
+    ]);
+    const paired = JSON.stringify({ type: "paired" });
+    expect(await client.next()).toBe(paired);
+    expect(await host.next()).toBe(paired);
+
+    const closed = JSON.stringify({ type: "closed", reason: "Pipe expired" });
+    expect(await client.next()).toBe(closed);
+    expect(await host.next()).toBe(closed);
   });
 
   it("replaces a socket when the same role reconnects before the drop is noticed", async () => {
@@ -342,5 +385,157 @@ describe("pipe relay", () => {
       { headers: { Upgrade: "websocket" } },
     );
     expect(role.status).toBe(400);
+
+    const duplicateRole = await miniflare.dispatchFetch(
+      new URL(`/v1/pipes/${id}?role=client&role=host`, baseUrl).href,
+      { headers: { Upgrade: "websocket" } },
+    );
+    expect(duplicateRole.status).toBe(400);
+  });
+
+  it("reports healthz 200 when configured and 503 when PIPE_SIGNING_SECRET is missing or invalid", async () => {
+    const healthy = await miniflare.dispatchFetch(
+      new URL("/healthz", baseUrl).href,
+    );
+    expect(healthy.status).toBe(200);
+    expect(await healthy.text()).toBe("ok");
+
+    for (const bindings of [
+      undefined,
+      { PIPE_SIGNING_SECRET: "not-64-hex-digits" },
+    ]) {
+      const misconfigured = new Miniflare(
+        convertV4MiniflareOptions({
+          name: "pipe-relay-misconfigured-test",
+          scriptPath: fileURLToPath(
+            new URL("../../dist/index.js", import.meta.url).href,
+          ),
+          modules: true,
+          compatibilityDate: "2026-09-01",
+          cf: false,
+          telemetry: { enabled: false },
+          ...(bindings ? { bindings } : {}),
+          durableObjects: {
+            PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+          },
+        }),
+      );
+      try {
+        const misconfiguredBase = await misconfigured.ready;
+        const health = await misconfigured.dispatchFetch(
+          new URL("/healthz", misconfiguredBase).href,
+        );
+        expect(health.status).toBe(503);
+
+        const id = pipeId();
+        const attempt = await misconfigured.dispatchFetch(
+          signedPipeUrl(misconfiguredBase, id, "client").href,
+          { headers: { Upgrade: "websocket" } },
+        );
+        expect(attempt.status).toBe(401);
+      } finally {
+        await misconfigured.dispose();
+      }
+    }
+  });
+
+  it("rejects unsigned, forged, cross-pipe, expired, and over-lived grants at the edge without instantiating Durable Objects", async () => {
+    const authDir = await mkdtemp(join(tmpdir(), "pipe-worker-auth-"));
+    const authMiniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "pipe-relay-auth-test",
+        scriptPath: fileURLToPath(
+          new URL("../../dist/index.js", import.meta.url).href,
+        ),
+        modules: true,
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        resourcePersistencePath: authDir,
+        bindings: {
+          PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
+        },
+        durableObjects: {
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+        },
+      }),
+    );
+    let disposed = false;
+    try {
+      const authBase = await authMiniflare.ready;
+      const id = pipeId();
+      const otherId = pipeId();
+      const nowSeconds = Math.floor(Date.now() / 1000);
+
+      const unsigned = await authMiniflare.dispatchFetch(
+        new URL(`/v1/pipes/${id}?role=client`, authBase).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(unsigned.status).toBe(401);
+
+      const wrongKey = await authMiniflare.dispatchFetch(
+        signedPipeUrl(
+          authBase,
+          id,
+          "client",
+          signPipe(id, nowSeconds + 60, "ff".repeat(32)),
+        ).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(wrongKey.status).toBe(401);
+
+      const replayedAcrossPipe = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", signPipe(otherId)).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(replayedAcrossPipe.status).toBe(401);
+
+      const expired = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", signPipe(id, nowSeconds)).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(expired.status).toBe(401);
+
+      const overLived = await authMiniflare.dispatchFetch(
+        signedPipeUrl(
+          authBase,
+          id,
+          "client",
+          signPipe(id, nowSeconds + PIPE_GRANT_TTL_SECONDS + 600),
+        ).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(overLived.status).toBe(401);
+
+      const validGrant = signPipe(id);
+      const duplicateExpUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      duplicateExpUrl.searchParams.append("exp", String(validGrant.exp + 10));
+      const duplicateExp = await authMiniflare.dispatchFetch(
+        duplicateExpUrl.href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(duplicateExp.status).toBe(401);
+
+      const alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      const lastCharIndex = alphabet.indexOf(validGrant.sig[42]!);
+      const nonCanonicalSig = `${validGrant.sig.slice(0, 42)}${alphabet[lastCharIndex ^ 1]!}`;
+      const nonCanonical = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", {
+          exp: validGrant.exp,
+          sig: nonCanonicalSig,
+        }).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(nonCanonical.status).toBe(401);
+
+      await authMiniflare.dispose();
+      disposed = true;
+      // None of the rejected requests reached PipeRendezvous, so no DO instance SQLite file exists.
+      expect(await listDoInstanceSqliteFiles(authDir)).toEqual([]);
+    } finally {
+      if (!disposed) await authMiniflare.dispose();
+      await rm(authDir, { recursive: true, force: true });
+    }
   });
 });

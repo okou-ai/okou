@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.37.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.1...guest-contracts-v0.37.2) (2026-12-07)
+
+## [0.37.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.37.0...guest-contracts-v0.37.1) (2026-12-07)
+
+
+### Refactoring
+
+* **guest-contracts:** share the guest memory snapshot type ([#54813](https://github.com/okou-ai/okou/issues/54813)) ([234eb46](https://github.com/okou-ai/okou/commit/234eb46a4827629134527dc228de619c385aa56c)) [#54805](https://github.com/okou-ai/okou/issues/54805)
+
 ## [0.37.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.5...guest-contracts-v0.37.0) (2026-12-07)
 
 

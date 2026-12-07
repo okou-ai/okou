@@ -1,3 +1,4 @@
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
 import { and, eq } from "drizzle-orm";
 
@@ -35,6 +36,7 @@ export interface PersonalProviderAccountMetadata {
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
+  readonly subscriptionUsageCache?: ModelProviderSubscriptionUsageCache | null;
 }
 
 export function hasClaudeIdentity(

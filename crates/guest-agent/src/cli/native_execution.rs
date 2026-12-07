@@ -217,6 +217,7 @@ pub(super) fn native_execution_result(
         failure_diagnostic,
         control_error: None,
         cli_termination: None,
+        disk_full_signal: false,
     }
 }
 
@@ -226,10 +227,33 @@ pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentErr
     const MAX_TAIL_BYTES: usize = 4096;
     const TRUNCATED: &str = "[truncated] ";
 
-    let (mut message, status) = match error {
-        AgentError::Execution(message) => (message, None),
-        AgentError::CliProcessExited { message, status } => (message, Some(status)),
-        other => return other,
+    // Freeze the evidence before appending the escaped, display-only tail.
+    let mut error = match error {
+        AgentError::Execution(message) if !stderr.is_empty() => {
+            use crate::error::CliDiskProbe;
+            use crate::failure_diagnostics::{
+                is_explicit_disk_full_message, is_upstream_http_error_message,
+            };
+            let disk_probe = if is_upstream_http_error_message(&message) {
+                CliDiskProbe::Never
+            } else if is_explicit_disk_full_message(&message) {
+                CliDiskProbe::Always
+            } else {
+                CliDiskProbe::IfStderrExplicit
+            };
+            AgentError::NativeCliFailure {
+                message,
+                disk_probe,
+            }
+        }
+        error => error,
+    };
+    error.apply_stderr_disk_evidence(stderr);
+    let message = match &mut error {
+        AgentError::Execution(message)
+        | AgentError::NativeCliFailure { message, .. }
+        | AgentError::CliProcessExited { message, .. } => message,
+        _ => return error,
     };
     let stderr = stderr.join("\n");
 
@@ -252,10 +276,7 @@ pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentErr
     for fragment in tail {
         message.push_str(&fragment);
     }
-    match status {
-        Some(status) => AgentError::CliProcessExited { message, status },
-        None => AgentError::Execution(message),
-    }
+    error
 }
 
 pub(super) async fn run_with_execution_deadline(

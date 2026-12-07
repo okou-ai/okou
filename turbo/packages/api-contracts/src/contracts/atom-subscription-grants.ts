@@ -1,5 +1,6 @@
 import {
   discriminatedUnion,
+  iso,
   literal,
   object,
   string,
@@ -22,6 +23,14 @@ export const atomSubscriptionGrantSchema = object({
       refreshToken: credential,
       idToken: credential,
     }),
+    object({
+      provider: literal("antigravity"),
+      refreshToken: credential,
+      accessToken: credential.optional(),
+      expiresAt: iso.datetime().optional(),
+      externalAccountId: string().min(1).max(255),
+      accountEmail: string().trim().min(1).max(320),
+    }),
   ]),
 });
 
@@ -34,7 +43,7 @@ export const atomSubscriptionGrantsContract = initContract().router({
     body: object({
       orgId: string().min(1).max(255),
       userId: string().min(1).max(255),
-      provider: zEnum(["claude-code", "codex"]),
+      provider: zEnum(["claude-code", "codex", "antigravity"]),
     }),
     responses: {
       200: object({ grantId: uuid(), status: literal("cancelled") }),

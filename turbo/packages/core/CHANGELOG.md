@@ -1,5 +1,76 @@
 # Changelog
 
+## [8.922.0](https://github.com/okou-ai/okou/compare/core-v8.921.0...core-v8.922.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+
+## [8.921.0](https://github.com/okou-ai/okou/compare/core-v8.920.0...core-v8.921.0) (2026-12-07)
+
+
+### Features
+
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+
+## [8.920.0](https://github.com/okou-ai/okou/compare/core-v8.919.0...core-v8.920.0) (2026-12-07)
+
+
+### Features
+
+* **app:** show create shortcuts in slash search ([#54839](https://github.com/okou-ai/okou/issues/54839)) ([26fef48](https://github.com/okou-ai/okou/commit/26fef487d839b9eb3f855e18cdf51bbf7d46f450))
+* **core:** enable daily check-ins for all users ([#54842](https://github.com/okou-ai/okou/issues/54842)) ([16c38fd](https://github.com/okou-ai/okou/commit/16c38fdedd3eb6d7f500a3b27c4ee07329742bb9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.1
+
+## [8.919.0](https://github.com/okou-ai/okou/compare/core-v8.918.0...core-v8.919.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.0
+
+## [8.918.0](https://github.com/okou-ai/okou/compare/core-v8.917.3...core-v8.918.0) (2026-12-07)
+
+
+### Features
+
+* roll out desktop shell and remove its local toggle ([#54806](https://github.com/okou-ai/okou/issues/54806)) ([67b5502](https://github.com/okou-ai/okou/commit/67b55029ef9e88240a0f81b9473beb23fe8e2593))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.4
+
 ## [8.917.3](https://github.com/okou-ai/okou/compare/core-v8.917.2...core-v8.917.3) (2026-12-07)
 
 

@@ -85,6 +85,21 @@ impl From<AntigravityAcpError> for AgentError {
             AntigravityAcpError::ChildExited { status, .. } => {
                 AgentError::CliProcessExited { message, status }
             }
+            AntigravityAcpError::Disconnected { .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: crate::error::CliDiskProbe::Always,
+            },
+            AntigravityAcpError::Io(error) => AgentError::from_cli_io(message, &error),
+            AntigravityAcpError::Rpc { error, .. } => AgentError::NativeCliFailure {
+                message,
+                disk_probe: super::events::rpc_disk_probe_policy(&error),
+            },
+            AntigravityAcpError::Protocol(_) | AntigravityAcpError::Json(_) => {
+                AgentError::NativeCliFailure {
+                    message,
+                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                }
+            }
             _ => AgentError::Execution(message),
         }
     }

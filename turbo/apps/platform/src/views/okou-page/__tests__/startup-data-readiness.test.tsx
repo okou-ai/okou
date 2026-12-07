@@ -1,10 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import {
-  chatThreadByIdContract,
   chatThreadEventsContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -22,29 +21,14 @@ import { chatListEvent } from "./chat-list-test-helpers.ts";
 const context = testContext();
 const PROJECT_ID = "30000000-0000-4000-8000-000000000071";
 const CREATED_AT = "2026-11-02T00:00:00.000Z";
-const RECOVERY_NOTICE =
-  "Finalizing the cancelled run before queued work continues.";
 
-function fixture(message?: string) {
+function fixture() {
   const thread = continuityThread(121, 1, "Planning conversation");
   const workspace = installContinuityWorkspace(context, {
     caseId: 121,
     threads: [thread],
     chatEventRows: [
-      ...(message
-        ? [
-            continuityEventRow(121, 1, thread.id, "input.prompt", {
-              runId: crypto.randomUUID(),
-              payload: {
-                userMessage: {
-                  version: 1,
-                  parts: [{ type: "text", text: message }],
-                },
-              },
-            }),
-          ]
-        : []),
-      continuityEventRow(121, message ? 2 : 1, thread.id, "input.automation", {
+      continuityEventRow(121, 1, thread.id, "input.automation", {
         payload: {
           userMessage: {
             version: 1,
@@ -62,7 +46,6 @@ function fixture(message?: string) {
   });
   let projectName: string | null = null;
   let projectSequence = 1;
-  let recoveryPending = true;
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
       projects: [
@@ -95,20 +78,11 @@ function fixture(message?: string) {
       hasMore: false,
     });
   });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: recoveryPending,
-    });
-  });
   return {
     thread,
     renameProject: (name: string) => {
       projectName = name;
       projectSequence += 1;
-    },
-    setRecoveryPending: (value: boolean) => {
-      recoveryPending = value;
     },
     pageOptions: {
       ...workspace.pageOptions,
@@ -282,24 +256,7 @@ test("A burst of threadListChanged events coalesces into leading and trailing re
   }
 });
 
-test("Thread detail follows new notifications after reconnect", async () => {
-  const workspace = fixture();
-  await setupPage({
-    context,
-    ...workspace.pageOptions,
-    path: `/chats/${workspace.thread.id}`,
-  });
-  await expect(screen.findByText(RECOVERY_NOTICE)).resolves.toBeInTheDocument();
-  context.mocks.ably.triggerConnectionState("suspended");
-  workspace.setRecoveryPending(false);
-  context.mocks.ably.triggerConnectionState("connected");
-  context.mocks.ably.trigger(`chatThreadDetailChanged:${workspace.thread.id}`);
-  await waitFor(() => {
-    expect(screen.queryByText(RECOVERY_NOTICE)).not.toBeInTheDocument();
-  });
-});
-
-test("Thread startup syncs events and thread detail without waiting for realtime", async () => {
+test("Thread startup syncs events without waiting for realtime", async () => {
   const thread = continuityThread(122, 1, "Uncached conversation");
   const queuedRow = continuityEventRow(122, 1, thread.id, "input.automation", {
     payload: {
@@ -323,7 +280,6 @@ test("Thread startup syncs events and thread detail without waiting for realtime
   const realtimeTokenStarted = context.mocks.deferred<void>();
   const realtimeTokenGate = context.mocks.deferred<void>();
   let eventRowsCalls = 0;
-  let threadDetailCalls = 0;
 
   context.mocks.api(platformRealtimeTokenContract.get, async ({ respond }) => {
     if (!realtimeTokenStarted.settled()) {
@@ -342,14 +298,6 @@ test("Thread startup syncs events and thread detail without waiting for realtime
       hasMore: false,
     });
   });
-  context.mocks.api(chatThreadByIdContract.get, ({ respond }) => {
-    threadDetailCalls += 1;
-    return respond(200, {
-      lastReadAt: null,
-      cancellationRecoveryPending: true,
-    });
-  });
-
   try {
     const page = await startPage({
       context,
@@ -360,41 +308,14 @@ test("Thread startup syncs events and thread detail without waiting for realtime
     await page.ready;
     expect(queryBootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");
     await expect(
-      screen.findByText(RECOVERY_NOTICE),
+      screen.findByText("1 event waiting"),
     ).resolves.toBeInTheDocument();
     expect(eventRowsCalls).toBe(1);
-    expect(threadDetailCalls).toBe(1);
   } finally {
     if (!realtimeTokenGate.settled()) {
       realtimeTokenGate.resolve();
     }
   }
-});
-
-test("A private chat keeps its stored message while only its own detail event refreshes the recovery notice", async () => {
-  const content = "Lighthouse crew ready";
-  const workspace = fixture(content);
-  await setupPage({
-    context,
-    ...workspace.pageOptions,
-    path: "/chats/" + workspace.thread.id,
-  });
-  await screen.findByText(content);
-  const notice = await screen.findByText(RECOVERY_NOTICE);
-  const topic = "chatThreadDetailChanged:" + workspace.thread.id;
-  const user = workspace.pageOptions.auth.user.id;
-  workspace.setRecoveryPending(false);
-  context.mocks.ably.triggerOnChannel("user:unrelated-member", topic, {});
-  context.mocks.ably.triggerOnChannel("user:" + user, "newFeature:changed", {});
-  workspace.renameProject("Survey project synchronized");
-  context.mocks.ably.trigger("threadListChanged");
-  await screen.findByText("Survey project synchronized");
-  expect(notice).toBeVisible();
-  context.mocks.ably.triggerOnChannel("user:" + user, topic, {});
-  await waitFor(() => {
-    return expect(notice).not.toBeInTheDocument();
-  });
-  await expect(screen.findByText(content)).resolves.toBeVisible();
 });
 
 test("Home startup syncs Projects without waiting for realtime and loads the composer draft in parallel", async () => {

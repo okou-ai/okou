@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::*;
 use crate::ingress::test_support::{HOST, RUNNER_VERSION, TOKEN};
 use crate::ingress::tests::{namespace, request};
-use crate::ingress::{GENERATION_HEADER, IngressRuntime};
+use crate::ingress::{HEARTBEAT_GENERATION_HEADER, IngressRuntime};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 
 async fn connect(socket: &Path, path: &str) -> WebSocketStream<UnixStream> {
@@ -32,7 +32,7 @@ async fn next(ws: &mut WebSocketStream<UnixStream>) -> Option<Result<Message, Er
 
 fn ticket_request(runner: RunnerProcessIdentity, run: RunId) -> String {
     format!(
-        "POST /runners/{}/control/runs/{run}/wss-ticket HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{GENERATION_HEADER}: {}\r\nContent-Length: 0\r\n\r\n",
+        "POST /runners/{}/control/runs/{run}/wss-ticket HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\n{HEARTBEAT_GENERATION_HEADER}: {}\r\nContent-Length: 0\r\n\r\n",
         runner.runner_id(),
         runner.heartbeat_generation(),
     )
@@ -90,13 +90,14 @@ async fn active_run_websocket_uses_a_single_ticket_on_the_exact_path_and_closes_
             .0,
         401
     );
-    assert_eq!(
-        request(&socket, &ticket_request.replace(": 7\r\n", ": 8\r\n"))
-            .await
-            .0,
-        404
+    let stale = ticket_request.replace(": 7\r\n", ": 8\r\n");
+    assert_eq!(request(&socket, &stale).await.0, 404);
+    let stale_with_body = stale.replace("Content-Length: 0\r\n\r\n", "Content-Length: 1\r\n\r\nx");
+    assert_eq!(request(&socket, &stale_with_body).await.0, 400);
+    let generation = format!(
+        "{HEARTBEAT_GENERATION_HEADER}: {}\r\n",
+        runner.heartbeat_generation()
     );
-    let generation = format!("{GENERATION_HEADER}: {}\r\n", runner.heartbeat_generation());
     let duplicate = ticket_request.replacen(&generation, &format!("{generation}{generation}"), 1);
     assert_eq!(request(&socket, &duplicate).await.0, 404);
     let first = issue_first_frame(&socket, &ticket_request).await;

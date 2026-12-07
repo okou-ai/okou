@@ -222,7 +222,7 @@ final class ThreadActionsFixture: Sendable {
       return ChatHTTPResponse(
         body: #"{"rows":[],"cursor":{"lastEventId":null,"lastSeqId":0},"hasMore":false}"#)
     case "/api/chat-threads/\(Self.createdThread)":
-      return ChatHTTPResponse(body: #"{"lastReadAt":null,"cancellationRecoveryPending":false}"#)
+      return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
     case "/api/chat-threads/\(Self.thread)/event-rows":
       if state.value.withLock({ $0.parentStatus == 404 }) { return missingThread }
       let since =
@@ -315,7 +315,7 @@ final class ThreadActionsFixture: Sendable {
     if status != 200 {
       return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Unavailable"}}"#)
     }
-    return ChatHTTPResponse(body: "{\"lastReadAt\":null,\"cancellationRecoveryPending\":false}")
+    return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
   }
 
   private static var missingSnapshot: ChatHTTPResponse {

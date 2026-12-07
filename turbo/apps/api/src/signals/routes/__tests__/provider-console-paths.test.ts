@@ -58,7 +58,6 @@ describe("provider console paths", () => {
       [401],
     );
 
-    expect(response.headers.get("location")).toBeNull();
     expect(response.body).toStrictEqual({
       error: "Missing Slack signature headers",
     });

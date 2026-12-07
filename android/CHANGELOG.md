@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.96.2](https://github.com/okou-ai/okou/compare/android-v0.96.1...android-v0.96.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **android:** complete 401/403 snapshot eviction and default model retry unification ([#54723](https://github.com/okou-ai/okou/issues/54723)) ([0cc2e08](https://github.com/okou-ai/okou/commit/0cc2e0890aff4c95fd003b5ac52b0afbfe859211))
+* **android:** show model account selection with a radio button ([#54865](https://github.com/okou-ai/okou/issues/54865)) ([81947fb](https://github.com/okou-ai/okou/commit/81947fb03767d85410e7c41b59c3a383fd4ce214))
+
+## [0.96.1](https://github.com/okou-ai/okou/compare/android-v0.96.0...android-v0.96.1) (2026-12-07)
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
+## [0.96.0](https://github.com/okou-ai/okou/compare/android-v0.95.0...android-v0.96.0) (2026-12-07)
+
+
+### Features
+
+* add composer thread workspace binding ([#54820](https://github.com/okou-ai/okou/issues/54820)) ([058736b](https://github.com/okou-ai/okou/commit/058736b7bcc05cd38a16957e7f2c5ee729bd12b8))
+
+## [0.95.0](https://github.com/okou-ai/okou/compare/android-v0.94.1...android-v0.95.0) (2026-12-07)
+
+
+### Features
+
+* **android:** add debug-gated developer options with build commit link ([#54821](https://github.com/okou-ai/okou/issues/54821)) ([61f74ed](https://github.com/okou-ai/okou/commit/61f74ed3d4040e346e5b53d2e471561823c6f865))
+
+## [0.94.1](https://github.com/okou-ai/okou/compare/android-v0.94.0...android-v0.94.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **android:** wire legacy output.error recovery and refresh stale recovery cards ([#54797](https://github.com/okou-ai/okou/issues/54797)) ([e847bce](https://github.com/okou-ai/okou/commit/e847bce45e9262d197a331bf65d9c94e1b824aaf))
+
 ## [0.94.0](https://github.com/okou-ai/okou/compare/android-v0.93.2...android-v0.94.0) (2026-12-07)
 
 

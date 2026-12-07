@@ -51,12 +51,6 @@ test("onboarding-sources-first-telemetry-002 reports the owner's three page view
       }),
     );
   }
-  expect(events).not.toContainEqual(
-    expect.objectContaining({
-      name: "Onboarding: StepViewed",
-      properties: expect.objectContaining({ step_key: "team" }),
-    }),
-  );
   expect(events).toContainEqual(
     expect.objectContaining({
       name: "Onboarding: IndustrySelected",

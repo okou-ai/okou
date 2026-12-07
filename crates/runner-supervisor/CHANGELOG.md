@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.32.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.9...runner-supervisor-v0.32.10) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share control ingress routing and request framing ([#54874](https://github.com/okou-ai/okou/issues/54874)) ([468ad14](https://github.com/okou-ai/okou/commit/468ad14582d4b008a2c8c356da392722ca037e73))
+
+
+### Performance Improvements
+
+* **runner:** prewarm committed memory on peer runners ([#54832](https://github.com/okou-ai/okou/issues/54832)) ([cc9cc21](https://github.com/okou-ai/okou/commit/cc9cc21c51e38bedc1188afbbcc640b55c579afa))
+
+## [0.32.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.8...runner-supervisor-v0.32.9) (2026-12-07)
+
+## [0.32.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.7...runner-supervisor-v0.32.8) (2026-12-07)
+
+
+### Performance Improvements
+
+* **runner:** warm decoded cache during committed memory background fill ([#54825](https://github.com/okou-ai/okou/issues/54825)) ([c447c60](https://github.com/okou-ai/okou/commit/c447c60cee1d64a408ce70357068b94c55557feb))
+
+## [0.32.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.6...runner-supervisor-v0.32.7) (2026-12-07)
+
 ## [0.32.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.5...runner-supervisor-v0.32.6) (2026-12-07)
 
 

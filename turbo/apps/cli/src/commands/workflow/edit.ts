@@ -34,7 +34,7 @@ Examples:
 
 Notes:
   - SKILL.md is synthesized automatically; --dir uploads supplementary files only and rejects SKILL.md
-  - This command persists the update through the API. Editing /home/user/.codex/skills or /home/user/.claude/skills is runtime-only and will not sync back
+  - This command persists the update through the API. Editing /home/user/.codex/skills, /home/user/.claude/skills, or /home/user/.gemini/skills is runtime-only and will not sync back
   - At least one of --instruction, --instruction-file, --dir, --display-name, or --description is required`,
   )
   .action(

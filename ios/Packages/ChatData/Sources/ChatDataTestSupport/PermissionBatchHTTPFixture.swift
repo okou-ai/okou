@@ -147,7 +147,7 @@ public final class PermissionBatchHTTPFixture: Sendable {
               """)
         }
         if request.httpMethod == "GET", path == threadPath {
-          return Self.response(["cancellationRecoveryPending": false])
+          return Self.response(["lastReadAt": NSNull()])
         }
         if request.httpMethod == "POST", path == "/api/chat/events" {
           let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]

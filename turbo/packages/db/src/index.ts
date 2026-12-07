@@ -21,13 +21,14 @@ import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
-import * as billingRunAttributionSchema from "./schema/billing-run-attribution";
+import * as billingRunAttributionSchema from "./runtime/billing-run-attribution";
+import { billingAttributionBackfill } from "./schema/billing-run-attribution";
 import * as activeAgentRunSchema from "./schema/active-agent-run";
 import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
 import * as feedPreferenceSchema from "./schema/feed-preference";
 import * as artifactShareSchema from "./schema/artifact-share";
-import * as userSchema from "./schema/user";
+import * as userSchema from "./runtime/user";
 import * as featureGuideSchema from "./schema/feature-guide";
 import * as deviceCodesSchema from "./schema/device-codes";
 import * as cliTokensSchema from "./schema/cli-tokens";
@@ -51,7 +52,6 @@ import * as discordGatewayReceiptSchema from "./schema/discord-gateway-receipt";
 import * as chatTeamsContextSchema from "./schema/chat-teams-context";
 import * as chatTelegramContextSchema from "./schema/chat-telegram-context";
 import * as secretSchema from "./schema/secret";
-import * as antigravityMemberProfileSchema from "./schema/antigravity-member-profile";
 import * as modelProviderSchema from "./schema/model-provider";
 import * as modelProviderAccountSchema from "./schema/model-provider-account";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
@@ -231,7 +231,6 @@ export const schema = {
   ...discordGatewayReceiptSchema,
   ...chatTelegramContextSchema,
   ...secretSchema,
-  ...antigravityMemberProfileSchema,
   ...modelProviderSchema,
   ...modelProviderAccountSchema,
   ...runModelCatalogSchema,
@@ -266,6 +265,7 @@ export const schema = {
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
   ...connectorOauthStateSchema,
   ...billingRunAttributionSchema,
+  billingAttributionBackfill,
   ...dataRouterRequestSchema,
   ...usageEventSchema,
   ...xResourceUsageSchema,

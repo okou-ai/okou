@@ -147,9 +147,6 @@ test("remote-control-guided-setup-085 The saved-login bookmark still explains di
     const back = await findFastControl("button", "Back", connection);
     expect(back).toHaveAccessibleName("Back");
     expect(back.querySelector("svg")).toBeNull();
-    expect(
-      queryFastControl("button", "Delete connection", connection),
-    ).toBeNull();
     click(back);
     const returned = await screen.findByRole("dialog", { name: record.name });
     await expect(

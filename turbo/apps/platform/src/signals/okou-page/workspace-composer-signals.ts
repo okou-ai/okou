@@ -20,6 +20,10 @@ import type { ChatEvent } from "../chat-page/chat-event-types.ts";
 import { createChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import { createComposerConnectorSignals } from "./connectors.ts";
 import { createComposerProjectSignals } from "../projects/composer-project.ts";
+import {
+  createNewThreadWorkspaceSignals,
+  type ComposerWorkspaceSignals,
+} from "./thread-workspace.ts";
 import { createPendingRemoteAccessSignals } from "../remote-access.ts";
 import {
   chatPageModelSelection$,
@@ -37,9 +41,6 @@ import {
   setNewThreadComputerUseHostId$,
 } from "./chat-composer.ts";
 
-const idle$ = computed((): Promise<boolean> => {
-  return Promise.resolve(false);
-});
 const chatEvents$ = computed((): ChatEvent[] => {
   return [];
 });
@@ -107,6 +108,7 @@ function createSubmitMessage(
   draft: DraftSignals,
   connector: ReturnType<typeof createComposerConnectorSignals>,
   pendingRemoteAccess: ReturnType<typeof createPendingRemoteAccessSignals>,
+  workspace: ComposerWorkspaceSignals | undefined,
   options: WorkspaceComposerOptions,
 ) {
   return command(
@@ -125,6 +127,10 @@ function createSubmitMessage(
       const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
         ? get(connector.phoneAccess.pending$)
         : null;
+      const initialWorkspace =
+        workspace && features[FeatureSwitchKey.ThreadWorkspace]
+          ? await get(workspace.workspace$)
+          : null;
 
       signal.throwIfAborted();
       const send = options.inPlace
@@ -160,6 +166,7 @@ function createSubmitMessage(
             ? { initialRemoteAccessOverrides }
             : {}),
           ...(initialPhoneUse ? { initialPhoneUse } : {}),
+          ...(initialWorkspace ? { workspace: initialWorkspace } : {}),
         },
         signal,
       );
@@ -168,6 +175,9 @@ function createSubmitMessage(
         set(resetChatPageModelSelection$);
         set(connector.phoneAccess.resetPending$);
         set(pendingRemoteAccess.reset$);
+        if (workspace?.resetDraft$) {
+          set(workspace.resetDraft$);
+        }
       }
       return sent;
     },
@@ -180,10 +190,14 @@ function createComposerSignalsWithDraft(
 ) {
   const connector = createComposerConnectorSignals();
   const pendingRemoteAccess = createPendingRemoteAccessSignals();
+  const workspace = options.inPlace
+    ? undefined
+    : createNewThreadWorkspaceSignals();
   const submitMessage$ = createSubmitMessage(
     workspaceDraft.draft,
     connector,
     pendingRemoteAccess,
+    workspace,
     options,
   );
 
@@ -194,6 +208,7 @@ function createComposerSignalsWithDraft(
     : createComposerProjectSignals(options.projectId ?? null);
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
+    ...(workspace ? { workspace } : {}),
     connector,
     pendingRemoteAccess,
     draft: {
@@ -215,7 +230,6 @@ function createComposerSignalsWithDraft(
     setCloudBrowserEnabled$,
     submitMessage$,
     cancelRun$: noOpAction$,
-    cancellationRecoveryPending$: idle$,
     removeQueuedMessage$: noOpEventAction$,
     removeAutomationEvent$: noOpEventAction$,
   });

@@ -308,6 +308,7 @@ export const clientContractImportManifest = [
       "chatThreadRenameContract",
       "chatThreadUnpinContract",
       "chatThreadUsageContract",
+      "chatThreadWorkspaceContract",
       "chatThreadsContract",
     ],
     bindings: [
@@ -545,6 +546,11 @@ export const clientContractImportManifest = [
         name: "computerUseHostStatusSchema",
         source: "validators/computer-use",
         imported: "computerUseHostStatusSchema",
+      },
+      {
+        name: "desktopDirectoryKindSchema",
+        source: "contracts/desktop-directories-schemas",
+        imported: "desktopDirectoryKindSchema",
       },
     ],
   },

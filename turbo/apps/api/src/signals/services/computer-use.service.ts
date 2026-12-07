@@ -41,6 +41,7 @@ import {
 } from "drizzle-orm";
 import {
   DIRECT_APP_STATE_CAPABILITY,
+  desktopDirectoryKindSchema,
   desktopShellKindSchema,
   isExpiredScreenshotPointer,
   isStoredScreenshotPointer,
@@ -113,6 +114,7 @@ const COMPUTER_USE_COMMANDS = [
   ...COMPUTER_USE_READ_COMMANDS,
   ...COMPUTER_USE_WRITE_COMMANDS,
   ...desktopShellKindSchema.options,
+  ...desktopDirectoryKindSchema.options,
 ] as const satisfies readonly ComputerUseCommandKind[];
 const DEFAULT_COMPUTER_USE_AUTOMATION_PERMISSIONS = {
   chrome: {
@@ -148,6 +150,7 @@ interface ComputerUseCommandPayload extends Partial<
   readonly text?: string;
   readonly key?: string;
   readonly action?: string;
+  readonly path?: string;
 }
 
 type CreateComputerUseCommandResult =
@@ -159,6 +162,7 @@ type CreateComputerUseCommandResult =
       readonly notifyHosts: readonly ComputerUseCommandNotificationHost[];
     }
   | { readonly status: "no_host" }
+  | { readonly status: "device_access_required" }
   | { readonly status: "host_ambiguous" }
   | { readonly status: "host_offline" }
   | { readonly status: "host_unsupported" }
@@ -524,6 +528,9 @@ function commandPayload(
   }
   if (params.action) {
     payload.action = params.action.trim();
+  }
+  if (params.path) {
+    payload.path = params.path.trim();
   }
   for (const key of [
     "sessionId",
@@ -1356,6 +1363,7 @@ export const waitForComputerUseHostCommands$ = command(
                 return hostSupportsCommand({ host, kind });
               }),
             ),
+            computerUseRunCommandAllowed(computerUseCommands),
           ),
         )
         .limit(1);
@@ -1568,6 +1576,7 @@ const availableCommandHosts$ = command(
       readonly userId: string;
       readonly runId?: string;
       readonly deviceMode?: boolean;
+      readonly requireDeviceAccess?: boolean;
       readonly targetHostId?: string;
     },
     now: Date,
@@ -1588,7 +1597,12 @@ const availableCommandHosts$ = command(
                 remoteDeviceRunActive(params, params.runId),
                 remoteDeviceAllowed(computerUseHosts),
               )
-            : undefined,
+            : params.requireDeviceAccess && params.targetHostId
+              ? and(
+                  eq(computerUseHosts.id, params.targetHostId),
+                  remoteDeviceAllowed(computerUseHosts),
+                )
+              : undefined,
         ),
       )
       .orderBy(desc(computerUseHosts.lastSeenAt));
@@ -1613,6 +1627,7 @@ interface CreateComputerUseCommandInput {
   readonly userId: string;
   readonly runId?: string;
   readonly deviceMode?: boolean;
+  readonly requireDeviceAccess?: boolean;
   readonly appStateRunner?: {
     readonly runnerId: string;
     readonly heartbeatGeneration: number;
@@ -1650,7 +1665,7 @@ const publishComputerUseCommand$ = command(
       payload,
       timeoutMs: params.timeoutMs,
     };
-    if (!legacyShell && !deviceRun) {
+    if (!legacyShell && !deviceRun && !params.requireDeviceAccess) {
       const [row] = await db
         .insert(computerUseCommands)
         .values({ ...values, createdAt: at, updatedAt: at })
@@ -1685,7 +1700,9 @@ const publishComputerUseCommand$ = command(
       ? sql`${remoteDeviceMode(params)}
           AND ${remoteDeviceRunActive(params, deviceRun)}
           AND ${computerUseHostDeviceAllowed(params, hostId)}`
-      : not(remoteDeviceMode(params));
+      : params.requireDeviceAccess
+        ? computerUseHostDeviceAllowed(params, hostId)
+        : not(remoteDeviceMode(params));
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await db.execute(sql`
@@ -1773,6 +1790,9 @@ export const createComputerUseCommand$ = command(
       if (params.deviceMode) {
         return { status: "no_host" };
       }
+      if (params.requireDeviceAccess) {
+        return { status: "device_access_required" };
+      }
       if (params.kind.startsWith("shell.")) {
         return { status: "shell_authorization_required" };
       }
@@ -1836,6 +1856,8 @@ export const getComputerUseCommand$ = command(
       readonly commandId: string;
       readonly hostId?: string;
       readonly deviceRunId?: string;
+      readonly kind?: ComputerUseCommandKind;
+      readonly requireDeviceAccess?: boolean;
     },
     signal: AbortSignal,
   ) => {
@@ -1850,14 +1872,24 @@ export const getComputerUseCommand$ = command(
           eq(computerUseCommands.orgId, params.orgId),
           eq(computerUseCommands.userId, params.userId),
           eq(computerUseCommands.id, params.commandId),
-          inArray(computerUseCommands.kind, COMPUTER_USE_COMMANDS),
+          params.kind
+            ? eq(computerUseCommands.kind, params.kind)
+            : inArray(computerUseCommands.kind, COMPUTER_USE_COMMANDS),
           params.deviceRunId
             ? and(
                 eq(computerUseCommands.runId, params.deviceRunId),
                 remoteDeviceMode(params),
                 computerUseRunCommandAllowed(computerUseCommands),
               )
-            : undefined,
+            : params.requireDeviceAccess
+              ? and(
+                  isNull(computerUseCommands.runId),
+                  computerUseHostDeviceAllowed(
+                    params,
+                    computerUseCommands.hostId,
+                  ),
+                )
+              : undefined,
           ...(params.hostId
             ? [eq(computerUseCommands.hostId, params.hostId)]
             : []),

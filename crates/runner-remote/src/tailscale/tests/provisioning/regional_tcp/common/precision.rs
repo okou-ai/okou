@@ -78,7 +78,7 @@ async fn native_tcp_success_with_a_silent_ssh_server_keeps_the_later_pending_bou
 }
 
 #[tokio::test]
-async fn native_non_home_relay_pending_tls_is_visible_after_home_readiness() {
+async fn native_non_home_relay_reports_unfinished_tls_after_home_readiness() {
     exercise(Scenario::RelayPending).await;
 }
 
@@ -239,7 +239,14 @@ async fn exercise(scenario: Scenario) {
                 retained_relay = Some(frames);
                 result
             }
-            Scenario::RelayPending | Scenario::RelayFailure => operation.await,
+            Scenario::RelayPending => {
+                tokio::select! { biased;
+                    () = other_gate.pending() => {}
+                    result = &mut operation => panic!("operation ended before the non-home TLS write was gated: {result:?}"),
+                }
+                operation.await
+            }
+            Scenario::RelayFailure => operation.await,
             Scenario::MapFailure => {
                 tokio::select! {
                     result = &mut operation => panic!("operation ended before native traffic: {result:?}"),
@@ -578,8 +585,12 @@ async fn exercise(scenario: Scenario) {
         Scenario::RelayPending => {
             assert_eq!(result["failure_reason"], "timed_out");
             assert!(text.contains("Selected relay region: 2;"), "{text}");
+            assert!(text.contains("Selected relay relay tcp: passed;"), "{text}");
+            // The relay can abandon its gated handshake after the last binding
+            // times out and before the diagnostic captures the TLS stage.
             assert!(
-                text.contains("Selected relay relay tls: pending;"),
+                text.contains("Selected relay relay tls: pending;")
+                    || text.contains("Selected relay relay tls: unknown;"),
                 "{text}"
             );
             assert!(

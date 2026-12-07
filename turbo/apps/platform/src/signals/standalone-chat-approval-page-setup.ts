@@ -6,6 +6,7 @@ import { accept } from "../lib/accept.ts";
 import { NotFoundPage } from "../views/not-found-page.tsx";
 import { BankingActionCard } from "../views/okou-page/banking-action-card.tsx";
 import { ConnectorAccountActionCard } from "../views/okou-page/connector-account-action-card.tsx";
+import { ElicitationActionCard } from "../views/okou-page/elicitation-action-card.tsx";
 import { apiClient$ } from "./api-client.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
 import {
@@ -16,6 +17,11 @@ import {
   createConnectorAccountActionSignals,
   parseConnectorAccountActionUrl,
 } from "./chat-page/connector-account-action-block.ts";
+import {
+  createElicitationActionSignals,
+  mcpFormElicitationEnabled$,
+  parseElicitationActionUrl,
+} from "./chat-page/elicitation-action-block.ts";
 import { updatePage$ } from "./react-router.ts";
 import { pathname$, searchParams$ } from "./route.ts";
 
@@ -46,6 +52,16 @@ const loadApprovalCard$ = command(
       const signals = createBankingSignals(banking.descriptor);
       set(signals.subscribe$, signal);
       return createElement(BankingActionCard, { signals });
+    }
+    const elicitation = parseElicitationActionUrl(href, context);
+    if (elicitation.status === "valid") {
+      if (!(await get(mcpFormElicitationEnabled$))) {
+        return null;
+      }
+      return createElement(ElicitationActionCard, {
+        signals: createElicitationActionSignals(elicitation.descriptor),
+        variant: "standalone",
+      });
     }
     const account = parseConnectorAccountActionUrl(href, context);
     return account.status === "valid"

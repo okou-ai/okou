@@ -7,25 +7,17 @@ import { number, string, enum as zEnum, type infer as zInfer } from "zod";
 export const CANONICAL_GUEST_HOME_DIR = "/home/user";
 /** Token kind only; possession of this prefix is never authentication. */
 export const OFFICIAL_RUNNER_TOKEN_PREFIX = "vm0_official_";
+export const RUNNER_HEARTBEAT_GENERATION_HEADER =
+  "x-okou-runner-heartbeat-generation";
 export const CANONICAL_WORKING_DIR = `${CANONICAL_GUEST_HOME_DIR}/workspace`;
 
 /**
  * Sandbox reuse outcome. One enum value per code branch in the runner's
  * reuse-decision block. `reused` means the sandbox was unparked from the idle
  * pool; the remaining variants describe why reuse did not happen.
- *
- * `featureDisabled` is legacy: written by older runners while reuse was gated
- * by the `sandboxReuse` feature flag (removed when reuse went to full rollout
- * in #10744). Retained here so historical `agent_runs.sandbox_reuse_result`
- * rows still parse on read. The runner no longer emits it.
- *
- * `noSessionId` is also legacy: preceding runners use it for multiple causes,
- * so historical rows cannot identify the exact non-reuse reason.
  */
 export const sandboxReuseResultSchema = zEnum([
   "reused",
-  "featureDisabled",
-  "noSessionId",
   "noReuseKey",
   "poolMiss",
   "profileMismatch",

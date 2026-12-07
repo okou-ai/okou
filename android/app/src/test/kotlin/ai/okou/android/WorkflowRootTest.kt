@@ -33,6 +33,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -2329,25 +2330,88 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun workflowChatDeletionWaitsForConfirmedToolbarActions() {
+        val requested = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val holdListForFirstSend = AtomicBoolean(false)
+        val sendRecorded = CountDownLatch(1)
+        val releaseSend = CountDownLatch(1)
+        val originalEvents = app.fixture.chats.events
+        try {
+            val started =
+                holdStartedChatDeletion(requested, releaseDelete) {
+                    holdListForFirstSend.set(false)
+                    sendRecorded.countDown()
+                    releaseSend.await()
+                }
+            app.fixture.chats.events = { request ->
+                if (holdListForFirstSend.get()) {
+                    sendRecorded.await()
+                }
+                originalEvents(request)
+            }
+            openWorkflowDetail()
+            holdListForFirstSend.set(true)
+            compose.onNodeWithTag("workflow_use").performClick()
+            waitForTag("message_input")
+            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+            val chats = compose.runOnIdle {
+                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+                checkNotNull(session.uiState.value.ready).chats
+            }
+            compose.waitUntil(10_000) {
+                val id = started.get()
+                id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
+            }
+            val chat = checkNotNull(started.get())
+            waitForTag("conversation")
+            compose.onNodeWithTag("conversation").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Chat actions").assertDoesNotExist()
+
+            releaseSend.countDown()
+            waitForChatActions()
+            confirmChatDeletion()
+
+            compose.waitUntil(10_000) { requested.count == 0L }
+            compose.onNodeWithTag("workflow_tab_instructions").assertIsSelected()
+            compose.onNodeWithTag("conversation").assertDoesNotExist()
+            releaseDelete.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
+            }
+            waitFor("Couldn’t finish changing the chat.")
+        } finally {
+            holdListForFirstSend.set(false)
+            sendRecorded.countDown()
+            releaseSend.countDown()
+            releaseDelete.countDown()
+        }
+    }
+
     /** Records the chat that Use in chat creates, then holds and rejects its deletion. */
     private fun holdStartedChatDeletion(
         requested: CountDownLatch,
         releaseDelete: CountDownLatch,
         failDetailRefresh: AtomicBoolean = AtomicBoolean(false),
+        afterChatRecorded: () -> Unit = {},
     ): AtomicReference<String?> {
         val started = AtomicReference<String?>(null)
         val workflowResponse = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath
-            if (
-                request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
-            ) {
-                val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                if (path == "/api/chat-threads" || wire["destination"] != null)
-                    wire["clientThreadId"]?.let {
-                        started.compareAndSet(null, it.jsonPrimitive.content)
-                    }
-            }
+            val recorded =
+                if (
+                    request.method == "POST" &&
+                        path in setOf("/api/chat/events", "/api/chat-threads")
+                ) {
+                    val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    (path == "/api/chat-threads" || wire["destination"] != null) &&
+                        wire["clientThreadId"]?.let {
+                            started.compareAndSet(null, it.jsonPrimitive.content)
+                        } == true
+                } else false
             when {
                 request.method == "DELETE" &&
                     started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
@@ -2358,13 +2422,16 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 request.method == "GET" &&
                     path == "/api/workflows/$WORKFLOW_RELEASE" &&
                     failDetailRefresh.get() -> MockResponse().setResponseCode(400)
-                else -> workflowResponse(request)
+                else -> workflowResponse(request).also { if (recorded) afterChatRecorded() }
             }
         }
         return started
     }
 
-    /** Sends the Use in chat draft and waits until its new chat is confirmed in the list. */
+    /**
+     * Sends the Use in chat draft and waits until its confirmed conversation exposes toolbar
+     * actions.
+     */
     private fun startChatFromWorkflow(started: AtomicReference<String?>): ChatListModel {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_use").performClick()
@@ -2378,8 +2445,16 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             val id = started.get()
             id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
         }
-        waitForTag("conversation")
+        waitForChatActions()
         return chats
+    }
+
+    private fun waitForChatActions() {
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("Chat actions") and isEnabled(),
+            10_000,
+        )
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
     }
 
     private fun confirmChatDeletion() {
