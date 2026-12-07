@@ -568,11 +568,12 @@ identifiers, paths, or query syntax literal, and trim trailing prose
 punctuation without stripping Link Wallet `_` signature characters.
 
 While an assistant reply is actively streaming, hold a bare URL at the stream
-tail as plain text until terminating whitespace or a closing wrapper arrives
-(`)`, `）`, `]`, `}`, `>`, or prose punctuation followed by whitespace); closed
-Markdown links and closed emphasis wrappers can promote immediately. Always
-re-evaluate a persisted replacement even when its text is unchanged so a final
-bare URL promotes without requiring a trailing boundary.
+tail as plain text until terminating whitespace (including Unicode spaces), a
+closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, or prose punctuation
+followed by whitespace arrives. Closed Markdown links and closed emphasis
+wrappers can promote immediately. Always re-evaluate a persisted replacement
+even when its text is unchanged so a final bare URL promotes without requiring a
+trailing boundary.
 
 Chat and message links are transparent with `OnSurface` and a 16dp icon 4dp
 from the label. Allow natural wrap. Open the chat or message target and restore

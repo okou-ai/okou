@@ -254,6 +254,44 @@ class BareUrlMarkdownLayoutTest {
         // Standalone outer parentheses around the single card are omitted
         compose.onAllNodes(hasText("(")).assertCountEquals(0)
         compose.onAllNodes(hasText(")")).assertCountEquals(0)
+
+        val wrappedUrl = "https://a.okou.io/bbbbbbbbbb.png"
+        text = "【$wrappedUrl】"
+        compose.waitUntilExactlyOneExists(hasText("bbbbbbbbbb.png") and hasClickAction(), 5_000)
+        compose.onAllNodes(hasText("【")).assertCountEquals(0)
+        compose.onAllNodes(hasText("】")).assertCountEquals(0)
+
+        val bracketedUrl = "https://a.okou.io/cccccccccc.png"
+        text = "[$bracketedUrl]Next"
+        compose.waitUntilExactlyOneExists(hasText("cccccccccc.png") and hasClickAction(), 5_000)
+        compose.onNodeWithText("]Next", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun unicodeSpacesSeparateStreamingArtifactLinksFromProse() {
+        val url = "https://a.okou.io/j0cekeay38.png"
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = "Result\u00A0$url\u3000下一步",
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { link, _ -> opened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "unicode-spaces",
+                    artifactTurnKey = "unicode-spaces",
+                    requireUrlTerminator = true,
+                )
+            }
+        }
+        compose.onNodeWithText("Result", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("下一步", substring = true).assertIsDisplayed()
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).performClick()
+        assertEquals(listOf(url), opened)
     }
 
     @Test
@@ -319,7 +357,7 @@ class BareUrlMarkdownLayoutTest {
 
             Code link: $dunderUrl
 
-            Batch link: $batchStarTitle
+            Batch link: $batchStarTitle and https://a.okou.io/ffffffffff.png.**Next**
 
             Wallet link: $walletDotUnderscore
             """
@@ -372,6 +410,10 @@ class BareUrlMarkdownLayoutTest {
             .onNode(hasText("eeeeeeeeee.png") and hasClickAction())
             .performScrollTo()
             .performClick()
+        compose
+            .onNode(hasText("ffffffffff.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
         assertEquals(
             listOf(
                 "https://a.okou.io/j0cekeay38.png",
@@ -379,6 +421,7 @@ class BareUrlMarkdownLayoutTest {
                 "https://a.okou.io/cccccccccc.png",
                 "https://a.okou.io/dddddddddd.png",
                 "https://a.okou.io/eeeeeeeeee.png",
+                "https://a.okou.io/ffffffffff.png",
             ),
             cardOpened,
         )
@@ -399,6 +442,7 @@ class BareUrlMarkdownLayoutTest {
             .onNodeWithText(".Bold note】", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+        compose.onNodeWithText(".Next", substring = true).performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("_Italic", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("__Bold", substring = true)).assertCountEquals(0)

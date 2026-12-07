@@ -604,27 +604,17 @@ private fun HistoryMarkdownContent(
     }
 }
 
-private val standaloneWrapperPairs =
-    listOf("(" to ")", "（" to "）", "<" to ">", "[" to "]", "【" to "】")
-
 private fun isStandaloneCardWrapper(before: String, after: String): Boolean {
     var left = before.trim()
     while (left.startsWith("│")) {
         left = left.removePrefix("│").trimStart()
     }
     var right = after.trim()
-    if (left.isEmpty() && right.isEmpty()) return true
-    var changed = true
-    while (changed && (left.isNotEmpty() || right.isNotEmpty())) {
-        changed = false
-        for ((open, close) in standaloneWrapperPairs) {
-            if (left.startsWith(open) && right.endsWith(close)) {
-                left = left.removePrefix(open).trimStart()
-                right = right.removeSuffix(close).trimEnd()
-                changed = true
-                break
-            }
-        }
+    while (
+        left.isNotEmpty() && right.isNotEmpty() && bareUrlWrappers[left.first()] == right.last()
+    ) {
+        left = left.drop(1).trimStart()
+        right = right.dropLast(1).trimEnd()
     }
     return left.isEmpty() && right.isEmpty()
 }
@@ -1295,7 +1285,7 @@ private fun historyMarkdownBlocks(
     val seenArtifacts =
         if (!artifactCards) null
         else if (hasImageSyntax) document.inlineImageArtifacts().toMutableSet() else mutableSetOf()
-    val inlineSource = source.takeIf { needsInlineSpans }
+    val inlineSource = if (needsInlineSpans) BareUrlSource(source) else null
     return document
         .children()
         .map {
@@ -1320,7 +1310,7 @@ private fun Node.historyMarkdownBlock(
     interactiveLinks: Boolean,
     inlineImages: Boolean,
     lineEndings: Lazy<List<String>>?,
-    source: String?,
+    source: BareUrlSource?,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
 ): HistoryMarkdownBlock {
@@ -1517,7 +1507,7 @@ private fun historyMarkdownRows(
     inlineImages: Boolean = false,
     replyCopy: ReplyCopy? = null,
     seenArtifacts: MutableSet<String>? = null,
-    source: String? = null,
+    source: BareUrlSource? = null,
     requireUrlTerminator: Boolean = false,
 ): List<List<HistoryMarkdownCell>> =
     table
@@ -1763,7 +1753,7 @@ private fun renderHistoryMarkdownNode(
     directImagesOnly: Boolean = false,
     replyCopy: ReplyCopy? = null,
     imageArtifactCardsOnly: Boolean = false,
-    source: String? = null,
+    source: BareUrlSource? = null,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     actions: MutableList<MarkdownAction>? = null,
@@ -1792,7 +1782,8 @@ private fun renderHistoryMarkdownNode(
                     activeCellEscapes.originalMarkdownIndex(
                         spans.last().let { it.inputIndex + it.length },
                     )
-                if (first < 0 || last < first || source == null || last > source.length) return null
+                if (first < 0 || last < first || source == null || last > source.text.length)
+                    return null
                 return first until last
             }
 
@@ -1821,25 +1812,22 @@ private fun renderHistoryMarkdownNode(
                 }
                 val prevChar = rawSource[runEnd - 1]
                 val probeStart = rawSource[probeRange.first]
-                val atTokenTail = isBareUrlTokenTerminator(rawSource.getOrNull(probeRange.last + 1))
-                val currentSlice = rawSource.substring(runStart, runEnd)
-                if (atTokenTail && "/mail/drafts/batch" !in currentSlice) {
-                    val trailingAsteriskEmphasis =
-                        probeStart == '*' &&
-                            (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit())
-                    val trailingUnderscoreEmphasis =
-                        probeStart == '_' &&
-                            prevChar in TrailingSentencePunctuation &&
-                            findBareUrlTokens(currentSlice)
-                                .lastOrNull()
-                                ?.value
-                                ?.trimEnd { it in TrailingSentencePunctuation }
-                                ?.let(::isWalletActionUrl) != true
-                    if (trailingAsteriskEmphasis || trailingUnderscoreEmphasis) {
-                        return false
-                    }
-                }
-                return true
+                if (!isBareUrlTokenTerminator(rawSource.getOrNull(probeRange.last + 1))) return true
+                val trailingAsteriskEmphasis =
+                    probeStart == '*' &&
+                        (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit())
+                val trailingUnderscoreEmphasis =
+                    probeStart == '_' && prevChar in TrailingSentencePunctuation
+                if (!trailingAsteriskEmphasis && !trailingUnderscoreEmphasis) return true
+
+                val pendingUrl =
+                    findBareUrlTokens(rawSource.substring(runStart, runEnd))
+                        .lastOrNull()
+                        ?.takeIf { it.range.last + 1 == runEnd - runStart }
+                        ?.value ?: return true
+                return isMailDraftBatchUrl(pendingUrl + probeSlice) ||
+                    (trailingUnderscoreEmphasis &&
+                        isWalletActionUrl(pendingUrl.trimEnd { it in TrailingSentencePunctuation }))
             }
 
             private fun Node.outerEmphasisStart(): Int? {
@@ -1854,11 +1842,11 @@ private fun renderHistoryMarkdownNode(
             }
 
             private fun visitInlineContainer(parent: Node, closedEmphasis: Boolean) {
-                val rawSource = source
-                if (rawSource == null || !bareUrlsEnabled || linkDepth > 0) {
+                if (source == null || !bareUrlsEnabled || linkDepth > 0) {
                     visitChildren(parent)
                     return
                 }
+                val rawSource = source.text
                 val parentStart = if (closedEmphasis) parent.outerEmphasisStart() else null
                 var child = parent.firstChild
                 while (child != null) {
@@ -1916,9 +1904,12 @@ private fun renderHistoryMarkdownNode(
                             } else {
                                 absStart
                             }
-                        if (!hasUrlTokenBoundary(rawSource, boundaryIndex)) continue
-                        val rawMatch = match.value
-                        val absRawEnd = absStart + rawMatch.length
+                        if (!source.hasTokenBoundary(boundaryIndex)) continue
+                        val absRawEnd =
+                            source.wrappedTokenEnd(
+                                absStart,
+                                firstRange.first + match.range.last + 1,
+                            )
                         if (
                             requireUrlTerminator &&
                                 !closedEmphasis &&
@@ -1926,7 +1917,7 @@ private fun renderHistoryMarkdownNode(
                         ) {
                             continue
                         }
-                        val candidate = trimCandidateUrl(rawMatch)
+                        val candidate = trimCandidateUrl(rawSource.substring(absStart, absRawEnd))
                         if (candidate.isEmpty()) continue
                         val absTrimmedEnd = absStart + candidate.length
                         val action =
@@ -2041,7 +2032,7 @@ private fun renderHistoryMarkdownNode(
                 if (node is TableCell) {
                     val previousEscapes = activeCellEscapes
                     activeCellEscapes =
-                        if (source != null && bareUrlsEnabled) node.tablePipeEscapes(source)
+                        if (source != null && bareUrlsEnabled) node.tablePipeEscapes(source.text)
                         else emptyList()
                     try {
                         visitInlineContainer(node, closedEmphasis = false)

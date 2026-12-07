@@ -51,32 +51,34 @@ class ConversationUrlScannerTest {
 
     @Test
     fun bareUrlBoundariesAcceptUnicodeDelimitersAndRejectEmbeddedPrefixes() {
+        fun hasBoundary(source: String, index: Int) = BareUrlSource(source).hasTokenBoundary(index)
+
         val cjk = "链接：https://a.okou.io/abc1234567.png。"
-        assertTrue(hasUrlTokenBoundary(cjk, cjk.indexOf("https://")))
+        assertTrue(hasBoundary(cjk, cjk.indexOf("https://")))
 
         val keycap = "1\uFE0F\u20E3https://a.okou.io/abc1234567.png"
-        assertTrue(hasUrlTokenBoundary(keycap, keycap.indexOf("https://")))
+        assertTrue(hasBoundary(keycap, keycap.indexOf("https://")))
 
         val flag =
             "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7Fhttps://a.okou.io/abc1234567.png"
-        assertTrue(hasUrlTokenBoundary(flag, flag.indexOf("https://")))
+        assertTrue(hasBoundary(flag, flag.indexOf("https://")))
 
         val quote = "「/artifacts/abc1234567.png」"
-        assertTrue(hasUrlTokenBoundary(quote, quote.indexOf("/artifacts/")))
+        assertTrue(hasBoundary(quote, quote.indexOf("/artifacts/")))
 
         val angleAutolink = "<https://a.okou.io/abc1234567.png>"
-        assertTrue(hasUrlTokenBoundary(angleAutolink, angleAutolink.indexOf("https://")))
+        assertTrue(hasBoundary(angleAutolink, angleAutolink.indexOf("https://")))
 
         val afterCodeComparison =
             "```kotlin\nif (a <b) return\n```\n\nhttps://a.okou.io/abc1234567.png"
         assertTrue(
-            hasUrlTokenBoundary(afterCodeComparison, afterCodeComparison.indexOf("https://")),
+            hasBoundary(afterCodeComparison, afterCodeComparison.indexOf("https://")),
         )
 
         val afterEarlierParagraphLt =
             "Latency (<p90)\n\n/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
         assertTrue(
-            hasUrlTokenBoundary(
+            hasBoundary(
                 afterEarlierParagraphLt,
                 afterEarlierParagraphLt.indexOf("/connectors/"),
             ),
@@ -88,7 +90,7 @@ class ConversationUrlScannerTest {
                 "When a <b and https://a.okou.io/abc1234567.png",
                 "When a <b then \"https://a.okou.io/abc1234567.png\"",
             )) {
-            assertTrue(proseLt, hasUrlTokenBoundary(proseLt, proseLt.indexOf("https://")))
+            assertTrue(proseLt, hasBoundary(proseLt, proseLt.indexOf("https://")))
         }
 
         for (embedded in
@@ -102,7 +104,7 @@ class ConversationUrlScannerTest {
             )) {
             val idx =
                 embedded.indexOf("https://").takeIf { it >= 0 } ?: embedded.indexOf("/artifacts/")
-            assertFalse(embedded, hasUrlTokenBoundary(embedded, idx))
+            assertFalse(embedded, hasBoundary(embedded, idx))
         }
     }
 
@@ -147,8 +149,15 @@ class ConversationUrlScannerTest {
         assertTrue(hasStreamingUrlBoundary("$raw\n", raw.length))
         assertTrue(hasStreamingUrlBoundary("$raw)", raw.length))
         assertTrue(hasStreamingUrlBoundary("$raw）", raw.length))
+        assertTrue(hasStreamingUrlBoundary("$raw】", raw.length))
         assertTrue(hasStreamingUrlBoundary("$raw. Next", raw.length))
         assertTrue(hasStreamingUrlBoundary("$raw。 ", raw.length))
+
+        val wrapped = "[https://[::1]/images?size[]=small]Next"
+        assertEquals(
+            wrapped.indexOf("]Next"),
+            BareUrlSource(wrapped).wrappedTokenEnd(1, wrapped.length),
+        )
     }
 
     @Test

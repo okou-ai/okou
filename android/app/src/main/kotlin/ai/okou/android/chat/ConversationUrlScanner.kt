@@ -191,10 +191,12 @@ internal object TrustedPlatformUrls {
 }
 
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
+private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
+private const val BareUrlCharacter = "[^\\s\\p{Z}\\u001C-\\u001F$BareUrlExcludedDelimiters]"
 
 private val bareUrlTokenRegex =
     Regex(
-        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]+|/banking/access(?:\\?[^\\s<>\"'()（）【】《》「」『』“”‘’，。；：！？、]*|(?![A-Za-z0-9_/-]))",
+        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)$BareUrlCharacter+|/banking/access(?:\\?$BareUrlCharacter*|(?![A-Za-z0-9_/-]))",
     )
 
 private val urlHintRegex =
@@ -209,8 +211,23 @@ private val artifactHintRegex =
 
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
 internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
-private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
 private const val TrailingMarkdownMarks = "*_~`"
+
+internal val bareUrlWrappers =
+    mapOf(
+        '(' to ')',
+        '（' to '）',
+        '[' to ']',
+        '{' to '}',
+        '<' to '>',
+        '【' to '】',
+        '《' to '》',
+        '「' to '」',
+        '『' to '』',
+        '“' to '”',
+        '‘' to '’',
+    )
+private val streamingUrlClosingWrappers = bareUrlWrappers.values.toSet()
 
 internal fun isBareUrlTokenTerminator(ch: Char?): Boolean =
     ch == null ||
@@ -226,42 +243,75 @@ internal fun mayContainArtifactCandidate(source: String): Boolean =
 internal fun findBareUrlTokens(text: String): Sequence<MatchResult> =
     bareUrlTokenRegex.findAll(text)
 
-internal fun hasUrlTokenBoundary(source: String, index: Int): Boolean {
-    if (index <= 0) return true
-    if (isInsideUnclosedHtmlAttribute(source, index)) return false
-    if (endsWithEmojiKeycapOrFlag(source, index)) return true
-    var cursor = index
-    var baseCodePoint = -1
-    while (cursor > 0) {
-        val cp = Character.codePointBefore(source, cursor)
-        cursor -= Character.charCount(cp)
-        val type = Character.getType(cp)
-        if (
-            cp == 0xFE0E ||
-                cp == 0xFE0F ||
-                type == Character.NON_SPACING_MARK.toInt() ||
-                type == Character.COMBINING_SPACING_MARK.toInt() ||
-                type == Character.ENCLOSING_MARK.toInt() ||
-                type == Character.MODIFIER_SYMBOL.toInt()
-        ) {
-            continue
+internal class BareUrlSource(val text: String) {
+    private val firstAngleBracket = text.indexOf('<')
+
+    fun wrappedTokenEnd(start: Int, end: Int): Int {
+        val open = text.getOrNull(start - 1)
+        val close =
+            when (open) {
+                '[' -> ']'
+                '{' -> '}'
+                else -> return end
+            }
+        // The token regex keeps square and curly brackets inside URLs. A closing bracket
+        // that matches a wrapper outside the token belongs to the surrounding prose.
+        var depth = 0
+        for (index in start until end) {
+            when (text[index]) {
+                open -> depth++
+                close -> {
+                    if (depth == 0) return index
+                    depth--
+                }
+            }
         }
-        baseCodePoint = cp
-        break
+        return end
     }
-    if (baseCodePoint < 0) return true
-    if (Character.isWhitespace(baseCodePoint)) return true
-    if (baseCodePoint < 128 && baseCodePoint.toChar() in EmbeddingDelimiters) return false
-    return when (Character.getType(baseCodePoint).toByte()) {
-        Character.DASH_PUNCTUATION,
-        Character.END_PUNCTUATION,
-        Character.FINAL_QUOTE_PUNCTUATION,
-        Character.INITIAL_QUOTE_PUNCTUATION,
-        Character.OTHER_PUNCTUATION,
-        Character.START_PUNCTUATION,
-        Character.MATH_SYMBOL,
-        Character.OTHER_SYMBOL -> true
-        else -> false
+
+    fun hasTokenBoundary(index: Int): Boolean {
+        if (index <= 0) return true
+        if (
+            firstAngleBracket >= 0 &&
+                firstAngleBracket < index &&
+                isInsideUnclosedHtmlAttribute(text, index, firstAngleBracket)
+        )
+            return false
+        if (endsWithEmojiKeycapOrFlag(text, index)) return true
+        var cursor = index
+        var baseCodePoint = -1
+        while (cursor > 0) {
+            val cp = Character.codePointBefore(text, cursor)
+            cursor -= Character.charCount(cp)
+            val type = Character.getType(cp)
+            if (
+                cp == 0xFE0E ||
+                    cp == 0xFE0F ||
+                    type == Character.NON_SPACING_MARK.toInt() ||
+                    type == Character.COMBINING_SPACING_MARK.toInt() ||
+                    type == Character.ENCLOSING_MARK.toInt() ||
+                    type == Character.MODIFIER_SYMBOL.toInt()
+            ) {
+                continue
+            }
+            baseCodePoint = cp
+            break
+        }
+        if (baseCodePoint < 0) return true
+        if (Character.isWhitespace(baseCodePoint) || Character.isSpaceChar(baseCodePoint))
+            return true
+        if (baseCodePoint < 128 && baseCodePoint.toChar() in EmbeddingDelimiters) return false
+        return when (Character.getType(baseCodePoint).toByte()) {
+            Character.DASH_PUNCTUATION,
+            Character.END_PUNCTUATION,
+            Character.FINAL_QUOTE_PUNCTUATION,
+            Character.INITIAL_QUOTE_PUNCTUATION,
+            Character.OTHER_PUNCTUATION,
+            Character.START_PUNCTUATION,
+            Character.MATH_SYMBOL,
+            Character.OTHER_SYMBOL -> true
+            else -> false
+        }
     }
 }
 
@@ -295,9 +345,14 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
     return false
 }
 
-private fun isInsideUnclosedHtmlAttribute(source: String, end: Int): Boolean {
+private fun isInsideUnclosedHtmlAttribute(
+    source: String,
+    end: Int,
+    firstAngleBracket: Int,
+): Boolean {
     val lineStart = source.lastIndexOf('\n', end - 1) + 1
-    val firstLt = source.indexOf('<', lineStart)
+    val firstLt =
+        if (firstAngleBracket >= lineStart) firstAngleBracket else source.indexOf('<', lineStart)
     if (firstLt < 0 || firstLt >= end) return false
     var index = firstLt
     var inOpenTag = false
@@ -369,7 +424,7 @@ private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
 internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
     if (end >= source.length) return false
     val first = source[end]
-    if (first.isWhitespace() || first in ")）]}>") return true
+    if (first.isWhitespace() || first in streamingUrlClosingWrappers) return true
     var cursor = end
     while (cursor < source.length && source[cursor] in ".,，。；;:：!！?？") {
         cursor++
