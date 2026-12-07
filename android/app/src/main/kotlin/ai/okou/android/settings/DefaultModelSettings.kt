@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
 import ai.okou.android.api.generated.DefaultModelPreference
@@ -379,6 +380,7 @@ internal class DefaultModelSettings(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (error.isModelCatalogAccessDenied()) evictCatalogOptions(unavailable = true)
                 onFailure(error)
                 if (!authorized()) return
                 val wait = error.boundedApiRetryDelayMillis(failures++)
@@ -394,36 +396,45 @@ internal class DefaultModelSettings(
     }
 
     private suspend fun refreshCatalog() {
-        retryBoundedRead(canRead = authorized) {
-            val options =
-                try {
-                    loadOptions()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    onFailure(error)
-                    return@retryBoundedRead error.takeIf { authorized() }
-                }
-            currentCoroutineContext().ensureActive()
-            if (!authorized()) return@retryBoundedRead null
-            mutable.value =
-                mutable.value.copy(
-                    options = options,
-                    catalogUnavailable = false,
-                    catalogReadStartedAt = null,
-                    settingsCatalogRefreshFailure = null,
-                )
-            mutable.value.record?.let { publishConfirmed(it) }
-            null
-        } ?: return
+        val failure =
+            retryBoundedRead(canRead = authorized) {
+                val options =
+                    try {
+                        loadOptions()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (error.isModelCatalogAccessDenied()) evictCatalogOptions()
+                        onFailure(error)
+                        return@retryBoundedRead error.takeIf { authorized() }
+                    }
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) return@retryBoundedRead null
+                mutable.value =
+                    mutable.value.copy(
+                        options = options,
+                        catalogUnavailable = false,
+                        catalogReadStartedAt = null,
+                        settingsCatalogRefreshFailure = null,
+                    )
+                mutable.value.record?.let { publishConfirmed(it) }
+                null
+            } ?: return
+        val denied = failure.isModelCatalogAccessDenied()
         val latest = mutable.value
+        val retainedOptions = if (denied) null else latest.options
         mutable.value =
             latest.copy(
+                options = retainedOptions,
                 catalogUnavailable = true,
                 catalogReadStartedAt = null,
                 settingsCatalogRefreshFailure =
-                    if (destination == SettingsDestination.Overview && latest.options != null)
+                    if (
+                        !denied &&
+                            destination == SettingsDestination.Overview &&
+                            retainedOptions != null
+                    )
                         SettingsRefreshFailure()
                     else null,
             )
@@ -477,6 +488,7 @@ internal class DefaultModelSettings(
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
+                    if (error.isUnauthenticatedModelFailure()) evictCatalogOptions()
                     onFailure(error)
                     if (!authorized()) return
                     handleSaveFailure(save, error)
@@ -557,8 +569,30 @@ internal class DefaultModelSettings(
         if (updated != state.record) store.save(identity, updated)
     }
 
+    private fun evictCatalogOptions(unavailable: Boolean = false) {
+        val current = mutable.value
+        if (
+            current.options == null &&
+                current.settingsCatalogRefreshFailure == null &&
+                (!unavailable || current.catalogUnavailable)
+        )
+            return
+        mutable.value =
+            current.copy(
+                options = null,
+                catalogUnavailable = unavailable || current.catalogUnavailable,
+                settingsCatalogRefreshFailure = null,
+            )
+    }
+
     private suspend fun loadOptions(): DefaultModelOptions = modelOptions(service.userModels())
 }
+
+private fun Exception.isUnauthenticatedModelFailure(): Boolean =
+    this is ApiFailure.Unauthenticated || this is ApiFailure.Http && status == 401
+
+private fun Exception.isModelCatalogAccessDenied(): Boolean =
+    isUnauthenticatedModelFailure() || this is ApiFailure.Http && status == 403
 
 private fun DefaultModelRecord.confirm(
     request: UpdateDefaultModelPreference,

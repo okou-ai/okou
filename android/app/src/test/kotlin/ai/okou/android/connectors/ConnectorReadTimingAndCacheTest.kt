@@ -268,9 +268,18 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+    fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() {
+        val clock = TestTimeSource()
+        withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
+            val picker = model.chatOptions
+            picker.openOverview()
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                }
+            }
 
             // Populate recentServices[CONNECTOR_CALENDAR] by switching to slack.
             model.select("slack")
@@ -284,6 +293,12 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.pause()
                 model.resume()
                 model.await { it.connected.failure == ConnectorReadFailure.Unavailable }
+
+                // Directory overview 403 also evicts shared picker overview, accounts, and
+                // policies.
+                assertNull(picker.state.value.overview.data)
+                assertEquals(ConnectorReadFailure.Unavailable, picker.state.value.overview.failure)
+                assertTrue(picker.state.value.details.isEmpty())
 
                 // Re-selecting calendar must not surface revoked cachedAccounts while reloading.
                 model.select(CONNECTOR_CALENDAR)
@@ -301,7 +316,38 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             } finally {
                 accountsGate.countDown()
             }
+            model.await { it.accounts.data?.size == 2 }
+
+            // Conversely, a 403 observed from the chat picker evicts ConnectorModel caches too.
+            model.select("slack")
+            model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
+            model.setOpen(false)
+            picker.openOverview()
+            fixture.denyAccountReads = true
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
+                        ConnectorReadFailure.Unavailable
+                }
+            }
+            assertNull(model.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
+
+            fixture.denyAccountReads = false
+            fixture.rejectOverviewStatus = 403
+            clock += 10.minutes
+            picker.showOverview(opening = false)
+            withTimeout(10.seconds) {
+                picker.state.first { it.overview.failure == ConnectorReadFailure.Unavailable }
+            }
+            assertNull(model.uiState.value.connected.data)
+            assertEquals(
+                ConnectorReadFailure.Unavailable,
+                model.uiState.value.connected.failure,
+            )
+            assertNull(model.uiState.value.cachedAccounts)
         }
+    }
 
     @Test
     fun unauthorizedReadsEvictConnectorAndPolicySnapshots() = runBlocking {

@@ -106,6 +106,8 @@ internal class ChatConnectorOptions(
     private val authorized: () -> Boolean,
     private val clock: TimeSource,
     private val wallClock: Clock = Clock.System,
+    private val onOverviewAccessLost: () -> Unit = {},
+    private val onServiceAccountsAccessLost: (String) -> Unit = {},
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
     private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
@@ -163,6 +165,31 @@ internal class ChatConnectorOptions(
         }
     }
 
+    fun discardOverviewAccess() {
+        overviewRequest?.cancel()
+        overviewRequest = null
+        for (slug in
+            (mutable.value.details.keys + accountRequests.keys + policyRequests.keys).toSet()) {
+            cancelDetails(slug)
+        }
+        recentPolicies.clear()
+        mutable.update { previous ->
+            if (
+                previous.overview.data == null &&
+                    previous.overview.failure == ConnectorReadFailure.Unavailable &&
+                    previous.overview.confirmedAt == null &&
+                    previous.details.isEmpty()
+            ) {
+                previous
+            } else {
+                previous.copy(
+                    overview = ConnectorRead(failure = ConnectorReadFailure.Unavailable),
+                    details = emptyMap(),
+                )
+            }
+        }
+    }
+
     fun discardServiceAccounts(slug: String) {
         cancelDetails(slug)
         recentPolicies.remove(slug)
@@ -217,9 +244,10 @@ internal class ChatConnectorOptions(
             canRead = authorized,
             onError = ::reportFailure,
             publish = { next ->
+                val unavailable = next.failure == ConnectorReadFailure.Unavailable
                 mutable.update { snapshot ->
                     val details =
-                        if (next.data != null || next.failure == ConnectorReadFailure.Unavailable) {
+                        if (next.data != null || unavailable) {
                             reconcileDetails(snapshot, previous, next.data.orEmpty())
                         } else snapshot.details
                     snapshot.copy(
@@ -227,6 +255,7 @@ internal class ChatConnectorOptions(
                         details = details,
                     )
                 }
+                if (unavailable) onOverviewAccessLost()
             },
         )
     }
@@ -288,15 +317,15 @@ internal class ChatConnectorOptions(
                         onError = ::reportFailure,
                         publish = { next ->
                             val accounts = next.cached()
-                            if (next.failure == ConnectorReadFailure.Unavailable) {
+                            val unavailable = next.failure == ConnectorReadFailure.Unavailable
+                            if (unavailable) {
                                 recentPolicies.remove(slug)
                                 cancelPolicyRead(slug)
                             }
                             updateDetails(slug) {
                                 val policies =
                                     when {
-                                        next.failure == ConnectorReadFailure.Unavailable ->
-                                            ConnectorRead()
+                                        unavailable -> ConnectorRead()
                                         next.data != null ->
                                             cachedPolicies(
                                                 slug,
@@ -309,6 +338,7 @@ internal class ChatConnectorOptions(
                                     policies = policies,
                                 )
                             }
+                            if (unavailable) onServiceAccountsAccessLost(slug)
                         },
                     )
                 }

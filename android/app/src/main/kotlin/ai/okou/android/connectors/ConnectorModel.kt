@@ -160,6 +160,8 @@ class ConnectorModel(
             viewModelScope,
             authorized,
             snapshotClock,
+            onOverviewAccessLost = ::evictOverviewAccounts,
+            onServiceAccountsAccessLost = ::evictServiceAccounts,
             onPolicySaved = { slug, id, saved ->
                 replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = saved) }
                 if (canLoad()) {
@@ -318,15 +320,8 @@ class ConnectorModel(
                     val unavailable = read.failure == ConnectorReadFailure.Unavailable
                     if (unavailable) {
                         inspectionJob?.cancel()
-                        recentServices.retainEntries { _, snapshot ->
-                            val cleared = snapshot.value.copy(accounts = ConnectorRead())
-                            freshestMemorySnapshotMark(
-                                    cleared.detail.confirmedAt,
-                                    cleared.accounts.confirmedAt,
-                                    cleared.permissions.confirmedAt,
-                                )
-                                ?.let { TimedMemorySnapshot(cleared, it) }
-                        }
+                        chatOptions.discardOverviewAccess()
+                        clearRecentServiceAccounts()
                     }
                     mutableState.update { state ->
                         val connected = value?.mapValues { (slug, service) ->
@@ -1321,6 +1316,59 @@ class ConnectorModel(
     private fun updateAction(update: (ConnectorAction) -> ConnectorAction) {
         if (authorized())
             mutableState.update { state -> state.copy(action = state.action?.let(update)) }
+    }
+
+    private fun clearRecentServiceAccounts() {
+        recentServices.retainEntries { _, snapshot ->
+            val cleared = snapshot.value.copy(accounts = ConnectorRead())
+            freshestMemorySnapshotMark(
+                    cleared.detail.confirmedAt,
+                    cleared.accounts.confirmedAt,
+                    cleared.permissions.confirmedAt,
+                )
+                ?.let { TimedMemorySnapshot(cleared, it) }
+        }
+    }
+
+    private fun evictOverviewAccounts() {
+        connectedJob?.cancel()
+        connectedJob = null
+        inspectionJob?.cancel()
+        inspectionJob = null
+        clearRecentServiceAccounts()
+        mutableState.update { state ->
+            state.copy(
+                connected =
+                    ConnectorRead(
+                        failure = ConnectorReadFailure.Unavailable,
+                        confirmedAt = snapshotClock.markNow(),
+                    ),
+                cachedAccounts = null,
+            )
+        }
+    }
+
+    private fun evictServiceAccounts(slug: String) {
+        invalidateRename(slug)
+        val denied =
+            ConnectorRead<List<ConnectorSavedAccount>>(
+                failure = ConnectorReadFailure.Unavailable,
+                confirmedAt = snapshotClock.markNow(),
+            )
+        recentServices.getFresh(slug)?.let { cached ->
+            putRecentService(slug, cached.copy(accounts = denied))
+        }
+        if (mutableState.value.slug == slug) {
+            accountsJob?.cancel()
+            accountsJob = null
+        }
+        mutableState.update { state ->
+            state.copy(
+                accounts = if (state.slug == slug) denied else state.accounts,
+                cachedAccounts = if (state.slug == slug) null else state.cachedAccounts,
+                connected = state.connected.copy(data = state.connected.data?.minus(slug)),
+            )
+        }
     }
 
     private fun reportSessionFailure(error: Exception) {

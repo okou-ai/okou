@@ -6,7 +6,10 @@ import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
 import ai.okou.android.api.generated.DefaultModelPreference
+import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -373,6 +376,84 @@ class BuiltInToolsCatalogCacheTest {
             viewModels.clear()
             runCurrent()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun defaultModelCatalogEvictsOptionsOn401And403WhileKeepingCatalogOnWrite403() = runTest {
+        ChatListApiFixture().use { api ->
+            DefaultModelApiFixture(api)
+            var catalogError: Exception? = null
+            var writeError: Exception? = null
+            var isAuthorized = true
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun userModels() =
+                        catalogError?.let { throw it } ?: api.service.userModels()
+
+                    override suspend fun updateDefaultModelPreference(
+                        update: UpdateDefaultModelPreference,
+                    ): DefaultModelPreference =
+                        writeError?.let { throw it }
+                            ?: api.service.updateDefaultModelPreference(update)
+                }
+            val file = temporary.newFolder().resolve("default-model-evict.preferences_pb")
+            val defaultStore =
+                DefaultModelStore(
+                    PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+                    backgroundScope,
+                )
+            val model =
+                DefaultModelSettings(
+                    backgroundScope,
+                    service,
+                    api.identity,
+                    defaultStore,
+                    authorized = { isAuthorized },
+                    nowMillis = { testScheduler.currentTime },
+                    monotonicMillis = { testScheduler.currentTime },
+                ) { error ->
+                    if (
+                        error is ApiFailure.Unauthenticated ||
+                            error is ApiFailure.Http && error.status == 401
+                    ) {
+                        isAuthorized = false
+                    }
+                }
+            model.showSettings(SettingsDestination.Overview)
+            model.foreground(true)
+            model.state.first { it.options != null && it.record != null }
+
+            // Catalog 403 evicts cached options without showing a stale-cache refresh snackbar.
+            catalogError = ApiFailure.Http(403, null, null, null)
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertNull(model.state.value.options)
+            assertTrue(model.state.value.catalogUnavailable)
+            assertNull(model.state.value.settingsCatalogRefreshFailure)
+
+            // Recovering catalog access reloads options.
+            catalogError = null
+            model.foreground(false)
+            model.foreground(true)
+            model.state.first { it.options != null }
+
+            // A 403 on write rolls back the save while keeping the readable model catalog intact.
+            writeError = ApiFailure.Http(403, null, null, null)
+            model.select("gpt-test")
+            val rolledBack = model.state.first { it.saveFeedback != null }
+            assertNotNull(rolledBack.options)
+            assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
+
+            // A 401 on catalog refresh evicts options even when onFailure retires the session.
+            writeError = null
+            catalogError = ApiFailure.Http(401, null, null, null)
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            assertFalse(isAuthorized)
+            assertNull(model.state.value.options)
         }
     }
 

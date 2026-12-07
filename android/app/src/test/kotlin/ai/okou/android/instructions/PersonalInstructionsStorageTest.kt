@@ -174,6 +174,7 @@ class PersonalInstructionsStorageTest {
             first.open()
             runCurrent()
             assertEquals(base, store.freshConfirmed(identity))
+            assertNull(store.freshConfirmed(identity.copy(sessionId = "other-session")))
 
             // 401 on read evicts the cached snapshot even when onFailure synchronously retires.
             readBehavior = { throw ApiFailure.Http(401, null, null, null) }

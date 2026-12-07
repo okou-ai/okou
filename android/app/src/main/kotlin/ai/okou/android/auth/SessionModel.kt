@@ -352,6 +352,7 @@ class SessionModel(
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
         if (previousSession != null && !session.sameSignIn(previousSession)) {
             incomingShares?.clear()
+            instructionsDrafts.clearConfirmed()
         }
         observed = snapshot
         retire()
@@ -486,6 +487,7 @@ class SessionModel(
                                 } ?: return@launch
                             requireCurrent(ticket, snapshot)
                             if (verified.membership != knownAccess) {
+                                instructionsDrafts.forgetConfirmed(preparedIdentity)
                                 retire()
                                 prepare(snapshot, verifiedAccess = verified)
                                 return@launch
@@ -520,7 +522,10 @@ class SessionModel(
                 }
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
-                    initialIdentity?.let(composerJournal::discardFirstInputs)
+                    initialIdentity?.let {
+                        composerJournal.discardFirstInputs(it)
+                        instructionsDrafts.forgetConfirmed(it)
+                    }
                     entrySelection = null
                     val entryFeedback =
                         mutable.value.entryFailure?.takeIf {
@@ -835,7 +840,10 @@ class SessionModel(
             requireCurrent(ticket, snapshot)
             membershipsComplete = true
             if (memberships.none { it.id == session.workspaceId }) {
-                session.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+                session.workspaceIdentity()?.let {
+                    composerJournal.discardFirstInputs(it)
+                    instructionsDrafts.forgetConfirmed(it)
+                }
                 retire()
                 publishSessionState(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
@@ -1101,7 +1109,10 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
-        snapshot.session?.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+        snapshot.session?.workspaceIdentity()?.let {
+            composerJournal.discardFirstInputs(it)
+            instructionsDrafts.forgetConfirmed(it)
+        }
         if (stage == SessionStage.AccessRemoved) incomingShares?.clear()
         retire()
         publishSessionState(SessionUiState(generation, stage))

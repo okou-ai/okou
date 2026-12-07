@@ -60,6 +60,12 @@ class PersonalInstructionsDraftStore(
         val done = CompletableDeferred<InstructionsCommit>()
     }
 
+    private data class ConfirmedKey(
+        val workspaceKey: String,
+        val sessionId: String,
+        val authorizationScope: String,
+    )
+
     private val owner = SupervisorJob()
     private val scope = CoroutineScope(owner + dispatcher)
     private val io = Mutex()
@@ -67,7 +73,7 @@ class PersonalInstructionsDraftStore(
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
     private val confirmed =
-        TimedLruSnapshots<Pair<String, String>, PersonalInstructions>(
+        TimedLruSnapshots<ConfirmedKey, PersonalInstructions>(
             CONFIRMED_SNAPSHOT_CAPACITY,
             monotonicTimeSource(nowMillis),
         )
@@ -79,7 +85,11 @@ class PersonalInstructionsDraftStore(
 
     // Like the editor registry, the confirmed snapshots are accessed on Main.
     private fun confirmedKey(identity: WorkspaceIdentity) =
-        identity.workspaceStorageKey() to identity.authorizationScope
+        ConfirmedKey(
+            identity.workspaceStorageKey(),
+            identity.sessionId,
+            identity.authorizationScope,
+        )
 
     internal fun freshConfirmed(identity: WorkspaceIdentity): PersonalInstructions? =
         confirmed.getFresh(confirmedKey(identity))
@@ -89,7 +99,14 @@ class PersonalInstructionsDraftStore(
     }
 
     internal fun forgetConfirmed(identity: WorkspaceIdentity) {
-        confirmed.remove(confirmedKey(identity))
+        val workspaceKey = identity.workspaceStorageKey()
+        confirmed.retainEntries { key, snapshot ->
+            snapshot.takeUnless { key.workspaceKey == workspaceKey }
+        }
+    }
+
+    internal fun clearConfirmed() {
+        confirmed.clear()
     }
 
     // Presentation controllers attach on Main. Only attached identities retain a shared editor.

@@ -232,6 +232,7 @@ internal class PersonalInstructionsOwner(
                     finish(op, interrupted = true)
                     throw cancelled
                 } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
                     failRead(op, error)
                 } finally {
                     if (operation === op) finish(op)
