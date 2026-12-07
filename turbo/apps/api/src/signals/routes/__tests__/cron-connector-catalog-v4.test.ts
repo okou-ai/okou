@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   builtinConnectorManualGrantContract,
@@ -13,6 +11,7 @@ import {
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -20,7 +19,8 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -35,6 +35,52 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+const CATALOG_R2_ENDPOINT = "https://connector-catalog.r2.example.com";
+
+function catalogR2ObjectUrl(bucket: string, key: string): string {
+  const encodedKey = key
+    .split("/")
+    .map((segment) => {
+      return encodeURIComponent(segment);
+    })
+    .join("/");
+  return `${CATALOG_R2_ENDPOINT}/${encodeURIComponent(bucket)}/${encodedKey}`;
+}
+
+/** Route connector catalog S3 GET requests through the real SDK to MSW. */
+function useCatalogR2Http(): {
+  readonly registerObject: (key: string, bytes: Buffer) => void;
+  readonly registerMissing: (key: string) => void;
+} {
+  mockEnv("S3_ENDPOINT", CATALOG_R2_ENDPOINT);
+  mockEnv("S3_FORCE_PATH_STYLE", "true");
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  return {
+    registerObject(key: string, bytes: Buffer): void {
+      server.use(
+        http.get(catalogR2ObjectUrl(bucket, key), () => {
+          return new HttpResponse(new Uint8Array(bytes), {
+            headers: {
+              "Content-Length": String(bytes.byteLength),
+              "Content-Type": "application/json",
+            },
+          });
+        }),
+      );
+    },
+    registerMissing(key: string): void {
+      server.use(
+        http.get(catalogR2ObjectUrl(bucket, key), () => {
+          return HttpResponse.xml(
+            "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
+            { status: 404 },
+          );
+        }),
+      );
+    },
+  };
+}
 
 function signInAdmin() {
   createRouteMocks(context).clerk.session(
@@ -70,12 +116,8 @@ describe("connector catalog v4 preparation", () => {
 
   it("cron-connector-catalog-v4-006 keeps serving the catalog when its source is unavailable", async () => {
     signInAdmin();
-    context.mocks.s3.send.mockRejectedValue(
-      Object.assign(new Error("The specified key does not exist."), {
-        name: "NoSuchKey",
-        $metadata: { httpStatusCode: 404 },
-      }),
-    );
+    const catalogStorage = useCatalogR2Http();
+    catalogStorage.registerMissing(CONNECTOR_CATALOG_ACTIVE_KEY);
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
@@ -152,6 +194,7 @@ describe("connector catalog v4 preparation", () => {
       fixture.api.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
+      const catalogStorage = useCatalogR2Http();
 
       const catalogVersion = `20261128-${randomUUID().slice(0, 8)}`;
       const catalogKey = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/releases/${catalogVersion}/catalog.json`;
@@ -178,24 +221,8 @@ describe("connector catalog v4 preparation", () => {
         "utf8",
       );
 
-      const previousS3 = context.mocks.s3.send.getMockImplementation();
-      context.mocks.s3.send.mockImplementation((command: unknown) => {
-        if (command instanceof GetObjectCommand) {
-          if (command.input.Key === CONNECTOR_CATALOG_ACTIVE_KEY) {
-            return Promise.resolve({
-              Body: Readable.from([pointerBytes]),
-              ContentLength: pointerBytes.byteLength,
-            });
-          }
-          if (command.input.Key === catalogKey) {
-            return Promise.resolve({
-              Body: Readable.from([malformedCatalogBytes]),
-              ContentLength: malformedCatalogBytes.byteLength,
-            });
-          }
-        }
-        return previousS3 ? previousS3(command) : Promise.resolve({});
-      });
+      catalogStorage.registerObject(CONNECTOR_CATALOG_ACTIVE_KEY, pointerBytes);
+      catalogStorage.registerObject(catalogKey, malformedCatalogBytes);
 
       const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
         connectorCatalogContract,
@@ -337,6 +364,7 @@ describe("connector catalog v4 preparation", () => {
       fixture.api.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
+      const catalogStorage = useCatalogR2Http();
 
       createRouteMocks(context).clerk.session(
         actor.userId,
@@ -559,30 +587,12 @@ describe("connector catalog v4 preparation", () => {
         "utf8",
       );
 
-      const previousS3 = context.mocks.s3.send.getMockImplementation();
-      context.mocks.s3.send.mockImplementation((command: unknown) => {
-        if (command instanceof GetObjectCommand) {
-          if (command.input.Key === CONNECTOR_CATALOG_ACTIVE_KEY) {
-            return Promise.resolve({
-              Body: Readable.from([rotatedPointerBytes]),
-              ContentLength: rotatedPointerBytes.byteLength,
-            });
-          }
-          if (command.input.Key === rotatedCatalogKey) {
-            return Promise.resolve({
-              Body: Readable.from([rotatedCatalogBytes]),
-              ContentLength: rotatedCatalogBytes.byteLength,
-            });
-          }
-          if (command.input.Key === rotatedReceiptKey) {
-            return Promise.resolve({
-              Body: Readable.from([rotatedReceiptBytes]),
-              ContentLength: rotatedReceiptBytes.byteLength,
-            });
-          }
-        }
-        return previousS3 ? previousS3(command) : Promise.resolve({});
-      });
+      catalogStorage.registerObject(
+        CONNECTOR_CATALOG_ACTIVE_KEY,
+        rotatedPointerBytes,
+      );
+      catalogStorage.registerObject(rotatedCatalogKey, rotatedCatalogBytes);
+      catalogStorage.registerObject(rotatedReceiptKey, rotatedReceiptBytes);
 
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
