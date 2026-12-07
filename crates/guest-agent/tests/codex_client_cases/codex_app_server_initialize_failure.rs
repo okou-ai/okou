@@ -182,6 +182,26 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Interna
         "{opaque_message}"
     );
     assert!(opaque_error.warrants_disk_probe());
+
+    let upstream_binary = write_server(
+        root.path(),
+        r#"printf '%s\n' 'unexpected status 400 Bad Request: Invalid parameter SQLITE_FULL' >&2
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"Internal error"}}'
+/bin/cat > /dev/null"#,
+    )?;
+    let upstream_runtime = backend_runtime(root.path(), &upstream_binary)?;
+    let upstream_error = tokio::time::timeout(
+        TEST_TIMEOUT,
+        common::execute_cli_for_runtime(&upstream_runtime, None),
+    )
+    .await?
+    .expect_err("initialize failed with an upstream response");
+    assert!(
+        upstream_error
+            .to_string()
+            .contains("Invalid parameter SQLITE_FULL")
+    );
+    assert!(!upstream_error.warrants_disk_probe());
     Ok(())
 }
 

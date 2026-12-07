@@ -133,9 +133,7 @@ impl AgentError {
     pub(crate) fn apply_stderr_disk_evidence(&mut self, stderr: &[String]) {
         if let Self::NativeCliFailure { disk_probe, .. } = self
             && *disk_probe == CliDiskProbe::IfStderrExplicit
-            && stderr
-                .iter()
-                .any(|line| crate::failure_diagnostics::is_explicit_disk_full_message(line))
+            && crate::failure_diagnostics::stderr_reports_disk_full(stderr)
         {
             *disk_probe = CliDiskProbe::Always;
         }

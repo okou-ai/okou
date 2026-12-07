@@ -897,6 +897,20 @@ fn is_http_status_token(token: &str) -> bool {
             .is_ok_and(|status| (100..=599).contains(&status))
 }
 
+fn stderr_has_upstream_http_error(stderr: &[String]) -> bool {
+    stderr
+        .iter()
+        .any(|line| is_upstream_http_error_message(line))
+}
+
+/// An upstream response can quote a disk token in its body or on a later line.
+pub(crate) fn stderr_reports_disk_full(stderr: &[String]) -> bool {
+    stderr
+        .iter()
+        .any(|line| is_explicit_disk_full_message(line))
+        && !stderr_has_upstream_http_error(stderr)
+}
+
 fn cli_failure_message(
     code: i32,
     stderr_lines: &[String],
@@ -975,9 +989,7 @@ fn cli_failure_message(
         // A provider response can quote tokens from input, including in a
         // multi-line response body or alongside unrelated teardown messages.
         stderr_disk_full: is_explicit_disk_full_message(&message)
-            && !message_lines
-                .iter()
-                .any(|line| is_upstream_http_error_message(line)),
+            && !stderr_has_upstream_http_error(&message_lines),
         message,
         source: FailureDetailSource::Stderr,
         failure_reason: stdout_failure_reason,

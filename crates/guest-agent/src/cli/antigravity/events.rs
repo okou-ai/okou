@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::cli::CliFailureDiagnostic;
 use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::error::AgentError;
-use crate::failure_diagnostics::is_explicit_disk_full_message;
+use crate::failure_diagnostics::{is_explicit_disk_full_message, stderr_reports_disk_full};
 
 use super::acp::{AcpNotification, JsonRpcError};
 
@@ -145,12 +145,7 @@ impl PromptFailure {
     pub(super) fn disk_full_signal(self, stderr: &[String]) -> bool {
         match self {
             Self::Reported(..) => false,
-            Self::Opaque { disk_full } => {
-                disk_full
-                    || stderr
-                        .iter()
-                        .any(|line| is_explicit_disk_full_message(line))
-            }
+            Self::Opaque { disk_full } => disk_full || stderr_reports_disk_full(stderr),
         }
     }
 
