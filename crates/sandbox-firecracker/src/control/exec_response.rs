@@ -7,7 +7,7 @@
 
 use std::io;
 
-use sandbox::ExecTermination;
+use guest_control_proto::{ExecTermination, ExecTerminationPrefix};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
@@ -18,12 +18,6 @@ pub(super) const RAW_EXEC_RESPONSE_VERSION: u8 = 1;
 const RAW_EXEC_MAGIC: [u8; 4] = *b"VM0E";
 const RAW_EXEC_KIND_SUCCESS: u8 = 0;
 const RAW_EXEC_KIND_ERROR: u8 = 1;
-
-const TERMINATION_EXITED: u8 = 0;
-const TERMINATION_TIMED_OUT: u8 = 1;
-const TERMINATION_CANCELLED: u8 = 2;
-const TERMINATION_START_FAILED: u8 = 3;
-const TERMINATION_WAIT_FAILED: u8 = 4;
 
 const FLAG_STDOUT_TRUNCATED: u8 = 1 << 0;
 const FLAG_STDERR_TRUNCATED: u8 = 1 << 1;
@@ -65,7 +59,7 @@ pub(super) async fn write_raw_exec_response(
             let stderr_len = wire_len("stderr", stderr.len())?;
             let diagnostic_len = wire_len("diagnostic", diagnostic.len())?;
             let header_len = COMMON_HEADER_LEN
-                .checked_add(termination_wire_len(*termination))
+                .checked_add(termination.encoded_len())
                 .and_then(|len| len.checked_add(1 + SUCCESS_LENGTH_FIELDS_LEN))
                 .ok_or_else(|| invalid_data("raw exec success header length overflowed"))?;
             let payload_len =
@@ -73,7 +67,7 @@ pub(super) async fn write_raw_exec_response(
 
             let mut header = Vec::with_capacity(header_len);
             append_common_header(&mut header, RAW_EXEC_KIND_SUCCESS);
-            append_termination(&mut header, *termination);
+            termination.append_encoded(&mut header);
             header.push(
                 (u8::from(*stdout_truncated) * FLAG_STDOUT_TRUNCATED)
                     | (u8::from(*stderr_truncated) * FLAG_STDERR_TRUNCATED),
@@ -181,17 +175,13 @@ async fn read_raw_error(reader: &mut RawFrameReader<'_>) -> io::Result<ExecResul
 }
 
 async fn read_termination(reader: &mut RawFrameReader<'_>) -> io::Result<ExecTermination> {
-    match reader.read_u8().await? {
-        TERMINATION_EXITED => Ok(ExecTermination::Exited {
-            exit_code: i32::from_be_bytes(reader.read_array::<4>().await?),
+    let tag = reader.read_u8().await?;
+    match ExecTerminationPrefix::decode(tag) {
+        Some(ExecTerminationPrefix::ExitCode) => Ok(ExecTermination::Exited {
+            exit_code: i32::from_be_bytes(reader.read_array().await?),
         }),
-        TERMINATION_TIMED_OUT => Ok(ExecTermination::TimedOut),
-        TERMINATION_CANCELLED => Ok(ExecTermination::Cancelled),
-        TERMINATION_START_FAILED => Ok(ExecTermination::StartFailed),
-        TERMINATION_WAIT_FAILED => Ok(ExecTermination::WaitFailed),
-        termination => Err(invalid_data(format!(
-            "unknown raw exec termination: {termination}"
-        ))),
+        Some(ExecTerminationPrefix::Complete(termination)) => Ok(termination),
+        None => Err(invalid_data(format!("unknown raw exec termination: {tag}"))),
     }
 }
 
@@ -199,29 +189,6 @@ fn append_common_header(header: &mut Vec<u8>, kind: u8) {
     header.extend_from_slice(&RAW_EXEC_MAGIC);
     header.push(RAW_EXEC_RESPONSE_VERSION);
     header.push(kind);
-}
-
-fn termination_wire_len(termination: ExecTermination) -> usize {
-    match termination {
-        ExecTermination::Exited { .. } => 5,
-        ExecTermination::TimedOut
-        | ExecTermination::Cancelled
-        | ExecTermination::StartFailed
-        | ExecTermination::WaitFailed => 1,
-    }
-}
-
-fn append_termination(header: &mut Vec<u8>, termination: ExecTermination) {
-    match termination {
-        ExecTermination::Exited { exit_code } => {
-            header.push(TERMINATION_EXITED);
-            header.extend_from_slice(&exit_code.to_be_bytes());
-        }
-        ExecTermination::TimedOut => header.push(TERMINATION_TIMED_OUT),
-        ExecTermination::Cancelled => header.push(TERMINATION_CANCELLED),
-        ExecTermination::StartFailed => header.push(TERMINATION_START_FAILED),
-        ExecTermination::WaitFailed => header.push(TERMINATION_WAIT_FAILED),
-    }
 }
 
 fn wire_len(field: &'static str, len: usize) -> io::Result<u32> {

@@ -14,9 +14,9 @@ use guest_control_client::{
     ExecOwnedCapturedOutput, GuestControlClient, NormalOperationFenceRejection,
 };
 use guest_control_proto::{
-    Decoder, ExecCapturedOutput, ExecOutputPolicy, MSG_ERROR, MSG_EXEC_START,
+    Decoder, ExecCapturedOutput, ExecOutputPolicy, ExecTermination, MSG_ERROR, MSG_EXEC_START,
 };
-use sandbox::{EXEC_OUTPUT_LIMIT_7_MIB, ExecTermination};
+use sandbox::EXEC_OUTPUT_LIMIT_7_MIB;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{mpsc, oneshot};
@@ -247,29 +247,13 @@ fn control_exec_result_preserves_ordinary_exit_state() {
 
 #[test]
 fn control_exec_result_preserves_structured_terminal_state() {
-    for (termination, diagnostic, expected_termination, expected_stderr) in [
+    for (termination, diagnostic, expected_stderr) in [
+        (ExecTermination::TimedOut, "", Vec::new()),
+        (ExecTermination::Cancelled, "cancel diagnostic", Vec::new()),
+        (ExecTermination::StartFailed, "spawn failed", Vec::new()),
         (
-            guest_control_proto::ExecTermination::TimedOut,
-            "",
-            ExecTermination::TimedOut,
-            Vec::new(),
-        ),
-        (
-            guest_control_proto::ExecTermination::Cancelled,
-            "cancel diagnostic",
-            ExecTermination::Cancelled,
-            Vec::new(),
-        ),
-        (
-            guest_control_proto::ExecTermination::StartFailed,
-            "spawn failed",
-            ExecTermination::StartFailed,
-            Vec::new(),
-        ),
-        (
-            guest_control_proto::ExecTermination::WaitFailed,
-            "wait failed",
             ExecTermination::WaitFailed,
+            "wait failed",
             b"stderr clue".to_vec(),
         ),
     ] {
@@ -281,8 +265,9 @@ fn control_exec_result_preserves_structured_terminal_state() {
         ))
         .expect("terminal state should convert to structured response");
 
-        let (termination, _, stderr, _, _, actual_diagnostic) = expect_exec_success(response);
-        assert_eq!(termination, expected_termination);
+        let (actual_termination, _, stderr, _, _, actual_diagnostic) =
+            expect_exec_success(response);
+        assert_eq!(actual_termination, termination);
         assert_eq!(stderr, expected_stderr);
         assert_eq!(actual_diagnostic, diagnostic);
     }
