@@ -46,12 +46,11 @@ def validate(directory, cases=CASES, policy_key="native_batch_replacement_policy
     zero = zero_accounting(closed=False)
     for case, events in witnesses.items():
         terminal = terminals[case]
-        report.validate_witness_phases(
-            events, PHASES, "missing duplicate or unordered replacement phases",
+        identity = report.validate_original_witnesses(
+            events, PHASES, result["cases"][case],
+            phase_error="missing duplicate or unordered replacement phases",
+            identity_error="replacement changed the original physical owner",
         )
-        identity = report.witness_identity(result["cases"][case])
-        if report.witness_identity_changed(events, identity):
-            raise ValueError("replacement changed the original physical owner")
         report.validate_terminal_witness_clock_order(
             terminal, events, tail_start_index=1, tail_end_index=4,
             message="replacement original saving/old refusal/new recovery order changed",
