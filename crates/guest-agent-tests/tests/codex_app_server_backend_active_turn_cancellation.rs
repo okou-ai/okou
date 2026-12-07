@@ -5,7 +5,6 @@ use guest_agent_tests as common;
 
 use std::time::Duration;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -29,11 +28,9 @@ async fn user_cancellation_interrupts_the_active_codex_turn()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
     let cancellation = CancellationToken::new();
     let execution = common::execute_cli_with_cancellation_for_runtime(
         &runtime,
-        &masker,
         common::spawn_dummy_heartbeat(),
         cancellation.clone(),
     );

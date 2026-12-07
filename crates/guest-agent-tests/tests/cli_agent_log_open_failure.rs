@@ -50,11 +50,10 @@ async fn agent_log_open_failure_warns_and_keeps_cli_run_successful()
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let system_log_path = tmp.path().join("system.log");
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_path);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
 
     let execution = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("CLI run should complete promptly without its local agent log")?;

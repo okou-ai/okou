@@ -10,7 +10,6 @@ use serde_json::{Map, Value, json};
 use crate::cli::CliFailureDiagnostic;
 use crate::cli::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 
 use super::acp::{AcpNotification, JsonRpcError};
 
@@ -155,17 +154,16 @@ impl ToolState {
     }
 }
 
-struct ActiveText<'a> {
+struct ActiveText {
     text: String,
-    preview: Option<AssistantTextStream<'a>>,
+    preview: Option<AssistantTextStream>,
 }
 
 pub(super) struct EventProjector<'a> {
     model: &'a str,
     session_id: Option<String>,
     output: Option<SessionOutputSender>,
-    masker: &'a SecretMasker,
-    active_text: Option<ActiveText<'a>>,
+    active_text: Option<ActiveText>,
     next_message_seq: u64,
     tools: HashMap<String, ToolState>,
     last_text: String,
@@ -182,16 +180,11 @@ pub(super) struct EventProjector<'a> {
 }
 
 impl<'a> EventProjector<'a> {
-    pub(super) fn new(
-        model: &'a str,
-        output: Option<SessionOutputSender>,
-        masker: &'a SecretMasker,
-    ) -> Self {
+    pub(super) fn new(model: &'a str, output: Option<SessionOutputSender>) -> Self {
         Self {
             model,
             session_id: None,
             output,
-            masker,
             active_text: None,
             next_message_seq: 0,
             tools: HashMap::new(),
@@ -498,10 +491,7 @@ impl<'a> EventProjector<'a> {
     fn append_text_delta(&mut self, delta: &str) {
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
-            preview: self
-                .output
-                .clone()
-                .map(|sender| AssistantTextStream::new(sender, self.masker)),
+            preview: self.output.clone().map(AssistantTextStream::new),
         });
         active.text.push_str(delta);
         if let Some(preview) = active.preview.as_mut() {

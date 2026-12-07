@@ -25,7 +25,6 @@ use crate::cli::{
 use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use crate::paths;
 
 use super::acp::{
@@ -52,33 +51,20 @@ enum AcpRunEvent {
 struct EventSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
     agent_log: &'a mut BestEffortAgentLog,
-    masker: &'a SecretMasker,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
 }
 
 impl EventSink<'_, '_> {
     async fn ingest(&mut self, event: Value) -> Result<(), AgentError> {
-        let mut transcript = event.clone();
-        self.masker.mask_value(&mut transcript);
-        let raw_line = transcript.to_string();
+        let raw_line = event.to_string();
         let action = self
             .ingestor
-            .begin_event(
-                self.agent_log,
-                &raw_line,
-                &event,
-                self.masker,
-                Framework::Antigravity,
-            )
+            .begin_event(self.agent_log, &raw_line, &event, Framework::Antigravity)
             .await;
         if matches!(action, ParsedEventAction::Forward) {
-            self.ingestor.enqueue_event(
-                event,
-                self.masker,
-                self.should_send_events,
-                self.event_tx,
-            )?;
+            self.ingestor
+                .enqueue_event(event, self.should_send_events, self.event_tx)?;
         }
         Ok(())
     }
@@ -99,7 +85,7 @@ impl EventSink<'_, '_> {
             if event.get("type").and_then(Value::as_str) == Some("result") {
                 summary = Some(JsonlResultSummary::from_event(&event));
                 if let Some(result) = event.get("result").and_then(Value::as_str) {
-                    println!("{}", self.masker.mask_string(result));
+                    println!("{result}");
                 }
             }
             self.ingest(event).await?;
@@ -109,7 +95,6 @@ impl EventSink<'_, '_> {
 }
 
 pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
-    masker: &SecretMasker,
     mut heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
     controls: CliExecutionControls<'_>,
@@ -130,7 +115,6 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
     )?;
 
     let run_result = run_antigravity_acp(
-        masker,
         &mut heartbeat_monitor,
         &http,
         should_send_events,
@@ -144,7 +128,6 @@ pub(in crate::cli) async fn execute_antigravity_acp_for_runtime(
 }
 
 async fn run_antigravity_acp(
-    masker: &SecretMasker,
     heartbeat_monitor: &mut HeartbeatMonitor,
     http: &HttpClient,
     should_send_events: bool,
@@ -182,14 +165,12 @@ async fn run_antigravity_acp(
             ..Default::default()
         },
     );
-    let mut projector = EventProjector::new(&launch.model.slug, session_output, masker);
-    let mut client =
-        AntigravityAcpClient::spawn(acp_config).map_err(|error| acp_error(masker, error))?;
+    let mut projector = EventProjector::new(&launch.model.slug, session_output);
+    let mut client = AntigravityAcpClient::spawn(acp_config).map_err(acp_error)?;
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
         agent_log: &mut agent_log,
-        masker,
         should_send_events,
         event_tx,
     };
@@ -464,8 +445,7 @@ async fn run_antigravity_acp(
             Ok(Err(error)) => {
                 log_warn!(
                     LOG_TAG,
-                    "Antigravity ACP cancellation failed; terminating child: {}",
-                    masker.mask_string(&error.to_string())
+                    "Antigravity ACP cancellation failed; terminating child: {error}"
                 );
                 false
             }
@@ -486,8 +466,7 @@ async fn run_antigravity_acp(
         if let Err(error) = sink.ingest_all(flushed).await {
             log_warn!(
                 LOG_TAG,
-                "Failed to flush buffered Antigravity assistant text before shutdown: {}",
-                masker.mask_string(&error.to_string())
+                "Failed to flush buffered Antigravity assistant text before shutdown: {error}"
             );
         }
     }
@@ -498,7 +477,6 @@ async fn run_antigravity_acp(
             cancelled_cleanly,
             async |client| client.shutdown(active_session_id.as_deref()).await,
             AntigravityAcpClient::terminate,
-            masker,
             "Antigravity ACP shutdown failed after cancel; terminating",
         )
         .await;
@@ -510,7 +488,7 @@ async fn run_antigravity_acp(
                 if matches!(result.as_ref(), Ok(cli_result) if cli_result.exit_code == 0)
         );
     if !succeeded_cleanly {
-        log_operator_stderr_tail(masker, client.drain_stderr_tail().await);
+        log_operator_stderr_tail(client.drain_stderr_tail().await);
     }
     drop(client);
 
@@ -526,7 +504,6 @@ async fn run_antigravity_acp(
         shutdown_result,
         active_input_result,
         NativeRunOutput::AntigravityAcp,
-        masker,
         || ingestor.failure_diagnostic(),
     )
 }
@@ -635,13 +612,13 @@ async fn cancel_active_session(
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
         .await
-        .map_err(|error| acp_error(sink.masker, error))?;
+        .map_err(acp_error)?;
     let mut first_rpc_error: Option<AntigravityAcpError> = None;
     while !in_flight_prompts.is_empty() {
         let incoming = client
             .next_incoming("session/cancel drain")
             .await
-            .map_err(|error| acp_error(sink.masker, error))?;
+            .map_err(acp_error)?;
         match incoming {
             AcpIncoming::Notification(notification) => {
                 let events = projector.project_notification(&notification)?;
@@ -671,7 +648,7 @@ async fn cancel_active_session(
         }
     }
     if let Some(error) = first_rpc_error {
-        return Err(acp_error(sink.masker, error));
+        return Err(acp_error(error));
     }
     Ok(())
 }
@@ -712,7 +689,7 @@ async fn handle_acp_transport_or_rpc_error(
             };
             Ok(acp_execution_result(1, None, None, Some(diagnostic)))
         }
-        other => Err(NativeRunError::Execution(acp_error(sink.masker, other))),
+        other => Err(NativeRunError::Execution(acp_error(other))),
     }
 }
 
@@ -976,8 +953,8 @@ async fn race_with_heartbeat<T>(
     }
 }
 
-fn log_operator_stderr_tail(masker: &SecretMasker, raw_stderr: &[String]) {
-    let lines = sanitize_operator_stderr_lines(masker, raw_stderr);
+fn log_operator_stderr_tail(raw_stderr: &[String]) {
+    let lines = sanitize_operator_stderr_lines(raw_stderr);
     if lines.is_empty() {
         return;
     }
@@ -991,25 +968,21 @@ fn log_operator_stderr_tail(masker: &SecretMasker, raw_stderr: &[String]) {
     }
 }
 
-/// Mask configured secrets, redact URLs (including OAuth challenges), escape
-/// control characters, and bound line count and byte length for operator logs.
-pub(super) fn sanitize_operator_stderr_lines(
-    masker: &SecretMasker,
-    raw_stderr: &[String],
-) -> Vec<String> {
+/// Redact URLs (including OAuth challenges), escape control characters, and
+/// bound line count and byte length for operator logs.
+pub(super) fn sanitize_operator_stderr_lines(raw_stderr: &[String]) -> Vec<String> {
     if raw_stderr.is_empty() {
         return Vec::new();
     }
-    let masked = masker.mask_diagnostic_lines(raw_stderr.to_vec());
-    let total = masked.len();
+    let total = raw_stderr.len();
     let omitted = total.saturating_sub(MAX_OPERATOR_STDERR_LINES);
     let mut lines =
         Vec::with_capacity(total.min(MAX_OPERATOR_STDERR_LINES) + usize::from(omitted > 0));
     if omitted > 0 {
         lines.push(format!("omitted {omitted} earlier line(s)"));
     }
-    for line in masked.into_iter().skip(omitted) {
-        lines.push(sanitize_operator_stderr_line(&line));
+    for line in raw_stderr.iter().skip(omitted) {
+        lines.push(sanitize_operator_stderr_line(line));
     }
     lines
 }
@@ -1127,8 +1100,8 @@ fn trim_unbalanced_url_closers(bytes: &[u8], body_start: usize, mut url_end: usi
     url_end
 }
 
-fn acp_error(masker: &SecretMasker, error: AntigravityAcpError) -> AgentError {
-    let message = masker.mask_string(&error.to_string());
+fn acp_error(error: AntigravityAcpError) -> AgentError {
+    let message = error.to_string();
     match error {
         AntigravityAcpError::ChildExited { status, .. } => {
             AgentError::CliProcessExited { message, status }

@@ -21,10 +21,9 @@ async fn accepted_stdout_record_boundaries_preserve_raw_logging()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("accepted stdout boundary records should complete promptly")?;

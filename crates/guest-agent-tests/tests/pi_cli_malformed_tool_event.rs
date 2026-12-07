@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -78,11 +77,7 @@ done
     let runtime = common::guest_runtime_from_process_env()?;
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("malformed Pi tool result should terminate promptly")?;

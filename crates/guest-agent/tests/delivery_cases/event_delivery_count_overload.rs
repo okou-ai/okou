@@ -4,7 +4,6 @@
 
 use crate::common;
 
-use guest_agent::masker::SecretMasker;
 use serde_json::json;
 use std::time::Duration;
 use tokio::process::Command;
@@ -146,10 +145,9 @@ async fn claude_code_event_delivery_count_overload_child() -> Result<(), Box<dyn
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = SecretMasker::from_raw("");
     let execution = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("delivery should finish after the pending requests are acknowledged");

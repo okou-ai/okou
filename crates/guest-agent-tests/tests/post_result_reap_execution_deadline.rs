@@ -24,7 +24,6 @@ async fn execution_deadline_preserves_post_result_sigkill_pending()
     }
 
     let runtime = common::guest_runtime_from_process_env()?;
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution_timeout = runtime
         .config
         .agent_execution_timeout
@@ -61,7 +60,7 @@ async fn execution_deadline_preserves_post_result_sigkill_pending()
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

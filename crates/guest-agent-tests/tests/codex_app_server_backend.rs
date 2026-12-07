@@ -7,7 +7,6 @@ mod codex_app_server_startup_policy;
 use cli_test_support::json_fixture::{parse_json_lines, read_json_lines};
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -75,10 +74,9 @@ async fn codex_app_server_backend_runs_initial_turn_and_synthesizes_thread_start
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = SecretMasker::from_raw("");
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("execute_cli should return promptly")?;
@@ -150,7 +148,6 @@ async fn codex_app_server_backend_runs_initial_turn_and_synthesizes_thread_start
     }
     let stored_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
     assert_eq!(stored_id, thread_id);
-    assert_eq!(masker.mask_string(thread_id), thread_id);
 
     let session_events = read_codex_session_history_events(&runtime, thread_id)?;
     let input_event = session_events

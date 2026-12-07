@@ -3,7 +3,6 @@
 use guest_agent_tests as common;
 
 use common::json_fixture::JsonFieldTemplate;
-use guest_agent::masker::SecretMasker;
 use serde_json::json;
 use std::io::{BufWriter, Write};
 use std::time::Duration;
@@ -56,11 +55,7 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
     let execution = tokio::spawn(async move {
         tokio::time::timeout(
             Duration::from_secs(10),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
     });

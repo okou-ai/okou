@@ -1,5 +1,4 @@
 use super::*;
-use base64::Engine;
 
 use crate::cli::native_execution::with_stderr_tail;
 
@@ -32,33 +31,6 @@ fn execution_stderr_bounds_rendered_controls_and_unicode() {
         assert!(tail.ends_with("last diagnostic"));
         assert!(!tail.chars().any(char::is_control));
     }
-}
-
-#[test]
-fn execution_stderr_masks_multiline_secrets_before_tail_truncation() {
-    let secret = "secret-first-line\nsecret-second-line";
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-    let masker = SecretMasker::from_raw(&encoded_secret);
-    // Raw tail truncation here would cut through the secret, leaving only a
-    // suffix that the ordinary complete-secret matcher could not recognize.
-    let lines = format!(
-        "{}\n{secret}\n{}",
-        "older context".repeat(400),
-        "x".repeat(4060)
-    )
-    .lines()
-    .map(str::to_string)
-    .collect();
-    let masked = masker.mask_diagnostic_lines(lines);
-    let error = with_stderr_tail(
-        AgentError::Execution("initialize failed".to_string()),
-        &masked,
-    );
-    let message = error.to_string();
-    assert!(!message.contains("first-line"));
-    assert!(!message.contains("second-line"));
-    assert!(message.contains("***"));
-    assert!(message.ends_with(&"x".repeat(4060)));
 }
 
 #[test]

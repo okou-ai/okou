@@ -9,13 +9,11 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use base64::Engine;
 use guest_agent::cli::codex_app_server::{
     CodexAppServerClient, CodexAppServerConfig, CodexAppServerError,
 };
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::diagnostics::CliObservedExitDiagnostic;
 
@@ -132,7 +130,7 @@ async fn initialize_eof_while_alive_does_not_report_cleanup_signal() -> TestResu
 }
 
 #[tokio::test]
-async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
+async fn backend_retains_bounded_initialize_stderr() -> TestResult {
     for (action, observed) in [
         ("exit 23", CliObservedExitDiagnostic::from_exit_code(23)),
         (
@@ -147,18 +145,12 @@ async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
                 "/bin/cat \"$CODEX_HOME/stderr-fixture\" >&2\nprintf '%s\\n' \"$$\" > \"$CODEX_HOME/pid\"\nkill -STOP \"$$\"\n{action}"
             ),
         )?;
-        let secret = "fixture-private-token";
         std::fs::write(
             root.path().join("stderr-fixture"),
-            format!(
-                "{}\ninitialize rejected token={secret}\n",
-                "界".repeat(2000)
-            ),
+            format!("{}\ninitialize rejected\n", "界".repeat(2000)),
         )?;
         let runtime = backend_runtime(root.path(), &binary)?;
-        let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-        let masker = SecretMasker::from_raw(&encoded_secret);
-        let execute = common::execute_cli_for_runtime(&runtime, &masker, None);
+        let execute = common::execute_cli_for_runtime(&runtime, None);
         tokio::pin!(execute);
         let pid_file = root.path().join("pid");
         tokio::select! {
@@ -188,8 +180,7 @@ async fn backend_retains_masked_bounded_initialize_stderr() -> TestResult {
             .ok_or("missing stderr tail")?;
         assert!(stderr.len() <= 4096, "stderr exceeded output budget");
         assert!(stderr.starts_with("[truncated] "));
-        assert!(stderr.contains("initialize rejected token=***"), "{stderr}");
-        assert!(!stderr.contains(secret));
+        assert!(stderr.contains("initialize rejected"), "{stderr}");
         assert!(!stderr.contains('\n'));
         let requests: Vec<serde_json::Value> = read_json_lines(root.path().join("requests"))?;
         assert_eq!(requests.len(), 1);

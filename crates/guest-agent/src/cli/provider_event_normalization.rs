@@ -1,4 +1,4 @@
-//! Provider normalization before canonical sequencing and secret masking.
+//! Provider normalization before canonical sequencing.
 
 use guest_contracts::managed_command::decode_managed_shell_command;
 use serde_json::Value;

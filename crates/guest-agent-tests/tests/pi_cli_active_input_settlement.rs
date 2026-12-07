@@ -11,7 +11,6 @@ use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::{
     CliExecutionControls, JsonlResultStatus, execute_cli_with_controls_for_config_started_at,
 };
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use tokio_util::sync::CancellationToken;
 
@@ -122,9 +121,7 @@ exec sleep 60
         ActiveInputControlOutcome::Accepted
     );
 
-    let masker = SecretMasker::from_raw("");
     let execution = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), CancellationToken::new(), None),

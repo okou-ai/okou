@@ -18,7 +18,7 @@
 //! - The stdout loop owns child stdout. It retains each ordinary raw record in
 //!   the best-effort local agent transcript, projects supported records into
 //!   the existing public event shape, and passes projected events through
-//!   normalization, secret masking, sequencing, bounded FIFO delivery, and the
+//!   normalization, sequencing, bounded FIFO delivery, and the
 //!   HTTP event worker.
 //!
 //! The public event pipeline is deliberately created only at startup.
@@ -35,7 +35,7 @@
 //! `PI_HANDOFF_BOUNDARY_MISSING`. After a startup failure,
 //! `discard_remaining` makes all later records non-projecting.
 //!
-//! No official RPC record may reach projection, masking, sequencing, or
+//! No official RPC record may reach projection, sequencing, or
 //! delivery until the startup has installed the first event sequence.
 //!
 //! ## Command and acknowledgement lifecycle
@@ -121,8 +121,8 @@
 //!
 //! After projection, assistant and user events with multiple content blocks
 //! are split by `provider_event_normalization` into one independently
-//! sequenced public event per block. The source order is retained, and common
-//! masking and bounded delivery happen after that normalization.
+//! sequenced public event per block. The source order is retained, and bounded
+//! delivery happens after that normalization.
 //!
 //! ## Public event shapes
 //!
@@ -201,7 +201,7 @@
 //! message, the default terminal state is successful with an empty result.
 //!
 //! The common guest loop treats this projected result as the terminal JSONL
-//! event: it masks the printed result, closes idle Pi active input, and drains
+//! event: it records the printed result, closes idle Pi active input, and drains
 //! successful delivery or aborts unsent delivery on a control/error path. A
 //! user cancellation can subsequently override the final guest control
 //! diagnostic, but it does not mutate the public tool-result shape.
@@ -219,7 +219,6 @@ use tokio_util::sync::CancellationToken;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 use crate::upstream_error_text::project_model_error_text;
 
 const PI_RPC_ABORT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -439,20 +438,20 @@ pub(super) fn oversized_record_is_discardable(event_type: &str) -> bool {
     matches!(event_type, "agent_end" | "turn_end")
 }
 
-pub(super) struct PiRpcProjection<'a> {
+pub(super) struct PiRpcProjection {
     run_id: String,
     session_id: String,
     started_at: Instant,
     emitted_session_init: bool,
     assistant_terminal: Option<PiAssistantTerminal>,
-    session_output: Option<(SessionOutputSender, &'a SecretMasker)>,
-    assistant_stream: Option<AssistantTextStream<'a>>,
+    session_output: Option<SessionOutputSender>,
+    assistant_stream: Option<AssistantTextStream>,
     pending_retry: Option<PiRetryAttempt>,
     terminal_error: bool,
     active_input: Option<ActiveInputController>,
 }
 
-impl<'a> PiRpcProjection<'a> {
+impl PiRpcProjection {
     pub(super) fn new(run_id: &str, session_id: &str) -> Self {
         Self {
             run_id: run_id.to_string(),
@@ -473,12 +472,8 @@ impl<'a> PiRpcProjection<'a> {
         self
     }
 
-    pub(super) fn with_session_output(
-        mut self,
-        output: SessionOutputSender,
-        masker: &'a SecretMasker,
-    ) -> Self {
-        self.session_output = Some((output, masker));
+    pub(super) fn with_session_output(mut self, output: SessionOutputSender) -> Self {
+        self.session_output = Some(output);
         self
     }
 
@@ -599,7 +594,7 @@ impl<'a> PiRpcProjection<'a> {
         self.assistant_stream = self
             .session_output
             .as_ref()
-            .map(|(output, masker)| AssistantTextStream::new(output.clone(), masker));
+            .map(|output| AssistantTextStream::new(output.clone()));
     }
 
     fn project_message_update(&mut self, event: &Value) {

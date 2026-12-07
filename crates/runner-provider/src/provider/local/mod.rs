@@ -313,7 +313,6 @@ impl super::LocalJobSource for LocalProvider {
             platform_environment: HashMap::new(),
             native_continuation: None,
             local_resume_session_id: req.session_id,
-            secret_values: environment_merge.secret_values,
             local_secret_env_keys: environment_merge.local_secret_env_keys,
             secret_connector_map: None,
             secret_connector_metadata_map: None,
@@ -371,7 +370,6 @@ impl super::LocalJobSource for LocalProvider {
 
 struct LocalEnvironmentMerge {
     environment: Option<HashMap<String, String>>,
-    secret_values: Option<Vec<String>>,
     local_secret_env_keys: Option<HashSet<String>>,
 }
 
@@ -382,30 +380,25 @@ fn merge_local_environments(
     let Some(secret_environment) = secret_environment else {
         return LocalEnvironmentMerge {
             environment,
-            secret_values: None,
             local_secret_env_keys: None,
         };
     };
     if secret_environment.is_empty() {
         return LocalEnvironmentMerge {
             environment,
-            secret_values: None,
             local_secret_env_keys: None,
         };
     }
 
     let mut merged = environment.unwrap_or_default();
-    let mut secret_values = Vec::with_capacity(secret_environment.len());
     let mut local_secret_env_keys = HashSet::with_capacity(secret_environment.len());
     for (key, value) in secret_environment {
         local_secret_env_keys.insert(key.clone());
-        secret_values.push(value.clone());
         merged.insert(key, value);
     }
 
     LocalEnvironmentMerge {
         environment: Some(merged),
-        secret_values: Some(secret_values),
         local_secret_env_keys: Some(local_secret_env_keys),
     }
 }

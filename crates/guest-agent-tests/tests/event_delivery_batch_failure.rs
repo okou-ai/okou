@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{EventDeliveryResponseState, HttpAttemptFailureKind};
 use serde_json::json;
 use std::io;
@@ -47,12 +46,7 @@ async fn failed_batch_retries_three_times_and_later_batches_continue()
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
 
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
 
     let first_request = server.next_request(Duration::from_secs(5)).await?;

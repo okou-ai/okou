@@ -1,10 +1,7 @@
-use base64::Engine as _;
 use guest_contracts::managed_command::render_managed_shell_command;
 use serde_json::json;
 
 use super::*;
-use crate::events;
-use crate::masker::SecretMasker;
 
 fn claude_bash_event(command: &str) -> Value {
     json!({
@@ -103,40 +100,6 @@ fn codex_started_and_terminal_events_keep_execution_fields() {
         assert_eq!(item["aggregated_output"], "command output");
         assert_eq!(item["exit_code"], 0);
         assert_eq!(item["duration_ms"], 42);
-    }
-}
-
-#[test]
-fn restored_commands_are_masked_in_plain_and_encoded_forms() {
-    let secret = "managed-command-secret";
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(secret);
-    let original = format!("printf '%s' '{secret}' '{encoded_secret}'");
-    let managed = render_managed_shell_command(&original).unwrap();
-    let masker = SecretMasker::from_raw(&encoded_secret);
-
-    for (framework, event, path) in [
-        (
-            Framework::ClaudeCode,
-            claude_bash_event(&managed),
-            "/message/content/0/input/command",
-        ),
-        (
-            Framework::Codex,
-            codex_command_event("item.completed", &managed, "completed"),
-            "/item/command",
-        ),
-    ] {
-        let event = normalize_for_sequencing(framework, event).remove(0);
-        let delivered = events::prepare_event_for_delivery(event, 7, &masker);
-        assert_eq!(
-            delivered.pointer(path).and_then(Value::as_str),
-            Some("printf '%s' '***' '***'")
-        );
-        let serialized = serde_json::to_string(&delivered).unwrap();
-        assert!(!serialized.contains(secret));
-        assert!(!serialized.contains(&encoded_secret));
-        assert!(!serialized.contains("guest-tool-exec"));
-        assert!(!serialized.contains("vm0.command"));
     }
 }
 

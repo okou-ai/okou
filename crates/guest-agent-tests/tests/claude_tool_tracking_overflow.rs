@@ -98,7 +98,6 @@ async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let checkpoints = [common::VirtualTimeCheckpoint::new(
         runtime.paths.agent_log_file(),
         common::MOCK_TERMINATION_READY_EVENT,
@@ -107,7 +106,7 @@ async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
     let execution = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

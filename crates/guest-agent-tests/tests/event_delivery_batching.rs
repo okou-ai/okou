@@ -3,7 +3,6 @@
 use guest_agent_tests as common;
 
 use common::json_fixture::JsonFieldTemplate;
-use guest_agent::masker::SecretMasker;
 use serde_json::{json, value::RawValue};
 use std::collections::BTreeMap;
 use std::io::{self, BufWriter, Write};
@@ -119,12 +118,7 @@ async fn claude_code_drains_healthy_backlog_in_bounded_fifo_batches()
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
 
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
 
     let first_request = server.next_request(Duration::from_secs(5)).await?;

@@ -4,7 +4,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::cli;
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::runtime_environment::TRUSTED_ROOTFS_ENVIRONMENT;
 use std::collections::{BTreeMap, HashMap};
@@ -154,7 +153,6 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         runtime.http.clone(),
     );
     let result = cli::execute_cli_with_active_input_for_config(
-        &SecretMasker::from_raw(""),
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         active_input.into_writer(),
@@ -376,7 +374,6 @@ async fn assert_missing_runtime_defaults_stay_absent(
         runtime.http.clone(),
     );
     let result = cli::execute_cli_with_active_input_for_config(
-        &SecretMasker::from_raw(""),
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         active_input.into_writer(),
@@ -454,7 +451,6 @@ async fn assert_user_runtime_env_reaches_claude(
         runtime.http.clone(),
     );
     let result = cli::execute_cli_with_active_input_for_config(
-        &SecretMasker::from_raw(""),
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         active_input.into_writer(),

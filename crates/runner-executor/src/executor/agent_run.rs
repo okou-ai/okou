@@ -2293,7 +2293,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 // guest file and injected into the CLI child after guest-agent has started.
                 let user_env_map = build_user_env_json(context);
                 let env_build_started = Instant::now();
-                let mut run_payload = match prepared_run_payload.into_run_payload(context) {
+                let mut run_payload = match prepared_run_payload.into_run_payload() {
                     Ok(run_payload) => run_payload,
                     Err(error) => {
                         telemetry.record(
@@ -2325,7 +2325,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     run_id = %context.run_id,
                     prompt_bytes = run_payload.prompt.len(),
                     append_system_prompt_bytes = run_payload.append_system_prompt.len(),
-                    secret_values_present = !run_payload.secret_values.is_empty(),
                     disallowed_tools_bytes = run_payload.disallowed_tools.len(),
                     artifacts_bytes = run_payload.artifacts.len(),
                     feature_flags_bytes = run_payload.feature_flags.len(),

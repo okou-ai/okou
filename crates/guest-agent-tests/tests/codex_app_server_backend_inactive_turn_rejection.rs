@@ -5,7 +5,6 @@ use guest_agent_tests as common;
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use httpmock::prelude::*;
@@ -112,7 +111,6 @@ async fn assert_rejection_scenario(
         Duration::from_secs(10),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &SecretMasker::from_raw(""),
             common::spawn_dummy_heartbeat(),
             input.into_writer(),
         ),

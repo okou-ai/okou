@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
 
@@ -59,7 +58,6 @@ async fn claude_delivers_duplicate_follow_up_and_declares_steered_once()
         Duration::from_secs(10),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &SecretMasker::from_raw(""),
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         ),

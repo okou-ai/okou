@@ -12,7 +12,6 @@ use guest_telemetry::telemetry::record_sandbox_op;
 use crate::codex_auth::{DesiredCodexAuth, reconcile_codex_auth_state};
 use crate::env;
 use crate::error::AgentError;
-use crate::masker::SecretMasker;
 
 use super::codex_runtime_config;
 
@@ -37,10 +36,7 @@ const LOG_TAG: &str = "sandbox:guest-agent";
 ///   keeps setup deterministic before the CLI process starts.
 /// - **No auth**: remove any stale auth.json left by a previous reused
 ///   sandbox run so Codex cannot inherit credentials from another run.
-pub async fn setup_codex_for_config(
-    _masker: &SecretMasker,
-    config: &env::GuestConfig,
-) -> Result<(), AgentError> {
+pub async fn setup_codex_for_config(config: &env::GuestConfig) -> Result<(), AgentError> {
     let codex_oauth_mode = config
         .user_env
         .get("CHATGPT_ACCOUNT_ID")

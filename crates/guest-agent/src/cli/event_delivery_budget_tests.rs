@@ -4,7 +4,6 @@ use super::event_delivery::*;
 use crate::env::Framework;
 use crate::events;
 use crate::http::HttpClient;
-use crate::masker::SecretMasker;
 use guest_telemetry::test_support::SystemLogOverrideGuard;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
@@ -78,7 +77,7 @@ fn text_event_at_sequence(framework: Framework, text: impl Into<String>, sequenc
             event
         }
     };
-    events::prepare_event_for_delivery(event, sequence, &SecretMasker::from_raw(""))
+    events::prepare_event_for_delivery(event, sequence)
 }
 
 fn collaboration_event(states: Value) -> Result<Value, &'static str> {
@@ -107,11 +106,7 @@ fn collaboration_event(states: Value) -> Result<Value, &'static str> {
         ("turn_id".into(), "turn".into()),
         ("item".into(), item),
     ]));
-    Ok(events::prepare_event_for_delivery(
-        event,
-        19,
-        &SecretMasker::from_raw(""),
-    ))
+    Ok(events::prepare_event_for_delivery(event, 19))
 }
 
 #[test]
@@ -137,7 +132,6 @@ fn owned_collaboration_fixture_preserves_canonical_bytes_and_receiver_order() {
                 }
             }),
             19,
-            &SecretMasker::from_raw(""),
         );
         assert_eq!(
             collaboration_event(states).unwrap().to_string(),
@@ -196,7 +190,7 @@ async fn sender_preserves_normal_bytes_and_accounts_for_exact_request_envelopes(
             let runtime = EventDeliveryRuntime::start(http.clone(), RUN_ID).unwrap();
             runtime
                 .sender()
-                .try_send_for_framework(19, event, framework, &SecretMasker::from_raw(""))
+                .try_send_for_framework(19, event, framework)
                 .unwrap();
             let report = runtime.finish().await.unwrap();
             assert_eq!(report.last_acknowledged_sequence, Some(19));
@@ -318,7 +312,7 @@ async fn irreducible_events_are_skipped_and_later_uploads_advance_across_gaps() 
         let runtime = EventDeliveryRuntime::start(http.clone(), RUN_ID).unwrap();
         runtime
             .sender()
-            .try_send_for_framework(19, event, framework, &SecretMasker::from_raw(""))
+            .try_send_for_framework(19, event, framework)
             .unwrap();
         runtime
             .sender()
@@ -326,7 +320,6 @@ async fn irreducible_events_are_skipped_and_later_uploads_advance_across_gaps() 
                 20,
                 text_event_at_sequence(framework, "later output", 20),
                 framework,
-                &SecretMasker::from_raw(""),
             )
             .unwrap();
         // A discarded tail must not be reported as successfully uploaded.
@@ -339,7 +332,7 @@ async fn irreducible_events_are_skipped_and_later_uploads_advance_across_gaps() 
         }
         runtime
             .sender()
-            .try_send_for_framework(21, tail, framework, &SecretMasker::from_raw(""))
+            .try_send_for_framework(21, tail, framework)
             .unwrap();
         let report = runtime.finish().await.unwrap();
         assert_eq!(report.last_acknowledged_sequence, Some(20));
@@ -378,7 +371,6 @@ async fn reduced_http_failure_still_breaks_acknowledgement_and_retries_identical
             19,
             text_event(Framework::Pi, "x".repeat(LIMIT)),
             Framework::Pi,
-            &SecretMasker::from_raw(""),
         )
         .unwrap();
     let report = runtime.finish().await.unwrap();
@@ -430,7 +422,6 @@ async fn delivery_request_log_names_the_delivered_record_type() {
                 sequence,
                 text_event_at_sequence(framework, "ordinary delivery", sequence),
                 framework,
-                &SecretMasker::from_raw(""),
             )
             .unwrap();
         let report = runtime.finish().await.unwrap();

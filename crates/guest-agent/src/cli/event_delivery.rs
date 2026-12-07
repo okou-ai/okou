@@ -9,7 +9,6 @@ use crate::activity_snapshot::ActivitySnapshotStore;
 use crate::error::AgentError;
 use crate::events;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
-use crate::masker::SecretMasker;
 use bytes::Bytes;
 use guest_contracts::diagnostics::{
     EventDeliveryActiveAttemptDiagnostic, EventDeliveryActiveBatchDiagnostic,
@@ -149,17 +148,16 @@ impl EventQueue {
 }
 
 impl EventDeliverySender {
-    /// Mask and admit a canonical event within the delivery byte budget.
+    /// Admit a canonical event within the delivery byte budget.
     pub(super) fn try_send_for_framework(
         &self,
         sequence: u32,
         event: serde_json::Value,
         framework: crate::env::Framework,
-        masker: &SecretMasker,
     ) -> Result<(), AgentError> {
-        let event = events::prepare_event_for_delivery(event, sequence, masker);
-        // The Runner can answer live activity queries for all masked canonical
-        // events, including those outside the HTTP whitelist.
+        let event = events::prepare_event_for_delivery(event, sequence);
+        // The Runner can answer live activity queries for all canonical events,
+        // including those outside the HTTP whitelist.
         {
             let mut store = self
                 .activity_snapshot

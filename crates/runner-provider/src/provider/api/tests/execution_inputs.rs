@@ -74,10 +74,6 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         context.model_usage_long_context_min_total_input_tokens,
         Some(272_001)
     );
-    assert_eq!(
-        context.secret_values.as_deref(),
-        Some(["fixture-secret-value-not-real".to_string()].as_slice())
-    );
     assert!(context.local_secret_env_keys.is_none());
     assert_eq!(
         context.secret_connector_metadata_map.as_ref().unwrap()["FIXTURE_API_KEY"]

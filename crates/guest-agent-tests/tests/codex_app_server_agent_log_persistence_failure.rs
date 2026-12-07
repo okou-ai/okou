@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use std::time::Duration;
 
 const AGENT_LOG_WARNING: &str = "Agent log write failed; continuing without local transcript";
@@ -29,9 +28,7 @@ async fn buffered_agent_log_write_failure_keeps_codex_run_successful()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
-    let execution =
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat());
+    let execution = common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat());
     tokio::pin!(execution);
 
     tokio::select! {

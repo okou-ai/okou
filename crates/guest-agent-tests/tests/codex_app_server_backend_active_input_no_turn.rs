@@ -7,7 +7,6 @@ use guest_agent_tests as common;
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -61,12 +60,10 @@ async fn codex_app_server_backend_fails_visible_when_no_active_turn()
         ActiveInputControlOutcome::Accepted
     );
 
-    let masker = SecretMasker::from_raw("");
     let wall_budget = Duration::from_secs(10);
     let deadline = Instant::now() + wall_budget;
     let execution = common::execute_cli_with_active_input_for_runtime(
         &runtime,
-        &masker,
         common::spawn_dummy_heartbeat(),
         active_input.into_writer(),
     );

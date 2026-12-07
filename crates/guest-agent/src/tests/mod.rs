@@ -6,7 +6,7 @@ use guest_contracts::diagnostics::{
 use guest_telemetry::test_support::SandboxOpsOverrideGuard;
 use httpmock::prelude::*;
 use serde_json::json;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 #[cfg(target_os = "linux")]
 mod disk_failure;
@@ -316,9 +316,8 @@ async fn assert_final_telemetry_does_not_record_recursive_upload_op(status: u16)
         None,
     );
     let config = test_guest_config(server, None);
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, masker, http);
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http);
 
     final_telemetry(telemetry).await;
 
@@ -384,12 +383,10 @@ fn final_telemetry_waits_for_background_producers_before_upload() {
                 let heartbeat_handle = tokio::spawn(async move {
                     heartbeat_done_tx.send(()).unwrap();
                 });
-                let masker = Arc::new(masker::SecretMasker::from_raw(""));
                 let http = test_http_client(server);
                 let telemetry = Telemetry::spawn_for_paths(
                     "test-run-001".to_string(),
                     &guest_paths,
-                    masker,
                     http,
                 );
 
@@ -732,18 +729,12 @@ async fn complete_after_workload_resource_limit(
         _ => env::Framework::Codex,
     };
     config.cli_agent_type = config.framework.agent_type().to_string();
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = if session_metadata.is_some() {
         test_http_client(server)
     } else {
         HttpClient::new().unwrap()
     };
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        &guest_paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http);
     let mut error_message = initial_error_message.to_string();
     apply_workload_resource_limit(&mut failure_diagnostic, hard_limit);
@@ -754,7 +745,6 @@ async fn complete_after_workload_resource_limit(
         evidence,
     );
     let (exit_code, _) = complete_execution(
-        &masker,
         cli_exit_code,
         cli_exit_code,
         Duration::ZERO,
@@ -1012,17 +1002,10 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
     });
 
     let config = test_guest_config(server, Some("/finalization-failure"));
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        &guest_paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
     let (exit_code, _) = complete_execution(
-        &masker,
         0,
         0,
         Duration::ZERO,
@@ -1082,19 +1065,12 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     });
 
     let config = test_guest_config(server, Some("/combined-finalization-failure"));
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        &guest_paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
         session_metadata::CapturedSessionMetadata::for_test("combined-failure-session", None);
     let (exit_code, _) = complete_execution(
-        &masker,
         0,
         0,
         Duration::ZERO,
@@ -1157,19 +1133,12 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     });
 
     let config = test_guest_config(server, Some("/help"));
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        &guest_paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
     let session_metadata =
         session_metadata::CapturedSessionMetadata::for_test("zero-turn-session", None);
     let (exit_code, memory_published) = complete_execution(
-        &masker,
         0,
         0,
         Duration::ZERO,
@@ -1257,14 +1226,8 @@ async fn complete_execution_after_cli_failure_inner(
     });
 
     let config = test_guest_config(server, Some("plain prompt"));
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        &guest_paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
     let failure_diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,
@@ -1275,7 +1238,6 @@ async fn complete_execution_after_cli_failure_inner(
     .with_failure_reason(failure_reason)
     .with_session_history_status(SessionHistoryStatus::Present);
     let (exit_code, _) = complete_execution(
-        &masker,
         failure_exit_code,
         failure_exit_code,
         Duration::ZERO,

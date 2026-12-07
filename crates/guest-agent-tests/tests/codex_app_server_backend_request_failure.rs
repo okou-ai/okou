@@ -1,7 +1,6 @@
 //! Direct Codex native failure evidence through the real app-server backend.
 
 use cli_test_support::json_fixture::read_json_lines;
-use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use guest_contracts::codex_failure::{
     CodexFailureEvidence, CodexFailureStage as Stage, CodexNativeFailureKind as Kind,
@@ -126,11 +125,7 @@ async fn native_request_failure_retains_evidence_and_progress_without_claiming_r
         let run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await??;
         assert_eq!(result.exit_code, 1, "{scenario}");

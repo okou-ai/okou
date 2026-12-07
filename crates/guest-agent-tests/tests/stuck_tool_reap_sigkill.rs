@@ -23,7 +23,6 @@ async fn stuck_tool_reap_escalates_to_sigkill_when_sigterm_ignored()
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
@@ -44,7 +43,7 @@ async fn stuck_tool_reap_escalates_to_sigkill_when_sigterm_ignored()
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+            common::execute_cli_for_runtime(&runtime, heartbeat),
             &checkpoints,
         ),
     )

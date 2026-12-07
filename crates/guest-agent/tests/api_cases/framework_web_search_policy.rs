@@ -5,7 +5,6 @@ use crate::common;
 use api_contracts::generated::constants::paid_tools::{
     ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
 };
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use std::collections::HashMap;
 use std::path::Path;
@@ -69,12 +68,8 @@ async fn assert_native_tool_policy(
             framework_image_generation,
         )?;
 
-        let result = common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await?;
+        let result =
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await?;
         assert_eq!(result.exit_code, common::CLEAN_EXIT);
 
         let args = common::native_cli::read_args(&args_path)?;

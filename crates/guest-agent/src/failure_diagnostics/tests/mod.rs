@@ -160,7 +160,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
     let long_line = format!("{}tail", "x".repeat(MAX_LOGGED_CLI_STDERR_LINE_BYTES + 1));
     let stderr_lines = ["prefix line 0".to_string(), "prefix line 1".to_string()]
         .into_iter()
-        .chain(std::iter::once("codex stderr includes ***".to_string()))
+        .chain(std::iter::once("codex stderr diagnostic".to_string()))
         .chain(std::iter::once(long_line.clone()))
         .chain((0..(MAX_LOGGED_CLI_STDERR_LINES - 2)).map(|i| format!("extra line {i}")))
         .collect::<Vec<_>>();
@@ -171,7 +171,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
         "returned error message should omit older stderr lines"
     );
     assert!(
-        msg.message.contains("codex stderr includes ***"),
+        msg.message.contains("codex stderr diagnostic"),
         "returned error message should preserve stderr"
     );
     assert!(
@@ -198,7 +198,7 @@ fn cli_failure_message_logs_stderr_to_system_log() {
         "system log should omit older stderr lines"
     );
     assert!(
-        system_log.contains("CLI stderr: codex stderr includes ***"),
+        system_log.contains("CLI stderr: codex stderr diagnostic"),
         "system log should include CLI stderr, got: {system_log}"
     );
     assert!(
