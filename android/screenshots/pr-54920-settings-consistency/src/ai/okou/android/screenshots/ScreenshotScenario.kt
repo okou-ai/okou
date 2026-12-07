@@ -25,7 +25,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -48,6 +47,7 @@ class ScreenshotScenario {
     private fun capture(dark: Boolean, large: Boolean) {
         val auth = app.authentication as TestAuthentication
         val savedAuth = auth.state.value
+        val savedMemberships = auth.available
         val savedService = app.chatService
         val savedRecovery = app.recoveryService
         val savedPreferences = app.initialPreferences
@@ -86,6 +86,10 @@ class ScreenshotScenario {
                     (Clock.System.now() + 4.days).toString()
                 app.chatService = fixture.service
                 app.recoveryService = fixture.service
+                auth.available = savedMemberships.map {
+                    if (it.id == fixtureState.session?.workspaceId) it.copy(role = "org:admin")
+                    else it
+                }
                 auth.state.value = fixtureState
                 val suffix = if (dark) "dark" else "light"
                 openPage(R.string.settings_developer_options, large) {
@@ -122,9 +126,14 @@ class ScreenshotScenario {
                 }
                 openPage(R.string.settings_credit_balance, large) {
                     await(detail(R.string.settings_credit_purchased))
+                    if (!large) await(detail(R.string.settings_credit_top_up))
                     ScreenshotCapture.capture(
                         if (large) "credits-large.png" else "credits-$suffix.png",
                     )
+                    if (large) {
+                        reveal(detail(R.string.settings_credit_top_up))
+                        ScreenshotCapture.capture("credits-large-workspace.png")
+                    }
                 }
                 if (!dark && !large) {
                     openPage(R.string.settings_account_security, large) {
@@ -134,7 +143,7 @@ class ScreenshotScenario {
                     ActivityScenario.launch(MainActivity::class.java).use {
                         device.awaitChatList(app)
                         device.openChatListSettings(app)
-                        reveal(label(R.string.settings_developer_options))
+                        reveal(row(R.string.settings_developer_options))
                         ScreenshotCapture.capture("device-settings.png")
                     }
                 }
@@ -155,6 +164,7 @@ class ScreenshotScenario {
                 }
             }
             restore { auth.state.value = savedAuth }
+            restore { auth.available = savedMemberships }
             restore { app.chatService = savedService }
             restore { app.recoveryService = savedRecovery }
             restore { app.initialPreferences = savedPreferences }
@@ -195,7 +205,7 @@ class ScreenshotScenario {
             }
             try {
                 device.openChatListSettings(app)
-                reveal(label(title)).click()
+                reveal(row(title)).click()
                 body()
             } catch (failure: Throwable) {
                 try {
@@ -210,7 +220,7 @@ class ScreenshotScenario {
 
     private fun reveal(selector: BySelector): androidx.test.uiautomator.UiObject2 {
         repeat(10) {
-            device.wait(Until.findObject(selector), 600)?.let {
+            device.wait(nativeObject(selector, requireFullAction = true), 600)?.let {
                 return it
             }
             device.swipe(
@@ -226,11 +236,30 @@ class ScreenshotScenario {
 
     private fun label(id: Int) = By.pkg(app.packageName).text(app.getString(id))
 
+    private fun row(id: Int) =
+        By.pkg(app.packageName).clickable(true).enabled(true).hasDescendant(label(id))
+
     private fun detail(id: Int) = By.pkg(app.packageName).textContains(app.getString(id))
 
     private fun await(selector: BySelector) =
-        checkNotNull(device.wait(Until.findObject(selector), 10_000)) {
+        checkNotNull(device.wait(nativeObject(selector), 10_000)) {
             "Expected native control: $selector"
+        }
+
+    private fun nativeObject(selector: BySelector, requireFullAction: Boolean = false) =
+        object : Condition<UiDevice, androidx.test.uiautomator.UiObject2?> {
+            override fun apply(value: UiDevice): androidx.test.uiautomator.UiObject2? {
+                // API 35 may retain stale Compose bounds after scrolling; use the native suite's
+                // query rule.
+                check(instrumentation.uiAutomation.clearCache())
+                val item = value.findObject(selector) ?: return null
+                val minimumActionHeight = (48 * app.resources.displayMetrics.density).toInt()
+                return item.takeIf {
+                    !requireFullAction ||
+                        !it.isClickable ||
+                        it.visibleBounds.height() >= minimumActionHeight
+                }
+            }
         }
 
     private fun overrideValue(command: String) =
