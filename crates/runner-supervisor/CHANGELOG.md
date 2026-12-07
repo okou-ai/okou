@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.7...runner-supervisor-v0.32.8) (2026-12-07)
+
+
+### Performance Improvements
+
+* **runner:** warm decoded cache during committed memory background fill ([#54825](https://github.com/okou-ai/okou/issues/54825)) ([c447c60](https://github.com/okou-ai/okou/commit/c447c60cee1d64a408ce70357068b94c55557feb))
+
 ## [0.32.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.6...runner-supervisor-v0.32.7) (2026-12-07)
 
 ## [0.32.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.5...runner-supervisor-v0.32.6) (2026-12-07)
