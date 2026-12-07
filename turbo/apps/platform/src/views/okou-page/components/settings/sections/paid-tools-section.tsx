@@ -408,10 +408,13 @@ function PaidToolsCards({
   }
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <ImageGenerationCard
-        tool={settings.imageGeneration}
-        imageModel={settings.imageModel}
-      />
+      {/* The only tool with its own setting gets a full-width row. */}
+      <div className="sm:col-span-2">
+        <ImageGenerationCard
+          tool={settings.imageGeneration}
+          imageModel={settings.imageModel}
+        />
+      </div>
       <PaidToolRow tool={settings.webSearch} />
       <DataFamilyRows settings={settings} />
     </div>
