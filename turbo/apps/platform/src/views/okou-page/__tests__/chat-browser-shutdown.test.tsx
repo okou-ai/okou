@@ -300,6 +300,12 @@ test("Closing the sidebar with both a pending neutral hover and a held Shift key
     clientY: 180,
   });
   await hover.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params).toMatchObject({
+    type: "mouseMoved",
+    button: "none",
+    buttons: 0,
+    modifiers: 0,
+  });
   const keyup = cdp.holdNext("Input.dispatchKeyEvent");
   click(close);
   await keyup.received;
@@ -359,12 +365,14 @@ test("Closing the sidebar with an unacknowledged drag move still waits for the d
     type: "mouseMoved",
     buttons: 1,
   });
+  const release = cdp.holdNext("Input.dispatchMouseEvent");
   click(close);
-  await waitFor(() => {
-    return expect(cdp.inputForTarget("example-page").at(-1)?.params?.type).toBe(
-      "mouseReleased",
-    );
-  });
+  await release.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params?.type).toBe(
+    "mouseReleased",
+  );
+  await release.release();
+  await Promise.resolve();
   expect(cdp.activeConnections()).toBe(1);
   await drag.release();
   await waitFor(() => {
