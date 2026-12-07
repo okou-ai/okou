@@ -11,6 +11,7 @@ import type {
   ArtifactCatalogKind,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
+  hash$,
   historyState$,
   pathname$,
   replaceSearchParams$,
@@ -349,6 +350,23 @@ export function artifactCatalogScrollTargetFromHistoryState(
     ARTIFACT_SCROLL_HISTORY_STATE_KEY,
   );
 }
+
+export const rememberArtifactCatalogScrollTarget$ = command(
+  ({ get, set }, artifactId: string) => {
+    const historyState = get(historyState$);
+    set(
+      replaceSearchParams$,
+      get(searchParams$),
+      {
+        ...(typeof historyState === "object" && historyState !== null
+          ? historyState
+          : {}),
+        [ARTIFACT_SCROLL_HISTORY_STATE_KEY]: artifactId,
+      },
+      get(hash$),
+    );
+  },
+);
 
 /**
  * Give a routed preview its own entry above the catalog. Browser Back can then

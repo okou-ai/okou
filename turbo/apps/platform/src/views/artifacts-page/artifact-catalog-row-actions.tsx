@@ -9,7 +9,9 @@ import {
   addCatalogArtifactToChat$,
   artifactCatalogRowDeletionScope,
 } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
+import { rememberArtifactCatalogScrollTarget$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactFavoriteButton,
@@ -19,6 +21,8 @@ import {
   ArtifactDeleteDialog,
   ArtifactDeleteMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
+import { shouldHandleLinkClick } from "../router/link-click.ts";
+import { Link } from "../router/link.tsx";
 
 type FavoriteStatus = Computed<Promise<boolean | undefined>>;
 
@@ -72,6 +76,7 @@ export function ArtifactCatalogRowActions({
   const menuOpenChanged = useSet(scope.menuOpenChanged$);
   const requestDeletion = useSet(scope.requestFromMenu$);
   const addToChat = useSet(addCatalogArtifactToChat$);
+  const rememberScrollTarget = useSet(rememberArtifactCatalogScrollTarget$);
   const dismiss = useSet(scope.dismiss$);
   const session = useGet(scope.session$);
   const detail = useLoadable(session?.detail$ ?? emptyArtifactDeletionDetail$);
@@ -132,7 +137,17 @@ export function ArtifactCatalogRowActions({
         {sourceId && (
           <DropdownMenuItem
             nativeButton={false}
-            render={<a href={`/chats/${encodeURIComponent(sourceId)}`} />}
+            render={
+              <Link
+                pathname={ROUTES.chat}
+                options={{ pathParams: { threadId: sourceId } }}
+                onClick={(event) => {
+                  if (shouldHandleLinkClick(event)) {
+                    rememberScrollTarget(artifact.id);
+                  }
+                }}
+              />
+            }
             onClick={() => {
               dismiss();
             }}
