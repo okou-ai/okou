@@ -59,7 +59,7 @@ Examples:
   okou mail batch-send <outlook-draft-id-1> <outlook-draft-id-2> --provider outlook --json
 
 Notes:
-  - Pass all drafts for one review together. The review list is paginated; selection spans pages.
+  - Pass all drafts for one review together. More rows appear as the reviewer scrolls. Selection includes drafts throughout the batch.
   - Duplicate draft IDs are removed in their original order.
   - Without --provider, every argument must be an existing Okou draft UUID.
   - With --provider, existing provider drafts are linked using the current Chat account.

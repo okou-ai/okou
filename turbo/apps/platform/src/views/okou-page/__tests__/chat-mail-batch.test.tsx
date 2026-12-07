@@ -45,6 +45,7 @@ import {
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
+  scrollBatchList,
   singleMailUrl,
 } from "./mail-batch-test-helpers.ts";
 
@@ -666,7 +667,7 @@ test("A punctuated bare batch URL preserves following prose while a standalone c
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test("A 90-draft chat link opens one paginated batch with 88 ready emails across five pages", async () => {
+test("A 90-draft chat batch appends rows on scroll and counts selections across the entire batch", async () => {
   const ids = Array.from({ length: 90 }, (_, i) => {
     return batchMailId(i + 1);
   });
@@ -694,11 +695,16 @@ test("A 90-draft chat link opens one paginated batch with 88 ready emails across
   await findBatchSendButton(panel, "Send 88 emails");
   expect(location.search).not.toContain(ids[0]);
   expect(location.hash).toBe(`#inbox${hash}`);
-  for (const range of ["21–40", "41–60", "61–80", "81–90"]) {
-    click(await findMailButton("Next page", panel));
-    await within(panel).findByText(`${range} / 90`);
+  expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(20);
+  expect(mailButton("Next page", panel)).toBeNull();
+  for (const count of [40, 60, 80, 90]) {
+    scrollBatchList(panel);
+    await within(panel).findByText(`Proposal ${count}`);
+    expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(
+      count,
+    );
+    await findBatchSendButton(panel, "Send 88 emails");
   }
-  expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(10);
   selectMail(panel, 90);
   click(await findBatchSendButton(panel, "Send 87 emails"));
   const dialog = await sendConfirmation(87);

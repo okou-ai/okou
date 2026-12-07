@@ -23,6 +23,7 @@ import {
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
+  scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
 
 const context = testContext();
@@ -96,7 +97,7 @@ test.each([1, 20])(
   },
 );
 
-test("A paginated review selects and confirms exactly the ready drafts across every page", async () => {
+test("A scrolling review appends drafts and confirms the ready selection across the entire batch", async () => {
   const ids = Array.from({ length: 25 }, (_, i) => {
     return batchMailId(i + 1);
   });
@@ -115,17 +116,21 @@ test("A paginated review selects and confirms exactly the ready drafts across ev
   const panel = await openPage(batchMailPath([...ids, ids[0]!]));
   await findBatchSendButton(panel, "Send 23 emails");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-  expect(within(panel).getByText("1–20 / 25")).toBeInTheDocument();
+  const firstRow = batchRow(panel, ids[0]!);
+  expect(within(panel).queryByText(/1–20 \/ 25/u)).toBeNull();
   await expect(findMailButton("All", panel)).resolves.toHaveTextContent("25");
   await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent(
     "24",
   );
-  await expect(findMailButton("Previous page", panel)).resolves.toBeDisabled();
+  expect(mailButton("Previous page", panel)).toBeNull();
+  expect(mailButton("Next page", panel)).toBeNull();
 
-  click(await findMailButton("Next page", panel));
-  await within(panel).findByText("21–25 / 25");
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(20));
-  await expect(findMailButton("Next page", panel)).resolves.toBeDisabled();
+  scrollBatchList(panel, false);
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  scrollBatchList(panel);
+  await within(panel).findByText("Proposal 25");
+  expect(renderedIds(panel)).toStrictEqual(ids);
+  expect(batchRow(panel, ids[0]!)).toBe(firstRow);
   const allReady = await within(panel).findByRole("checkbox", {
     name: "Select all ready emails",
   });
@@ -141,7 +146,8 @@ test("A paginated review selects and confirms exactly the ready drafts across ev
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 1));
   expect(mailButton("Next page", panel)).toBeNull();
   click(await findMailButton("Drafts", panel));
-  await within(panel).findByText("1–20 / 24");
+  await within(panel).findByText("Proposal 2");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(1, 21));
   click(within(batchRow(panel, ids[1]!)).getByRole("checkbox"));
   click(await findBatchSendButton(panel, "Send 21 emails"));
   const dialog = await screen.findByRole("dialog", { name: "Send 21 emails?" });
@@ -160,7 +166,7 @@ test("A paginated review selects and confirms exactly the ready drafts across ev
   expect(mailbox.discards).toStrictEqual([]);
 });
 
-test("Sending the last draft on page two keeps the Drafts filter on a populated page", async () => {
+test("Sending the last appended draft keeps the remaining rows visible in the Drafts filter", async () => {
   const ids = Array.from({ length: 21 }, (_, i) => {
     return batchMailId(i + 1);
   });
@@ -173,9 +179,9 @@ test("Sending the last draft on page two keeps the Drafts filter on a populated 
   const panel = await openPage(batchMailPath(ids));
   await findBatchSendButton(panel, "Send 21 emails");
   click(await findMailButton("Drafts", panel));
-  await within(panel).findByText("1–20 / 21");
-  click(await findMailButton("Next page", panel));
-  await within(panel).findByText("21–21 / 21");
+  await within(panel).findByText("Proposal 20");
+  scrollBatchList(panel);
+  await within(panel).findByText("Proposal 21");
   click(await findMailButton("Expand all", panel));
   click(await findMailButton("Send", batchRow(panel, ids[20]!)));
   const dialog = await screen.findByRole("dialog", { name: "Send 1 email?" });
@@ -189,7 +195,7 @@ test("Sending the last draft on page two keeps the Drafts filter on a populated 
   await findBatchSendButton(panel, "Send 20 emails");
 });
 
-test("The first page can be reviewed while the final draft is still loading", async () => {
+test("The first twenty drafts stay available while a later draft is still loading", async () => {
   const ids = Array.from({ length: 21 }, (_, i) => {
     return batchMailId(i + 1);
   });
@@ -218,7 +224,7 @@ test("The first page can be reviewed while the final draft is still loading", as
   try {
     await page.content;
     const panel = await screen.findByTestId("mail-draft-batch-panel");
-    await within(panel).findByText("1–20 / 21");
+    await within(panel).findByText("Proposal 20");
     expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
     await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
     expect(mailbox.sends).toStrictEqual([]);

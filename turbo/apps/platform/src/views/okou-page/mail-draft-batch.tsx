@@ -18,7 +18,6 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ExternalLink,
   Loader2,
@@ -56,6 +55,7 @@ export function MailDraftBatchPanel({
   readonly showCloseButton?: boolean;
 }) {
   const pending = useGet(signals.pending$);
+  const filter = useGet(signals.filter$);
   const { t } = useTranslation();
   return (
     <section
@@ -87,7 +87,7 @@ export function MailDraftBatchPanel({
       </header>
       <MailDraftBatchFilters signals={signals} />
       <MailDraftBatchSelection signals={signals} />
-      <MailDraftBatchRows signals={signals} />
+      <MailDraftBatchRows key={filter} signals={signals} />
       <MailDraftBatchFooter signals={signals} />
       <MailDraftBatchConfirmation signals={signals} />
     </section>
@@ -230,9 +230,8 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
 
 function MailDraftBatchRows({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const page = useLastLoadable(signals.page$);
-  const setPage = useSet(signals.setPage$);
-  const data = page.state === "hasData" ? page.data : null;
+  const visible = useLastLoadable(signals.visible$);
+  const scrollEndRef = useSet(signals.scrollEndRef$);
   const allRows = useLastLoadable(signals.rows$);
   const filter = useGet(signals.filter$);
   const noDraftsLeft =
@@ -242,86 +241,51 @@ function MailDraftBatchRows({ signals }: BatchProps) {
       return row.status === "sent" || row.status === "deleted";
     });
   return (
-    <>
-      <div
-        key={`${filter}-${data?.index ?? 0}`}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
-      >
-        {page.state === "loading" ? (
-          <div aria-busy="true" className="space-y-3 py-4">
-            {signals.mailDraftIds
-              .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
-              .map((id) => {
-                return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
-              })}
-          </div>
-        ) : page.state === "hasError" ? (
-          <p className="py-4 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.chat.mail.manager.loadError;
+    <div
+      data-testid="mail-draft-batch-scroll"
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
+    >
+      {visible.state === "loading" ? (
+        <div aria-busy="true" className="space-y-3 py-4">
+          {signals.mailDraftIds
+            .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
+            .map((id) => {
+              return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
             })}
-          </p>
-        ) : page.data.rows.length === 0 ? (
-          <p className="py-4 text-sm text-muted-foreground">
-            {t(($) => {
-              return noDraftsLeft
-                ? $.chat.mail.batch.noDrafts
-                : $.chat.mail.manager.noMatches;
-            })}
-          </p>
-        ) : (
-          page.data.rows.map((row) => {
-            return (
-              <MailDraftBatchEmail
-                key={row.mailDraftId}
-                row={row}
-                signals={signals}
-              />
-            );
-          })
-        )}
-      </div>
-      {data && data.total > MAIL_DRAFT_BATCH_PAGE_SIZE ? (
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/60 px-4 py-1">
-          <span
-            aria-live="polite"
-            className="text-xs tabular-nums text-muted-foreground"
-          >
-            {data.start + 1}–{data.start + data.rows.length} / {data.total}
-          </span>
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            showTooltip
-            aria-label={t(($) => {
-              return $.chat.taskChips.shelf.previousPage;
-            })}
-            disabled={data.index === 0}
-            onClick={() => {
-              setPage(data.index - 1);
-            }}
-          >
-            <ChevronLeft size={16} />
-          </Button>
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            showTooltip
-            aria-label={t(($) => {
-              return $.chat.taskChips.shelf.nextPage;
-            })}
-            disabled={data.start + data.rows.length === data.total}
-            onClick={() => {
-              setPage(data.index + 1);
-            }}
-          >
-            <ChevronRight size={16} />
-          </Button>
         </div>
+      ) : visible.state === "hasError" ? (
+        <p className="py-4 text-sm text-muted-foreground">
+          {t(($) => {
+            return $.chat.mail.manager.loadError;
+          })}
+        </p>
+      ) : visible.data.rows.length === 0 ? (
+        <p className="py-4 text-sm text-muted-foreground">
+          {t(($) => {
+            return noDraftsLeft
+              ? $.chat.mail.batch.noDrafts
+              : $.chat.mail.manager.noMatches;
+          })}
+        </p>
+      ) : (
+        visible.data.rows.map((row) => {
+          return (
+            <MailDraftBatchEmail
+              key={row.mailDraftId}
+              row={row}
+              signals={signals}
+            />
+          );
+        })
+      )}
+      {visible.state === "hasData" && visible.data.hasMore ? (
+        <div
+          key={visible.data.rows.length}
+          ref={scrollEndRef}
+          aria-hidden="true"
+        />
       ) : null}
-    </>
+    </div>
   );
 }
 

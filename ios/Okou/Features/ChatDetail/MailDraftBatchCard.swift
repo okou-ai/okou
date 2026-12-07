@@ -70,7 +70,7 @@ private struct MailDraftBatchCard: View {
   @State private var showsDetails = false
   @State private var reviewReady = false
   @State private var filter = Filter.all
-  @State private var pageIndex = 0
+  @State private var visibleLimit = pageSize
   @State private var selected = Set<String>()
   @State private var selectionInitialized = false
   @State private var expanded = Set<String>()
@@ -107,6 +107,7 @@ private struct MailDraftBatchCard: View {
   var body: some View {
     Button {
       reviewReady = false
+      visibleLimit = Self.pageSize
       showsDetails = true
     } label: {
       ChatCardSummary(
@@ -122,39 +123,25 @@ private struct MailDraftBatchCard: View {
     }
     .sheet(isPresented: $showsDetails) {
       let rows = filtered
-      let lastPage = max(0, (rows.count - 1) / Self.pageSize)
-      let page = min(pageIndex, lastPage)
-      let start = page * Self.pageSize
-      let end = min(start + Self.pageSize, rows.count)
+      let visible = rows.prefix(visibleLimit)
       OkouApprovalSheet(title: store.action.title, detents: [.large]) {
         controls
-        ForEach(rows[start..<end]) { item in
+        ForEach(visible) { item in
           if let card = store.cards.first(where: { $0.id == item.id }) {
             MailDraftBatchRow(
               store: store, card: card, item: item,
               selected: selection(item), expanded: expansion(item.id),
               confirmation: $confirmation,
-              commandsDisabled: !reviewReady || isWorking || confirmation != nil)
+              commandsDisabled: !reviewReady || isWorking || confirmation != nil
+            )
+            .onAppear {
+              if item.id == visible.last?.id && visible.count < rows.count {
+                visibleLimit = visible.count + Self.pageSize
+              }
+            }
           }
         }
       } footer: {
-        if lastPage > 0 {
-          HStack {
-            Button("Previous page", okouSymbol: "chevron-left") { pageIndex = page - 1 }
-              .disabled(page == 0)
-            Text(
-              verbatim: "\((start + 1).formatted())–\(end.formatted()) / \(rows.count.formatted())"
-            )
-            .font(.okou(.footnote))
-            .foregroundStyle(OkouColor.mutedForeground)
-            .monospacedDigit()
-            Button("Next page", okouSymbol: "chevron-right") { pageIndex = page + 1 }
-              .disabled(page == lastPage)
-          }
-          .labelStyle(.iconOnly)
-          .buttonStyle(.borderless)
-          .controlSize(.large)
-        }
         Button {
           confirmation = .send(selectedIDs)
         } label: {
@@ -170,7 +157,7 @@ private struct MailDraftBatchCard: View {
         initializeSelection()
         reviewReady = true
       }
-      .onChange(of: filter) { pageIndex = 0 }
+      .onChange(of: filter) { visibleLimit = Self.pageSize }
       .onDisappear { store.cancelSending() }
       .confirmationDialog(
         confirmationTitle,

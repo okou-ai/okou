@@ -1,7 +1,15 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
+import { onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import {
@@ -52,15 +60,13 @@ export interface MailDraftBatchSignals
   readonly drafts: readonly MailDraftSignals[];
   readonly rows$: Computed<Promise<readonly MailDraftBatchRow[]>>;
   readonly filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>;
-  readonly page$: Computed<
+  readonly visible$: Computed<
     Promise<{
       readonly rows: readonly MailDraftBatchRow[];
-      readonly index: number;
-      readonly start: number;
-      readonly total: number;
+      readonly hasMore: boolean;
     }>
   >;
-  readonly setPage$: Command<void, [number]>;
+  readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
   readonly selected$: Computed<ReadonlySet<string>>;
   readonly filter$: Computed<ThreadMailFilter>;
   readonly setFilter$: Command<void, [ThreadMailFilter]>;
@@ -173,9 +179,41 @@ function createMailDraftBatchExpansion(
   };
 }
 
+function createBatchScrollEndRef(
+  visibleLimit$: State<number>,
+  batchSize: number,
+) {
+  return onRef(
+    command(({ get, set }, marker: HTMLDivElement, signal: AbortSignal) => {
+      const viewport = marker.parentElement;
+      if (!viewport) {
+        return;
+      }
+      const limit = get(visibleLimit$);
+      const loadNearEnd = () => {
+        const height = viewport.clientHeight;
+        const remaining = viewport.scrollHeight - viewport.scrollTop - height;
+        if (height > 0 && remaining <= 160 && get(visibleLimit$) === limit) {
+          set(
+            visibleLimit$,
+            Math.min(batchSize, limit + MAIL_DRAFT_BATCH_PAGE_SIZE),
+          );
+        }
+      };
+      viewport.addEventListener("scroll", loadNearEnd, {
+        passive: true,
+        signal,
+      });
+      window.addEventListener("resize", loadNearEnd, { signal });
+      // A tall viewport may fit the entire first group without producing a scroll event.
+      loadNearEnd();
+    }),
+  );
+}
+
 function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   const filter$ = state<ThreadMailFilter>("all");
-  const pageIndex$ = state(0);
+  const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
   const pages = Array.from(
     { length: Math.ceil(drafts.length / MAIL_DRAFT_BATCH_PAGE_SIZE) },
     (_, index) => {
@@ -202,33 +240,35 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
           return row.status === filter;
         });
   });
-  const page$ = computed(async (get) => {
-    const requested = get(pageIndex$);
-    // The All tab knows its membership before any provider read. Let a reviewer
-    // inspect one page while off-page eligibility and status totals are loading.
-    const filtered = get(filter$) === "all" ? undefined : await get(filtered$);
-    const total = filtered?.length ?? drafts.length;
-    const last = Math.max(0, Math.ceil(total / MAIL_DRAFT_BATCH_PAGE_SIZE) - 1);
-    const index = Math.min(requested, last);
-    const start = index * MAIL_DRAFT_BATCH_PAGE_SIZE;
-    const rows = filtered
-      ? filtered.slice(start, start + MAIL_DRAFT_BATCH_PAGE_SIZE)
-      : await get(pages[index]!);
-    return { rows, index, start, total: rows.length > 0 ? total : 0 };
+  const visible$ = computed(async (get) => {
+    const limit = get(visibleLimit$);
+    if (get(filter$) === "all") {
+      // Known membership lets the first group render while later drafts are still loading.
+      const visiblePages = pages.slice(
+        0,
+        Math.ceil(limit / MAIL_DRAFT_BATCH_PAGE_SIZE),
+      );
+      const groups = await Promise.all(
+        visiblePages.map((page) => {
+          return get(page);
+        }),
+      );
+      return { rows: groups.flat(), hasMore: limit < drafts.length };
+    }
+    const filtered = await get(filtered$);
+    return { rows: filtered.slice(0, limit), hasMore: limit < filtered.length };
   });
   return {
     rows$,
     filtered$,
-    page$,
-    setPage$: command(({ set }, index: number) => {
-      set(pageIndex$, Math.max(0, index));
-    }),
+    visible$,
+    scrollEndRef$: createBatchScrollEndRef(visibleLimit$, drafts.length),
     filter$: computed((get) => {
       return get(filter$);
     }),
     setFilter$: command(({ set }, filter: ThreadMailFilter) => {
       set(filter$, filter);
-      set(pageIndex$, 0);
+      set(visibleLimit$, MAIL_DRAFT_BATCH_PAGE_SIZE);
     }),
   };
 }

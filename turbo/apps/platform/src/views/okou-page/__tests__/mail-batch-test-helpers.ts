@@ -3,7 +3,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { waitFor, within } from "@testing-library/react";
+import { fireEvent, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
 
 import { queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
@@ -200,6 +200,23 @@ export async function findBatchSendButton(
     }
     return button;
   });
+}
+
+export function scrollBatchList(panel: HTMLElement, end = true): void {
+  const viewport = within(panel).getByTestId("mail-draft-batch-scroll");
+  Object.defineProperties(viewport, {
+    clientHeight: { configurable: true, value: 400 },
+    scrollHeight: {
+      configurable: true,
+      get: () => {
+        return (
+          within(viewport).getAllByTestId("mail-draft-batch-row").length * 56
+        );
+      },
+    },
+  });
+  viewport.scrollTop = end ? viewport.scrollHeight - viewport.clientHeight : 0;
+  fireEvent.scroll(viewport);
 }
 
 export function batchRow(panel: HTMLElement, id: string): HTMLElement {
