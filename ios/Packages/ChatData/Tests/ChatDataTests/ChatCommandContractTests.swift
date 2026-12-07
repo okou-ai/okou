@@ -286,12 +286,15 @@ final class ChatCommandContractTests: XCTestCase {
     }
     let state = Mutex(State())
     let fixture = ChatHTTPFixture { request in
-      let path = request.url?.path ?? ""
-      if path.hasSuffix("/connector-selections") {
-        if request.httpMethod == "DELETE" {
-          state.withLock { $0.overridden = false }
-          return ChatHTTPResponse(status: 204, body: "")
-        }
+      if matchesChatRequest(
+        request, method: "DELETE", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
+        state.withLock { $0.overridden = false }
+        return ChatHTTPResponse(status: 204, body: "")
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
         return ChatHTTPResponse(
           body: state.withLock {
             $0.overridden
@@ -299,11 +302,14 @@ final class ChatCommandContractTests: XCTestCase {
               : "{\"selections\":[],\"selectedConnections\":[]}"
           })
       }
-      if path.hasSuffix("/metadata") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
+      {
         return ChatHTTPResponse(body: metadataJSON(browser: state.withLock { $0.browserEnabled }))
       }
-      if path == "/api/chat/events" {
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))
+        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
         state.withLock { $0.sends.append(body) }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
@@ -326,18 +332,22 @@ final class ChatCommandContractTests: XCTestCase {
 
   func testSendPreservesTheSelectedComputerUseHost() async throws {
     struct Sent: Decodable, Sendable {
+      let threadId: String
       let computerUseHostId: String
       let cloudBrowserEnabled: Bool
     }
     let sent = Mutex<Sent?>(nil)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/metadata") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
+      {
         return ChatHTTPResponse(
           body: metadataJSON(browser: false).replacingOccurrences(
             of: "\"computerUseHostId\":null", with: "\"computerUseHostId\":\"\(fixtureRun)\""))
       }
-      if request.url!.path == "/api/chat/events" {
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(Sent.self, from: chatRequestBody(request))
+        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
         sent.withLock { $0 = body }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
       }
@@ -353,14 +363,19 @@ final class ChatCommandContractTests: XCTestCase {
   func testAmbiguousSendIsNotResubmittedAndExplicitRetryReusesIdentity() async throws {
     let attempts = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path.hasSuffix("/connector-selections") == true {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
+      {
         return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
       }
-      if request.url?.path.hasSuffix("/metadata") == true {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
+      {
         return ChatHTTPResponse(body: metadataJSON(browser: false))
       }
-      if request.url?.path == "/api/chat/events" {
+      if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))
+        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
         let count = attempts.withLock {
           $0.append(body.clientEventId)
           return $0.count

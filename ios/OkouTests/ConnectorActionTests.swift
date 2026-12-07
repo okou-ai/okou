@@ -305,18 +305,18 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
     let linked = Mutex(false)
     let submissions = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/external-code/sessions") {
+      if try FixtureData.startsSession(
+        request, route: "external-code", connectionID: FixtureData.accountID)
+      {
         return ChatHTTPResponse(
           body:
             "{\"sessionId\":\"\(FixtureData.attemptID)\",\"sessionToken\":\"synthetic-session\",\"authorizationUrl\":\"https://auth.example.invalid/code\",\"expiresIn\":300}"
         )
       }
-      if request.url!.path.hasSuffix("/complete") {
-        let count = submissions.withLock {
-          $0 += 1
-          return $0
-        }
-        if count == 1 {
+      if let code = try FixtureData.externalSessionCode(request) {
+        guard ["wrong-code", "correct-code"].contains(code) else { throw URLError(.unsupportedURL) }
+        submissions.withLock { $0 += 1 }
+        if code == "wrong-code" {
           return ChatHTTPResponse(status: 400, body: "{\"error\":{\"message\":\"Invalid code\"}}")
         }
         linked.withLock { $0 = true }
@@ -393,16 +393,13 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
     let connected = Mutex(false)
     let polls = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/oauth/device/sessions") {
+      if try FixtureData.startsSession(request, route: "oauth/device") {
         return ChatHTTPResponse(
           body:
             "{\"sessionId\":\"\(FixtureData.attemptID)\",\"sessionToken\":\"synthetic-session\",\"userCode\":\"EXAMPLE-CODE\",\"verificationUri\":\"https://auth.example.invalid/device\",\"expiresIn\":300,\"interval\":1}"
         )
       }
-      if request.url!.path.hasSuffix("/poll") {
-        XCTAssertTrue(
-          try XCTUnwrap(String(data: chatRequestBody(request), encoding: .utf8)).contains(
-            "synthetic-session"))
+      if try FixtureData.pollsDeviceSession(request) {
         let count = polls.withLock {
           $0 += 1
           return $0
@@ -442,7 +439,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
       let connected = Mutex(false)
       let callbacks = Mutex(0)
       let fixture = ChatHTTPFixture { request in
-        if request.url!.path == "/api/custom-connectors" {
+        if matchesChatRequest(request, method: "GET", path: "/api/custom-connectors") {
           let fields =
             mode == "oauth"
             ? "[{\"key\":\"access_token\",\"label\":\"Access token\",\"kind\":\"secret\",\"required\":true}]"
@@ -451,11 +448,7 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
             of: "\"fields\":[]", with: "\"fields\":\(fields)")
           return ChatHTTPResponse(body: "{\"connectors\":[\(custom)]}")
         }
-        if request.url!.path.hasSuffix("/oauth2/start") {
-          XCTAssertEqual(request.httpMethod, "POST")
-          let body = try XCTUnwrap(String(data: chatRequestBody(request), encoding: .utf8))
-          XCTAssertFalse(body.contains("access_token"))
-          XCTAssertFalse(body.contains("values"))
+        if try FixtureData.startsCustomAuthorization(request) {
           if mode == "oauth" {
             return ChatHTTPResponse(
               body:
@@ -466,13 +459,21 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
           return ChatHTTPResponse(
             body: "{\"result\":\"connected\",\"connectionId\":\"\(FixtureData.accountID)\"}")
         }
-        if request.url!.path.contains("oauth-completions") {
+        if mode == "oauth",
+          matchesChatRequest(
+            request, method: "GET",
+            path: "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)",
+            query: ["kind": "custom", "customConnectorId": FixtureData.customID])
+        {
           connected.withLock { $0 = true }
           return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
         }
-        XCTAssertFalse(request.url!.path.hasSuffix("/values"))
-        if request.url!.path == "/api/chat/events" {
-          XCTAssertTrue(connected.withLock { $0 })
+        guard request.url?.path.hasSuffix("/values") == false else {
+          throw URLError(.unsupportedURL)
+        }
+        if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
+          guard connected.withLock({ $0 }) else { throw URLError(.unsupportedURL) }
+          try FixtureData.requireCallback(request, prompt: "Continue")
           callbacks.withLock { $0 += 1 }
         }
         return try XCTUnwrap(
@@ -513,17 +514,17 @@ final class ConnectorAuthorizationSessionTests: XCTestCase {
       })
     let polls = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/oauth/device/sessions") {
+      if try FixtureData.startsSession(request, route: "oauth/device") {
         return ChatHTTPResponse(
           body:
             "{\"sessionId\":\"\(FixtureData.attemptID)\",\"sessionToken\":\"synthetic-session\",\"userCode\":\"EXAMPLE-CODE\",\"verificationUri\":\"https://auth.example.invalid/device\",\"expiresIn\":300,\"interval\":1}"
         )
       }
-      if request.url!.path.hasSuffix("/poll") {
+      if try FixtureData.pollsDeviceSession(request) {
         polls.withLock { $0 += 1 }
         return ChatHTTPResponse(body: "{\"status\":\"pending\",\"interval\":7}")
       }
-      XCTAssertNotEqual(request.url!.path, "/api/chat/events")
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       return try XCTUnwrap(
         FixtureData.response(request, connected: false, grantKind: "device-auth")
       )
@@ -561,8 +562,8 @@ final class ConnectorStatusReadTests: XCTestCase {
     let gate = ModelResponseGate()
     let metadataReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.httpMethod, "GET")
-      if request.url?.path.hasSuffix("/metadata") == true {
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+      if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata" {
         let count = metadataReads.withLock { value in
           value += 1
           return value
@@ -610,8 +611,8 @@ final class ConnectorStatusReadTests: XCTestCase {
     let gate = ModelResponseGate()
     let metadataReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.httpMethod, "GET")
-      if request.url?.path.hasSuffix("/metadata") == true {
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+      if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata" {
         let count = metadataReads.withLock { value in
           value += 1
           return value
@@ -666,8 +667,10 @@ final class ConnectorStatusReadTests: XCTestCase {
       let response = Mutex(status)
       let reported = Mutex<[Int]>([])
       let fixture = ChatHTTPFixture { request in
-        XCTAssertEqual(request.httpMethod, "GET")
-        if request.url?.path.hasSuffix("/metadata") == true, response.withLock({ $0 }) != 200 {
+        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+        if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata",
+          response.withLock({ $0 }) != 200
+        {
           return ChatHTTPResponse(
             status: response.withLock { $0 },
             body: "{\"error\":{\"message\":\"Access unavailable\"}}")
@@ -704,8 +707,8 @@ final class ConnectorStatusReadTests: XCTestCase {
     let response = Mutex(200)
     let metadataReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.httpMethod, "GET")
-      if request.url?.path.hasSuffix("/metadata") == true {
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+      if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata" {
         metadataReads.withLock { $0 += 1 }
         let status = response.withLock { $0 }
         if status != 200 {
@@ -740,8 +743,8 @@ final class ConnectorStatusReadTests: XCTestCase {
     let response = Mutex(200)
     let reads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.httpMethod, "GET")
-      if request.url?.path.hasSuffix("/metadata") == true {
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+      if request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata" {
         let status = response.withLock { $0 }
         let index = reads.withLock { value in
           value += 1

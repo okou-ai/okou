@@ -76,19 +76,25 @@ final class AttachmentFlowFixture: Sendable {
         await draftRead()
         return try ChatHTTPResponse(
           json: state.value.withLock { $0.draft })
-      case "/api/uploads/prepare":
+      case "/api/uploads/prepare" where request.httpMethod == "POST":
         state.value.withLock { $0.preparations.append(chatRequestBody(request)) }
         let url = "https://\(request.url!.host!)/storage/object"
         return ChatHTTPResponse(
           body: String(metadata.dropLast()) + ",\"uploadUrl\":\"\(url)\",\"uploadHeaders\":{}}")
-      case "/storage/object":
+      case "/storage/object" where request.httpMethod == "PUT":
         await storage()
         let count = state.value.withLock {
           $0.uploads += 1
           return $0.uploads
         }
         return ChatHTTPResponse(status: failUpload && count == 1 ? 500 : 200, body: "")
-      case "/api/uploads/complete": return ChatHTTPResponse(body: metadata)
+      case "/api/uploads/complete" where request.httpMethod == "POST":
+        guard
+          (try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request))) == [
+            "id": file.id
+          ]
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(body: metadata)
       case "/api/chat-threads":
         if let creationResponse { return try await creationResponse(request) }
         guard await creation() else {

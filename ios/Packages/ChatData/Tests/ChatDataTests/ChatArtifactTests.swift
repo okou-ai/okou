@@ -267,8 +267,12 @@ final class ChatArtifactTests: XCTestCase {
 
   func testDeletedAndDeniedResourcesNeverAcquireFileBytes() async throws {
     for status in [403, 404, 410] {
-      let fixture = ChatHTTPFixture { _ in
-        ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+      let fixture = ChatHTTPFixture { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/artifact-references/abcdefgh12.pdf")
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Unavailable\"}}")
       }
       let source = ChatArtifact(
         source: .reference("abcdefgh12.pdf", fragment: ""), filename: "Report.pdf")
@@ -290,7 +294,12 @@ final class ChatArtifactTests: XCTestCase {
     let origin = try await server.start()
     let denied = Mutex(false)
     let fileID = "52000000-0000-4000-8000-000000000001"
-    let fixture = ChatHTTPFixture { _ in
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(request, method: "GET", path: "/api/artifact-references/image00001.png")
+          || matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url", query: ["file_id": fileID])
+      else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
         return ChatHTTPResponse(status: 403, body: #"{"error":{"message":"Forbidden"}}"#)
       }
@@ -329,8 +338,13 @@ final class ChatArtifactTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/host/sites/demo/preview",
+          query: ["hostname": "demo.okou.app"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
         body: """
           {"url":"\(origin)/","expiresAt":"2099-01-01T00:00:00Z"}
           """)

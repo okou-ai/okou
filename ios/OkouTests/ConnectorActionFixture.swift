@@ -100,3 +100,65 @@ extension XCTestCase {
       didFail: { _ in }, pollSleep: pollSleep)
   }
 }
+
+extension ConnectorHTTPFixtures {
+  static func startsSession(_ request: URLRequest, route: String, connectionID: String? = nil)
+    throws
+    -> Bool
+  {
+    let path = "/api/connectors/slack/\(route)/sessions"
+    guard matchesChatRequest(request, method: "POST", path: path) else { return false }
+    struct Account: Decodable {
+      let intent: String
+      let connectionId: String?
+    }
+    struct Start: Decodable {
+      let account: Account
+      let authMethod: String
+    }
+    guard let body = try? JSONDecoder().decode(Start.self, from: chatRequestBody(request)),
+      body.authMethod == "oauth", body.account.connectionId == connectionID,
+      body.account.intent == (connectionID == nil ? "add" : "reconnect")
+    else { throw URLError(.unsupportedURL) }
+    return true
+  }
+
+  static func startsCustomAuthorization(_ request: URLRequest) throws -> Bool {
+    let path = "/api/custom-connectors/\(customID)/oauth2/start"
+    guard matchesChatRequest(request, method: "POST", path: path) else { return false }
+    let body = try? JSONDecoder().decode(
+      [String: [String: String]].self, from: chatRequestBody(request))
+    guard body == ["account": ["intent": "add"]] else { throw URLError(.unsupportedURL) }
+    return true
+  }
+
+  static func pollsDeviceSession(_ request: URLRequest) throws -> Bool {
+    let path = "/api/connectors/slack/oauth/device/sessions/\(attemptID)/poll"
+    guard matchesChatRequest(request, method: "POST", path: path) else { return false }
+    guard
+      let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
+      body == ["sessionToken": "synthetic-session"]
+    else { throw URLError(.unsupportedURL) }
+    return true
+  }
+
+  static func externalSessionCode(_ request: URLRequest) throws -> String? {
+    let path = "/api/connectors/slack/external-code/sessions/\(attemptID)/complete"
+    guard matchesChatRequest(request, method: "POST", path: path) else { return nil }
+    guard
+      let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
+      body["sessionToken"] == "synthetic-session", let code = body["code"]
+    else { throw URLError(.unsupportedURL) }
+    return code
+  }
+
+  static func requireCallback(_ request: URLRequest, prompt: String) throws {
+    struct Callback: Decodable {
+      let threadId: String
+      let prompt: String
+    }
+    guard let event = try? JSONDecoder().decode(Callback.self, from: chatRequestBody(request)),
+      event.threadId == threadID, event.prompt == prompt
+    else { throw URLError(.unsupportedURL) }
+  }
+}

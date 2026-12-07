@@ -396,15 +396,15 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     let oldReading = expectation(description: "Old read captured before rejection")
     let oldResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/remote-access/ssh/\(FixtureData.accountID)"),
-        request.httpMethod == "PUT"
-      {
+      if try matchesSSHOverride(request, enabled: true) {
         writes.withLock { $0 += 1 }
         return ChatHTTPResponse(
           status: 403, body: #"{"error":{"message":"Remote access is blocked"}}"#)
       }
       let response = try composerResponse(request)
-      if request.url!.path.hasSuffix("/remote-access") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/remote-access")
+      {
         let shouldHold = holdOld.withLock { value in
           let held = value
           value = false
@@ -462,14 +462,16 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     let oldResponse = ConnectorResponseGate()
     let freshResponse = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
-      if request.httpMethod == "PUT" {
+      if try matchesSSHOverride(request, enabled: false) {
         server.withLock {
           $0.enabled = false
           $0.writes += 1
         }
         throw URLError(.networkConnectionLost)
       }
-      if request.url!.path.hasSuffix("/remote-access") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/remote-access")
+      {
         let enabled = server.withLock { $0.enabled }
         if holdOld.withLock({ value in
           let held = value
@@ -534,13 +536,13 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     let reading = expectation(description: "Settings readback started")
     let response = ConnectorResponseGate()
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path == "/api/remotes/overview", blocked.withLock({ $0 }) {
+      if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview"),
+        blocked.withLock({ $0 })
+      {
         reading.fulfill()
         await response.wait()
       }
-      if request.url!.path.hasSuffix("/remote-access/ssh/\(FixtureData.accountID)"),
-        request.httpMethod == "PUT"
-      {
+      if try matchesSSHOverride(request, enabled: false) {
         server.withLock {
           $0.enabled = false
           $0.writes += 1
@@ -548,7 +550,9 @@ final class ComposerConnectorWritebackTests: XCTestCase {
         blocked.withLock { $0 = true }
         throw URLError(.networkConnectionLost)
       }
-      if request.url!.path.hasSuffix("/remote-access") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/remote-access")
+      {
         let enabled = server.withLock { $0.enabled }
         return ChatHTTPResponse(
           body: """
@@ -633,9 +637,7 @@ final class ComposerConnectorWritebackTests: XCTestCase {
     }
     let server = Mutex(Server())
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/remote-access/ssh/\(FixtureData.accountID)"),
-        request.httpMethod == "PUT"
-      {
+      if try matchesSSHOverride(request, enabled: false) {
         server.withLock {
           $0.enabled = false
           $0.unavailable = true
@@ -643,11 +645,15 @@ final class ComposerConnectorWritebackTests: XCTestCase {
         }
         throw URLError(.networkConnectionLost)
       }
-      if request.url!.path == "/api/remotes/overview", server.withLock({ $0.unavailable }) {
+      if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview"),
+        server.withLock({ $0.unavailable })
+      {
         return ChatHTTPResponse(
           status: 403, body: #"{"error":{"message":"Remote access unavailable"}}"#)
       }
-      if request.url!.path.hasSuffix("/remote-access") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/remote-access")
+      {
         let enabled = server.withLock { $0.enabled }
         return ChatHTTPResponse(
           body:
@@ -708,9 +714,21 @@ extension XCTestCase {
   }
 }
 
+private func matchesSSHOverride(_ request: URLRequest, enabled: Bool) throws -> Bool {
+  let path =
+    "/api/chat-threads/\(ConnectorHTTPFixtures.threadID)/remote-access/ssh/\(ConnectorHTTPFixtures.accountID)"
+  guard matchesChatRequest(request, method: "PUT", path: path) else { return false }
+  guard let body = try? JSONDecoder().decode([String: Bool].self, from: chatRequestBody(request)),
+    body == ["enabled": enabled]
+  else { throw URLError(.unsupportedURL) }
+  return true
+}
+
 private func composerResponse(_ request: URLRequest) throws -> ChatHTTPResponse {
   typealias FixtureData = ConnectorHTTPFixtures
-  guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
+  guard request.httpMethod == "GET", request.url?.query == nil else {
+    throw URLError(.unsupportedURL)
+  }
   switch request.url!.path {
   case "/api/connector-account-access":
     return ChatHTTPResponse(body: "[]")

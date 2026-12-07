@@ -13,16 +13,18 @@ let newThread = "10000000-0000-4000-8000-000000000005"
 let fixtureDate = "2026-09-17T10:00:00.000Z"
 
 struct CapturedSend: Decodable, Sendable {
+  let threadId: String
   let prompt: String
   let clientEventId: String
   let cloudBrowserEnabled: Bool
   let hostIsExplicitNull: Bool
   let hasModelOverride: Bool
   enum Keys: String, CodingKey {
-    case prompt, clientEventId, cloudBrowserEnabled, computerUseHostId, model
+    case threadId, prompt, clientEventId, cloudBrowserEnabled, computerUseHostId, model
   }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
+    threadId = try c.decode(String.self, forKey: .threadId)
     prompt = try c.decode(String.self, forKey: .prompt)
     clientEventId = try c.decode(String.self, forKey: .clientEventId)
     cloudBrowserEnabled = try c.decode(Bool.self, forKey: .cloudBrowserEnabled)

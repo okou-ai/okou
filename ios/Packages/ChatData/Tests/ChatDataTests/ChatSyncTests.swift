@@ -453,8 +453,16 @@ final class ChatSyncTests: XCTestCase {
 
   func testWarmingRejectsAnIncompleteBatchWithoutPublishingHistory() async throws {
     let directory = CacheTestDirectory(owner: self)
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(body: "{\"events\":{},\"notFoundThreads\":[]}")
+    let fixture = ChatHTTPFixture { request in
+      guard matchesChatRequest(request, method: "POST", path: "/api/chat/events/catch-up") else {
+        throw URLError(.unsupportedURL)
+      }
+      guard
+        let batch = try? JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [[Any]],
+        batch.count == 1, batch[0].count == 2,
+        batch[0][0] as? String == syncThreadID, batch[0][1] as? Int == 0
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: "{\"events\":{},\"notFoundThreads\":[]}")
     }
     let service = ChatSync(
       client: fixture.client, cache: directory.cache(scope: syncScope(fixture)))

@@ -6,6 +6,54 @@ import XCTest
 
 @MainActor
 final class ChatHTTPFixtureTests: XCTestCase {
+  func testOnlyAnOwnedFileQueryCanAdvanceTheFixture() async throws {
+    let served = Mutex(0)
+    let rejected = Mutex(0)
+    let fixture = ChatHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      handler: { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/web/file-url", query: ["file_id": "owned"])
+        else { throw URLError(.unsupportedURL) }
+        served.withLock { $0 += 1 }
+        return ChatHTTPResponse(body: "owned file")
+      })
+    let path = "/api/web/file-url?file_id=owned"
+    let invalid = [
+      ("POST", path), ("GET", "/other?file_id=owned"),
+      ("GET", "/api/web/file-url?file_id=sibling"), ("GET", path + "&file_id=owned")
+    ]
+    for (method, target) in invalid {
+      let url = try XCTUnwrap(URL(string: target, relativeTo: fixture.baseURL)?.absoluteURL)
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      do {
+        _ = try await fixture.session.data(for: request)
+        XCTFail("Unexpected response to \(method) \(target)")
+      } catch let error as URLError { XCTAssertEqual(error.code, .unsupportedURL) }
+    }
+    XCTAssertEqual(rejected.withLock { $0 }, invalid.count)
+    XCTAssertEqual(served.withLock { $0 }, 0)
+    let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.baseURL)?.absoluteURL)
+    let (data, _) = try await fixture.session.data(from: url)
+    XCTAssertEqual(data, Data("owned file".utf8))
+    XCTAssertEqual(served.withLock { $0 }, 1)
+  }
+
+  func testRunUsageFixtureRejectsAnotherThreadOrRun() throws {
+    let base = try XCTUnwrap(URL(string: "https://fixture.example.invalid"))
+    var request = URLRequest(url: base.appending(path: "api/chat-threads/owned/usage"))
+    request.httpMethod = "POST"
+    request.httpBody = Data(#"{"runIds":["first"]}"#.utf8)
+    try requireRunUsageRequest(request, threadID: "owned", runIDs: ["first"])
+    for (thread, run) in [("other", "first"), ("owned", "second")] {
+      XCTAssertThrowsError(try requireRunUsageRequest(request, threadID: thread, runIDs: [run])) {
+        XCTAssertEqual(($0 as? URLError)?.code, .unsupportedURL)
+      }
+    }
+  }
+
   func testReturnedClientKeepsItsExternalFixtureAliveForRequests() async throws {
     func makeClient() -> APIClient {
       ChatHTTPFixture { request in

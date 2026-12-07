@@ -170,6 +170,28 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
   }
 }
 
+/// Match the operation and its complete query before serving a response or advancing test state.
+public func matchesChatRequest(
+  _ request: URLRequest, method: String, path: String, query: [String: String] = [:]
+) -> Bool {
+  guard request.httpMethod == method, let url = request.url, url.path == path,
+    let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+  else { return false }
+  let items = parts.queryItems ?? []
+  return items.count == query.count
+    && query.allSatisfy { name, value in
+      items.contains(URLQueryItem(name: name, value: value))
+    }
+}
+
+public func requireRunUsageRequest(_ request: URLRequest, threadID: String, runIDs: [String]) throws
+{
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/usage"),
+    let body = try? JSONDecoder().decode([String: [String]].self, from: chatRequestBody(request)),
+    body == ["runIds": runIDs]
+  else { throw URLError(.unsupportedURL) }
+}
+
 public func chatRequestBody(_ request: URLRequest) -> Data {
   if let data = request.httpBody { return data }
   guard let stream = request.httpBodyStream else { return Data() }
