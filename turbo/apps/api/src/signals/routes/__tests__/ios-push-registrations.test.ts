@@ -1,18 +1,39 @@
 import { randomUUID } from "node:crypto";
 import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/ios-push-registrations";
 import { describe, expect, it } from "vitest";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { iosPushRegistrationsRoutes } from "../ios-push-registrations";
-import { authenticateIosSession } from "./helpers/ios-push";
+import { createBddApi } from "./helpers/api-bdd";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
+import {
+  authenticateIosSession,
+  createApnsFixture,
+  registerIosPush,
+} from "./helpers/ios-push";
 
 const context = testContext();
+const bdd = createBddApi(context);
+const chat = createChatFilesBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const push = () => {
   return setupApp({ context, routes: iosPushRegistrationsRoutes })(
     iosPushRegistrationsContract,
   );
 };
+const rawPush = setupRawAppRequest({
+  context,
+  routes: iosPushRegistrationsRoutes,
+});
+
+function settleRetryDelaysImmediately() {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
+}
 
 function binding(installationId: string, revision: number, token = "ab") {
   return {
@@ -106,5 +127,80 @@ describe("native iOS push registration", () => {
       push().unregister({ headers, body: { installationId, revision: 5 } }),
       [409],
     );
+  });
+
+  it("ios-push-registrations-003 returns 503 instead of 401 when Clerk session verification is unavailable", async () => {
+    settleRetryDelaysImmediately();
+    const userId = `user_${randomUUID()}`;
+    const orgId = `org_${randomUUID()}`;
+    const installationId = randomUUID();
+    authenticateIosSession(context, userId, orgId);
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(502, []),
+    );
+
+    const unavailable = await rawPush(
+      iosPushRegistrationsContract.register.path,
+      {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(binding(installationId, 1)),
+      },
+    );
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect(unavailable.body).toStrictEqual({
+      error: {
+        code: "PROVIDER_UNAVAILABLE",
+        message: "Authentication provider is temporarily unavailable",
+      },
+    });
+    expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
+    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
+
+    context.mocks.clerk.sessions.getSession.mockReset();
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(404, []),
+    );
+    const missing = await accept(
+      push().register({ headers, body: binding(installationId, 1) }),
+      [401],
+    );
+    expect(missing.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("ios-push-registrations-004 skips background badge sync without detached failure or disabling registration when Clerk is unavailable", async () => {
+    settleRetryDelaysImmediately();
+    const apns = await createApnsFixture(context);
+    context.mocks.ably.publish.mockResolvedValue(undefined);
+    const user = bdd.user();
+    if (!user.orgId) {
+      throw new Error("Expected a user with an organization");
+    }
+    const actor = { ...user, orgId: user.orgId };
+    const thread = await chat.createThread(actor, {
+      title: "Badge sync outage check",
+      model: null,
+    });
+    const device = await registerIosPush(context, actor);
+
+    context.mocks.clerk.sessions.getSession.mockReset();
+    context.mocks.clerk.sessions.getSession.mockRejectedValue(
+      new ClerkTransportTestError(502, []),
+    );
+
+    await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
+    await flushWaitUntilForTest();
+    expect(apns.requests).toHaveLength(0);
+    expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
+
+    authenticateIosSession(context, actor.userId, actor.orgId);
+    await chat.requestSetThreadArchived(actor, thread.id, false, [204]);
+    await flushWaitUntilForTest();
+    expect(apns.requests).toHaveLength(1);
+    expect(apns.requests[0]?.headers[":path"]).toBe(
+      `/3/device/${device.deviceToken}`,
+    );
+    expect(apns.requests[0]?.payload).toStrictEqual({ aps: { badge: 0 } });
   });
 });

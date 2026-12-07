@@ -489,12 +489,9 @@ export async function readClerkInvitationAuthority(
     );
   }
   if (!result.ok) {
-    if (
-      isClerkAPIResponseError(result.error) &&
-      result.error.status >= 500 &&
-      result.error.status <= 599
-    ) {
-      throw new ClerkReadUnavailableError(result.error.status, result.error);
+    const retry = clerkReadRetry(result.error);
+    if (retry) {
+      throw new ClerkReadUnavailableError(retry.providerStatus, result.error);
     }
     throw result.error;
   }
@@ -717,9 +714,16 @@ interface ClerkReadRetry {
   readonly providerStatus: number | null;
 }
 
+function isClerkTransportErrorMessage(message: unknown): boolean {
+  return message === "fetch failed" || message === "terminated";
+}
+
 function clerkReadRetry(error: unknown): ClerkReadRetry | null {
   // Cancellable REST reads expose the same native failure that the SDK wraps below.
-  if (error instanceof TypeError && error.message === "fetch failed") {
+  if (
+    error instanceof TypeError &&
+    isClerkTransportErrorMessage(error.message)
+  ) {
     return {
       delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
       providerStatus: null,
@@ -729,14 +733,14 @@ function clerkReadRetry(error: unknown): ClerkReadRetry | null {
     return null;
   }
 
-  // Clerk 3.13.1 wraps fetch failures without a status. Its catch also wraps
-  // parsing errors, so only the observed singleton transport signature retries.
+  // Clerk 3.13.1 wraps fetch/body transport failures without a status. Its catch
+  // also wraps parsing errors, so only observed singleton transport signatures retry.
   if (
     error.status === undefined &&
     Array.isArray(error.errors) &&
     error.errors.length === 1 &&
     error.errors[0]?.code === "unexpected_error" &&
-    error.errors[0]?.message === "fetch failed"
+    isClerkTransportErrorMessage(error.errors[0]?.message)
   ) {
     return {
       delayMs: CLERK_READ_PROVIDER_UNAVAILABLE_DELAY_MS,
