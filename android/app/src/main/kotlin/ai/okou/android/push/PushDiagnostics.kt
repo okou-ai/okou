@@ -2,6 +2,7 @@ package ai.okou.android.push
 
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.NativeSession
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,11 +29,17 @@ internal data class PushDiagnosticSnapshot(
 internal class PushDiagnostics(
     private val authentication: Authentication,
     scope: CoroutineScope,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private data class SessionKey(val userId: String, val sessionId: String)
 
-    private data class OwnedSnapshot(val key: SessionKey, val snapshot: PushDiagnosticSnapshot)
+    private data class OwnedSnapshot(
+        val key: SessionKey,
+        val snapshot: PushDiagnosticSnapshot = PushDiagnosticSnapshot(),
+        val receiptOrder: Long = 0L,
+    )
 
+    private val nextReceipt = AtomicLong()
     private val latest = MutableStateFlow<OwnedSnapshot?>(null)
     private val sessionKeys = authentication.state.map { it.session?.diagnosticKey() }
     val snapshots =
@@ -61,26 +68,34 @@ internal class PushDiagnostics(
                 is PushRegistrationState.Registered -> PushRegistrationOutcome.Registered
                 PushRegistrationState.TransientFailure -> PushRegistrationOutcome.Failed
             }
-        val event = PushDiagnosticEvent(System.currentTimeMillis(), outcome)
-        record(session) { it.copy(registration = event) }
+        val event = PushDiagnosticEvent(nowMillis(), outcome)
+        record(session) { it.copy(snapshot = it.snapshot.copy(registration = event)) }
     }
 
-    fun recordReceipt(session: NativeSession, timeMillis: Long, outcome: NotificationPostResult) {
-        record(session) { snapshot ->
-            if (snapshot.receipt != null && snapshot.receipt.timeMillis > timeMillis) snapshot
-            else snapshot.copy(receipt = PushDiagnosticEvent(timeMillis, outcome))
+    fun beginReceipt(): (NativeSession, NotificationPostResult) -> Unit {
+        val order = nextReceipt.incrementAndGet()
+        val timeMillis = nowMillis()
+        return { session, outcome ->
+            record(session) { owned ->
+                if (owned.receiptOrder >= order) owned
+                else
+                    owned.copy(
+                        snapshot =
+                            owned.snapshot.copy(receipt = PushDiagnosticEvent(timeMillis, outcome)),
+                        receiptOrder = order,
+                    )
+            }
         }
     }
 
     private fun record(
         session: NativeSession,
-        transform: (PushDiagnosticSnapshot) -> PushDiagnosticSnapshot,
+        transform: (OwnedSnapshot) -> OwnedSnapshot,
     ) {
         val key = session.diagnosticKey()
         latest.update { owned ->
             if (authentication.state.value.session?.diagnosticKey() != key) return@update owned
-            val snapshot = owned?.snapshot?.takeIf { owned.key == key } ?: PushDiagnosticSnapshot()
-            OwnedSnapshot(key, transform(snapshot))
+            transform(owned?.takeIf { it.key == key } ?: OwnedSnapshot(key))
         }
     }
 

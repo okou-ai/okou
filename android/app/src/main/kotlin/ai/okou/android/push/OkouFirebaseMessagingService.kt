@@ -40,12 +40,12 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
             authReadyTimeoutMillis: Long = AUTH_READY_TIMEOUT_MS,
             prefetchTimeoutMillis: Long = PREFETCH_TIMEOUT_MS,
         ): Boolean {
-            val receivedAt = System.currentTimeMillis()
+            val recordReceipt = app.pushDiagnostics.beginReceipt()
             val auth =
                 withTimeoutOrNull(authReadyTimeoutMillis) { app.authentication.awaitInitialized() }
                     ?: return false
             val result = app.notificationTray.post(payload)
-            auth.session?.let { app.pushDiagnostics.recordReceipt(it, receivedAt, result) }
+            auth.session?.let { recordReceipt(it, result) }
             if (
                 result == NotificationPostResult.SessionRejected ||
                     result == NotificationPostResult.ForegroundSuppressed
