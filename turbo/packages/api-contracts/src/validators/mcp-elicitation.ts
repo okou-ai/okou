@@ -800,34 +800,119 @@ function isValidStringFormat(
   );
 }
 
+export type McpElicitationStringFormat = zInfer<
+  typeof mcpElicitationStringFormatSchema
+>;
+
+export type McpElicitationFieldIssue =
+  | { readonly code: "required" }
+  | { readonly code: "invalid_boolean" }
+  | { readonly code: "invalid_text" }
+  | { readonly code: "invalid_number" }
+  | { readonly code: "invalid_integer" }
+  | { readonly code: "number_too_small"; readonly minimum: number }
+  | { readonly code: "number_too_large"; readonly maximum: number }
+  | { readonly code: "string_too_short"; readonly minLength: number }
+  | { readonly code: "string_too_long"; readonly maxLength: number }
+  | {
+      readonly code: "invalid_format";
+      readonly format: McpElicitationStringFormat;
+    }
+  | { readonly code: "invalid_option"; readonly required: boolean }
+  | { readonly code: "invalid_option_list" }
+  | { readonly code: "duplicate_options" }
+  | { readonly code: "too_few_options"; readonly minItems: number }
+  | { readonly code: "select_at_least_one" }
+  | { readonly code: "too_many_options"; readonly maxItems: number };
+
+function formatElicitationFieldIssue(issue: McpElicitationFieldIssue): string {
+  switch (issue.code) {
+    case "required": {
+      return "This field is required";
+    }
+    case "invalid_boolean": {
+      return "Must be a boolean";
+    }
+    case "invalid_text": {
+      return "Must be text";
+    }
+    case "invalid_number": {
+      return "Must be a valid number";
+    }
+    case "invalid_integer": {
+      return "Must be a whole number";
+    }
+    case "number_too_small": {
+      return `Must be at least ${issue.minimum}`;
+    }
+    case "number_too_large": {
+      return `Must be at most ${issue.maximum}`;
+    }
+    case "string_too_short": {
+      return `Must be at least ${issue.minLength} characters`;
+    }
+    case "string_too_long": {
+      return `Must be at most ${issue.maxLength} characters`;
+    }
+    case "invalid_format": {
+      return `Must be a valid ${issue.format}`;
+    }
+    case "invalid_option": {
+      return issue.required ? "Select a valid option" : "Invalid option";
+    }
+    case "invalid_option_list": {
+      return "Must be a list of options";
+    }
+    case "duplicate_options": {
+      return "Selections must be unique";
+    }
+    case "too_few_options": {
+      return `Select at least ${issue.minItems}`;
+    }
+    case "select_at_least_one": {
+      return "Select at least one option";
+    }
+    case "too_many_options": {
+      return `Select at most ${issue.maxItems}`;
+    }
+  }
+}
+
 export type ElicitationContentValidationResult =
   | { readonly valid: true; readonly content: McpElicitationContent }
   | {
       readonly valid: false;
       readonly fieldErrors: Readonly<Record<string, string>>;
+      readonly fieldIssues: Readonly<Record<string, McpElicitationFieldIssue>>;
       readonly formError?: string;
     };
 
 type FieldValidationOutcome =
   | { readonly kind: "ok"; readonly value: McpElicitationContentValue }
   | { readonly kind: "omit" }
-  | { readonly kind: "error"; readonly message: string };
+  | { readonly kind: "error"; readonly issue: McpElicitationFieldIssue };
 
 function validateNumberField(
   field: Extract<McpElicitationField, { type: "number" | "integer" }>,
   rawValue: unknown,
 ): FieldValidationOutcome {
   if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) {
-    return { kind: "error", message: "Must be a valid number" };
+    return { kind: "error", issue: { code: "invalid_number" } };
   }
   if (field.type === "integer" && !Number.isInteger(rawValue)) {
-    return { kind: "error", message: "Must be a whole number" };
+    return { kind: "error", issue: { code: "invalid_integer" } };
   }
   if (field.minimum !== undefined && rawValue < field.minimum) {
-    return { kind: "error", message: `Must be at least ${field.minimum}` };
+    return {
+      kind: "error",
+      issue: { code: "number_too_small", minimum: field.minimum },
+    };
   }
   if (field.maximum !== undefined && rawValue > field.maximum) {
-    return { kind: "error", message: `Must be at most ${field.maximum}` };
+    return {
+      kind: "error",
+      issue: { code: "number_too_large", maximum: field.maximum },
+    };
   }
   return { kind: "ok", value: rawValue };
 }
@@ -843,11 +928,11 @@ function validateArrayField(
       return typeof item !== "string";
     })
   ) {
-    return { kind: "error", message: "Must be a list of options" };
+    return { kind: "error", issue: { code: "invalid_option_list" } };
   }
   const values = rawValue as string[];
   if (!hasUniqueStrings(values)) {
-    return { kind: "error", message: "Selections must be unique" };
+    return { kind: "error", issue: { code: "duplicate_options" } };
   }
   const allowed = new Set(
     (mcpElicitationFieldOptions(field) ?? []).map((option) => {
@@ -859,19 +944,28 @@ function validateArrayField(
       return !allowed.has(item);
     })
   ) {
-    return { kind: "error", message: "Contains an invalid option" };
+    return {
+      kind: "error",
+      issue: { code: "invalid_option", required: isRequired },
+    };
   }
   if (!isRequired && values.length === 0) {
     return { kind: "omit" };
   }
   if (field.minItems !== undefined && values.length < field.minItems) {
-    return { kind: "error", message: `Select at least ${field.minItems}` };
+    return {
+      kind: "error",
+      issue: { code: "too_few_options", minItems: field.minItems },
+    };
   }
   if (isRequired && field.minItems === undefined && values.length === 0) {
-    return { kind: "error", message: "Select at least one option" };
+    return { kind: "error", issue: { code: "select_at_least_one" } };
   }
   if (field.maxItems !== undefined && values.length > field.maxItems) {
-    return { kind: "error", message: `Select at most ${field.maxItems}` };
+    return {
+      kind: "error",
+      issue: { code: "too_many_options", maxItems: field.maxItems },
+    };
   }
   return { kind: "ok", value: values };
 }
@@ -884,7 +978,10 @@ function validatePlainStringField(
   if (rawValue.length > MCP_ELICITATION_MAX_STRING_VALUE_LENGTH) {
     return {
       kind: "error",
-      message: `Must be at most ${MCP_ELICITATION_MAX_STRING_VALUE_LENGTH} characters`,
+      issue: {
+        code: "string_too_long",
+        maxLength: MCP_ELICITATION_MAX_STRING_VALUE_LENGTH,
+      },
     };
   }
   if (rawValue === "" && !isRequired) {
@@ -895,25 +992,28 @@ function validatePlainStringField(
     field.minLength === undefined &&
     rawValue.trim().length === 0
   ) {
-    return { kind: "error", message: "This field is required" };
+    return { kind: "error", issue: { code: "required" } };
   }
   if (field.minLength !== undefined && rawValue.length < field.minLength) {
     return {
       kind: "error",
-      message: `Must be at least ${field.minLength} characters`,
+      issue: { code: "string_too_short", minLength: field.minLength },
     };
   }
   if (field.maxLength !== undefined && rawValue.length > field.maxLength) {
     return {
       kind: "error",
-      message: `Must be at most ${field.maxLength} characters`,
+      issue: { code: "string_too_long", maxLength: field.maxLength },
     };
   }
   if (
     field.format !== undefined &&
     !isValidStringFormat(field.format, rawValue)
   ) {
-    return { kind: "error", message: `Must be a valid ${field.format}` };
+    return {
+      kind: "error",
+      issue: { code: "invalid_format", format: field.format },
+    };
   }
   return { kind: "ok", value: rawValue };
 }
@@ -924,7 +1024,7 @@ function validateStringOrEnumField(
   isRequired: boolean,
 ): FieldValidationOutcome {
   if (typeof rawValue !== "string") {
-    return { kind: "error", message: "Must be text" };
+    return { kind: "error", issue: { code: "invalid_text" } };
   }
   if ("enum" in field || "oneOf" in field) {
     if (rawValue === "" && !isRequired) {
@@ -936,7 +1036,7 @@ function validateStringOrEnumField(
     if (!valid) {
       return {
         kind: "error",
-        message: isRequired ? "Select a valid option" : "Invalid option",
+        issue: { code: "invalid_option", required: isRequired },
       };
     }
     return { kind: "ok", value: rawValue };
@@ -951,13 +1051,13 @@ function validateSingleField(
 ): FieldValidationOutcome {
   if (rawValue === undefined) {
     return isRequired
-      ? { kind: "error", message: "This field is required" }
+      ? { kind: "error", issue: { code: "required" } }
       : { kind: "omit" };
   }
   if (field.type === "boolean") {
     return typeof rawValue === "boolean"
       ? { kind: "ok", value: rawValue }
-      : { kind: "error", message: "Must be a boolean" };
+      : { kind: "error", issue: { code: "invalid_boolean" } };
   }
   if (field.type === "string") {
     return validateStringOrEnumField(field, rawValue, isRequired);
@@ -974,6 +1074,7 @@ export function validateElicitationContent(
 ): ElicitationContentValidationResult {
   const requiredSet = new Set(schema.required ?? []);
   const fieldErrors: Record<string, string> = {};
+  const fieldIssues: Record<string, McpElicitationFieldIssue> = {};
   const validated: Record<string, McpElicitationContentValue> = {};
 
   for (const key of Object.keys(rawContent)) {
@@ -984,6 +1085,7 @@ export function validateElicitationContent(
       return {
         valid: false,
         fieldErrors,
+        fieldIssues,
         formError: `Unexpected field "${key}"`,
       };
     }
@@ -994,6 +1096,7 @@ export function validateElicitationContent(
       return {
         valid: false,
         fieldErrors,
+        fieldIssues,
         formError: `Unexpected field "${key}"`,
       };
     }
@@ -1003,14 +1106,15 @@ export function validateElicitationContent(
       requiredSet.has(key),
     );
     if (outcome.kind === "error") {
-      fieldErrors[key] = outcome.message;
+      fieldIssues[key] = outcome.issue;
+      fieldErrors[key] = formatElicitationFieldIssue(outcome.issue);
     } else if (outcome.kind === "ok") {
       validated[key] = outcome.value;
     }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
-    return { valid: false, fieldErrors };
+    return { valid: false, fieldErrors, fieldIssues };
   }
   return { valid: true, content: validated };
 }

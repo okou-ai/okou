@@ -2708,7 +2708,25 @@
       "submit": "Absenden",
       "submitFailed": "Ihre Antwort konnte nicht gesendet werden. Bitte versuchen Sie es erneut.",
       "submitted": "Antwort gesendet",
-      "submitting": "Wird gesendet…"
+      "submitting": "Wird gesendet…",
+      "validation": {
+        "invalidDate": "Muss ein gültiges Datum sein",
+        "invalidDateTime": "Muss ein gültiges Datum mit Uhrzeit sein",
+        "invalidEmail": "Muss eine gültige E-Mail-Adresse sein",
+        "invalidInteger": "Muss eine ganze Zahl sein",
+        "invalidNumber": "Muss eine gültige Zahl sein",
+        "invalidOption": "Wählen Sie eine gültige Option aus",
+        "invalidUrl": "Muss eine gültige URL sein",
+        "invalidValue": "Geben Sie einen gültigen Wert ein",
+        "maxItems": "Wählen Sie höchstens {{max}} aus",
+        "maxLength": "Darf höchstens {{max}} Zeichen lang sein",
+        "maxNumber": "Darf höchstens {{max}} sein",
+        "minItems": "Wählen Sie mindestens {{min}} aus",
+        "minLength": "Muss mindestens {{min}} Zeichen lang sein",
+        "minNumber": "Muss mindestens {{min}} sein",
+        "required": "Dieses Feld ist erforderlich",
+        "selectAtLeastOne": "Wählen Sie mindestens eine Option aus"
+      }
     },
     "errors": {
       "genericTitle": "Dieser Lauf konnte nicht abgeschlossen werden",

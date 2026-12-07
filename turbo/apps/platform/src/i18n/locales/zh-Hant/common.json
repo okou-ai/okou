@@ -2699,7 +2699,25 @@
       "submit": "提交",
       "submitFailed": "無法提交你的回覆，請重試。",
       "submitted": "已提交回覆",
-      "submitting": "正在提交…"
+      "submitting": "正在提交…",
+      "validation": {
+        "invalidDate": "請輸入有效日期",
+        "invalidDateTime": "請輸入有效日期與時間",
+        "invalidEmail": "請輸入有效電子郵件地址",
+        "invalidInteger": "請輸入整數",
+        "invalidNumber": "請輸入有效數字",
+        "invalidOption": "請選擇有效選項",
+        "invalidUrl": "請輸入有效網址",
+        "invalidValue": "請輸入有效值",
+        "maxItems": "最多選擇 {{max}} 項",
+        "maxLength": "最多 {{max}} 個字元",
+        "maxNumber": "不可大於 {{max}}",
+        "minItems": "至少選擇 {{min}} 項",
+        "minLength": "至少需要 {{min}} 個字元",
+        "minNumber": "不可小於 {{min}}",
+        "required": "此欄位為必填",
+        "selectAtLeastOne": "請至少選擇一項"
+      }
     },
     "errors": {
       "genericTitle": "這次執行沒能完成",

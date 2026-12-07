@@ -383,6 +383,7 @@ describe("mcp-elicitation validators and URL codec", () => {
     ).toEqual({
       valid: false,
       fieldErrors: { tags: "Select at least 2" },
+      fieldIssues: { tags: { code: "too_few_options", minItems: 2 } },
     });
   });
 

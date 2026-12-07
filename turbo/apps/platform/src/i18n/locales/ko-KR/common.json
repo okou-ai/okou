@@ -2699,7 +2699,25 @@
       "submit": "제출",
       "submitFailed": "응답을 제출할 수 없습니다. 다시 시도해 주세요.",
       "submitted": "응답을 제출했습니다",
-      "submitting": "제출 중…"
+      "submitting": "제출 중…",
+      "validation": {
+        "invalidDate": "유효한 날짜를 입력하세요",
+        "invalidDateTime": "유효한 날짜와 시간을 입력하세요",
+        "invalidEmail": "유효한 이메일 주소를 입력하세요",
+        "invalidInteger": "정수를 입력하세요",
+        "invalidNumber": "유효한 숫자를 입력하세요",
+        "invalidOption": "유효한 옵션을 선택하세요",
+        "invalidUrl": "유효한 URL을 입력하세요",
+        "invalidValue": "유효한 값을 입력하세요",
+        "maxItems": "최대 {{max}}개까지 선택할 수 있습니다",
+        "maxLength": "최대 {{max}}자까지 입력할 수 있습니다",
+        "maxNumber": "{{max}} 이하여야 합니다",
+        "minItems": "최소 {{min}}개 이상 선택하세요",
+        "minLength": "최소 {{min}}자 이상 입력하세요",
+        "minNumber": "{{min}} 이상이어야 합니다",
+        "required": "필수 입력 항목입니다",
+        "selectAtLeastOne": "하나 이상 선택하세요"
+      }
     },
     "errors": {
       "genericTitle": "이 실행을 완료하지 못했습니다",

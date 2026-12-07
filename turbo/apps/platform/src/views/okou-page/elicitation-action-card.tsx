@@ -3,6 +3,8 @@ import {
   mcpElicitationFieldOptions,
   type McpElicitationContentValue,
   type McpElicitationField,
+  type McpElicitationFieldIssue,
+  type McpElicitationStringFormat,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
   Badge,
@@ -257,6 +259,142 @@ function ElicitationFormActions({
   );
 }
 
+function ElicitationFormatErrorText({
+  format,
+}: {
+  readonly format: McpElicitationStringFormat;
+}) {
+  const { t } = useTranslation();
+  switch (format) {
+    case "email": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidEmail;
+      });
+    }
+    case "uri": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidUrl;
+      });
+    }
+    case "date": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidDate;
+      });
+    }
+    case "date-time": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidDateTime;
+      });
+    }
+  }
+}
+
+function ElicitationFieldErrorText({
+  issue,
+}: {
+  readonly issue: McpElicitationFieldIssue;
+}) {
+  const { t } = useTranslation();
+  switch (issue.code) {
+    case "required": {
+      return t(($) => {
+        return $.chat.elicitation.validation.required;
+      });
+    }
+    case "invalid_number": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidNumber;
+      });
+    }
+    case "invalid_integer": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidInteger;
+      });
+    }
+    case "number_too_small": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.minNumber;
+        },
+        { min: issue.minimum },
+      );
+    }
+    case "number_too_large": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.maxNumber;
+        },
+        { max: issue.maximum },
+      );
+    }
+    case "string_too_short": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.minLength;
+        },
+        { min: issue.minLength },
+      );
+    }
+    case "string_too_long": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.maxLength;
+        },
+        { max: issue.maxLength },
+      );
+    }
+    case "invalid_format": {
+      return <ElicitationFormatErrorText format={issue.format} />;
+    }
+    case "invalid_option": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidOption;
+      });
+    }
+    case "too_few_options": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.minItems;
+        },
+        { min: issue.minItems },
+      );
+    }
+    case "select_at_least_one": {
+      return t(($) => {
+        return $.chat.elicitation.validation.selectAtLeastOne;
+      });
+    }
+    case "too_many_options": {
+      return t(
+        ($) => {
+          return $.chat.elicitation.validation.maxItems;
+        },
+        { max: issue.maxItems },
+      );
+    }
+    case "invalid_boolean":
+    case "invalid_text":
+    case "invalid_option_list":
+    case "duplicate_options": {
+      return t(($) => {
+        return $.chat.elicitation.validation.invalidValue;
+      });
+    }
+  }
+}
+
+function ElicitationFieldError({
+  issue,
+}: {
+  readonly issue: McpElicitationFieldIssue;
+}) {
+  return (
+    <p className="text-xs text-destructive" role="alert">
+      <ElicitationFieldErrorText issue={issue} />
+    </p>
+  );
+}
+
 function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
   const { t } = useTranslation();
   return (
@@ -332,9 +470,9 @@ function ElicitationCardContent({
   const { payload } = signals;
   const propertyEntries = Object.entries(payload.requestedSchema.properties);
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
-  const fieldErrors =
+  const fieldIssues: Readonly<Record<string, McpElicitationFieldIssue>> =
     !isAnswered && showValidation && !validation.valid
-      ? validation.fieldErrors
+      ? validation.fieldIssues
       : {};
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -384,7 +522,7 @@ function ElicitationCardContent({
                   required={requiredSet.has(key)}
                   value={draft[key]}
                   numericText={numericText[key] ?? ""}
-                  error={fieldErrors[key]}
+                  issue={fieldIssues[key]}
                   disabled={controlsDisabled}
                   onValueChange={(nextValue) => {
                     setFieldValue(key, nextValue);
@@ -425,7 +563,7 @@ function ElicitationCardContent({
 function ElicitationBooleanField({
   label,
   description,
-  error,
+  issue,
   required,
   checked,
   disabled,
@@ -433,7 +571,7 @@ function ElicitationBooleanField({
 }: {
   readonly label: string;
   readonly description?: string;
-  readonly error?: string;
+  readonly issue?: McpElicitationFieldIssue;
   readonly required: boolean;
   readonly checked: boolean;
   readonly disabled: boolean;
@@ -447,7 +585,7 @@ function ElicitationBooleanField({
           disabled={disabled}
           aria-label={label}
           aria-description={description}
-          aria-invalid={error !== undefined || undefined}
+          aria-invalid={issue !== undefined || undefined}
           className="mt-0.5"
           onCheckedChange={(nextChecked) => {
             onCheckedChange(nextChecked === true);
@@ -465,11 +603,7 @@ function ElicitationBooleanField({
           )}
         </span>
       </label>
-      {error && (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      {issue && <ElicitationFieldError issue={issue} />}
     </div>
   );
 }
@@ -486,7 +620,7 @@ function ElicitationFormField({
   required,
   value,
   numericText,
-  error,
+  issue,
   disabled,
   onValueChange,
   onNumericTextChange,
@@ -497,7 +631,7 @@ function ElicitationFormField({
   readonly required: boolean;
   readonly value: McpElicitationContentValue | undefined;
   readonly numericText: string;
-  readonly error?: string;
+  readonly issue?: McpElicitationFieldIssue;
   readonly disabled: boolean;
   readonly onValueChange: (
     next: McpElicitationContentValue | undefined,
@@ -512,7 +646,7 @@ function ElicitationFormField({
       <ElicitationBooleanField
         label={label}
         description={field.description}
-        error={error}
+        issue={issue}
         required={required}
         checked={value === true}
         disabled={disabled}
@@ -544,7 +678,7 @@ function ElicitationFormField({
       field={field}
       value={value}
       numericText={numericText}
-      hasError={error !== undefined}
+      hasError={issue !== undefined}
       disabled={disabled}
       onValueChange={onValueChange}
       onNumericTextChange={onNumericTextChange}
@@ -566,11 +700,7 @@ function ElicitationFormField({
         </label>
       )}
 
-      {error && (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      {issue && <ElicitationFieldError issue={issue} />}
     </div>
   );
 }

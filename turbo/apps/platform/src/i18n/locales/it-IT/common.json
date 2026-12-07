@@ -2741,7 +2741,25 @@
       "submit": "Invia",
       "submitFailed": "Impossibile inviare la risposta. Riprova.",
       "submitted": "Risposta inviata",
-      "submitting": "Invio…"
+      "submitting": "Invio…",
+      "validation": {
+        "invalidDate": "Deve essere una data valida",
+        "invalidDateTime": "Deve essere una data e un'ora valide",
+        "invalidEmail": "Deve essere un indirizzo email valido",
+        "invalidInteger": "Deve essere un numero intero",
+        "invalidNumber": "Deve essere un numero valido",
+        "invalidOption": "Seleziona un'opzione valida",
+        "invalidUrl": "Deve essere un URL valido",
+        "invalidValue": "Inserisci un valore valido",
+        "maxItems": "Seleziona al massimo {{max}}",
+        "maxLength": "Deve contenere al massimo {{max}} caratteri",
+        "maxNumber": "Deve essere al massimo {{max}}",
+        "minItems": "Seleziona almeno {{min}}",
+        "minLength": "Deve contenere almeno {{min}} caratteri",
+        "minNumber": "Deve essere almeno {{min}}",
+        "required": "Questo campo è obbligatorio",
+        "selectAtLeastOne": "Seleziona almeno un'opzione"
+      }
     },
     "errors": {
       "genericTitle": "Non è stato possibile completare questa esecuzione",

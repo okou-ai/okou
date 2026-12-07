@@ -2699,7 +2699,25 @@
       "submit": "提交",
       "submitFailed": "无法提交你的回复，请重试。",
       "submitted": "已提交回复",
-      "submitting": "正在提交…"
+      "submitting": "正在提交…",
+      "validation": {
+        "invalidDate": "请输入有效日期",
+        "invalidDateTime": "请输入有效日期和时间",
+        "invalidEmail": "请输入有效电子邮箱地址",
+        "invalidInteger": "请输入整数",
+        "invalidNumber": "请输入有效数字",
+        "invalidOption": "请选择有效选项",
+        "invalidUrl": "请输入有效网址",
+        "invalidValue": "请输入有效值",
+        "maxItems": "最多选择 {{max}} 项",
+        "maxLength": "最多 {{max}} 个字符",
+        "maxNumber": "不能大于 {{max}}",
+        "minItems": "至少选择 {{min}} 项",
+        "minLength": "至少需要 {{min}} 个字符",
+        "minNumber": "不能小于 {{min}}",
+        "required": "此项为必填",
+        "selectAtLeastOne": "请至少选择一项"
+      }
     },
     "errors": {
       "genericTitle": "这次运行没能完成",

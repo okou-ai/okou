@@ -143,6 +143,43 @@ function parseFormElicitationParams(
   };
 }
 
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      return canonicalizeJsonValue(item);
+    });
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entryValue]) => {
+        return entryValue !== undefined;
+      })
+      .sort(([left], [right]) => {
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+    return Object.fromEntries(
+      entries.map(([key, entryValue]) => {
+        return [key, canonicalizeJsonValue(entryValue)];
+      }),
+    );
+  }
+  return value;
+}
+
+function canonicalRequestedSchemaKey(
+  schema: McpElicitationRequestedSchema,
+): string {
+  const normalized = normalizeRequestedSchema(schema);
+  return JSON.stringify(
+    canonicalizeJsonValue({
+      ...normalized,
+      ...(normalized.required !== undefined
+        ? { required: [...normalized.required].sort() }
+        : {}),
+    }),
+  );
+}
+
 const MAX_MODERN_REQUEST_KEY_LENGTH = 128;
 const MAX_MODERN_REQUEST_STATE_LENGTH = 64 * 1024;
 const RESERVED_REQUEST_KEYS = new Set([
@@ -909,12 +946,8 @@ export async function callMcpTool(
             elicitationReplay?.protocolEra === "legacy" &&
             !legacyReplayConsumed &&
             validated.message === elicitationReplay.expectedMessage &&
-            JSON.stringify(
-              normalizeRequestedSchema(validated.requestedSchema),
-            ) ===
-              JSON.stringify(
-                normalizeRequestedSchema(elicitationReplay.expectedSchema),
-              )
+            canonicalRequestedSchemaKey(validated.requestedSchema) ===
+              canonicalRequestedSchemaKey(elicitationReplay.expectedSchema)
           ) {
             legacyReplayConsumed = true;
             return elicitationReplay.response;

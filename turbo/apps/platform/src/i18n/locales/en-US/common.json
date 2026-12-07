@@ -2708,7 +2708,25 @@
       "submit": "Submit",
       "submitFailed": "Could not submit your response. Please try again.",
       "submitted": "Response submitted",
-      "submitting": "Submitting…"
+      "submitting": "Submitting…",
+      "validation": {
+        "invalidDate": "Must be a valid date",
+        "invalidDateTime": "Must be a valid date and time",
+        "invalidEmail": "Must be a valid email address",
+        "invalidInteger": "Must be a whole number",
+        "invalidNumber": "Must be a valid number",
+        "invalidOption": "Select a valid option",
+        "invalidUrl": "Must be a valid URL",
+        "invalidValue": "Enter a valid value",
+        "maxItems": "Select at most {{max}}",
+        "maxLength": "Must be at most {{max}} characters",
+        "maxNumber": "Must be at most {{max}}",
+        "minItems": "Select at least {{min}}",
+        "minLength": "Must be at least {{min}} characters",
+        "minNumber": "Must be at least {{min}}",
+        "required": "This field is required",
+        "selectAtLeastOne": "Select at least one option"
+      }
     },
     "errors": {
       "genericTitle": "This run couldn't finish",

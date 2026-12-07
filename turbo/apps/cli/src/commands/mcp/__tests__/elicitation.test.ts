@@ -360,6 +360,7 @@ describe("okou mcp form elicitation", () => {
         }) => void)
       | null = null;
     let currentPromptMessage = "Confirm assignee handle";
+    let reverseSchemaKeys = false;
     const seenElicitResponses: unknown[] = [];
 
     server.use(
@@ -432,15 +433,27 @@ describe("okou mcp form elicitation", () => {
                 params: {
                   mode: "form",
                   message: currentPromptMessage,
-                  requestedSchema: {
-                    title: "Assign issue",
-                    additionalProperties: false,
-                    type: "object",
-                    properties: {
-                      handle: { type: "string", minLength: 2 },
-                    },
-                    required: ["handle"],
-                  },
+                  requestedSchema: reverseSchemaKeys
+                    ? {
+                        required: ["notify", "handle"],
+                        properties: {
+                          notify: { default: false, type: "boolean" },
+                          handle: { minLength: 2, type: "string" },
+                        },
+                        type: "object",
+                        additionalProperties: false,
+                        title: "Assign issue",
+                      }
+                    : {
+                        title: "Assign issue",
+                        additionalProperties: false,
+                        type: "object",
+                        properties: {
+                          handle: { type: "string", minLength: 2 },
+                          notify: { type: "boolean", default: false },
+                        },
+                        required: ["handle", "notify"],
+                      },
                 },
               };
               controller.enqueue(
@@ -528,7 +541,7 @@ describe("okou mcp form elicitation", () => {
         "--elicitation-action",
         "accept",
         "--elicitation-content",
-        '{"handle":"octocat"}',
+        '{"handle":"octocat","notify":true}',
         "--json",
       ],
       { from: "user" },
@@ -545,6 +558,8 @@ describe("okou mcp form elicitation", () => {
       { action: "cancel" },
     ]);
 
+    // Key-order differences alone (e.g. randomized HashMap serialization) must still match on replay.
+    reverseSchemaKeys = true;
     consoleLog.mockClear();
     await mcpCommand.parseAsync(
       [
@@ -556,7 +571,7 @@ describe("okou mcp form elicitation", () => {
         "--elicitation-action",
         "accept",
         "--elicitation-content",
-        '{"handle":"octocat"}',
+        '{"handle":"octocat","notify":true}',
         "--json",
       ],
       { from: "user" },
@@ -569,7 +584,7 @@ describe("okou mcp form elicitation", () => {
     expect(seenElicitResponses).toEqual([
       { action: "cancel" },
       { action: "cancel" },
-      { action: "accept", content: { handle: "octocat" } },
+      { action: "accept", content: { handle: "octocat", notify: true } },
     ]);
   });
 
