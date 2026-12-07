@@ -44,15 +44,16 @@ internal fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRev
                             R.string.settings_push_diagnostics_not_applicable
                         } else {
                             val manager = context.getSystemService(NotificationManager::class.java)
-                            when (
+                            val importance =
                                 manager
                                     ?.getNotificationChannel(
                                         PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
                                     )
                                     ?.importance
-                            ) {
-                                null -> R.string.settings_push_diagnostics_channel_missing
-                                NotificationManager.IMPORTANCE_NONE ->
+                            when {
+                                importance == null ->
+                                    R.string.settings_push_diagnostics_channel_missing
+                                importance == NotificationManager.IMPORTANCE_NONE ->
                                     R.string.settings_notifications_off
                                 else -> R.string.settings_notifications_on
                             }
