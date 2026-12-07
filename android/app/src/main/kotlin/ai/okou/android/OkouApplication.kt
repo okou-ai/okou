@@ -15,6 +15,13 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.AndroidPushStore
+import ai.okou.android.push.CanonicalAndroidPushService
+import ai.okou.android.push.FirebasePushConfigs
+import ai.okou.android.push.FirebasePushTokenProvider
+import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
@@ -150,10 +157,38 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     val incomingShares = IncomingShareInbox()
     val runControlOwners by lazy { RunControlOwners() }
     val authentication by lazy { createAuthentication() }
+    val pushForeground = PushForegroundTracker()
+    open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
 
     open fun createAuthentication(): Authentication = ClerkAuthentication(this)
 
+    protected open fun createPushRegistrar(): AndroidPushRegistrar {
+        val store =
+            AndroidPushStore.create(applicationScope) {
+                noBackupFilesDir.resolve("android-push-registration.preferences_pb")
+            }
+        return AndroidPushRegistrar(
+            authentication = authentication,
+            store = store,
+            service =
+                CanonicalAndroidPushService(
+                    BuildConfig.API_ORIGIN,
+                    authentication,
+                    onUpdateRequired = updates::requireUpdate,
+                ),
+            tokenProvider = FirebasePushTokenProvider(this),
+            apiOrigin = BuildConfig.API_ORIGIN,
+            applicationId =
+                FirebasePushConfigs.forApplicationId(BuildConfig.APPLICATION_ID)?.apiApplicationId,
+            notificationsEnabled = { PushNotificationRenderer.canPostNotifications(this) },
+            ensureChannel = { PushNotificationRenderer.ensureChatRunsChannel(this) },
+            scope = applicationScope,
+        )
+    }
+
     protected open fun startCrashReporting() = CrashReporting.start(this)
+
+    protected open fun startPushRegistration() = pushRegistrar.start()
 
     open fun createWorkspaceSession(
         identity: WorkspaceIdentity,
@@ -178,5 +213,6 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         }
         startCrashReporting()
         authentication.initialize()
+        startPushRegistration()
     }
 }

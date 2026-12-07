@@ -30,6 +30,8 @@ import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.PreferenceChange
+import ai.okou.android.push.AndroidPushRegistrar
+import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -225,6 +227,8 @@ class SessionModel(
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
+    private val pushRegistrar: AndroidPushRegistrar? = null,
+    private val pushForeground: PushForegroundTracker? = null,
 ) : ViewModel() {
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
@@ -281,6 +285,7 @@ class SessionModel(
             }
         }
         generation++
+        pushForeground?.clearWorkspace(this)
         workspaceSetupReturn = null
         entrySelection = null
         workspaceSwitchJob?.cancel()
@@ -306,11 +311,45 @@ class SessionModel(
         signOutJob = null
     }
 
+    private fun setUiState(state: SessionUiState) {
+        mutable.value = state
+        syncPushForeground(state)
+    }
+
+    private fun syncPushForeground(state: SessionUiState) {
+        val tracker = pushForeground ?: return
+        if (state.signingOut) {
+            tracker.clearWorkspace(this)
+            return
+        }
+        val authorized =
+            state.ready?.let { it.identity to it.chats }
+                ?: (state.opening as? OpeningWorkspace.Authorized)?.let { it.identity to it.chats }
+        val cached = (state.opening as? OpeningWorkspace.Cached)?.identity
+        val identity = authorized?.first ?: cached
+        if (identity == null) {
+            tracker.clearWorkspace(this)
+            return
+        }
+        val suppressInForeground =
+            state.stage == SessionStage.Ready ||
+                (state.stage == SessionStage.LoadingWorkspace &&
+                    (authorized != null || cached != null))
+        tracker.setActiveWorkspace(
+            owner = this,
+            userId = identity.userId,
+            workspaceId = identity.workspaceId,
+            suppressInForeground = suppressInForeground,
+            warmThread = authorized?.second?.warming?.let { it::warmThread },
+        )
+    }
+
     private fun publishSessionState(state: SessionUiState) {
         // A workspace can retire while its Clerk sign-out is still pending.
         val signingOut = signOutJob != null
-        mutable.value =
-            if (state.signingOut == signingOut) state else state.copy(signingOut = signingOut)
+        setUiState(
+            if (state.signingOut == signingOut) state else state.copy(signingOut = signingOut),
+        )
     }
 
     private fun enterRequiredUpdate() {
@@ -320,12 +359,13 @@ class SessionModel(
         requiredUpdate = true
         cancelSignOut()
         retire()
-        mutable.value =
+        setUiState(
             SessionUiState(
                 generation,
                 SessionStage.UpdateRequired,
                 cachedPreferences = cachedPreferences,
-            )
+            ),
+        )
     }
 
     private fun reconcile(snapshot: AuthenticationState, force: Boolean = false) {
@@ -438,7 +478,7 @@ class SessionModel(
                     current(ticket, snapshot) &&
                         state.opening?.identity?.workspaceId == identity.workspaceId
                 ) {
-                    mutable.value = state.copy(cachedPreferences = preferences)
+                    setUiState(state.copy(cachedPreferences = preferences))
                 }
             }
             var preferencesRead =
@@ -478,7 +518,7 @@ class SessionModel(
                             )
                         cached.chats.restoreStartupCache(checkNotNull(preparation))
                         preparation = null
-                        mutable.value = mutable.value.copy(opening = cached)
+                        setUiState(mutable.value.copy(opening = cached))
                         try {
                             val verified =
                                 readWorkspacePreparation(ticket, snapshot) {
@@ -612,7 +652,7 @@ class SessionModel(
                         forYou,
                     )
                 entrySelection = null
-                mutable.value =
+                setUiState(
                     mutable.value.copy(
                         stage = SessionStage.LoadingWorkspace,
                         working = true,
@@ -620,7 +660,8 @@ class SessionModel(
                         opening = opened,
                         checkingWorkspace = false,
                         entryFailure = null,
-                    )
+                    ),
+                )
                 forYouComposer.complete(composer)
                 preferencesRead = preferencesRead ?: restorePreferences(identity)
                 preparation?.let(chats::restoreStartupCache)
@@ -775,12 +816,13 @@ class SessionModel(
                 val retryDelay = continuousRetryDelayMillis(failures, error.retryAfterSeconds())
                 failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
                 if (failures == 3) {
-                    mutable.value =
+                    setUiState(
                         mutable.value.copy(
                             stage = SessionStage.Unavailable,
                             working = false,
                             entryReadFailed = true,
-                        )
+                        ),
+                    )
                 }
                 delay(retryDelay)
                 combine(foreground, mutable) { active, state -> active && !state.signingOut }
@@ -841,7 +883,7 @@ class SessionModel(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
                 )
             } else {
-                mutable.value = mutable.value.copy(memberships = memberships)
+                setUiState(mutable.value.copy(memberships = memberships))
             }
         }
     }
@@ -970,11 +1012,12 @@ class SessionModel(
                             listOf(WorkspaceMembership(resolved.id, resolved.name, opened.role))
                         }
                     organization = resolved
-                    mutable.value =
+                    setUiState(
                         state.copy(
                             memberships = memberships,
                             opening = opened.copy(organization = resolved),
-                        )
+                        ),
+                    )
                 }
                 owner.preferences()
             } ?: return
@@ -992,7 +1035,7 @@ class SessionModel(
                 )
                 .also { it.foreground(foreground.value) }
         }
-        mutable.value =
+        setUiState(
             mutable.value.copy(
                 stage = SessionStage.Ready,
                 ready =
@@ -1012,7 +1055,8 @@ class SessionModel(
                 working = false,
                 cachedPreferences = null,
                 opening = null,
-            )
+            ),
+        )
         preferences.uiState
             .map { it.localSnapshot }
             .distinctUntilChanged()
@@ -1031,11 +1075,12 @@ class SessionModel(
                 if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error)) {
                     false
                 } else {
-                    mutable.value =
+                    setUiState(
                         mutable.value.copy(
                             stage = SessionStage.Unavailable,
                             working = retryable,
-                        )
+                        ),
+                    )
                     retryable
                 }
             },
@@ -1064,6 +1109,8 @@ class SessionModel(
 
     fun foregroundChanged(active: Boolean) {
         foreground.value = active
+        pushForeground?.setForeground(this, active)
+        if (active && signOutJob == null) pushRegistrar?.onForeground()
         if (active && workspaceSetupReturn != null) {
             reconcile(authentication.state.value)
             workspaceSetupReturn?.let(::retry)
@@ -1125,7 +1172,7 @@ class SessionModel(
         val opened = state.opening as? OpeningWorkspace.Authorized
         if (opened != null) {
             if (state.working) return
-            mutable.value = state.copy(stage = SessionStage.LoadingWorkspace, working = true)
+            setUiState(state.copy(stage = SessionStage.LoadingWorkspace, working = true))
             operation = viewModelScope.launch {
                 finishPreparation(expectedGeneration, snapshot, opened)
             }
@@ -1149,15 +1196,16 @@ class SessionModel(
             if (state.checkingWorkspace) retire()
             workspaceSetupReturn = generation
             if (state.checkingWorkspace || state.entryFailure == SessionEntryFailure.Browser) {
-                mutable.value =
+                setUiState(
                     state.copy(
                         generation = generation,
                         checkingWorkspace = false,
                         entryFailure = null,
-                    )
+                    ),
+                )
             }
         } else {
-            mutable.value = state.copy(entryFailure = SessionEntryFailure.Browser)
+            setUiState(state.copy(entryFailure = SessionEntryFailure.Browser))
         }
     }
 
@@ -1171,7 +1219,7 @@ class SessionModel(
         if (mutable.value.ready?.identity?.workspaceId == id) return
         if (previous.ready != null) {
             if (previous.workspaceSwitch?.failed == false) return
-            mutable.value = previous.copy(workspaceSwitch = WorkspaceSwitch(id))
+            setUiState(previous.copy(workspaceSwitch = WorkspaceSwitch(id)))
             workspaceSwitchJob = viewModelScope.launch {
                 try {
                     authentication.selectWorkspace(session, id)
@@ -1181,8 +1229,11 @@ class SessionModel(
                     throw cancelled
                 } catch (_: Exception) {
                     if (acceptsAction(expectedGeneration)) {
-                        mutable.value =
-                            mutable.value.copy(workspaceSwitch = WorkspaceSwitch(id, failed = true))
+                        setUiState(
+                            mutable.value.copy(
+                                workspaceSwitch = WorkspaceSwitch(id, failed = true),
+                            ),
+                        )
                     }
                 }
             }
@@ -1195,7 +1246,7 @@ class SessionModel(
                 EntrySelection(session, id, previous)
             else null
         entrySelection = selection
-        mutable.value = SessionUiState(generation, SessionStage.LoadingWorkspace, working = true)
+        setUiState(SessionUiState(generation, SessionStage.LoadingWorkspace, working = true))
         operation = viewModelScope.launch {
             try {
                 if (
@@ -1222,7 +1273,7 @@ class SessionModel(
                 }
                 if (acceptsAction(ticket)) {
                     if (selection != null) restoreEntryPicker(selection.picker)
-                    else mutable.value = SessionUiState(ticket, SessionStage.Unavailable)
+                    else setUiState(SessionUiState(ticket, SessionStage.Unavailable))
                 }
             }
         }
@@ -1261,7 +1312,10 @@ class SessionModel(
                     reconcile(before)
                     return@launch
                 }
+                val activeSession = before.session ?: session
                 try {
+                    if (activeSession != null) pushRegistrar?.unregisterForSignOut(activeSession)
+                    currentCoroutineContext().ensureActive()
                     authentication.signOut()
                     currentCoroutineContext().ensureActive()
                     // A signed-in request stays pending until Clerk publishes a session change.
@@ -1271,17 +1325,29 @@ class SessionModel(
                         reconcile(authentication.state.value, force = true)
                     }
                 } catch (cancelled: CancellationException) {
+                    if (
+                        activeSession != null &&
+                            !requiredUpdate &&
+                            activeSession.sameSignIn(authentication.state.value.session)
+                    ) {
+                        pushRegistrar?.onSignOutAborted(activeSession)
+                    }
                     throw cancelled
                 } catch (_: Exception) {
                     currentCoroutineContext().ensureActive()
-                    reconcile(authentication.state.value)
+                    val current = authentication.state.value
+                    reconcile(current)
+                    if (activeSession != null && activeSession.sameSignIn(current.session)) {
+                        pushRegistrar?.onSignOutAborted(activeSession)
+                    }
                     if (signOutJob == currentCoroutineContext()[Job]) {
                         signOutJob = null
-                        mutable.value =
+                        setUiState(
                             mutable.value.copy(
                                 signingOut = false,
                                 entryFailure = SessionEntryFailure.SignOut,
-                            )
+                            ),
+                        )
                     }
                 }
             }
@@ -1297,6 +1363,7 @@ class SessionModel(
     }
 
     override fun onCleared() {
+        pushForeground?.clearOwner(this)
         cancelSignOut()
         retire()
     }
