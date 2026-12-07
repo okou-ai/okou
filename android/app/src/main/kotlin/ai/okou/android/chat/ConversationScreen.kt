@@ -878,17 +878,21 @@ internal fun ConversationRoute(
                                         }
                                     else Modifier,
                                 )
-                        val rowMotion = motion.entrance(entry, ConversationEntrance.Row)
+                        val entrance = motion.entrance(entry, ConversationEntrance.Row)
                         when (entry) {
                             is ConversationCompletion ->
                                 ConversationCompletionRow(
                                     followupResult
                                         ?.takeIf { it.key == entry.followupKey }
                                         ?.followup,
-                                    trackSize.padding(top = 16.dp).then(rowMotion),
+                                    trackSize.padding(top = 16.dp).conversationEntrance(entrance),
                                     completedAtMillis = entry.completedAtMillis,
                                     onFollowup = onFollowup,
-                                    followupModifier = motion.followup(entry.followupKey),
+                                    followupModifier =
+                                        Modifier.conversationEntrance(
+                                            motion.followup(entry.followupKey),
+                                            lift = false,
+                                        ),
                                 )
                             is ConversationActivityRow ->
                                 Column(
@@ -902,7 +906,7 @@ internal fun ConversationRoute(
                                                     else -> 8.dp
                                                 },
                                         )
-                                        .then(rowMotion),
+                                        .conversationEntrance(entrance),
                                 ) {
                                     if (entry.showHeader) {
                                         ConversationReplyHeader(
@@ -966,7 +970,7 @@ internal fun ConversationRoute(
                                             if (followedByFinish) Modifier.spaceAfterFinalFrame()
                                             else Modifier,
                                         )
-                                        .then(rowMotion),
+                                        .conversationEntrance(entrance),
                                 ) {
                                     entry.message.modelChange?.let {
                                         ConversationModelNotice(
@@ -1025,13 +1029,7 @@ internal fun ConversationRoute(
                                         },
                                         alignStoppedTail = index == 0,
                                         failureContent = recovery,
-                                        replyEntrance =
-                                            motion.entrance(
-                                                entry,
-                                                ConversationEntrance.ReplyBelowHeader,
-                                            ),
-                                        latestBodyEntrance =
-                                            motion.entrance(entry, ConversationEntrance.LatestBody),
+                                        motion = motion,
                                     )
                                 }
                             }

@@ -139,8 +139,7 @@ internal fun ConversationMessageRow(
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
-    replyEntrance: Modifier = Modifier,
-    latestBodyEntrance: Modifier = Modifier,
+    motion: ConversationMotion = ConversationMotion.Immediate,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -170,6 +169,7 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
+                val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
                     message,
                     artifactActions,
@@ -198,7 +198,7 @@ internal fun ConversationMessageRow(
                         entry.summary,
                         entry.earlier.size,
                         expanded,
-                        replyEntrance,
+                        Modifier.conversationEntrance(belowHeader),
                     ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
@@ -248,7 +248,11 @@ internal fun ConversationMessageRow(
                     code = codeActions,
                     actionContext = actionContext,
                     restoreTurnCardFocus = restoreTurnCardOnLatest,
-                    modifier = replyEntrance.then(latestBodyEntrance),
+                    modifier =
+                        Modifier.conversationEntrance(
+                            belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
+                            lift = belowHeader != null,
+                        ),
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(
@@ -650,6 +654,7 @@ private fun ConversationMeta(
 @Composable
 private fun MessageBody(
     message: HistoryMessage,
+    modifier: Modifier = Modifier,
     compact: Boolean = false,
     earlierReply: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
@@ -661,7 +666,6 @@ private fun MessageBody(
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
     restoreTurnCardFocus: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme

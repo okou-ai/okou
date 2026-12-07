@@ -178,39 +178,50 @@ internal class ConversationArrivalAnimation(
         progress.animateTo(1f, tween(duration, easing = LinearEasing))
     }
 
-    fun layer(lift: Boolean): Modifier = Modifier.graphicsLayer {
-        val entered =
-            EnterEasing.transform((progress.value * duration / EntranceMillis).coerceAtMost(1f))
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-        alpha = entered
-        if (lift) translationY = (1f - entered) * 10.dp.toPx()
-    }
+    val entered: Float
+        get() = EnterEasing.transform((progress.value * duration / EntranceMillis).coerceAtMost(1f))
 }
+
+internal fun Modifier.conversationEntrance(
+    animation: ConversationArrivalAnimation?,
+    lift: Boolean = true,
+): Modifier =
+    if (animation == null) this
+    else
+        graphicsLayer {
+            val entered = animation.entered
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = entered
+            if (lift) translationY = (1f - entered) * 10.dp.toPx()
+        }
 
 internal class ConversationMotion(
     private val playing: List<ConversationArrivalAnimation>,
     val placement: FiniteAnimationSpec<IntOffset>?,
 ) {
-    fun entrance(row: ConversationTimelineRow, part: ConversationEntrance): Modifier {
+    fun entrance(
+        row: ConversationTimelineRow,
+        part: ConversationEntrance,
+    ): ConversationArrivalAnimation? {
         for (animation in playing.asReversed()) {
             val arrival = animation.arrivals.rows[row.key] ?: continue
-            if (arrival.entrance != part) return Modifier
+            if (arrival.entrance != part) return null
             if (
                 row is ConversationMessage &&
                     arrival.messageId != row.message.id &&
                     arrival.messageId != row.message.inputOriginId
             )
-                return Modifier
+                return null
             if (row is ConversationCompletion && row.terminalSequence != arrival.terminalSequence)
-                return Modifier
-            return animation.layer(lift = part != ConversationEntrance.LatestBody)
+                return null
+            return animation
         }
-        return Modifier
+        return null
     }
 
-    fun followup(key: String?): Modifier =
-        if (key == null) Modifier
-        else playing.lastOrNull { it.arrivals.followupKey == key }?.layer(lift = false) ?: Modifier
+    fun followup(key: String?): ConversationArrivalAnimation? = key?.let {
+        playing.lastOrNull { animation -> animation.arrivals.followupKey == key }
+    }
 
     companion object {
         val Immediate = ConversationMotion(emptyList(), null)
