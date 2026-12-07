@@ -577,6 +577,22 @@ internal constructor(
     internal fun parseArtifactKind(value: String): ArtifactKind? =
         service.parseArtifact(value)?.kind
 
+    internal fun knownArtifactKind(value: String, threadId: String? = null): ArtifactKind? {
+        mutable.value.preview(value)?.info?.item?.kind?.let {
+            return it
+        }
+        previews[value]?.state?.info?.item?.kind?.let {
+            return it
+        }
+        if (threadId != null) {
+            if (inlineImages.isKnownVideo(threadId, value)) return ArtifactKind.Video
+            inlineImages.authorizedNames(threadId)[value]?.let { name ->
+                return fileArtifactKind("", name)
+            }
+        }
+        return parseArtifactKind(value)
+    }
+
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =
         thumbnails.get(ThumbnailKey(url, item?.id, item?.catalogImageIdentity))?.let {
             service.images.cachedBitmap(it.key)
@@ -767,7 +783,7 @@ internal constructor(
     private fun isUploadedVisual(id: String): Boolean =
         isChatAttachmentVisual(id) ||
             (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.let { file ->
-                val kind = mutable.value.preview(id)?.info?.item?.kind ?: file.kind
+                val kind = knownArtifactKind(id) ?: file.kind
                 kind == ArtifactKind.Image || kind == ArtifactKind.Video
             } == true
 

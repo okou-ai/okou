@@ -68,11 +68,25 @@ internal sealed interface MessageArtifact {
     ) : MessageArtifact {
         override val previewLink: String = url.toString()
 
-        override val identityKey: String
-            get() = canonicalLink
+        override val identityKey: String = url.withoutFragmentString()
 
         override val kind: ArtifactKind = ArtifactKind.Website
     }
+
+    val mayRenderInlineMedia: Boolean
+        get() =
+            when (this) {
+                is Reference ->
+                    kind == ArtifactKind.Image || kind == ArtifactKind.Video || '.' !in reference
+                is AuthenticatedFile ->
+                    kind == ArtifactKind.Image ||
+                        kind == ArtifactKind.Video ||
+                        filename == null ||
+                        '.' !in filename
+                is PublishedFile -> kind == ArtifactKind.Image || kind == ArtifactKind.Video
+                is PublishedSite,
+                is HostedSite -> false
+            }
 }
 
 private val explicitSchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+\\-.]*://")
@@ -213,45 +227,33 @@ internal fun parseMessageArtifact(
         )
     }
 
-    // 4. Exact official template & welcome-thread preview allowlists (never prefix-matched)
-    if (explicitOrigin && url.isHttps) {
-        val exact = url.toString()
-        val exactWithoutRootSlash =
-            if (path == "/" && url.query == null && url.fragment == null) exact.removeSuffix("/")
-            else exact
-        if (
-            exact in OfficialArtifactPreviews.websiteUrls ||
-                exactWithoutRootSlash in OfficialArtifactPreviews.websiteUrls
-        ) {
-            val identity = url.withoutFragmentString()
-            val coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[identity]
-            val title = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: url.host
-            return MessageArtifact.PublishedSite(
-                url = url,
-                coverUrl = coverUrl,
-                canonicalLink = exact,
-                identityKey = identity,
-                defaultTitle = title,
-            )
+    val exact = if (explicitOrigin && url.isHttps) url.toString() else null
+    val exactWithoutRootSlash =
+        if (exact != null && path == "/" && url.query == null && url.fragment == null) {
+            exact.removeSuffix("/")
+        } else {
+            exact
         }
-        if (
-            exact in OfficialArtifactPreviews.mediaUrls ||
-                exactWithoutRootSlash in OfficialArtifactPreviews.mediaUrls
-        ) {
-            val filename = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "file"
-            val contentType =
-                OfficialArtifactPreviews.explicitContentTypes[exact]
-                    ?: OfficialArtifactPreviews.explicitContentTypes[exactWithoutRootSlash]
-            return MessageArtifact.PublishedFile(
-                url = url,
-                filename = filename,
-                contentType = contentType,
-                canonicalLink = exact,
-                identityKey = url.withoutFragmentString(),
-                kind = fileArtifactKind(contentType.orEmpty(), filename),
-                defaultTitle = filename,
-            )
-        }
+
+    // 4. Exact official template & welcome-thread media allowlist (never prefix-matched)
+    if (
+        exact != null &&
+            (exact in OfficialArtifactPreviews.mediaUrls ||
+                exactWithoutRootSlash in OfficialArtifactPreviews.mediaUrls)
+    ) {
+        val filename = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "file"
+        val contentType =
+            OfficialArtifactPreviews.explicitContentTypes[exact]
+                ?: OfficialArtifactPreviews.explicitContentTypes[exactWithoutRootSlash]
+        return MessageArtifact.PublishedFile(
+            url = url,
+            filename = filename,
+            contentType = contentType,
+            canonicalLink = exact,
+            identityKey = url.withoutFragmentString(),
+            kind = fileArtifactKind(contentType.orEmpty(), filename),
+            defaultTitle = filename,
+        )
     }
 
     // 5. Hosted & published artifact sites (*.okou.app, *.sites.vm0.io on prod; *.sites.vm7.io on
@@ -263,25 +265,46 @@ internal fun parseMessageArtifact(
             } else {
                 listOf("sites.vm7.io")
             }
-        val domain = domains.firstOrNull { host.endsWith(".$it") } ?: return null
-        val slug = host.removeSuffix(".$domain")
-        if (!hostedSiteSlugPattern.matches(slug)) return null
-        if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
-            val identity = url.withoutFragmentString()
-            return MessageArtifact.PublishedSite(
+        val domain = domains.firstOrNull { host.endsWith(".$it") }
+        if (domain != null) {
+            val slug = host.removeSuffix(".$domain")
+            if (!hostedSiteSlugPattern.matches(slug)) return null
+            if (domain == "sites.vm0.io" || publishedSiteSlugPrefixes.any { slug.startsWith(it) }) {
+                val identity = url.withoutFragmentString()
+                return MessageArtifact.PublishedSite(
+                    url = url,
+                    coverUrl = null,
+                    canonicalLink = url.toString(),
+                    identityKey = identity,
+                    defaultTitle = url.host,
+                )
+            }
+            val rootUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+            return MessageArtifact.HostedSite(
                 url = url,
-                coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[identity],
-                canonicalLink = url.toString(),
-                identityKey = identity,
-                defaultTitle = url.host,
+                rootUrl = rootUrl,
+                canonicalLink = rootUrl.toString(),
+                defaultTitle = rootUrl.host,
             )
         }
-        val rootUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
-        return MessageArtifact.HostedSite(
+    }
+
+    // 6. Exact official template & welcome-thread website allowlist (static embeds and non-prod
+    // okou.app welcome publications, never prefix-matched)
+    if (
+        exact != null &&
+            (exact in OfficialArtifactPreviews.websiteUrls ||
+                exactWithoutRootSlash in OfficialArtifactPreviews.websiteUrls)
+    ) {
+        val identity = url.withoutFragmentString()
+        val coverUrl = OfficialArtifactPreviews.welcomeSiteCoverUrls[identity]
+        val title = url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: url.host
+        return MessageArtifact.PublishedSite(
             url = url,
-            rootUrl = rootUrl,
-            canonicalLink = rootUrl.toString(),
-            defaultTitle = rootUrl.host,
+            coverUrl = coverUrl,
+            canonicalLink = exact,
+            identityKey = identity,
+            defaultTitle = title,
         )
     }
 

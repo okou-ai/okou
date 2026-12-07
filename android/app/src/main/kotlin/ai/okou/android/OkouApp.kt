@@ -450,8 +450,7 @@ internal fun OkouApp(
                 (listWidth != null || !searchActive)
         }
     val lostInMemoryArtifactPreview =
-        thread != null &&
-            chatArtifacts != null &&
+        chatArtifacts != null &&
             when (navigation.chatArtifactLink) {
                 RetainedExternalImagePreview -> chatArtifacts.retainedExternalImageId() == null
                 MermaidChatImageSource ->
@@ -460,11 +459,14 @@ internal fun OkouApp(
             }
     if (lostInMemoryArtifactPreview) {
         val savedFocus = navigation.chatArtifactFocusKey
-        if (savedFocus == null || savedFocus.startsWith("link/")) {
-            LaunchedEffect(navigation.chatArtifactLink, savedFocus) {
-                if (savedFocus != null) linkFocusKey = savedFocus.removePrefix("link/")
-                navigation = navigation.copy(chatArtifactLink = null, chatArtifactFocusKey = null)
-            }
+        LaunchedEffect(navigation.chatArtifactLink, savedFocus) {
+            val inlineFocus = savedFocus?.takeIf { it.startsWith("link/") }?.removePrefix("link/")
+            if (inlineFocus != null) linkFocusKey = inlineFocus
+            navigation =
+                navigation.copy(
+                    chatArtifactLink = null,
+                    chatArtifactFocusKey = if (inlineFocus != null) null else savedFocus,
+                )
         }
     }
     val showChatArtifactPane =
@@ -2518,6 +2520,7 @@ internal fun OkouApp(
                                             inlineArtifactLink,
                                             listWidth != null,
                                             onClose = close,
+                                            threadId = thread?.id ?: provisionalId,
                                             threads = list.threads,
                                             onSource = ::showArtifactSource,
                                         )

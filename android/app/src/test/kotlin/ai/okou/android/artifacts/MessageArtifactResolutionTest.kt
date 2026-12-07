@@ -125,19 +125,24 @@ class MessageArtifactResolutionTest {
     }
 
     @Test
-    fun publishedSiteResolvesAsResolvedHtmlWithBrowserUrlAndStaticCover() = runTest {
+    fun publishedSiteResolvesAsResolvedHtmlWhileProdWelcomeSiteUsesSitePreview() = runTest {
         ChatListApiFixture().use { api ->
             val seenPaths = mutableListOf<String>()
             api.commandResponse = { request ->
                 seenPaths += request.path.orEmpty()
                 null
             }
+            val publishedPreview = "https://pv-demo.okou.app/"
+            val previewInfo = api.service.artifacts.info(publishedPreview)
+            assertEquals(ArtifactKind.Website, previewInfo.item.kind)
+            assertTrue(previewInfo.resource is ArtifactResource.ResolvedHtml)
+            assertEquals(publishedPreview, previewInfo.browserUrl?.toString())
+            assertTrue(seenPaths.isEmpty())
+
             val welcome = "https://sproutpop-launch-deck-p9jk.okou.app/"
-            val info = api.service.artifacts.info(welcome)
-            assertEquals(ArtifactKind.Website, info.item.kind)
-            assertTrue(info.resource is ArtifactResource.ResolvedHtml)
-            assertEquals(welcome, info.browserUrl?.toString())
-            assertNotNull(info.item.thumbnail)
+            val welcomeInfo = api.service.artifacts.info(welcome)
+            assertEquals(ArtifactKind.Website, welcomeInfo.item.kind)
+            assertTrue(welcomeInfo.resource is ArtifactResource.Site)
             assertTrue(seenPaths.isEmpty())
 
             val presentationEmbed =
@@ -291,6 +296,13 @@ class MessageArtifactResolutionTest {
                     model.inlineImages.isKnownVideo(
                         CHAT_PERSONAL,
                         "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.mp4",
+                    ),
+                )
+                assertEquals(
+                    ArtifactKind.File,
+                    model.knownArtifactKind(
+                        "/api/web/file-url?file_id=file-unknown",
+                        CHAT_PERSONAL,
                     ),
                 )
             }

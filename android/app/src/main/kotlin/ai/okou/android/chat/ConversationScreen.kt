@@ -716,6 +716,7 @@ internal fun ConversationRoute(
         val returnMessage =
             imageReply
                 ?: attachmentMessage
+                ?: artifactCardFocusTurn(sourceFocus)
                 ?: triggerFocusMessage(linkFocusKey)
                 ?: markdownLinkFocusReply(linkFocusKey)
         if (returnMessage != null && readingReady) {
@@ -723,7 +724,8 @@ internal fun ConversationRoute(
                 val index = visibleTimeline.indexOfFirst {
                     it is ConversationMessage && it.includes(returnMessage)
                 }
-                if (index < 0 && timelineFocus.requestFocus()) {
+                val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
                     if (artifactActions?.restoreKey != null) artifactActions.restored()
                     else onLinkFocusRestored()
                 } else if (
@@ -745,7 +747,9 @@ internal fun ConversationRoute(
                     it is ConversationMessage && it.includes(returningCode.target.messageId)
                 }
                 if (index < 0) {
-                    if (timelineFocus.requestFocus()) codeReading.restored(returningCode)
+                    val keyboardMode = inputMode.inputMode == InputMode.Keyboard
+                    if (!keyboardMode || timelineFocus.requestFocus())
+                        codeReading.restored(returningCode)
                 } else if (
                     position.layoutInfo.visibleItemsInfo.none { it.key == timeline[index].key }
                 ) {

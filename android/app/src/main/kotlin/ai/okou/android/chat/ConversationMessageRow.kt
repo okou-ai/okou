@@ -65,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -72,6 +73,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -212,6 +214,16 @@ internal fun ConversationMessageRow(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+                var restoreTurnCardOnLatest by
+                    remember(entry.key, artifactActions?.restoreKey) { mutableStateOf(false) }
+                val expectsEarlierTurnCard =
+                    artifactActions != null &&
+                        artifactActions.openPreview != null &&
+                        artifactActions.images != null &&
+                        artifactCardFocusTurn(artifactActions.restoreKey) == entry.key
+                if (expectsEarlierTurnCard && entry.earlier.isEmpty()) {
+                    LaunchedEffect(artifactActions.restoreKey) { restoreTurnCardOnLatest = true }
+                }
                 MessageBody(
                     message,
                     artifactActions = artifactActions,
@@ -220,6 +232,7 @@ internal fun ConversationMessageRow(
                     links = links,
                     code = codeActions,
                     actionContext = actionContext,
+                    restoreTurnCardFocus = restoreTurnCardOnLatest,
                 )
                 if (entry.earlier.isNotEmpty() && artifactActions != null) {
                     EarlierReplyArtifacts(
@@ -227,6 +240,9 @@ internal fun ConversationMessageRow(
                         artifactActions,
                         interactiveLinks = links != null,
                         actionContext = actionContext,
+                        onMissingRestoreFocus = {
+                            if (expectsEarlierTurnCard) restoreTurnCardOnLatest = true
+                        },
                     )
                 }
             }
@@ -271,6 +287,7 @@ private fun OutgoingMessageBubble(
                 attachments.withIndex().none { (index, attachment) ->
                     attachment.matchesAttachmentFocus(returnKey, message.id, index)
                 }
+        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         val messageFocus = remember { FocusRequester() }
         Surface(
             modifier =
@@ -283,7 +300,8 @@ private fun OutgoingMessageBubble(
                     .then(
                         if (missingAttachment)
                             Modifier.focusRequester(messageFocus).focusable().onGloballyPositioned {
-                                if (messageFocus.requestFocus()) artifactActions?.restored?.invoke()
+                                if (!keyboardMode || messageFocus.requestFocus())
+                                    artifactActions?.restored?.invoke()
                             }
                         else Modifier,
                     ),
@@ -335,12 +353,19 @@ private fun EarlierReplyArtifacts(
     actions: ChatArtifactActions,
     interactiveLinks: Boolean,
     actionContext: ConversationActionContext?,
+    onMissingRestoreFocus: () -> Unit = {},
 ) {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
     val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
-    if (candidates.isEmpty()) return
-    val group =
-        rememberMarkdownLayout(
+    val restoreKey = actions.restoreKey?.takeIf { it.startsWith("${entry.key}/artifact/") }
+    if (candidates.isEmpty()) {
+        if (restoreKey != null) {
+            LaunchedEffect(restoreKey) { onMissingRestoreFocus() }
+        }
+        return
+    }
+    val (group, groupCurrent) =
+        rememberCurrentMarkdownLayout(
             EarlierReplyLayoutInput(
                 candidates,
                 entry.message.blocks,
@@ -356,6 +381,14 @@ private fun EarlierReplyArtifacts(
                 input.actionContext,
             )
         }
+    if (restoreKey != null && groupCurrent) {
+        LaunchedEffect(restoreKey, group.cards) {
+            if (group.cards.none { "${entry.key}/artifact/${it.link.hashCode()}" == restoreKey }) {
+                onMissingRestoreFocus()
+            }
+        }
+    }
+    val renderedActions = if (groupCurrent) actions else actions.copy(restoreKey = null)
     if (group.cards.isNotEmpty()) {
         val spacing =
             if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
@@ -365,7 +398,7 @@ private fun EarlierReplyArtifacts(
         ) {
             for (card in group.cards) {
                 key(card.link) {
-                    MessageArtifactCard(card.title, card.link, entry.key, actions)
+                    MessageArtifactCard(card.title, card.link, entry.key, renderedActions)
                 }
             }
         }
@@ -611,6 +644,7 @@ private fun MessageBody(
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    restoreTurnCardFocus: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -618,11 +652,13 @@ private fun MessageBody(
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
+    val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
     val replyFocus = remember { FocusRequester() }
+    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var restoredReplyFocus by remember { mutableStateOf(false) }
     val restoreCodeReply: () -> Unit = {
-        if (code != null && codeRestore != null && replyFocus.requestFocus()) {
+        if (code != null && codeRestore != null && (!keyboardMode || replyFocus.requestFocus())) {
             code.restored(codeRestore)
         }
     }
@@ -635,13 +671,44 @@ private fun MessageBody(
                 restoreCodeReply()
         }
     }
+    val restoreLinkReply: () -> Unit = {
+        if (links != null && linkRestore && (!keyboardMode || replyFocus.requestFocus())) {
+            links.restored()
+        }
+    }
+    if (linkRestore) {
+        LaunchedEffect(links?.restoreKey, message.blocks) {
+            val section =
+                links
+                    ?.restoreKey
+                    ?.substringAfter("${message.id}/", "")
+                    ?.substringBefore('/')
+                    ?.toIntOrNull()
+            if (
+                section == null ||
+                    message.role != HistoryRole.Assistant ||
+                    message.blocks.getOrNull(section)?.kind != HistoryBlockKind.Text
+            ) {
+                restoreLinkReply()
+            }
+        }
+    }
+    if (restoreTurnCardFocus) {
+        LaunchedEffect(restoreTurnCardFocus, artifactActions?.restoreKey) {
+            if (
+                artifactActions?.restoreKey != null && (!keyboardMode || replyFocus.requestFocus())
+            ) {
+                artifactActions.restored()
+            }
+        }
+    }
     val returnActions =
         if (!imageRestore) artifactActions
         else
             artifactActions?.let { actions ->
                 actions.copy(
                     restoreReply = {
-                        if (replyFocus.requestFocus()) {
+                        if (!keyboardMode || replyFocus.requestFocus()) {
                             if (actions.restoreKey != null) actions.restored()
                             else links?.restored?.invoke()
                         }
@@ -746,7 +813,13 @@ private fun MessageBody(
             multiQuoteSizing
                 .conversationFindHighlight(bodyHighlight)
                 .then(
-                    if (imageRestore || codeRestore != null || restoredReplyFocus)
+                    if (
+                        imageRestore ||
+                            linkRestore ||
+                            restoreTurnCardFocus ||
+                            codeRestore != null ||
+                            restoredReplyFocus
+                    )
                         Modifier.focusRequester(replyFocus)
                             .onFocusChanged { restoredReplyFocus = it.isFocused }
                             .focusable()
@@ -805,6 +878,7 @@ private fun MessageBody(
                                         },
                                     requireUrlTerminator = message.streaming,
                                     actionContext = actionContext,
+                                    restoreLinkReply = restoreLinkReply,
                                 )
                             else Text(block.text, style = style, color = foreground)
                     }

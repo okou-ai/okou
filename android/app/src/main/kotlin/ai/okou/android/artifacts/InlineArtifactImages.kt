@@ -10,10 +10,15 @@ private const val MaxRecentImages = 256
 
 internal fun inlineImageSource(destination: String): String? =
     when (val artifact = parseMessageArtifact(destination)) {
-        is MessageArtifact.Reference -> artifact.canonicalLink
-        is MessageArtifact.AuthenticatedFile -> artifact.canonicalLink
-        is MessageArtifact.PublishedFile -> "$ExternalImagePreviewPrefix${artifact.url}"
-        else -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+        is MessageArtifact.Reference ->
+            artifact.canonicalLink.takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.AuthenticatedFile ->
+            artifact.canonicalLink.takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.PublishedFile ->
+            "$ExternalImagePreviewPrefix${artifact.url}".takeIf { artifact.mayRenderInlineMedia }
+        is MessageArtifact.PublishedSite,
+        is MessageArtifact.HostedSite -> null
+        null -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
     }
 
 internal data class InlineImageRequest(val threadId: String, val source: String, val width: Int)

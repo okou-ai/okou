@@ -67,6 +67,30 @@ class ConversationUrlScannerTest {
         val angleAutolink = "<https://a.okou.io/abc1234567.png>"
         assertTrue(hasUrlTokenBoundary(angleAutolink, angleAutolink.indexOf("https://")))
 
+        val afterCodeComparison =
+            "```kotlin\nif (a <b) return\n```\n\nhttps://a.okou.io/abc1234567.png"
+        assertTrue(
+            hasUrlTokenBoundary(afterCodeComparison, afterCodeComparison.indexOf("https://")),
+        )
+
+        val afterEarlierParagraphLt =
+            "Latency (<p90)\n\n/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
+        assertTrue(
+            hasUrlTokenBoundary(
+                afterEarlierParagraphLt,
+                afterEarlierParagraphLt.indexOf("/connectors/"),
+            ),
+        )
+
+        for (proseLt in
+            listOf(
+                "For <p90: https://a.okou.io/abc1234567.png",
+                "When a <b and https://a.okou.io/abc1234567.png",
+                "When a <b then \"https://a.okou.io/abc1234567.png\"",
+            )) {
+            assertTrue(proseLt, hasUrlTokenBoundary(proseLt, proseLt.indexOf("https://")))
+        }
+
         for (embedded in
             listOf(
                 "prefixhttps://a.okou.io/abc1234567.png",
@@ -98,6 +122,20 @@ class ConversationUrlScannerTest {
         val multiScopeWallet =
             "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
         assertEquals(multiScopeWallet, trimCandidateUrl("$multiScopeWallet."))
+
+        val batchWithPunctuatedTitle = "/mail/drafts/batch?ids=$actionId&title=Q4+Update."
+        assertEquals(batchWithPunctuatedTitle, trimCandidateUrl(batchWithPunctuatedTitle))
+        val batchWithStarTitle = "https://app.okou.ai/mail/drafts/batch?ids=$actionId&title=Hot*"
+        assertEquals(batchWithStarTitle, trimCandidateUrl(batchWithStarTitle))
+        val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
+        assertEquals("/mail/drafts/batch?ids=$actionId", trimCandidateUrl(batchWithoutTitlePeriod))
+        assertFalse(
+            isMailDraftBatchUrl(
+                "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
+            ),
+        )
+        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title=+++"))
+        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId#frag"))
     }
 
     @Test

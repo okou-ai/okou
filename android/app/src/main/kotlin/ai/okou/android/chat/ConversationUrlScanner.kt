@@ -221,7 +221,7 @@ internal fun findBareUrlTokens(text: String): Sequence<MatchResult> =
 
 internal fun hasUrlTokenBoundary(source: String, index: Int): Boolean {
     if (index <= 0) return true
-    if (isInsideUnclosedHtmlTag(source, index)) return false
+    if (isInsideUnclosedHtmlAttribute(source, index)) return false
     if (endsWithEmojiKeycapOrFlag(source, index)) return true
     var cursor = index
     var baseCodePoint = -1
@@ -288,33 +288,74 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
     return false
 }
 
-private fun isInsideUnclosedHtmlTag(source: String, end: Int): Boolean {
-    var inTag = false
+private fun isInsideUnclosedHtmlAttribute(source: String, end: Int): Boolean {
+    val lineStart = source.lastIndexOf('\n', end - 1) + 1
+    var index = lineStart
+    var inOpenTag = false
+    var afterEquals = false
     var quote = '\u0000'
-    var index = 0
     while (index < end) {
         val ch = source[index]
-        if (inTag) {
+        if (inOpenTag) {
             if (quote != '\u0000') {
-                if (ch == quote) quote = '\u0000'
-            } else if (ch == '"' || ch == '\'') {
-                quote = ch
-            } else if (ch == '>') {
-                inTag = false
+                if (ch == quote) {
+                    quote = '\u0000'
+                    afterEquals = false
+                }
+            } else {
+                when {
+                    ch == '>' -> {
+                        inOpenTag = false
+                        afterEquals = false
+                    }
+                    ch == '=' -> afterEquals = true
+                    (ch == '"' || ch == '\'') && afterEquals -> {
+                        quote = ch
+                        afterEquals = false
+                    }
+                    ch == '<' -> {
+                        val tagEnd = htmlOpenTagNameEnd(source, index, end)
+                        if (tagEnd > 0) {
+                            afterEquals = false
+                            index = tagEnd
+                            continue
+                        }
+                        inOpenTag = false
+                        afterEquals = false
+                    }
+                    !ch.isWhitespace() -> afterEquals = false
+                }
             }
-        } else if (ch == '<' && index + 1 < end) {
-            val initial = source[index + 1]
-            val isSchemeAutolink =
-                source.startsWith("http://", index + 1, ignoreCase = true) ||
-                    source.startsWith("https://", index + 1, ignoreCase = true)
-            if (!isSchemeAutolink && (initial.isLetter() || initial == '!' || initial == '/')) {
-                inTag = true
+        } else if (ch == '<') {
+            val tagEnd = htmlOpenTagNameEnd(source, index, end)
+            if (tagEnd > 0) {
+                inOpenTag = true
+                afterEquals = false
+                index = tagEnd
+                continue
             }
         }
         index++
     }
-    return inTag
+    return inOpenTag && quote != '\u0000'
 }
+
+private fun htmlOpenTagNameEnd(source: String, ltIndex: Int, limit: Int): Int {
+    var cursor = ltIndex + 1
+    if (cursor >= limit || !source[cursor].isAsciiLetter()) return -1
+    cursor++
+    while (cursor < limit) {
+        val ch = source[cursor]
+        if (ch.isAsciiLetter() || ch in '0'..'9' || ch == '-') {
+            cursor++
+        } else {
+            break
+        }
+    }
+    return if (cursor < limit && (source[cursor] == ' ' || source[cursor] == '\t')) cursor else -1
+}
+
+private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
 
 internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
     if (end >= source.length) return false
@@ -329,6 +370,9 @@ internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
 
 internal fun trimCandidateUrl(value: String): String {
     val trimmed = value.trim()
+    if (trimmed.isNotEmpty() && isMailDraftBatchUrl(trimmed)) {
+        return trimmed
+    }
     val withoutSentencePunct = trimmed.trimEnd { it in TrailingSentencePunctuation }
     if (withoutSentencePunct.isNotEmpty() && isWalletActionUrl(withoutSentencePunct)) {
         return withoutSentencePunct
@@ -418,12 +462,34 @@ private val strictJson = Json { ignoreUnknownKeys = false }
 private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
 private const val BankingAccessPath = "/banking/access"
+private const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
+private const val MaxMailDraftBatchItems = 20
+private const val MaxMailDraftBatchTitleLength = 120
 private const val MaxConnectorSlugLength = 64
 private const val MaxPermissionLength = 128
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
+
+internal fun isMailDraftBatchUrl(
+    value: String,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): Boolean {
+    val url =
+        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return false
+    if (url.encodedPath != MailDraftBatchPath || url.fragment != null) return false
+    val searchUrl = url.withFormQuerySpaces()
+    val idsParams = searchUrl.queryParameterValues("ids")
+    val titles = searchUrl.queryParameterValues("title")
+    if (idsParams.size != 1 || titles.size > 1) return false
+    val rawIds = idsParams[0] ?: return false
+    val ids = rawIds.split(',')
+    if (ids.size !in 1..MaxMailDraftBatchItems || !ids.all(::isStrictUuid)) return false
+    val title = titles.singleOrNull()
+    return title == null || title.trim().length in 1..MaxMailDraftBatchTitleLength
+}
 
 private fun isStrictUuid(value: String?): Boolean =
     value != null && strictUuidPattern.matches(value)

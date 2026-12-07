@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -16,15 +17,20 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +43,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class BareUrlMarkdownLayoutTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
@@ -694,5 +700,161 @@ class BareUrlMarkdownLayoutTest {
             listOf(url, quotedUrl),
             opened.map { (it as ConversationLink.Web).url.toString() },
         )
+    }
+
+    @Test
+    fun welcomeImageSyntaxForWebsitePromotesToCardAndCodeComparisonDoesNotBreakFollowingUrls() {
+        val welcomeDeck = "https://welcome-sproutpop-20261125.okou.app"
+        val invalidPermission = "/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
+        val inlineOpened = mutableListOf<ConversationLink>()
+        val source =
+            """
+            ```kotlin
+            if (a <b) println("ok")
+            ```
+
+            For <p90: https://a.okou.io/j0cekeay38.png
+
+            ![sproutpop-launch-deck](<$welcomeDeck>)
+
+            $welcomeDeck
+
+            $invalidPermission
+            """
+                .trimIndent()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    messageId = "welcome-and-lt",
+                    artifactTurnKey = "welcome-and-lt",
+                    links =
+                        ConversationLinkActions(
+                            open = { link, _ -> inlineOpened += link },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        val isButtonCard = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.onNode(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
+        compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
+        compose.onNodeWithText(welcomeDeck).performFirstLinkClick()
+        assertEquals(1, inlineOpened.size)
+    }
+
+    @Test
+    fun missingInlineLinkFocusClearsRestoreKeyInTouchMode() {
+        var replyText by
+            mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
+        var linkRestoreKey by mutableStateOf<String?>(null)
+        var clickedLinkKey: String? = null
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ConversationMessageRow(
+                    entry =
+                        ConversationMessage(
+                            HistoryMessage(
+                                "msg_focus_touch",
+                                "run_1",
+                                HistoryRole.Assistant,
+                                listOf(HistoryBlock(HistoryBlockKind.Text, replyText)),
+                            ),
+                        ),
+                    artifactActions =
+                        ChatArtifactActions(
+                            open = { _, _ -> },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                    links =
+                        ConversationLinkActions(
+                            open = { _, key -> clickedLinkKey = key },
+                            restoreKey = linkRestoreKey,
+                            restored = { linkRestoreKey = null },
+                        ),
+                    actionContext = actionContext,
+                )
+            }
+        }
+        compose.onNodeWithText("Open again").performFirstLinkClick()
+        val savedKey = checkNotNull(clickedLinkKey)
+        compose.runOnIdle {
+            replyText = "Updated reply without inline links."
+            linkRestoreKey = savedKey
+        }
+        compose.waitUntilExactlyOneExists(hasText("Updated reply without inline links."), 5_000)
+        compose.waitForIdle()
+        assertNull(linkRestoreKey)
+    }
+
+    @Test
+    fun missingInlineLinkFocusFallsBackToReplyBodyInKeyboardMode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            var replyText by
+                mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
+            var linkRestoreKey by mutableStateOf<String?>(null)
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    Box(Modifier.width(360.dp)) {
+                        ConversationMessageRow(
+                            entry =
+                                ConversationMessage(
+                                    HistoryMessage(
+                                        "msg_focus_keyboard",
+                                        "run_1",
+                                        HistoryRole.Assistant,
+                                        listOf(HistoryBlock(HistoryBlockKind.Text, replyText)),
+                                    ),
+                                ),
+                            artifactActions =
+                                ChatArtifactActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                ),
+                            links =
+                                ConversationLinkActions(
+                                    open = { _, _ -> },
+                                    restoreKey = linkRestoreKey,
+                                    restored = { linkRestoreKey = null },
+                                ),
+                            actionContext = actionContext,
+                        )
+                    }
+                }
+            }
+            compose.runOnIdle {
+                replyText = "Updated reply without inline links."
+                linkRestoreKey = "msg_focus_keyboard/0/1/0"
+            }
+            compose.waitUntilExactlyOneExists(
+                hasText("Updated reply without inline links."),
+                5_000,
+            )
+            compose.waitForIdle()
+            assertNull(linkRestoreKey)
+            compose
+                .onNode(
+                    isFocused() and hasAnyAncestor(hasTestTag("message_msg_focus_keyboard")),
+                    useUnmergedTree = true,
+                )
+                .assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 }

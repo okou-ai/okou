@@ -194,5 +194,27 @@ class ConversationFindTest {
                     )
                     .single()
             assertEquals(3, tailHit.passage?.index)
+
+            val streamingTail =
+                listOf(
+                    HistoryMessage(
+                        row.id,
+                        row.runId,
+                        HistoryRole.Assistant,
+                        listOf(HistoryBlock(HistoryBlockKind.Text, "Pending $retired")),
+                        streaming = true,
+                    ),
+                )
+            val streamingUrlHit =
+                conversationFindResults(
+                    streamingTail,
+                    listOf(row),
+                    emptySet(),
+                    artifactCards = true,
+                    imageNames = emptyMap(),
+                    keyword = "connectors/accounts",
+                    actionContext = context,
+                )
+            assertEquals(1, streamingUrlHit.size)
         }
 }

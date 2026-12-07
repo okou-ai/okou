@@ -232,6 +232,24 @@ class MessageArtifactLinkTest {
             "/api/web/file-url?file_id=file-1&filename=photo.png",
             inlineImageSource("/api/web/file-url?file_id=file-1&filename=photo.png"),
         )
+        assertEquals(
+            "/api/web/file-url?file_id=file-1",
+            inlineImageSource("/api/web/file-url?file_id=file-1"),
+        )
+        assertEquals(
+            "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f",
+            inlineImageSource("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f"),
+        )
+        assertNull(inlineImageSource("https://welcome-sproutpop-20261125.okou.app"))
+        assertNull(inlineImageSource("https://pv-demo.okou.app/"))
+        assertNull(inlineImageSource("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf"))
+        assertNull(inlineImageSource("/api/web/file-url?file_id=file-1&filename=notes.md"))
+        assertEquals(
+            "external-image:https://welcome-my-okou-20261125.okou.app/assets/my-okou-instructions-8ec43cd079ea.png",
+            inlineImageSource(
+                "https://welcome-my-okou-20261125.okou.app/assets/my-okou-instructions-8ec43cd079ea.png",
+            ),
+        )
 
         assertTrue("external-image:https://a.okou.io/j0cekeay38.png".isInMemoryOnlyArtifactLink())
         assertTrue("https://pv-demo.okou.app/slide.html".isInMemoryOnlyArtifactLink())
@@ -272,15 +290,55 @@ class MessageArtifactLinkTest {
         assertEquals("https://pv-demo.okou.app/#slide-2", previewSlide?.canonicalLink)
         assertEquals("https://pv-demo.okou.app/", previewSlide?.identityKey)
 
+        val hostedSubpathOne =
+            parseMessageArtifact("https://launch.okou.app/page-1#top", "https://app.okou.ai")
+                as? MessageArtifact.HostedSite
+        val hostedSubpathOneAnchor =
+            parseMessageArtifact("https://launch.okou.app/page-1#bottom", "https://app.okou.ai")
+                as? MessageArtifact.HostedSite
+        val hostedSubpathTwo =
+            parseMessageArtifact("https://launch.okou.app/page-2", "https://app.okou.ai")
+                as? MessageArtifact.HostedSite
+        assertEquals("https://launch.okou.app/", hostedSubpathOne?.canonicalLink)
+        assertEquals("https://launch.okou.app/page-1#top", hostedSubpathOne?.previewLink)
+        assertEquals("https://launch.okou.app/page-1", hostedSubpathOne?.identityKey)
+        assertEquals(hostedSubpathOne?.identityKey, hostedSubpathOneAnchor?.identityKey)
+        assertFalse(hostedSubpathOne?.identityKey == hostedSubpathTwo?.identityKey)
+
+        // On production, official okou.app welcome sites resolve via HostedSite (sitePreview),
+        // while official okou.app/assets/*.png screenshots remain PublishedFile images.
+        assertTrue(
+            parseMessageArtifact("https://4nnp6iwpss.okou.app", "https://app.okou.ai")
+                is MessageArtifact.HostedSite,
+        )
+        assertTrue(
+            parseMessageArtifact(
+                "https://sproutpop-launch-deck-p9jk.okou.app",
+                "https://app.okou.ai",
+            )
+                is MessageArtifact.HostedSite,
+        )
+        val officialGuideImage =
+            parseMessageArtifact(
+                "https://welcome-my-okou-20261125.okou.app/assets/my-okou-instructions-8ec43cd079ea.png",
+                "https://app.okou.ai",
+            )
+                as? MessageArtifact.PublishedFile
+        assertEquals(ArtifactKind.Image, officialGuideImage?.kind)
+
+        // On non-production origins where okou.app is not an editable hosted-site domain, exact
+        // official welcome sites fall back to PublishedSite with their static welcome covers.
+        val stagingOrigin = "https://staging-app.vm7.ai"
         val rootWelcome =
-            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app")
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app", stagingOrigin)
                 as? MessageArtifact.PublishedSite
         val rootWelcomeSlash =
-            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app/")
+            parseMessageArtifact("https://sproutpop-launch-deck-p9jk.okou.app/", stagingOrigin)
                 as? MessageArtifact.PublishedSite
         val expectedCover =
             "https://static.vm0.io/vm0/welcome-thread/2026-10-26-previews/sproutpop-a826bd3d2831.png"
         assertEquals(expectedCover, rootWelcome?.coverUrl)
         assertEquals(expectedCover, rootWelcomeSlash?.coverUrl)
+        assertNull(parseMessageArtifact("https://unrelated-site.okou.app", stagingOrigin))
     }
 }

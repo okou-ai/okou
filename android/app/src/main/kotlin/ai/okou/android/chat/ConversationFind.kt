@@ -521,6 +521,7 @@ private fun HistoryMessage.findText(
                         block.text,
                         artifactCards,
                         imageNames,
+                        requireUrlTerminator = streaming,
                         actionContext = actionContext,
                     )
                 for (part in parts) {
