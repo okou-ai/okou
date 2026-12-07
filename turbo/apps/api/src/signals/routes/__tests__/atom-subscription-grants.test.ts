@@ -627,7 +627,7 @@ describe("Atom subscription grants", () => {
         provider: "antigravity" as const,
         refreshToken,
         accessToken,
-        expiresAt: new Date(now() + 3600_000).toISOString(),
+        expiresAt: new Date(now() + 3_600_000).toISOString(),
         externalAccountId: `google-${randomUUID()}`,
         accountEmail: "gemini.user@example.com",
       },

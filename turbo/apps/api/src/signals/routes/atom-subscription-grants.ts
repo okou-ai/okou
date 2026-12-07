@@ -102,9 +102,7 @@ const publishCredentials$ = command(
           ? new Date(args.tokens.expiresAt)
           : null;
       const hasFreshAccessToken =
-        tokenExpiresAt !== null &&
-        !Number.isNaN(tokenExpiresAt.getTime()) &&
-        tokenExpiresAt > nowDate();
+        tokenExpiresAt !== null && tokenExpiresAt > nowDate();
       return await set(
         upsertPersonalModelProviderAccount$,
         {
