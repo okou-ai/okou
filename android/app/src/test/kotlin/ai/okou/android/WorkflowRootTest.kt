@@ -2336,34 +2336,22 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val requested = CountDownLatch(1)
         val releaseDelete = CountDownLatch(1)
         val holdListForFirstSend = AtomicBoolean(false)
-        val firstSendHeld = AtomicBoolean(false)
         val sendRecorded = CountDownLatch(1)
         val releaseSend = CountDownLatch(1)
-        val started = holdStartedChatDeletion(requested, releaseDelete)
         val originalEvents = app.fixture.chats.events
-        app.fixture.chats.events = { request ->
-            if (holdListForFirstSend.compareAndSet(true, false)) {
-                sendRecorded.await()
-            }
-            originalEvents(request)
-        }
-        val deleteAwareCommand = app.fixture.chats.commandResponse
-        app.fixture.chats.commandResponse = { request ->
-            val path = request.requestUrl?.encodedPath
-            val createsChat =
-                request.method == "POST" &&
-                    (path == "/api/chat-threads" ||
-                        path == "/api/chat/events" &&
-                            Json.parseToJsonElement(request.body.clone().readUtf8())
-                                .jsonObject["destination"] != null)
-            val response = deleteAwareCommand(request)
-            if (createsChat && firstSendHeld.compareAndSet(false, true)) {
-                sendRecorded.countDown()
-                releaseSend.await()
-            }
-            response
-        }
         try {
+            val started =
+                holdStartedChatDeletion(requested, releaseDelete) {
+                    holdListForFirstSend.set(false)
+                    sendRecorded.countDown()
+                    releaseSend.await()
+                }
+            app.fixture.chats.events = { request ->
+                if (holdListForFirstSend.get()) {
+                    sendRecorded.await()
+                }
+                originalEvents(request)
+            }
             openWorkflowDetail()
             holdListForFirstSend.set(true)
             compose.onNodeWithTag("workflow_use").performClick()
@@ -2407,20 +2395,23 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         requested: CountDownLatch,
         releaseDelete: CountDownLatch,
         failDetailRefresh: AtomicBoolean = AtomicBoolean(false),
+        afterChatRecorded: () -> Unit = {},
     ): AtomicReference<String?> {
         val started = AtomicReference<String?>(null)
         val workflowResponse = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath
-            if (
-                request.method == "POST" && path in setOf("/api/chat/events", "/api/chat-threads")
-            ) {
-                val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                if (path == "/api/chat-threads" || wire["destination"] != null)
-                    wire["clientThreadId"]?.let {
-                        started.compareAndSet(null, it.jsonPrimitive.content)
-                    }
-            }
+            val recorded =
+                if (
+                    request.method == "POST" &&
+                        path in setOf("/api/chat/events", "/api/chat-threads")
+                ) {
+                    val wire = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    (path == "/api/chat-threads" || wire["destination"] != null) &&
+                        wire["clientThreadId"]?.let {
+                            started.compareAndSet(null, it.jsonPrimitive.content)
+                        } == true
+                } else false
             when {
                 request.method == "DELETE" &&
                     started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
@@ -2431,7 +2422,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 request.method == "GET" &&
                     path == "/api/workflows/$WORKFLOW_RELEASE" &&
                     failDetailRefresh.get() -> MockResponse().setResponseCode(400)
-                else -> workflowResponse(request)
+                else -> workflowResponse(request).also { if (recorded) afterChatRecorded() }
             }
         }
         return started
