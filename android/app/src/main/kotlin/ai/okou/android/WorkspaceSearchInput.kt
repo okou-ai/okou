@@ -323,13 +323,6 @@ internal class CommittedSearchInput(
         return true
     }
 
-    fun replaceCommitted(text: String) {
-        composing = false
-        state.replaceTextPreservingSelection(text)
-        committedText = state.text.toString()
-        committedSelection = state.selection
-    }
-
     fun cancelComposition() {
         val hadComposition = composing || state.composition != null
         composing = false

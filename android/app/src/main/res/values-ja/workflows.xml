@@ -96,6 +96,7 @@
     <string name="workflow_save">保存</string>
     <string name="workflow_schedule">スケジュール</string>
     <string name="workflow_search">ワークフローを検索</string>
+    <string name="workflow_scope_filter">ワークフローの範囲で絞り込む</string>
     <string name="workflow_select">ワークフローを選ぶと詳細が表示されます</string>
     <string name="workflow_shadowed">このコマンドは非公開のワークフローで使われています。</string>
     <string name="workflow_shared">ワークスペースで共有</string>

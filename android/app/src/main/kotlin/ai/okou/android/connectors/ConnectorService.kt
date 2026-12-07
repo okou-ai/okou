@@ -105,7 +105,10 @@ internal data class ConnectorEntry(
     val category: String?,
     val rank: Long?,
     val icon: ConnectorBrandIcon?,
-)
+) {
+    fun matches(query: String): Boolean =
+        name.contains(query, ignoreCase = true) || slug.contains(query, ignoreCase = true)
+}
 
 internal data class ConnectorBrandIcon(
     val url: HttpUrl,
@@ -124,10 +127,16 @@ internal data class ConnectorSavedAccount(
     val id: String,
     val authMethod: String,
     val displayName: String?,
-    val identity: String?,
+    private val identities: List<String>,
     val status: ConnectorAccountStatus,
     val policy: ConnectorMemberPolicy? = null,
-)
+) {
+    val identity: String? = identities.firstOrNull()
+
+    fun matches(query: String): Boolean =
+        displayName?.contains(query, ignoreCase = true) == true ||
+            identities.any { it.contains(query, ignoreCase = true) }
+}
 
 internal data class ConnectorMemberPolicy(
     val allowed: Boolean,
@@ -218,7 +227,7 @@ class ConnectorService(private val api: ApiClient) {
                                 account.connectionId,
                                 account.authMethod,
                                 account.displayName,
-                                identity(
+                                accountIdentities(
                                     account.externalEmail,
                                     account.externalUsername,
                                     account.externalId,
@@ -368,7 +377,7 @@ class ConnectorService(private val api: ApiClient) {
                             account.id,
                             account.authMethod,
                             account.displayName,
-                            identity(
+                            accountIdentities(
                                 account.externalEmail,
                                 account.externalUsername,
                                 account.externalId,
@@ -760,7 +769,8 @@ private fun brandIcon(url: String, invertInDarkMode: Boolean, scale: Double?): C
         ?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
         ?.let { ConnectorBrandIcon(it, invertInDarkMode, scale?.toFloat() ?: 1f) }
 
-private fun identity(vararg values: String?): String? = values.firstOrNull { !it.isNullOrBlank() }
+private fun accountIdentities(vararg values: String?): List<String> =
+    values.filterNotNull().filter(String::isNotBlank)
 
 private fun status(reconnect: Boolean, scopeMismatch: Boolean) =
     when {

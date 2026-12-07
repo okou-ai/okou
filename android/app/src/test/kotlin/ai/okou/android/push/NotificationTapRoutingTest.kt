@@ -30,12 +30,16 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -801,7 +805,7 @@ class NotificationTapRoutingTest {
             waitUntilIdle {
                 model.uiState.value.ready?.identity?.workspaceId == "org-a" &&
                     compose
-                        .onAllNodes(hasContentDescription("Connectors"))
+                        .onAllNodes(hasTestTag("workspace_search_entry"))
                         .fetchSemanticsNodes()
                         .isNotEmpty()
             }
@@ -822,14 +826,15 @@ class NotificationTapRoutingTest {
             waitUntilIdle { membershipsEntered.isCompleted }
 
             // User opens Connectors in org-a while org-c membership verification is still pending.
-            compose.onNodeWithContentDescription("Connectors").performClick()
+            compose.onNodeWithTag("workspace_search_entry").performClick()
+            compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
             waitUntilIdle { app.notificationTaps.pending.value == null }
             releaseMemberships.complete(Unit)
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
             compose.onNodeWithText("Reply C", substring = true).assertDoesNotExist()
         } finally {
             releaseMemberships.complete(Unit)
@@ -863,11 +868,12 @@ class NotificationTapRoutingTest {
             waitUntilIdle { catchupStarted.isCompleted }
             waitUntilIdle {
                 compose
-                    .onAllNodes(hasContentDescription("Connectors"))
+                    .onAllNodes(hasTestTag("workspace_search_entry"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithContentDescription("Connectors").performClick()
+            compose.onNodeWithTag("workspace_search_entry").performClick()
+            compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
             waitUntilIdle { app.notificationTaps.pending.value == null }
 
             scenario.recreate()
@@ -876,7 +882,7 @@ class NotificationTapRoutingTest {
             shadowOf(Looper.getMainLooper()).idle()
 
             // Connectors stays open across recreation and is not hijacked by the cancelled tap.
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
             compose.onNodeWithText("Should not hijack", substring = true).assertDoesNotExist()
             assertNull(app.notificationTaps.pending.value)
         } finally {

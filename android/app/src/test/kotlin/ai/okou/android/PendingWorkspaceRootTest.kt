@@ -471,11 +471,6 @@ class PendingWorkspaceRootTest {
         val avatarBounds = avatar.getUnclippedBoundsInRoot()
         val list = compose.onNodeWithTag("chat_list")
         val listBounds = list.getUnclippedBoundsInRoot()
-        val tools =
-            listOf("Workflows", "Connectors", "Artifacts").map {
-                compose.onNodeWithContentDescription(it).assertIsDisplayed().assertIsEnabled()
-            }
-        val toolBounds = tools.map { it.getUnclippedBoundsInRoot() }
         check(!app.listRequested.isCompleted)
         val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         row.assertIsDisplayed().assertIsEnabled()
@@ -524,7 +519,6 @@ class PendingWorkspaceRootTest {
         assertEquals(searchBounds, search.getUnclippedBoundsInRoot())
         assertEquals(avatarBounds, avatar.getUnclippedBoundsInRoot())
         assertEquals(listBounds, list.getUnclippedBoundsInRoot())
-        assertEquals(toolBounds, tools.map { it.getUnclippedBoundsInRoot() })
         more.performClick()
         newProject.assertIsEnabled().performClick()
         compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
@@ -829,16 +823,10 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithContentDescription("Loading chats…").assertExists()
         compose.onNodeWithText(CACHED_CHAT).assertDoesNotExist()
         compose.onNodeWithContentDescription("Search workspace").assertIsEnabled()
-        val toolEntries =
-            listOf("Workflows", "Connectors", "Artifacts").map {
-                compose.onNodeWithContentDescription(it)
-            }
-        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         val searchEntry = compose.onNodeWithTag("workspace_search_entry")
         val startupBounds = searchEntry.getUnclippedBoundsInRoot()
         compose.runOnIdle { app.organizationResponse.complete(Unit) }
         awaitCachedRow()
-        toolEntries.forEach { it.assertIsDisplayed().assertIsEnabled() }
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()
         compose.waitUntil(10_000) {
             compose
@@ -888,12 +876,12 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("No matching results").assertDoesNotExist()
         compose.onNodeWithContentDescription("Searching…").assertExists()
 
-        compose.onNodeWithTag("search_type_Workflows").performClick()
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(280)
-        compose.onNodeWithText("Couldn’t search workflows").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Searching…").assertExists()
+        compose.onNodeWithTag("workflow_directory").assertIsDisplayed()
+        compose.onNodeWithTag("workflow_loading").assertExists()
 
-        compose.onNodeWithTag("search_type_All").performClick()
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("No matching results").fetchSemanticsNodes().isNotEmpty()
@@ -902,9 +890,10 @@ class PendingWorkspaceRootTest {
 
     @Test
     fun connectorsDirectoryOpensDuringPreparationAndStaysOpenWhenReady() {
-        val entry = compose.onNodeWithContentDescription("Connectors")
-        entry.assertIsDisplayed().assertIsEnabled().performClick()
-        compose.onNodeWithText("Discover").assertIsDisplayed()
+        val searchEntry = compose.onNodeWithTag("workspace_search_entry")
+        searchEntry.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        compose.onNodeWithTag("connector_filter").assertIsDisplayed()
         val fixture = ConnectorApiFixture().also { connectorFixture = it }
         compose.runOnIdle {
             app.connectorService = fixture.service
@@ -912,9 +901,9 @@ class PendingWorkspaceRootTest {
         }
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
-        compose.onNodeWithText("Discover").assertIsDisplayed()
+        compose.onNodeWithTag("connector_filter").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        entry.assertIsDisplayed().assertIsEnabled()
+        searchEntry.assertIsDisplayed().assertIsEnabled()
         awaitCachedRow()
     }
 

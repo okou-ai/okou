@@ -1,9 +1,27 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
+import ai.okou.android.api.generated.UpdateWorkflowRequest
+import ai.okou.android.api.generated.WorkflowAutomation
+import ai.okou.android.api.generated.WorkflowAutomationVariant3
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
+import ai.okou.android.api.generated.WorkflowAutomationVariant3EventType
+import ai.okou.android.api.generated.WorkflowAutomationVariant3Kind
+import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.WorkflowDetailVisibility
+import ai.okou.android.api.generated.WorkflowSummary
+import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.WorkspaceWorkflowAutomationsItem
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.workflows.WorkflowService
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -16,6 +34,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -33,6 +53,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -74,6 +95,7 @@ class ChatConnectorRootApplication : TestOkouApplication() {
         connectorService = connectors.service
         chatService = chats.service
         composerService = chats.service
+        workflows = EmptyWorkflowService
         journalStore =
             ComposerJournalStore(
                 this,
@@ -81,6 +103,98 @@ class ChatConnectorRootApplication : TestOkouApplication() {
             )
         super.onCreate()
     }
+}
+
+private object EmptyWorkflowService : WorkflowService {
+    private val summary =
+        WorkflowSummary(
+            id = "a1111111-1111-4111-8111-111111111111",
+            name = "release-review",
+            displayName = "Release review",
+            description = null,
+            visibility = WorkflowSummaryVisibility.PRIVATE,
+            ownerUserId = "user-a",
+            createdAt = CHAT_DATE,
+            canManage = true,
+            canPublish = true,
+            official = null,
+            importSource = null,
+        )
+    private val gmailRule =
+        WorkflowAutomationVariant3(
+            id = "rule-gmail",
+            ownerUserId = "user-a",
+            enabled = false,
+            chatThreadId = null,
+            nextRunAt = null,
+            lastRunAt = null,
+            official = null,
+            kind = WorkflowAutomationVariant3Kind.EVENT,
+            eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+            eventConfig =
+                WorkflowAutomationVariant3EventConfig(
+                    provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                    event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                    match =
+                        WorkflowAutomationVariant3EventConfigMatch(
+                            subject =
+                                WorkflowAutomationVariant3EventConfigMatchSubject(
+                                    contains = "Release",
+                                ),
+                        ),
+                ),
+            schedule = kotlinx.serialization.json.JsonNull,
+            scheduleSummary = kotlinx.serialization.json.JsonNull,
+        )
+    private val detail =
+        WorkflowDetail(
+            id = summary.id,
+            name = summary.name,
+            displayName = summary.displayName,
+            description = null,
+            visibility = WorkflowDetailVisibility.PRIVATE,
+            ownerUserId = summary.ownerUserId,
+            createdAt = CHAT_DATE,
+            canManage = true,
+            canPublish = true,
+            official = null,
+            importSource = null,
+            createdByUserId = summary.ownerUserId,
+            updatedByUserId = summary.ownerUserId,
+            updatedAt = CHAT_DATE,
+            instruction = "Review release notes.",
+            files = null,
+            fileContents = null,
+            automations = listOf(gmailRule),
+        )
+
+    override suspend fun workflows(): ai.okou.android.api.generated.Workflows = listOf(summary)
+
+    override suspend fun workflow(id: String): WorkflowDetail = detail
+
+    override suspend fun workflowAutomations():
+        ai.okou.android.api.generated.WorkspaceWorkflowAutomations =
+        listOf(WorkspaceWorkflowAutomationsItem(workflow = summary, automation = gmailRule))
+
+    override suspend fun workflowConnections() = emptySet<String>()
+
+    override suspend fun updateWorkflow(
+        id: String,
+        request: UpdateWorkflowRequest,
+    ): WorkflowDetail = error("unused")
+
+    override suspend fun createAutomation(
+        workflowId: String,
+        request: CreateWorkflowAutomationRequest,
+    ): WorkflowAutomation = error("unused")
+
+    override suspend fun updateAutomation(
+        id: String,
+        request: UpdateWorkflowAutomationRequest,
+    ): WorkflowAutomation = error("unused")
+
+    override suspend fun setAutomationEnabled(id: String, enabled: Boolean): WorkflowAutomation =
+        error("unused")
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -119,6 +233,7 @@ class ChatConnectorOptionsTest {
                             it.chats.viewModelScope.coroutineContext[Job],
                             it.composer.viewModelScope.coroutineContext[Job],
                             it.connectors?.viewModelScope?.coroutineContext?.get(Job),
+                            it.workflows?.viewModelScope?.coroutineContext?.get(Job),
                         )
                     }
                     .orEmpty()
@@ -875,6 +990,101 @@ class ChatConnectorOptionsTest {
             .assertIsDisplayed()
             .performClick()
         waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
+    }
+
+    @Test
+    fun accountUsernameFindsAConnectedServiceInAllAndConnectorsWhenEmailIsPresent() {
+        waitText("Personal chat")
+        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextInput("SCHEDULE-OWNER")
+        waitText("Google Calendar")
+        compose.onNodeWithText("Google Calendar").assertIsDisplayed()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        waitTag("connector-$CONNECTOR_CALENDAR")
+        compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed()
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+    }
+
+    @Test
+    fun manageConnectorsOpensHubConnectorsUnfocusedAndReturnsToChatOptions() {
+        openNewChat()
+        openOverview()
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
+        waitTag("connector_filter")
+        compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
+        compose.onNodeWithTag("chat_search_query").assertIsNotFocused()
+        waitText("Google Calendar")
+
+        // Detouring through a workflow's View connections must preserve the Manage connectors
+        // origin when returning.
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
+        waitText("Release review")
+        compose.onNodeWithText("Release review").performClick()
+        waitTag("workflow_tab_automations")
+        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        waitText("View connections")
+        compose.onNodeWithText("View connections").performScrollTo().performClick()
+        waitTag("connector-detail")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitText("View connections")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitText("Release review")
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitTag(calendarTag)
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+    }
+
+    @Test
+    fun manageConnectorsExitsCleanlyIntoSearchedChatAndWorkflowCreationDraft() {
+        // Navigating from New chat -> Manage connectors into a different searched chat must
+        // dismiss New chat's Chat Options when returning, while preserving the searched tab/query.
+        waitText("Personal chat")
+        openNewChat()
+        openOverview()
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
+        waitTag("connector_filter")
+
+        compose.onNodeWithTag("search_type_Chats").performClick()
+        compose.onNodeWithTag("chat_search_query").performClick().performTextInput("Personal")
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").assertIsDisplayed().performClick()
+        waitForComposer()
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitTag("chat_search_query")
+        compose.onNodeWithTag("search_type_Chats").assertIsSelected()
+        compose.onNodeWithTag("chat_search_query").assertTextContains("Personal")
+        compose.onNodeWithContentDescription("Back").performClick()
+        openNewChat()
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        // Starting a workflow creation draft from an existing chat -> Manage connectors ->
+        // Workflows must dismiss that originating chat's Chat Options when returning via Back.
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        waitForComposer()
+        openOverview()
+        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
+        waitTag("connector_filter")
+        compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
+        waitTag("workflow_create")
+        compose.onNodeWithTag("workflow_create").assertIsEnabled().performClick()
+        waitForComposer()
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        compose
+            .onNodeWithTag("message_input")
+            .assertTextContains(
+                "${compose.activity.getString(R.string.workflow_creation_prompt)}\n\n",
+            )
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitTag("workflow_create")
+        compose.onNodeWithTag("search_type_Workflows").assertIsSelected()
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForComposer()
+        compose.onNodeWithText("Personal chat").assertIsDisplayed()
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
     }
 
     private fun backToComposer() {

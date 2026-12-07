@@ -112,6 +112,26 @@ internal abstract class ConnectorModelTestFixture {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
+    fun leavingConnectorBrowseCancelsItsPendingDefaultDiscovery() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val catalog = model.await { it.browse.data != null }.browse.data
+            model.pause()
+            val pendingReply = CountDownLatch(1)
+            fixture.discoveryGate = pendingReply
+            try {
+                model.resume()
+                model.await { it.browse.startedAt != null }
+
+                model.setOpen(true, loadBrowse = false)
+
+                assertNull(model.uiState.value.browse.startedAt)
+                assertEquals(catalog, model.uiState.value.browse.data)
+            } finally {
+                pendingReply.countDown()
+            }
+        }
+
+    @Test
     fun discoveryDispatchTimeSurvivesRetryAndEndsWithItsQuery() {
         val clock = TestTimeSource()
         withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
@@ -207,9 +227,14 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             clock += 1.minutes
             assertEquals(restored, model.uiState.value)
 
+            model.enterDirectoryTab(connected = true)
+            assertNull(model.uiState.value.connected.data)
+            assertEquals(restored.browse, model.uiState.value.browse)
+            assertEquals(restored.detail, model.uiState.value.detail)
+
             model.enterDirectoryTab(connected = false)
             assertNull(model.uiState.value.browse.data)
-            assertEquals(restored.connected, model.uiState.value.connected)
+            assertNull(model.uiState.value.connected.data)
             assertEquals(restored.detail, model.uiState.value.detail)
 
             model.hidePermissions()

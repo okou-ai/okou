@@ -1,0 +1,677 @@
+package ai.okou.android
+
+import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.ArtifactCatalogState
+import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewEdge
+import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.rememberArtifactSaveLauncher
+import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorDetailHost
+import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.state.ArtifactCatalogOpening
+import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.WorkflowTab
+import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.state.rememberArtifactPageState
+import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.state.rememberConnectorDirectory
+import ai.okou.android.state.rememberDirectoryOpeningRow
+import ai.okou.android.state.rememberDirectoryReturnFocus
+import ai.okou.android.state.rememberWorkflowPageState
+import ai.okou.android.state.rememberWorkflowsRoute
+import ai.okou.android.workflows.WorkflowDetailHost
+import ai.okou.android.workflows.WorkflowModel
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.ActivityResultLauncher
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.TimeZone
+
+/** Standalone omnibox hub host used for focused component tests across all tool directories. */
+@Composable
+internal fun WorkspaceHubStandalone(
+    initialType: WorkspaceSearchType,
+    listWidth: Int? = null,
+    chatsState: ChatListUiState = ChatListUiState(confirmedAt = 1),
+    artifacts: ArtifactCatalogModel? = null,
+    workflows: WorkflowModel? = null,
+    connectors: ConnectorModel? = null,
+    initialArtifactId: String? = null,
+    initialArtifactIsImage: Boolean = false,
+    initialArtifactIsVideo: Boolean = false,
+    initialWorkflowId: String? = null,
+    initialConnectorSlug: String? = null,
+    actionsEnabled: Boolean = true,
+    startupRecovery: (@Composable () -> Unit)? = null,
+    timezone: String = TimeZone.getDefault().id,
+    onClose: () -> Unit = {},
+    onSource: (ConfirmedChat) -> Unit = {},
+    onCreateWorkflow: (Boolean) -> Unit = {},
+    onUseWorkflow: (ai.okou.android.api.generated.WorkflowDetail, Boolean) -> Unit = { _, _ -> },
+    onViewConnection: ((String, String?) -> Unit)? = null,
+) {
+    val searchState = rememberChatSearchState(initialType = initialType)
+    val artifactPage =
+        rememberArtifactPageState(initialSelectedId = initialArtifactId) { id ->
+            artifacts?.state?.value?.preview(id)?.info?.item?.kind
+        }
+    val artifactModelState = artifacts?.state?.collectAsStateWithLifecycle()
+    val artifactState = artifactModelState?.value ?: remember { ArtifactCatalogState() }
+    val artifactPosition = rememberLazyListState()
+    val artifactReturnFocus = rememberDirectoryReturnFocus()
+    val artifactRefreshAnnouncements = remember(artifacts) { PaneReadAnnouncements() }
+    val artifactPageState = rememberArtifactPageHolder()
+    val artifactSaveLauncher: ActivityResultLauncher<Intent>? = artifacts?.let {
+        rememberArtifactSaveLauncher(it, artifactPage)
+    }
+
+    val workflowInput = workflows?.state?.collectAsStateWithLifecycle()
+    val workflowPageState = rememberWorkflowPageState()
+    var workflowRoute by rememberWorkflowsRoute(initialId = initialWorkflowId)
+    val workflowPosition = rememberLazyListState()
+    val workflowDetailPositions =
+        key(workflowRoute.id) {
+            WorkflowTab.entries.map { tab -> key(tab) { rememberLazyListState() } }
+        }
+    val workflowReturnFocus = rememberDirectoryReturnFocus(searchState.keyword, workflowRoute.scope)
+    var workflowOpeningRow by rememberDirectoryOpeningRow(searchState.keyword, workflowRoute.scope)
+    val workflowDirectoryAnnouncements = remember(workflows) { PaneReadAnnouncements() }
+    val workflowDetailAnnouncements = remember(workflows) { PaneReadAnnouncements() }
+
+    val connectorModelState = connectors?.uiState?.collectAsStateWithLifecycle()
+    val connectorState = connectorModelState?.value ?: remember { ConnectorUiState() }
+    val connectorDirectory = rememberConnectorDirectory(initialConnectorSlug)
+    val connectorPosition = rememberLazyListState()
+    val connectorBrowseFilter =
+        when (searchState.type) {
+            WorkspaceSearchType.Connectors ->
+                if (connectorDirectory.connected) {
+                    ConnectorBrowseFilter.of("", connectorDirectory.category)
+                } else {
+                    ConnectorBrowseFilter.of(searchState.keyword, connectorDirectory.category)
+                }
+            WorkspaceSearchType.All ->
+                if (searchState.keyword.isNotEmpty()) {
+                    ConnectorBrowseFilter.of(searchState.keyword, null)
+                } else null
+            else -> null
+        }
+    val connectorReturnFocus =
+        rememberDirectoryReturnFocus(
+            connectorDirectory.connected,
+            connectorBrowseFilter?.keyword,
+            connectorBrowseFilter?.category,
+            searchState.keyword,
+        )
+    var connectorOpeningRow by
+        rememberDirectoryOpeningRow(
+            connectorDirectory.connected,
+            connectorBrowseFilter?.keyword,
+            connectorBrowseFilter?.category,
+            searchState.keyword,
+        )
+    val connectorDirectoryAnnouncements = remember(connectors) { PaneReadAnnouncements() }
+    val connectorDetailAnnouncements = remember(connectors) { PaneReadAnnouncements() }
+
+    val wide = listWidth != null
+    val focus = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val artifactsActive =
+        searchState.type == WorkspaceSearchType.Artifacts || artifactPage.selectedId != null
+    val artifactsQuery = ArtifactQuery(artifactPage.filter, searchState.keyword)
+    val currentArtifactsQuery by rememberUpdatedState(artifactsQuery)
+    val currentInitialArtifactId by rememberUpdatedState(initialArtifactId)
+    LifecycleStartEffect(artifacts, artifactsActive) {
+        if (artifactsActive) {
+            artifacts?.setActive(
+                true,
+                currentArtifactsQuery,
+                showCatalog = currentInitialArtifactId == null,
+            )
+        }
+        onStopOrDispose { artifacts?.setActive(false) }
+    }
+    LaunchedEffect(artifacts, artifactsActive, initialArtifactId) {
+        if (artifactsActive && artifacts?.active == true) {
+            artifacts.setActive(
+                true,
+                currentArtifactsQuery,
+                showCatalog = initialArtifactId == null,
+            )
+        }
+    }
+    var previousHubKeyword by remember { mutableStateOf(searchState.keyword) }
+    LaunchedEffect(searchState.keyword) {
+        if (searchState.keyword != previousHubKeyword) {
+            previousHubKeyword = searchState.keyword
+            workflowPosition.requestScrollToItem(0)
+            connectorPosition.requestScrollToItem(0)
+        }
+    }
+    val artifactsCatalogOpen =
+        searchState.type == WorkspaceSearchType.Artifacts && initialArtifactId == null
+    var previousArtifactQuery by remember { mutableStateOf(artifactsQuery) }
+    LaunchedEffect(artifactsCatalogOpen, artifactsQuery) {
+        if (artifactsCatalogOpen) {
+            val changed = artifactsQuery != previousArtifactQuery
+            previousArtifactQuery = artifactsQuery
+            if (changed) {
+                artifactReturnFocus.cancel()
+                artifactPosition.requestScrollToItem(0)
+                if (artifacts != null && artifactsQuery != artifacts.state.value.query) {
+                    artifacts.query(artifactsQuery, debounce = artifactsQuery.keyword.isNotEmpty())
+                }
+            }
+        }
+    }
+
+    val workflowsOpen =
+        searchState.type == WorkspaceSearchType.Workflows || workflowRoute.id != null
+    LaunchedEffect(workflows, workflowRoute.id, workflowRoute.tab, workflowsOpen) {
+        workflows?.let {
+            if (workflowsOpen) it.select(workflowRoute.id, workflowRoute.tab)
+            it.visibilityChanged(workflowsOpen)
+        }
+    }
+    DisposableEffect(workflows) { onDispose { workflows?.visibilityChanged(false) } }
+
+    val connectorsOpen =
+        searchState.type == WorkspaceSearchType.Connectors ||
+            connectorDirectory.slug != null ||
+            (searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty())
+    val connectorsLoadBrowse = searchState.type == WorkspaceSearchType.Connectors
+    DisposableEffect(connectors, connectorsOpen) {
+        if (connectorsOpen) connectors?.setOpen(true, loadBrowse = connectorsLoadBrowse)
+        onDispose { connectors?.setOpen(false) }
+    }
+    LaunchedEffect(connectors, connectorsOpen, connectorsLoadBrowse) {
+        if (connectorsOpen) connectors?.setOpen(true, loadBrowse = connectorsLoadBrowse)
+    }
+    LifecycleStartEffect(connectors, connectorsOpen) {
+        if (connectorsOpen) connectors?.resume()
+        onStopOrDispose { if (connectorsOpen) connectors?.pause() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (connectorsOpen) connectors?.resume()
+    }
+    LaunchedEffect(connectors, connectorsOpen, connectorDirectory.slug) {
+        if (connectorsOpen) connectors?.select(connectorDirectory.slug)
+    }
+    LaunchedEffect(connectors, connectorsOpen, connectorBrowseFilter) {
+        if (connectorsOpen) connectors?.setFilter(connectorBrowseFilter)
+    }
+    var enteredConnectorDirectory by remember(connectors) { mutableStateOf(false) }
+    var enteredConnectorConnected by
+        remember(connectors) {
+            mutableStateOf(connectorDirectory.connected)
+        }
+    val connectorDirectoryVisible =
+        connectorsLoadBrowse && (wide || connectorDirectory.slug == null)
+    LaunchedEffect(connectors, connectorDirectory.connected, connectorDirectoryVisible) {
+        if (!connectorDirectoryVisible) {
+            enteredConnectorDirectory = false
+        } else if (
+            !enteredConnectorDirectory || enteredConnectorConnected != connectorDirectory.connected
+        ) {
+            enteredConnectorDirectory = true
+            enteredConnectorConnected = connectorDirectory.connected
+            connectors?.enterDirectoryTab(connectorDirectory.connected)
+        }
+    }
+
+    var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guardWorkflowEdit(action: () -> Unit): Boolean {
+        val current = workflowInput?.value
+        if (current?.writing == true) return false
+        if (current?.editing?.draft?.changed == true) {
+            pendingDiscard = action
+            return false
+        }
+        if (current?.editing != null) workflows.edit(null)
+        action()
+        return true
+    }
+
+    fun closeArtifactDetail() {
+        focus.clearFocus()
+        keyboard?.hide()
+        if (initialArtifactId != null) {
+            onClose()
+            return
+        }
+        val current = artifactPage.selectedId ?: return
+        val gallery = artifacts?.previewVisit?.takeIf { it.initialLink == current }
+        val denied = gallery?.edge == ArtifactPreviewEdge.Denied
+        val openingQuery =
+            (gallery?.query ?: artifactPage.catalogOpening?.query).takeUnless {
+                denied
+            }
+        openingQuery?.let {
+            previousArtifactQuery = it
+            artifactPage.filter = it.filter
+            if (searchState.keyword != it.keyword) {
+                searchState.restoreQuery(it.keyword)
+            }
+            artifacts?.query(it, debounce = false)
+        }
+        artifactReturnFocus.returningFrom(
+            current,
+            inputMode.inputMode,
+            keyboardOnly = false,
+            previousIndex = artifactPage.openingRow?.index,
+            rowOffset = artifactPage.openingRow?.offset.takeUnless { denied },
+        )
+        artifactPageState.removeState("artifacts:$current")
+        artifactPage.selectedId = null
+        artifactPage.openingRow = null
+        artifactPage.catalogOpening = null
+        artifactPage.restoreSourceArtifactId = null
+        artifacts?.showArtifactVisit(null)
+        artifacts?.select(null)
+    }
+
+    fun closeWorkflowDetail() {
+        focus.clearFocus()
+        keyboard?.hide()
+        val id = workflowRoute.id
+        if (id != null && (!wide || searchState.type == WorkspaceSearchType.All)) {
+            if (!wide && searchState.type == WorkspaceSearchType.Workflows) {
+                workflowReturnFocus.returningFrom(
+                    id,
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                    previousIndex = workflowOpeningRow?.index,
+                    rowOffset = workflowOpeningRow?.offset,
+                )
+            }
+            workflowOpeningRow = null
+            workflowPageState.removeState("workflow:$id")
+            workflowRoute = workflowRoute.copy(id = null, tab = WorkflowTab.Instructions)
+        } else {
+            onClose()
+        }
+    }
+
+    fun closeConnectorDetail() {
+        focus.clearFocus()
+        keyboard?.hide()
+        val slug = connectorDirectory.slug
+        if (
+            slug != null &&
+                (!wide || searchState.type == WorkspaceSearchType.All) &&
+                initialConnectorSlug == null
+        ) {
+            if (!wide && searchState.type == WorkspaceSearchType.Connectors) {
+                connectorReturnFocus.returningFrom(
+                    "connector-$slug",
+                    inputMode.inputMode,
+                    keyboardOnly = false,
+                    previousIndex = connectorOpeningRow?.index,
+                    rowOffset = connectorOpeningRow?.offset,
+                )
+                enteredConnectorDirectory = true
+                enteredConnectorConnected = connectorDirectory.connected
+                connectors?.enterDirectoryTab(connectorDirectory.connected)
+            }
+            connectorOpeningRow = null
+            connectorDirectory.slug = null
+            connectors?.select(null)
+        } else {
+            connectorOpeningRow = null
+            connectors?.select(null)
+            onClose()
+        }
+    }
+
+    val activeDetail: HubDetailKind? =
+        when {
+            workflowRoute.id != null -> HubDetailKind.Workflow
+            connectorDirectory.slug != null -> HubDetailKind.Connector
+            artifactPage.selectedId != null -> HubDetailKind.Artifact
+            wide && searchState.type == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
+            wide && searchState.type == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
+            wide && searchState.type == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
+            else -> null
+        }
+    val phoneDetailVisible =
+        !wide &&
+            (workflowRoute.id != null ||
+                connectorDirectory.slug != null ||
+                artifactPage.selectedId != null)
+
+    val workflowHandlesBack =
+        activeDetail == HubDetailKind.Workflow &&
+            (!wide ||
+                searchState.type == WorkspaceSearchType.All ||
+                workflowInput?.value?.editing != null)
+    BackHandler(enabled = !phoneDetailVisible && !workflowHandlesBack) {
+        if (wide && artifactPage.selectedId != null) {
+            closeArtifactDetail()
+        } else {
+            guardWorkflowEdit { onClose() }
+        }
+    }
+    val listState = remember(chatsState) { mutableStateOf(chatsState) }
+    WorkspaceTwoPaneLayout(
+        listWidth = listWidth,
+        showList = !phoneDetailVisible,
+        showDetail = activeDetail != null,
+        modifier =
+            Modifier.background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding(),
+        list = { listModifier ->
+            Box(listModifier) {
+                WorkspaceHubPane(
+                    listState = listState,
+                    listOwner = null,
+                    chats = null,
+                    searchState = searchState,
+                    workspaceSearch = null,
+                    artifacts = artifacts,
+                    artifactState = artifactState,
+                    artifactPage = artifactPage,
+                    artifactPosition = artifactPosition,
+                    artifactReturnFocus = artifactReturnFocus,
+                    artifactRefreshAnnouncements = artifactRefreshAnnouncements,
+                    artifactSelectedId = artifactPage.selectedId,
+                    workflows = workflows,
+                    workflowState = workflowInput?.value,
+                    workflowRoute = workflowRoute,
+                    workflowPosition = workflowPosition,
+                    workflowReturnFocus = workflowReturnFocus,
+                    workflowDirectoryAnnouncements = workflowDirectoryAnnouncements,
+                    connectors = connectors,
+                    connectorState = connectorState,
+                    connectorDirectory = connectorDirectory,
+                    connectorFilter = connectorBrowseFilter,
+                    connectorPosition = connectorPosition,
+                    connectorReturnFocus = connectorReturnFocus,
+                    connectorAnnouncements = connectorDirectoryAnnouncements,
+                    connectorSelectedSlug = connectorDirectory.slug,
+                    focusSearch = false,
+                    wide = wide,
+                    workspaceReady = actionsEnabled,
+                    startupRecovery = startupRecovery,
+                    searchWorkflowsAvailable = workflows != null,
+                    searchArtifactsAvailable = artifacts != null,
+                    searchConnectorsAvailable = connectors != null,
+                    handoffPending = false,
+                    createError = null,
+                    onFocused = {},
+                    onInputFocusGained = {},
+                    onClose = { guardWorkflowEdit { onClose() } },
+                    onSelectType = { next ->
+                        guardWorkflowEdit {
+                            if (next != WorkspaceSearchType.Artifacts)
+                                artifactPage.selectedId = null
+                            if (next != WorkspaceSearchType.Workflows) {
+                                workflowRoute = workflowRoute.copy(id = null)
+                            }
+                            if (next != WorkspaceSearchType.Connectors) {
+                                connectorDirectory.slug = null
+                            }
+                            searchState.selectType(next)
+                        }
+                    },
+                    guardResultNavigation = { guardWorkflowEdit(it) },
+                    onOpenChat = {},
+                    onOpenMessage = {},
+                    onOpenSearchWorkflow = { hit ->
+                        artifactPage.selectedId = null
+                        connectorDirectory.slug = null
+                        workflowRoute =
+                            workflowRoute.copy(id = hit.id, tab = WorkflowTab.Instructions)
+                    },
+                    onOpenSearchArtifact = { id, visit ->
+                        workflowRoute = workflowRoute.copy(id = null)
+                        connectorDirectory.slug = null
+                        artifacts?.showArtifactVisit(visit)
+                        artifactPage.selectedId = id
+                    },
+                    onOpenSearchConnector = { hit ->
+                        workflowRoute = workflowRoute.copy(id = null)
+                        artifactPage.selectedId = null
+                        connectorDirectory.slug = hit.slug
+                        connectors?.select(hit.slug, hit.entry)
+                    },
+                    onSelectArtifactFilter = { next ->
+                        if (artifactPage.filter != next) {
+                            artifactPage.filter = next
+                            artifactReturnFocus.cancel()
+                            artifactPosition.requestScrollToItem(0)
+                            artifacts?.query(
+                                ArtifactQuery(next, searchState.keyword),
+                                debounce = false,
+                            )
+                        }
+                    },
+                    onSelectArtifactItem = { item, visit ->
+                        guardWorkflowEdit {
+                            searchState.cancelComposition()
+                            artifactReturnFocus.cancel()
+                            val previousId = artifactPage.selectedId
+                            if (previousId != null && item.id != previousId) {
+                                artifactPageState.removeState("artifacts:$previousId")
+                            }
+                            val row =
+                                artifactPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.key == item.id
+                                }
+                            artifactPage.openingRow = row?.let {
+                                DirectoryOpeningRow(it.index, it.offset)
+                            }
+                            artifactPage.catalogOpening =
+                                ArtifactCatalogOpening(
+                                    artifactsQuery,
+                                    item.kind == ArtifactKind.Image,
+                                    item.kind == ArtifactKind.Video,
+                                )
+                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
+                                focus.clearFocus()
+                            keyboard?.hide()
+                            artifacts?.showArtifactVisit(visit)
+                            artifactPage.selectedId = item.id
+                            artifactPage.restoreSourceArtifactId = null
+                            artifacts?.select(item.id, item)
+                        }
+                    },
+                    onSelectWorkflowScope = { next ->
+                        if (next != workflowRoute.scope) {
+                            workflowPosition.requestScrollToItem(0)
+                            workflowRoute = workflowRoute.copy(scope = next)
+                        }
+                    },
+                    onSelectWorkflowItem = { id ->
+                        guardWorkflowEdit {
+                            searchState.cancelComposition()
+                            workflowReturnFocus.cancel()
+                            val previousId = workflowRoute.id
+                            if (previousId != null && id != previousId) {
+                                workflowPageState.removeState("workflow:$previousId")
+                            }
+                            val row =
+                                workflowPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.key == id
+                                }
+                            workflowOpeningRow = row?.let {
+                                DirectoryOpeningRow(it.index, it.offset)
+                            }
+                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
+                                focus.clearFocus()
+                            keyboard?.hide()
+                            workflowRoute =
+                                workflowRoute.copy(id = id, tab = WorkflowTab.Instructions)
+                        }
+                    },
+                    onCreateWorkflow = onCreateWorkflow,
+                    onWorkflowDraftFocusRestored = {
+                        workflowRoute = workflowRoute.copy(draftReturn = null)
+                    },
+                    onSelectConnectorConnectedOnly = { next ->
+                        if (connectorDirectory.connected != next) {
+                            connectorOpeningRow = null
+                            connectorPosition.requestScrollToItem(0)
+                            connectorDirectory.connected = next
+                        }
+                    },
+                    onSelectConnectorCategory = { next ->
+                        if (connectorDirectory.category != next) {
+                            connectorOpeningRow = null
+                            connectorPosition.requestScrollToItem(0)
+                            connectorDirectory.category = next
+                        }
+                    },
+                    onSelectConnectorItem = { entry ->
+                        guardWorkflowEdit {
+                            searchState.cancelComposition()
+                            connectorReturnFocus.cancel()
+                            val row =
+                                connectorPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    it.key == "connector-${entry.slug}"
+                                }
+                            connectorOpeningRow = row?.let {
+                                DirectoryOpeningRow(it.index, it.offset)
+                            }
+                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
+                                focus.clearFocus()
+                            keyboard?.hide()
+                            connectorDirectory.slug = entry.slug
+                            connectors?.select(entry.slug, entry)
+                        }
+                    },
+                )
+            }
+        },
+        detail = { detailModifier ->
+            when (activeDetail) {
+                HubDetailKind.Workflow ->
+                    Box(detailModifier) {
+                        val workflowId = workflowRoute.id
+                        val workflowContent: @Composable () -> Unit = {
+                            WorkflowDetailHost(
+                                model = workflows,
+                                state = workflowInput?.value,
+                                actionsEnabled = actionsEnabled,
+                                startupRecovery = startupRecovery,
+                                route = workflowRoute,
+                                changeRoute = { workflowRoute = it.copy(draftReturn = null) },
+                                positions = workflowDetailPositions,
+                                wide = wide,
+                                timezone = timezone,
+                                handoffPending = false,
+                                useError = null,
+                                detailReadAnnouncements = workflowDetailAnnouncements,
+                                detailPaneFeedback = { _, _ -> },
+                                onBack = ::closeWorkflowDetail,
+                                onUse = onUseWorkflow,
+                                onDraftFocusRestored = {
+                                    workflowRoute = workflowRoute.copy(draftReturn = null)
+                                },
+                                onViewConnection = onViewConnection,
+                                connectionReturn = null,
+                                onConnectionFocusRestored = {},
+                                pendingDiscardAction = pendingDiscard,
+                                onClearPendingDiscard = { pendingDiscard = null },
+                                handleSystemBack = workflowHandlesBack,
+                            )
+                        }
+                        if (workflowId != null) {
+                            workflowPageState.SaveableStateProvider(
+                                "workflow:$workflowId",
+                                workflowContent,
+                            )
+                        } else {
+                            workflowContent()
+                        }
+                    }
+                HubDetailKind.Connector ->
+                    Box(detailModifier) {
+                        if (!wide || searchState.type == WorkspaceSearchType.All) {
+                            BackHandler(onBack = ::closeConnectorDetail)
+                        }
+                        ConnectorDetailHost(
+                            model = connectors,
+                            state = connectorState,
+                            selected = connectorDirectory.slug,
+                            filter = connectorBrowseFilter,
+                            connectedOnly = connectorDirectory.connected,
+                            wide = wide,
+                            detailAnnouncements = connectorDetailAnnouncements,
+                            actionsEnabled = actionsEnabled,
+                            startupRecovery = startupRecovery,
+                            onBack = ::closeConnectorDetail,
+                        )
+                    }
+                HubDetailKind.Artifact ->
+                    Box(detailModifier) {
+                        if (!wide) BackHandler(onBack = ::closeArtifactDetail)
+                        val selectedId = artifactPage.selectedId
+                        val artifactContent: @Composable () -> Unit = {
+                            ArtifactDetailPane(
+                                model = artifacts,
+                                state = artifactState,
+                                page = artifactPage,
+                                selectedId = selectedId,
+                                fromAllSearch = initialArtifactId != null,
+                                openingIsImage =
+                                    if (initialArtifactId != null) initialArtifactIsImage
+                                    else artifactPage.catalogOpening?.isImage == true,
+                                openingIsVideo =
+                                    if (initialArtifactId != null) initialArtifactIsVideo
+                                    else artifactPage.catalogOpening?.isVideo == true,
+                                wide = wide,
+                                saveLauncher = artifactSaveLauncher,
+                                threads = emptyList(),
+                                onBack = ::closeArtifactDetail,
+                                onSource = onSource,
+                                startupRecovery = startupRecovery,
+                            )
+                        }
+                        if (selectedId != null) {
+                            artifactPageState.SaveableStateProvider(
+                                "artifacts:$selectedId",
+                                artifactContent,
+                            )
+                        } else {
+                            artifactContent()
+                        }
+                    }
+                null -> Unit
+            }
+        },
+    )
+}

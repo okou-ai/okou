@@ -2,24 +2,29 @@
 
 ## Artifact catalog
 
-Use the [shared directory](../shared/components.md#tool-directory-and-actions)
-within the shared 730dp directory width cap. Place the 16dp-inset search field
-labeled `Search artifacts` first, followed by the edge-to-edge `FilterChip`
-strip (16dp internal start and end padding) in order: `All`, `Files`,
-`Websites`, `Images`, and `Presentations`. Show authorized artifacts in
-16dp-inset segmented [list rows](../shared/components.md#list-rows) grouped by
-local generation date, with Today, Yesterday, and Earlier groups, most recent
-first. Today and Yesterday rows show a time, older ones a date. Use only
-nonempty groups. Headers use `titleSmall` (14/20sp, weight 500) supporting color
-aligned with the 16dp card edge, with 8dp bottom padding before segmented cards,
-8dp top padding on the first heading, and 12dp above subsequent headings. Name
-search uses one unheaded segmented result list starting 8dp below the filter
-strip, ordered descending with date or relative time. Initial loading
-placeholders use a 4-row segmented skeleton starting 8dp below the filter strip;
-a trailing paging placeholder continues the last segmented group `SegmentedGap`
-(2dp) below the last loaded card. Clearing search restores date groups for the
-selected filter. Show available thumbnails or type symbols in the same slot.
-Back restores query, filter, position and source focus.
+Host the artifact catalog inside the `Artifacts` category of the unified
+[workspace search](inbox.md#workspace-search) omnibox hub, using the shared
+integrated search pill (labeled `Search artifacts` while on `Artifacts`) and
+the [shared directory](../shared/components.md#tool-directory-and-actions)
+rows. Expose type filtering from the trailing `filter_list` `WorkspaceMenu` on
+the category strip in order: `All`, `Files`, `Websites`, `Images`, and
+`Presentations`, highlighting the filter icon with `SecondaryContainer` /
+`OnSecondaryContainer` whenever a type other than `All` is selected. Show
+authorized artifacts in 16dp-inset segmented
+[list rows](../shared/components.md#list-rows) grouped by local generation
+date, with Today, Yesterday, and Earlier groups, most recent first. Today and
+Yesterday rows show a time, older ones a date. Use only nonempty groups.
+Headers use `titleSmall` (14/20sp, weight 500) supporting color aligned with
+the 16dp card edge, with 8dp bottom padding before segmented cards, 8dp top
+padding on the first heading, and 12dp above subsequent headings. Name search
+uses one unheaded segmented result list starting 8dp below the filter strip,
+ordered descending with date or relative time. Initial loading placeholders use
+a 4-row segmented skeleton starting 8dp below the filter strip; a trailing
+paging placeholder continues the last segmented group `SegmentedGap` (2dp)
+below the last loaded card. Clearing search restores date groups for the
+selected filter without resetting the type filter. Show available thumbnails or
+type symbols in the same slot. Back restores query, type filter, position and
+source focus.
 
 `All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
 `Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`
@@ -93,10 +98,10 @@ named diagram can use its name. Use `OnSurface` `labelLarge` (14/20sp,
 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
 description, state, and permitted actions after the new page settles.
-Use full screen on phone and from workspace search. Wide chat,
-draft and resources use the conversation pane. Wide catalog uses
-the detail pane. A pane preview supports expand to full window and
-collapse back, keeping the source list in place.
+Use full screen on phone. Wide chat, draft, resources, and the omnibox hub
+(`Artifacts` tab and `All` search hits) use the detail pane alongside the start
+pane. A pane preview supports expand to full window and collapse back, keeping
+the source list in place.
 
 Use Compose `HorizontalPager` and an independently scrollable preview.
 Drag within the content while showing the adjacent page continuously.

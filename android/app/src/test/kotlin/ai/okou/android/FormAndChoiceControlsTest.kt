@@ -25,6 +25,7 @@ import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.HistoryRole
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.ProjectMovePicker
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
@@ -35,7 +36,6 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
-import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
@@ -53,7 +53,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -331,7 +333,12 @@ class FormAndChoiceControlsTest {
                                 enabled = false,
                                 onClick = {},
                             )
-                            ConnectorsPage(model, listWidth = null) {}
+                            WorkspaceHubStandalone(
+                                initialType = WorkspaceSearchType.Connectors,
+                                connectors = model,
+                                listWidth = null,
+                                onClose = {},
+                            )
                         }
                     }
                 }
@@ -750,6 +757,34 @@ class FormAndChoiceControlsTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun trailingToolFilterMenuDismissesWhenButtonBecomesDisabled() {
+        var enabled by mutableStateOf(true)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                WorkspaceToolFilterButton(
+                    active = false,
+                    stateDescription = "All",
+                    contentDescription = R.string.workflow_scope_filter,
+                    testTag = "test_tool_filter",
+                    onMenuOpened = {},
+                    enabled = enabled,
+                ) { close ->
+                    listOf(
+                        WorkspaceMenuItem("Only me", selected = false, onClick = close),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("test_tool_filter").assertIsEnabled().performClick()
+        compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+
+        compose.runOnIdle { enabled = false }
+        compose.onNodeWithTag("test_tool_filter").assertIsNotEnabled()
+        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
     }
 
     private fun sameColor(actual: Color, expected: Color): Boolean =

@@ -9,9 +9,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -115,17 +117,18 @@ internal fun Modifier.observeReturnFocus(
     returnFocus: DirectoryReturnFocus,
     active: Boolean = true,
 ): Modifier {
-    if (!active) return this
-    val request = returnFocus.pending ?: return this
+    val request = returnFocus.pending.takeIf { active }
     val input = LocalInputModeManager.current
-    if (input.inputMode != request.inputMode) {
+    if (request != null && input.inputMode != request.inputMode) {
         SideEffect { returnFocus.finish(request) }
-        return this
     }
-    return onFocusChanged {
-        if (it.hasFocus) returnFocus.finish(request)
-    }
-        .focusGroup()
+    // Attaching a focus group on return can report existing focus and consume the row request.
+    val currentRequest by rememberUpdatedState(request)
+    val observeFocus: (FocusState) -> Unit =
+        remember(returnFocus) {
+            { focus -> if (focus.hasFocus) currentRequest?.let(returnFocus::finish) }
+        }
+    return onFocusChanged(observeFocus).focusGroup()
 }
 
 /** Restores focus after placement, yielding to manual focus moves while waiting for content. */
@@ -141,8 +144,8 @@ internal fun Modifier.restoreDirectoryFocus(
     revealRow: DirectoryReturnFocus.RowPosition? = null,
     refreshInProgress: Boolean = false,
 ): Modifier {
-    if (!ready) return observeReturnFocus(returnFocus)
     val request = returnFocus.pending ?: return this
+    if (!ready) return observeReturnFocus(returnFocus)
     val input = LocalInputModeManager.current
     if (input.inputMode != request.inputMode) {
         SideEffect { returnFocus.finish(request) }

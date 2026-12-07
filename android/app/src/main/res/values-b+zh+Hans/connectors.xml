@@ -5,7 +5,9 @@
     <string name="connector_connected">已连接</string>
     <string name="connector_search">搜索连接器</string>
     <string name="connector_clear">清除关键词</string>
-    <string name="connector_category_filter">筛选服务类别</string>
+    <string name="connector_filter">筛选连接器</string>
+    <string name="connector_connected_only">仅已连接</string>
+    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">不限类别</string>
     <string name="connector_clear_category">取消分类筛选</string>
     <string name="connector_recommended">推荐</string>

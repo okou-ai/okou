@@ -122,6 +122,8 @@ internal fun ChatConnectorOptionsButton(
     workspacePreparing: Boolean = false,
     editAvailable: Boolean = true,
     dismissOptionsToken: Int = 0,
+    dismissChatOptions: Boolean = false,
+    onChatOptionsDismissed: () -> Unit = {},
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
 ) {
@@ -155,12 +157,13 @@ internal fun ChatConnectorOptionsButton(
             restoreEntry = null
         }
     }
-    LaunchedEffect(dismissOptionsToken) {
-        if (dismissOptionsToken > 0) {
+    LaunchedEffect(dismissOptionsToken, dismissChatOptions) {
+        if (dismissOptionsToken > 0 || dismissChatOptions) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
             restoredAccount = null
+            if (dismissChatOptions) onChatOptionsDismissed()
         }
     }
     LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
@@ -233,7 +236,7 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    if (page == ComposerOptionsPage.Closed) return
+    if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
 
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
     if (page == ComposerOptionsPage.Workflow && workflowCatalog == null) return

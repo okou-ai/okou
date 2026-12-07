@@ -14,10 +14,10 @@ import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactPageFailureNotice
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
+import ai.okou.android.connectors.ConnectorDirectoryStatus
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberPaneReadFeedback
@@ -33,12 +33,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
@@ -69,7 +72,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -99,11 +106,14 @@ private data class SearchSources(
     val chats: ChatListUiState,
     val remote: WorkspaceSearchResults?,
     val workflows: SearchRead<SearchWorkflowHit>?,
+    val connectors: SearchRead<SearchConnectorHit>?,
     val workspacePreparation: SearchRead<Nothing>?,
     val recentlyOpened: List<String>,
     val workflowReadStartedAt: TimeMark?,
+    val connectorReadStartedAt: TimeMark?,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkspaceSearchScreen(
     state: ChatListUiState,
@@ -115,16 +125,33 @@ internal fun WorkspaceSearchScreen(
     resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
     remote: WorkspaceSearchResults? = null,
     workflowResults: SearchRead<SearchWorkflowHit>? = null,
+    connectorResults: SearchRead<SearchConnectorHit>? = null,
     workspacePreparation: SearchRead<Nothing>? = null,
     recentlyOpened: List<String> = emptyList(),
     onOpenMessage: (SearchMessageHit) -> Unit = {},
     restoreResultFocus: Boolean = true,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)? = null,
-    onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
+    onOpenConnector: ((SearchConnectorHit) -> Unit)? = null,
     onInputFocusGained: () -> Unit = {},
     workflowReadStartedAt: TimeMark? = null,
+    connectorReadStartedAt: TimeMark? = null,
+    inputEnabled: Boolean = true,
+    typesEnabled: Boolean = true,
+    onSelectType: (WorkspaceSearchType) -> Boolean = { true },
+    guardResultNavigation: (() -> Unit) -> Unit = { it() },
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+    trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? = null,
+    startupRecovery: (@Composable () -> Unit)? = null,
+    artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
+        { _, _ ->
+        },
+    workflowsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
+        { _, _ ->
+        },
+    connectorsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
+        { _, _ ->
+        },
 ) {
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
@@ -132,24 +159,30 @@ internal fun WorkspaceSearchScreen(
             state,
             remote,
             workflowResults,
+            connectorResults,
             workspacePreparation,
             recentlyOpened,
             workflowReadStartedAt,
+            connectorReadStartedAt,
         )
     val (
         resultList,
         resultRemote,
         resultWorkflows,
+        resultConnectors,
         resultPreparation,
         resultRecents,
-        resultWorkflowStart) =
+        resultWorkflowStart,
+        resultConnectorStart) =
         key(
             search,
             onOpenWorkflow != null,
             onOpenArtifact != null,
+            onOpenConnector != null,
             remote?.messages == SearchRead.AccessLost,
             remote?.artifacts == SearchRead.AccessLost,
             workflowResults == SearchRead.AccessLost,
+            connectorResults == SearchRead.AccessLost,
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
@@ -157,6 +190,26 @@ internal fun WorkspaceSearchScreen(
     val focus = LocalFocusManager.current
     val inputFocus = remember { FocusRequester() }
     var inputFocused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    val currentInputFocused by rememberUpdatedState(inputFocused)
+    val currentImeVisible by rememberUpdatedState(imeVisible)
+    val currentFocus by rememberUpdatedState(focus)
+    val currentKeyboard by rememberUpdatedState(keyboard)
+    val dismissImeOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    if (currentInputFocused) {
+                        currentFocus.clearFocus()
+                        currentKeyboard?.hide()
+                    } else if (currentImeVisible) {
+                        currentKeyboard?.hide()
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
     LaunchedEffect(focusOnEntry) {
         if (focusOnEntry) {
             inputFocus.requestFocus()
@@ -164,15 +217,26 @@ internal fun WorkspaceSearchScreen(
             onFocused()
         }
     }
-    val searchLabel = stringResource(R.string.chat_search_workspace)
+    val searchLabel = stringResource(search.type.searchHint)
     val contentWidth = Modifier.widthIn(max = 720.dp).fillMaxWidth()
     val typeFocus = remember { WorkspaceSearchType.entries.associateWith { FocusRequester() } }
-    fun selectType(type: WorkspaceSearchType) {
-        if (inputFocused) {
-            focus.clearFocus()
-            keyboard?.hide()
+    val clearQuery = searchClearAction(inputFocus, search::clearQuery)
+    fun dismissInputIme() {
+        if (inputFocused) focus.clearFocus()
+        keyboard?.hide()
+    }
+    fun selectType(type: WorkspaceSearchType): Boolean {
+        if (type != search.type) {
+            if (!onSelectType(type)) return false
+            search.selectType(type)
         }
-        search.selectType(type)
+        if (type == WorkspaceSearchType.Messages && search.keyword.isEmpty()) {
+            inputFocus.requestFocus()
+            keyboard?.show()
+        } else {
+            dismissInputIme()
+        }
+        return true
     }
 
     Column(
@@ -186,9 +250,10 @@ internal fun WorkspaceSearchScreen(
             WorkspaceSearchInput(
                 state = search.input,
                 label = searchLabel,
-                onClear = searchClearAction(inputFocus, search::clearQuery),
+                onClear = clearQuery,
                 leadingAction = { WorkspaceSearchBackButton(onClose) },
                 containerModifier = Modifier.testTag("chat_search_bar"),
+                enabled = inputEnabled,
                 modifier =
                     Modifier.focusRequester(inputFocus)
                         .onFocusChanged {
@@ -198,29 +263,75 @@ internal fun WorkspaceSearchScreen(
                         .testTag("chat_search_query"),
             )
         }
-        SearchTypes(search.type, typeFocus, contentWidth, ::selectType)
-        SearchResults(
-            resultList,
-            search,
-            resultRemote,
-            resultWorkflows,
-            resultPreparation,
-            resultRecents,
-            contentWidth.weight(1f),
-            onOpen,
-            onOpenMessage,
-            onOpenWorkflow,
-            onOpenArtifact,
-            onMoreArtifacts,
-            resolveMessageChats,
-            restoreResultFocus,
-            resultWorkflowStart,
-            actionErrors,
-            onSelectType = { type ->
-                selectType(type)
-                typeFocus.getValue(type).requestFocus()
-            },
-        )
+        Row(
+            contentWidth.padding(end = if (trailingFilter != null) 12.dp else 0.dp),
+            horizontalArrangement =
+                Arrangement.spacedBy(if (trailingFilter != null) 8.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchTypes(
+                search.type,
+                typeFocus,
+                Modifier.weight(1f),
+                contentPadding =
+                    PaddingValues(start = 16.dp, end = if (trailingFilter != null) 0.dp else 16.dp),
+                enabled = typesEnabled,
+                onSelect = { selectType(it) },
+            )
+            if (trailingFilter != null) {
+                trailingFilter(::dismissInputIme)
+            }
+        }
+        Box(contentWidth.weight(1f).nestedScroll(dismissImeOnScroll)) {
+            when (search.type) {
+                WorkspaceSearchType.Artifacts ->
+                    artifactsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Artifacts))
+                WorkspaceSearchType.Workflows ->
+                    workflowsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Workflows))
+                WorkspaceSearchType.Connectors ->
+                    connectorsTab(clearQuery, typeFocus.getValue(WorkspaceSearchType.Connectors))
+                WorkspaceSearchType.All,
+                WorkspaceSearchType.Chats,
+                WorkspaceSearchType.Messages ->
+                    Column(Modifier.fillMaxSize()) {
+                        if (startupRecovery != null) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                startupRecovery()
+                            }
+                        }
+                        SearchResults(
+                            resultList,
+                            search,
+                            resultRemote,
+                            resultWorkflows,
+                            resultConnectors,
+                            resultPreparation,
+                            resultRecents,
+                            Modifier.weight(1f).fillMaxWidth(),
+                            onOpen,
+                            onOpenMessage,
+                            onOpenWorkflow,
+                            onOpenArtifact,
+                            onOpenConnector,
+                            resolveMessageChats,
+                            restoreResultFocus,
+                            resultWorkflowStart,
+                            resultConnectorStart,
+                            guardResultNavigation = guardResultNavigation,
+                            actionErrors = actionErrors,
+                            onSelectType = { type ->
+                                if (
+                                    selectType(type) &&
+                                        (type != WorkspaceSearchType.Messages ||
+                                            search.keyword.isNotEmpty())
+                                ) {
+                                    typeFocus.getValue(type).requestFocus()
+                                }
+                            },
+                        )
+                    }
+            }
+        }
     }
 }
 
@@ -229,6 +340,8 @@ private fun SearchTypes(
     selectedType: WorkspaceSearchType,
     typeFocus: Map<WorkspaceSearchType, FocusRequester>,
     modifier: Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
+    enabled: Boolean = true,
     onSelect: (WorkspaceSearchType) -> Unit,
 ) =
     WorkspaceFilterRow(
@@ -237,10 +350,11 @@ private fun SearchTypes(
         Role.Tab,
         label = { stringResource(it.label) },
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = contentPadding,
         optionModifier = {
             Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
+        enabled = enabled,
         onSelect = onSelect,
     )
 
@@ -248,6 +362,7 @@ private const val GroupKeyPrefix = "group:"
 private const val MessageKeyPrefix = "message:"
 private const val WorkflowKeyPrefix = "workflow:"
 private const val ArtifactKeyPrefix = "artifact:"
+private const val ConnectorKeyPrefix = "connector:"
 
 private fun searchResultType(key: String): WorkspaceSearchType =
     when {
@@ -258,6 +373,7 @@ private fun searchResultType(key: String): WorkspaceSearchType =
         key.startsWith(MessageKeyPrefix) -> WorkspaceSearchType.Messages
         key.startsWith(WorkflowKeyPrefix) -> WorkspaceSearchType.Workflows
         key.startsWith(ArtifactKeyPrefix) -> WorkspaceSearchType.Artifacts
+        key.startsWith(ConnectorKeyPrefix) -> WorkspaceSearchType.Connectors
         else -> WorkspaceSearchType.Chats
     }
 
@@ -312,6 +428,10 @@ private sealed interface SearchItem {
     data class Artifact(val artifact: SearchArtifactHit) : SearchItem {
         override val key = "$ArtifactKeyPrefix${artifact.id}"
     }
+
+    data class Connector(val connector: SearchConnectorHit) : SearchItem {
+        override val key = "$ConnectorKeyPrefix${connector.slug}"
+    }
 }
 
 private fun <T> MutableList<SearchItem>.addGroup(
@@ -341,6 +461,7 @@ private fun SearchResults(
     search: ChatSearchState,
     remote: WorkspaceSearchResults?,
     workflowResults: SearchRead<SearchWorkflowHit>?,
+    connectorResults: SearchRead<SearchConnectorHit>?,
     workspacePreparation: SearchRead<Nothing>?,
     recentlyOpened: List<String>,
     modifier: Modifier,
@@ -348,10 +469,12 @@ private fun SearchResults(
     onOpenMessage: (SearchMessageHit) -> Unit,
     onOpenWorkflow: ((SearchWorkflowHit) -> Unit)?,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
-    onMoreArtifacts: (String, String) -> Unit,
+    onOpenConnector: ((SearchConnectorHit) -> Unit)?,
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
     workflowReadStartedAt: TimeMark?,
+    connectorReadStartedAt: TimeMark?,
+    guardResultNavigation: (() -> Unit) -> Unit,
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
@@ -400,16 +523,21 @@ private fun SearchResults(
         workflowResults
             .takeIf { onOpenWorkflow != null }
             .whilePreparingWorkspace(workspacePreparation)
-            .takeIf { keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Workflows) }
+            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
     val artifactResults =
         (currentRemote?.artifacts ?: SearchRead.Scheduled).takeIf {
             remoteActive && onOpenArtifact != null
         }
     val artifactRead =
         artifactResults.whilePreparingWorkspace(workspacePreparation).takeIf {
-            keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Artifacts)
+            keyword.isNotEmpty() && type == WorkspaceSearchType.All
         }
-    val reads = listOf(messageRead, workflowRead, artifactRead)
+    val connectorRead =
+        connectorResults
+            .takeIf { onOpenConnector != null }
+            .whilePreparingWorkspace(workspacePreparation)
+            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
+    val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead)
     val messageHits = (messageRead as? SearchRead.Ready)?.rows.orEmpty()
     val messages =
         remember(messageHits, chatsById) {
@@ -440,20 +568,7 @@ private fun SearchResults(
     val artifactPage = artifactRead as? SearchRead.Ready
     val artifacts = artifactPage?.rows.orEmpty()
     val artifactCursor = artifactPage?.nextCursor
-    val artifactPaging = currentRemote?.artifactPaging
-    val artifactPageFailed =
-        type == WorkspaceSearchType.Artifacts && artifactPaging?.hasFailure == true
-    val showArtifactPageFailure = artifactPageFailed && artifacts.isNotEmpty()
-    val nextArtifactPage =
-        artifactPage
-            ?.takeIf {
-                type == WorkspaceSearchType.Artifacts &&
-                    artifactPaging != ArtifactSearchPaging.Failed &&
-                    it.refresh == SearchRefresh.Idle
-            }
-            ?.nextCursor
-    val waitingForArtifactPage =
-        nextArtifactPage != null && (artifactPaging?.isLoading == true || artifacts.isEmpty())
+    val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
     val items =
         remember(
             grouped,
@@ -463,6 +578,7 @@ private fun SearchResults(
             workflows,
             artifacts,
             artifactCursor,
+            connectors,
             recent.isNotEmpty(),
         ) {
             buildList {
@@ -501,6 +617,13 @@ private fun SearchResults(
                     more = artifactCursor != null,
                     item = { SearchItem.Artifact(it) },
                 )
+                addGroup(
+                    WorkspaceSearchType.Connectors,
+                    R.string.connector_title,
+                    connectors,
+                    grouped,
+                    item = { SearchItem.Connector(it) },
+                )
             }
         }
     val listFailure = list.listReadFailure
@@ -517,35 +640,22 @@ private fun SearchResults(
                         list.listPhase == ChatReadPhase.Loading ||
                         !listFailed && listFailure == ChatListReadFailure.Retrying))
     val waitingForMessageMetadata = needsMessageChats && waitingForList
-    val remotePending =
-        reads.any { it.isPending } || waitingForMessageMetadata || waitingForArtifactPage
+    val remotePending = reads.any { it.isPending } || waitingForMessageMetadata
     val pending = waitingForList || remotePending
-    val reading = waitingForList || waitingForArtifactPage || reads.any { it.isReading }
+    val reading = waitingForList || reads.any { it.isReading }
     fun waitingForResult(key: String): Boolean =
         when (searchResultType(key)) {
             WorkspaceSearchType.Chats -> showChats && waitingForList
             WorkspaceSearchType.Messages -> messageRead.isPending || waitingForMessageMetadata
             WorkspaceSearchType.Workflows -> workflowRead.isPending
-            WorkspaceSearchType.Artifacts -> artifactRead.isPending || waitingForArtifactPage
+            WorkspaceSearchType.Artifacts -> artifactRead.isPending
+            WorkspaceSearchType.Connectors -> connectorRead.isPending
             WorkspaceSearchType.All -> pending
         }
     val chatRefreshFailed =
         needsChatList && (listFailed || workspacePreparationFailed && !confirmedChats)
     val messageChatsUnavailable = needsMessageChats && !waitingForList
-    val sourceUnavailable =
-        keyword.isNotEmpty() &&
-            workspacePreparation == null &&
-            when (type) {
-                WorkspaceSearchType.Workflows -> onOpenWorkflow == null
-                WorkspaceSearchType.Artifacts -> onOpenArtifact == null
-                else -> false
-            }
-    val readFailed =
-        chatRefreshFailed ||
-            messageChatsUnavailable ||
-            artifactPageFailed && artifacts.isEmpty() ||
-            sourceUnavailable ||
-            reads.any { it.hasFailure }
+    val readFailed = chatRefreshFailed || messageChatsUnavailable || reads.any { it.hasFailure }
     val confirmedEmpty =
         items.isEmpty() &&
             (!needsChatList || confirmedChats) &&
@@ -556,10 +666,7 @@ private fun SearchResults(
     // While refreshing, retain the empty state already presented for this query and tab.
     var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
     val canRetainEmpty =
-        items.isEmpty() &&
-            !showFailure &&
-            !sourceUnavailable &&
-            reads.none { it == SearchRead.AccessLost }
+        items.isEmpty() && !showFailure && reads.none { it == SearchRead.AccessLost }
     val showEmpty = confirmedEmpty || canRetainEmpty && hadConfirmedEmpty
     SideEffect {
         hadConfirmedEmpty = showEmpty
@@ -569,7 +676,7 @@ private fun SearchResults(
                 currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
                 currentRemote?.artifactsReadStartedAt.takeIf { artifactRead.isReading },
                 workflowReadStartedAt.takeIf { workflowRead.isReading },
-                currentRemote?.artifactPageStartedAt.takeIf { waitingForArtifactPage },
+                connectorReadStartedAt.takeIf { connectorRead.isReading },
                 list.listSkeletonStartedAt.takeIf { waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
@@ -603,14 +710,8 @@ private fun SearchResults(
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
         else R.string.chat_list_first_load_failed
     val accessFailure =
-        when {
-            type == WorkspaceSearchType.Messages && messageRead == SearchRead.AccessLost ->
-                R.string.chat_search_messages_failed
-            type == WorkspaceSearchType.Workflows && workflowRead == SearchRead.AccessLost ->
-                R.string.chat_search_workflows_failed
-            type == WorkspaceSearchType.Artifacts && artifactRead == SearchRead.AccessLost ->
-                R.string.chat_search_artifacts_failed
-            else -> null
+        R.string.chat_search_messages_failed.takeIf {
+            type == WorkspaceSearchType.Messages && messageRead == SearchRead.AccessLost
         }
     val showReadNotice = readFailed && !pending && !showFailure
     val readNotice =
@@ -746,8 +847,10 @@ private fun SearchResults(
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
                             metadata = metadata,
                         ) {
-                            search.returnToResult(row.key, inputMode.inputMode)
-                            onOpen(chat)
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpen(chat)
+                            }
                         }
                     }
                     is SearchItem.Message -> {
@@ -773,8 +876,10 @@ private fun SearchResults(
                                 },
                             metadata = metadata,
                         ) {
-                            search.returnToResult(row.key, inputMode.inputMode)
-                            onOpenMessage(hit)
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpenMessage(hit)
+                            }
                         }
                     }
                     is SearchItem.Workflow -> {
@@ -795,8 +900,10 @@ private fun SearchResults(
                                     }
                                 },
                         ) {
-                            search.returnToResult(row.key, inputMode.inputMode)
-                            onOpenWorkflow?.invoke(hit)
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpenWorkflow?.invoke(hit)
+                            }
                         }
                     }
                     is SearchItem.Artifact -> {
@@ -809,7 +916,6 @@ private fun SearchResults(
                             highlightedSearchText(hit.title, keyword),
                             metadata = stringResource(hit.kind.label()),
                         ) {
-                            search.returnToResult(row.key, inputMode.inputMode)
                             val visit =
                                 items
                                     .filterIsInstance<SearchItem.Artifact>()
@@ -823,20 +929,47 @@ private fun SearchResults(
                                         )
                                     }
                                     .artifactVisit(hit.id)
-                            onOpenArtifact?.invoke(hit.id, visit)
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpenArtifact?.invoke(hit.id, visit)
+                            }
                         }
                     }
-                }
-            }
-            if (nextArtifactPage != null || showArtifactPageFailure) {
-                item(key = "search_more_artifacts") {
-                    if (nextArtifactPage != null) {
-                        LaunchedEffect(keyword, nextArtifactPage) {
-                            onMoreArtifacts(keyword, nextArtifactPage)
+                    is SearchItem.Connector -> {
+                        val hit = row.connector
+                        SearchResult(
+                            search,
+                            row.key,
+                            checkNotNull(segmentPositions[index]),
+                            restoreResultFocus,
+                            highlightedSearchText(hit.name, keyword),
+                            snippet =
+                                when {
+                                    hit.accounts.isNotEmpty() -> {
+                                        {
+                                            ConnectorDirectoryStatus(
+                                                hit.accounts,
+                                                hit.accounts.size,
+                                            )
+                                        }
+                                    }
+                                    hit.entry.description.isNotBlank() -> {
+                                        {
+                                            val description = hit.entry.description
+                                            val match = description.searchMatch(keyword)
+                                            if (match == null)
+                                                SearchExcerptText(AnnotatedString(description))
+                                            else SearchResultExcerpt(description, listOf(match))
+                                        }
+                                    }
+                                    else -> null
+                                },
+                        ) {
+                            guardResultNavigation {
+                                search.returnToResult(row.key, inputMode.inputMode)
+                                onOpenConnector?.invoke(hit)
+                            }
                         }
-                    }
-                    if (showArtifactPageFailure) {
-                        ArtifactPageFailureNotice(Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -1053,8 +1186,14 @@ private fun SearchEmpty(
                 }
             }
         }
+    val emptyLabel =
+        when (type) {
+            WorkspaceSearchType.Chats -> R.string.chat_search_empty
+            WorkspaceSearchType.Messages -> R.string.chat_search_no_messages
+            else -> R.string.chat_search_no_results
+        }
     ContentEmpty(
-        type.emptyLabel,
+        emptyLabel,
         viewportHeight,
         modifier = Modifier.padding(horizontal = 16.dp),
         action = recovery,
@@ -1068,19 +1207,21 @@ private val WorkspaceSearchType.label: Int
             WorkspaceSearchType.All -> R.string.chat_search_all
             WorkspaceSearchType.Chats -> R.string.chat_list_title
             WorkspaceSearchType.Messages -> R.string.chat_search_messages
-            WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
             WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
+            WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
+            WorkspaceSearchType.Connectors -> R.string.connector_title
         }
 
 @get:StringRes
-private val WorkspaceSearchType.emptyLabel: Int
+private val WorkspaceSearchType.searchHint: Int
     get() =
         when (this) {
-            WorkspaceSearchType.All -> R.string.chat_search_no_results
-            WorkspaceSearchType.Chats -> R.string.chat_search_empty
-            WorkspaceSearchType.Messages -> R.string.chat_search_no_messages
-            WorkspaceSearchType.Workflows -> R.string.chat_search_no_workflows
-            WorkspaceSearchType.Artifacts -> R.string.chat_search_no_artifacts
+            WorkspaceSearchType.All -> R.string.chat_search_workspace
+            WorkspaceSearchType.Chats -> R.string.chat_search_chats
+            WorkspaceSearchType.Messages -> R.string.chat_search_messages_hint
+            WorkspaceSearchType.Artifacts -> R.string.artifact_search
+            WorkspaceSearchType.Workflows -> R.string.workflow_search
+            WorkspaceSearchType.Connectors -> R.string.connector_search
         }
 
 @Composable

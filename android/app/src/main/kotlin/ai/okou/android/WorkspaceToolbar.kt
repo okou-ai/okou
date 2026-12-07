@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListRowShape
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
@@ -66,6 +65,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -84,11 +84,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -96,7 +94,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -276,122 +273,6 @@ internal fun WorkspaceListToolbar(
         },
         actions = actions,
     )
-}
-
-@Composable
-internal fun WorkspaceToolEntries(
-    openWorkflows: (() -> Unit)?,
-    workflowsFocus: FocusRequester,
-    onWorkflowsFocusChanged: (Boolean) -> Unit,
-    openArtifacts: (() -> Unit)?,
-    artifactFocus: FocusRequester,
-    connectorFocus: FocusRequester,
-    onConnectorFocusChanged: (Boolean) -> Unit,
-    openConnectors: (() -> Unit)?,
-) {
-    val stackBelow = with(LocalDensity.current) { 16.sp.toDp() * 19 }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth <= stackBelow
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WorkspaceToolEntry(
-                R.drawable.ic_account_tree,
-                R.string.workspace_workflows,
-                stacked,
-                Modifier.weight(1f).focusRequester(workflowsFocus).onFocusChanged {
-                    onWorkflowsFocusChanged(it.isFocused)
-                },
-                onClick = openWorkflows,
-            )
-            WorkspaceToolEntry(
-                R.drawable.ic_extension,
-                R.string.workspace_connectors,
-                stacked,
-                Modifier.weight(1f).focusRequester(connectorFocus).onFocusChanged {
-                    onConnectorFocusChanged(it.isFocused)
-                },
-                onClick = openConnectors,
-            )
-            WorkspaceToolEntry(
-                R.drawable.ic_inventory_2,
-                R.string.workspace_artifacts,
-                stacked,
-                Modifier.weight(1f).focusRequester(artifactFocus),
-                onClick = openArtifacts,
-            )
-        }
-    }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-private fun WorkspaceToolEntry(
-    @DrawableRes icon: Int,
-    @StringRes label: Int,
-    stacked: Boolean,
-    modifier: Modifier,
-    onClick: (() -> Unit)? = null,
-) {
-    val title = stringResource(label)
-    val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (onClick == null) 0.4f else 1f)
-    val interaction =
-        if (onClick != null) {
-            Modifier.updateFocusOutline(ChatListRowShape, MaterialTheme.colorScheme.onSurface)
-                .clickable(role = Role.Button, onClick = onClick)
-                .clearAndSetSemantics { contentDescription = title }
-        } else {
-            Modifier.clearAndSetSemantics {
-                contentDescription = title
-                role = Role.Button
-                disabled()
-            }
-        }
-    val iconContent: @Composable () -> Unit = {
-        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = color)
-    }
-    val titleContent: @Composable (Modifier) -> Unit = { titleModifier ->
-        Text(
-            title,
-            modifier = titleModifier,
-            color = color,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(ChatListRowShape)
-            .then(interaction)
-            .padding(
-                horizontal = if (stacked) 0.dp else 6.dp,
-                vertical = if (stacked) 4.dp else 2.dp,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (stacked) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                iconContent()
-                titleContent(Modifier)
-            }
-        } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                iconContent()
-                titleContent(Modifier.weight(1f, fill = false))
-            }
-        }
-    }
 }
 
 @Composable
@@ -598,6 +479,75 @@ internal data class WorkspaceMenuItem(
     val key: Any = label,
     val onClick: () -> Unit,
 )
+
+@Composable
+internal fun WorkspaceToolFilterButton(
+    active: Boolean,
+    stateDescription: String,
+    @StringRes contentDescription: Int,
+    testTag: String,
+    onMenuOpened: () -> Unit,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    enabled: Boolean = true,
+    separatorBefore: Int? = null,
+    menuItems: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var restoreFocus by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            menu = false
+            restoreFocus = false
+        }
+    }
+    Box {
+        WithButtonFocusOutline(
+            if (active) colors.onSecondaryContainer else colors.onSurface,
+        ) {
+            IconButton(
+                onClick = {
+                    onMenuOpened()
+                    menu = true
+                },
+                enabled = enabled,
+                colors =
+                    IconButtonDefaults.iconButtonColors(
+                        containerColor =
+                            if (active) colors.secondaryContainer else Color.Transparent,
+                        contentColor =
+                            if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    ),
+                modifier =
+                    Modifier.focusRequester(focusRequester).testTag(testTag).semantics {
+                        this.stateDescription = stateDescription
+                    },
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_filter_list),
+                    stringResource(contentDescription),
+                )
+            }
+        }
+        if (menu && enabled) {
+            fun close() {
+                menu = false
+                restoreFocus = true
+            }
+            WorkspaceMenu(
+                menuItems(::close),
+                close = ::close,
+                separatorBefore = separatorBefore,
+            )
+        }
+    }
+    LaunchedEffect(menu, restoreFocus, enabled) {
+        if (!menu && restoreFocus) {
+            restoreFocus = false
+            if (enabled) focusRequester.requestFocus()
+        }
+    }
+}
 
 @Composable
 internal fun WorkspaceMenu(

@@ -96,6 +96,7 @@
     <string name="workflow_save">Speichern</string>
     <string name="workflow_schedule">Zeitplan</string>
     <string name="workflow_search">Workflows suchen</string>
+    <string name="workflow_scope_filter">Nach Workflow-Bereich filtern</string>
     <string name="workflow_select">Wähle einen Workflow, um seine Details zu sehen</string>
     <string name="workflow_shadowed">Ein privater Workflow verwendet diesen Befehl.</string>
     <string name="workflow_shared">Im Arbeitsbereich geteilt</string>

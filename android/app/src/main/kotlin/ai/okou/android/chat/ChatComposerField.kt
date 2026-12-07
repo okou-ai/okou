@@ -154,6 +154,8 @@ internal fun ChatComposerField(
     sendDestination: ComposerDestination? = null,
     compactForIme: Boolean = false,
     dismissOverlaysToken: Int = 0,
+    dismissChatOptions: Boolean = false,
+    onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -390,6 +392,9 @@ internal fun ChatComposerField(
             mutableStateOf<AttachmentSendConfirmation?>(null)
         }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
+    LaunchedEffect(dismissChatOptions) {
+        if (dismissChatOptions) inputBeforeOptions = null
+    }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
             choosingDestination = false
@@ -621,6 +626,8 @@ internal fun ChatComposerField(
                         workspacePreparing = workspacePreparing,
                         editAvailable = editingEnabled,
                         dismissOptionsToken = dismissOverlaysToken,
+                        dismissChatOptions = dismissChatOptions,
+                        onChatOptionsDismissed = onChatOptionsDismissed,
                         onOpen = {
                             inputBeforeOptions = latestInput.value.takeIf { inputFocused }
                         },

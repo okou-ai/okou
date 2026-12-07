@@ -1,23 +1,22 @@
 package ai.okou.android
 
-import ai.okou.android.connectors.ConnectorsPage
-import ai.okou.android.state.WorkflowsMode
-import ai.okou.android.state.WorkflowsRoute
-import ai.okou.android.state.rememberChatSearchState
-import ai.okou.android.workflows.WorkflowScreen
+import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.connectors.DirectConnectorDetailScreen
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,12 +35,11 @@ class ColdStartDirectoryDetailTest {
         var closed = false
         compose.setContent {
             OkouTheme(false) {
-                ConnectorsPage(
+                DirectConnectorDetailScreen(
                     model = null,
-                    listWidth = null,
+                    slug = "github",
                     actionsEnabled = false,
                     startupRecovery = if (failed) ({ Text("Workspace recovery") }) else null,
-                    initialSlug = "github",
                     close = { closed = true },
                 )
             }
@@ -63,34 +61,14 @@ class ColdStartDirectoryDetailTest {
 
     @Test
     fun restoredWorkflowDetailShowsLoadingAndWorkspaceRecovery() {
-        var route by mutableStateOf(WorkflowsRoute(mode = WorkflowsMode.Directory, id = "workflow"))
         var failed by mutableStateOf(false)
         compose.setContent {
             OkouTheme(false) {
-                WorkflowScreen(
-                    model = null,
-                    state = null,
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Workflows,
+                    initialWorkflowId = "workflow",
                     actionsEnabled = false,
                     startupRecovery = if (failed) ({ Text("Workspace recovery") }) else null,
-                    route = route,
-                    changeRoute = { route = it },
-                    query = rememberChatSearchState(),
-                    positions = emptyList(),
-                    listWidth = null,
-                    timezone = "UTC",
-                    handoffPending = false,
-                    createError = null,
-                    useError = null,
-                    directoryReadAnnouncements = remember { PaneReadAnnouncements() },
-                    detailReadAnnouncements = remember { PaneReadAnnouncements() },
-                    detailPaneFeedback = { _, _ -> },
-                    onClose = {},
-                    onCreate = {},
-                    onUse = { _, _ -> },
-                    onDraftFocusRestored = {},
-                    onViewConnection = null,
-                    connectionReturn = null,
-                    onConnectionFocusRestored = {},
                 )
             }
         }
@@ -110,5 +88,42 @@ class ColdStartDirectoryDetailTest {
         use.assertIsNotEnabled()
         back.performClick()
         compose.onNodeWithTag("workflow_directory").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideRestoredArtifactPreviewRendersSingleWorkspaceRecoveryAcrossHubTabs() {
+        var failed by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.All,
+                    listWidth = 360,
+                    initialArtifactId = "restored-artifact",
+                    actionsEnabled = false,
+                    startupRecovery = if (failed) ({ Text("Workspace recovery") }) else null,
+                )
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
+
+        compose.runOnIdle { failed = true }
+        assertEquals(1, compose.onAllNodesWithText("Workspace recovery").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+
+        listOf(
+                "search_type_Artifacts",
+                "search_type_Workflows",
+                "search_type_Connectors",
+            )
+            .forEach { tabTag ->
+                compose.onNodeWithTag(tabTag).performScrollTo().performClick()
+                assertEquals(
+                    1,
+                    compose.onAllNodesWithText("Workspace recovery").fetchSemanticsNodes().size,
+                )
+            }
     }
 }

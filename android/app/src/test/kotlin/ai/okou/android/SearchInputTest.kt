@@ -1,12 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactsRoute
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectHistory
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
@@ -214,21 +214,20 @@ class SearchInputTest {
                 compose.setContent {
                     OkouTheme(false) {
                         InterceptPlatformTextInput(ime.interceptor) {
-                            ArtifactsRoute(
-                                model,
-                                emptyList(),
+                            WorkspaceHubStandalone(
+                                initialType = WorkspaceSearchType.Artifacts,
+                                artifacts = model,
                                 listWidth = null,
                                 onClose = {},
-                                onSource = {},
                             )
                         }
                     }
                 }
 
-                val files = compose.onNodeWithText("Files")
-                files.performClick()
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNodeWithText("Files").performClick()
                 compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
-                val query = compose.onNodeWithTag("artifact_query")
+                val query = compose.onNodeWithTag("chat_search_query")
                 query.performTouchInput { click() }.assertIsFocused()
                 compose.waitUntil(5_000) { ime.connection != null }
                 compose.runOnIdle {
@@ -259,7 +258,8 @@ class SearchInputTest {
                 compose.onNodeWithContentDescription("Clear search").performClick()
                 compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
                 query.assertIsFocused()
-                files.assertIsSelected()
+                compose.onNodeWithTag("artifact_type_filter").performClick()
+                compose.onNodeWithText("Files").assertIsSelected()
             } finally {
                 finishSearch.countDown()
                 compose.runOnIdle { store.clear() }

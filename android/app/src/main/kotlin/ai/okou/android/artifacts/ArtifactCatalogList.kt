@@ -7,19 +7,15 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.WorkspaceDetailTopBar
-import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
-import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.WorkspaceToolDirectoryControls
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
+import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
-import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
@@ -37,7 +33,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,10 +46,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -85,7 +76,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -104,18 +94,49 @@ private data class ArtifactCatalogListState(
 )
 
 @Composable
-internal fun ArtifactCatalogList(
+internal fun ArtifactTypeFilterButton(
+    filter: ArtifactFilter,
+    onFilter: (ArtifactFilter) -> Unit,
+    onMenuOpened: () -> Unit,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    enabled: Boolean = true,
+) {
+    WorkspaceToolFilterButton(
+        active = filter != ArtifactFilter.All,
+        stateDescription = stringResource(filter.label()),
+        contentDescription = R.string.artifact_type_filter,
+        testTag = "artifact_type_filter",
+        onMenuOpened = onMenuOpened,
+        focusRequester = focusRequester,
+        enabled = enabled,
+    ) { close ->
+        ArtifactFilter.entries.map { option ->
+            WorkspaceMenuItem(
+                stringResource(option.label()),
+                selected = filter == option,
+            ) {
+                onFilter(option)
+                close()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ArtifactCatalogBody(
     model: ArtifactCatalogModel?,
     state: ArtifactCatalogState,
     refreshSnackbar: SnackbarHostState,
-    input: TextFieldState,
     query: ArtifactQuery,
+    hasPendingInput: Boolean,
     onFilter: (ArtifactFilter) -> Unit,
+    onClearQuery: () -> Unit,
     position: LazyListState,
     selectedId: String?,
     returnFocus: DirectoryReturnFocus,
+    fallbackFocus: FocusRequester,
+    filterFocus: FocusRequester,
     onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
@@ -129,11 +150,8 @@ internal fun ArtifactCatalogList(
             ArtifactCatalogFailure.Missing,
             ArtifactCatalogFailure.ChatUnavailable -> listState
             else ->
-                key(input, query) {
-                    retainSearchResultsWhileComposing(
-                        listState,
-                        hasPendingSearchText(input.text, input.composition, query.keyword),
-                    )
+                key(query) {
+                    retainSearchResultsWhileComposing(listState, hasPendingInput)
                 }
         }
     val localDates = rememberArtifactDates()
@@ -147,9 +165,6 @@ internal fun ArtifactCatalogList(
                 }
                 .orEmpty()
         }
-    val searchFocus = remember { FocusRequester() }
-    val clearQuery = searchClearAction(searchFocus) { input.clearText() }
-    val allFilterFocus = remember { FocusRequester() }
     val rowFocus = remember { FocusRequester() }
     val returnRow = returnRequest?.let { request ->
         request.refreshRow?.let { groups.returnRow(it.key, null) }
@@ -170,13 +185,13 @@ internal fun ArtifactCatalogList(
     }
     Column(
         modifier
-            .fillMaxHeight()
+            .fillMaxSize()
             .restoreDirectoryFocus(
                 returnFocus,
                 page != null || failure != null,
                 position,
                 rowFocus,
-                searchFocus,
+                fallbackFocus,
                 rowEnabled = returnRow != null,
                 requestMissingRowAlternative = { request ->
                     returnFocus.requestNearestVisibleRow(position, request.previousIndex)
@@ -187,51 +202,15 @@ internal fun ArtifactCatalogList(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        WorkspaceDetailTopBar(
-            title = stringResource(R.string.artifact_title),
-            onBack = onClose,
-            backLabel = stringResource(R.string.artifact_return_workspace),
-            showDivider = false,
-        )
-        WorkspaceToolDirectoryControls(
-            Modifier.widthIn(max = 730.dp),
-            search = {
-                WorkspaceSearchInput(
-                    state = input,
-                    label = stringResource(R.string.artifact_search),
-                    onClear = clearQuery,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .focusRequester(searchFocus)
-                            .testTag("artifact_query"),
-                    inputTransformation = InputTransformation.maxLengthReject(256),
-                )
-            },
-            filters = {
-                WorkspaceFilterRow(
-                    ArtifactFilter.entries,
-                    filter,
-                    Role.RadioButton,
-                    label = { stringResource(it.label()) },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    optionModifier = {
-                        if (it == ArtifactFilter.All) Modifier.focusRequester(allFilterFocus)
-                        else Modifier
-                    },
-                    onSelect = onFilter,
-                )
-            },
-        )
         if (page == null && failure != null) {
             ArtifactInitialReadFailure(
                 failure,
-                Modifier.widthIn(max = 730.dp).weight(1f),
+                Modifier.fillMaxWidth().weight(1f),
             )
             return@Column
         }
         if (page == null && startupRecovery != null) {
-            Box(Modifier.widthIn(max = 730.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
                 startupRecovery()
             }
             return@Column
@@ -241,15 +220,11 @@ internal fun ArtifactCatalogList(
                 key(query) {
                     rememberArtifactCatalogSkeleton(current, preparing = model == null)
                 }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
             val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
-                    Modifier.widthIn(max = 730.dp)
-                        .fillMaxWidth()
-                        .fillMaxHeight()
-                        .align(Alignment.TopCenter)
-                        .testTag("artifact_list"),
+                    Modifier.fillMaxSize().align(Alignment.TopCenter).testTag("artifact_list"),
                 state = position,
                 contentPadding = PaddingValues(bottom = 20.dp),
             ) {
@@ -268,10 +243,10 @@ internal fun ArtifactCatalogList(
                             viewport,
                             hasKeyword = query.keyword.isNotBlank(),
                             filtered = filter != ArtifactFilter.All,
-                            onClear = clearQuery,
+                            onClear = onClearQuery,
                             onShowAll = {
                                 onFilter(ArtifactFilter.All)
-                                allFilterFocus.requestFocus()
+                                filterFocus.requestFocus()
                             },
                         )
                     }

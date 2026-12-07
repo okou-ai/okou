@@ -5,6 +5,8 @@ import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceHubStandalone
+import ai.okou.android.chat.WorkspaceSearchType
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -246,7 +248,14 @@ class ConnectorPolicyFlowTest {
                             },
                         )[ConnectorModel::class]
                 }
-                compose.setContent { OkouTheme(false) { ConnectorsPage(model, null) {} } }
+                compose.setContent {
+                    OkouTheme(false) {
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Connectors,
+                            connectors = model,
+                        )
+                    }
+                }
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
                 compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Permission update required"), 10_000)

@@ -3,9 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.updates.updateFocusOutline
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,26 +58,6 @@ internal fun Modifier.workspaceSegmentedRowPadding(
         top = if (position.index == 0) topOffset else 0.dp,
         bottom = if (position.index < position.count - 1) ListItemDefaults.SegmentedGap else 0.dp,
     )
-
-@Composable
-internal fun WorkspaceToolDirectoryControls(
-    modifier: Modifier = Modifier,
-    search: @Composable () -> Unit,
-    filters: @Composable () -> Unit,
-) {
-    Column(
-        modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            search()
-        }
-        filters()
-    }
-}
 
 @Composable
 internal fun workspaceToolListItemShapes(): androidx.compose.material3.ListItemShapes {

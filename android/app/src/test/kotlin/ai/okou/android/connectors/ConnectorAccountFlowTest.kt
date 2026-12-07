@@ -7,6 +7,8 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceHubStandalone
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -68,7 +71,7 @@ private const val NETWORK_ACTION_FAILURE =
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-class ConnectorAccountFlowTest {
+class ConnectorSkeletonTimingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
@@ -96,6 +99,13 @@ class ConnectorAccountFlowTest {
             compose.mainClock.autoAdvance = true
         }
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+class ConnectorAccountFlowTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() {
@@ -112,34 +122,36 @@ class ConnectorAccountFlowTest {
                         description.getUnclippedBoundsInRoot().bottom,
                 )
                 compose.onNodeWithContentDescription("Back").performClick()
-                val discover = compose.onNodeWithText("Discover")
-                val connected = compose.onNodeWithText("Connected")
-                discover.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-                discover.performKeyInput { pressKey(Key.DirectionRight) }
-                connected.assertIsSelected().assertIsFocused()
+                val filter = compose.onNodeWithTag("connector_filter")
+                filter.performClick()
+                compose.onNodeWithText("Connected only").performClick()
                 val slack = compose.onNodeWithTag("connector-slack").assertIsDisplayed()
                 val directory = compose.onNodeWithTag("connector-directory")
                 val directoryBounds = directory.getUnclippedBoundsInRoot()
 
+                filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 compose.runOnIdle { model.pause() }
-                connected.assertIsFocused()
+                filter.assertIsFocused()
                 slack.assertIsDisplayed()
                 assertEquals(directoryBounds, directory.getUnclippedBoundsInRoot())
 
-                val category = compose.onNodeWithContentDescription("Filter by service category")
-                category.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
                 compose.runOnIdle { model.resume() }
                 compose.waitUntilDoesNotExist(hasTestTag("connector-slack"), 10_000)
-                category.assertIsFocused().assertIsEnabled()
-                connected.assertIsSelected()
+                filter.assertIsFocused().assertIsEnabled()
+                filter.assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Connected only",
+                    ),
+                )
 
-                val search = compose.onNodeWithTag("connector-search")
+                val search = compose.onNodeWithTag("chat_search_query")
                 search.performTextReplacement("Missing service")
                 compose.onNodeWithText("Clear search").performClick()
                 search.assertIsFocused()
-                connected.assertIsSelected()
-                category.performClick()
+                filter.performClick()
+                compose.onNodeWithText("Connected only").assertIsSelected()
                 compose.onNodeWithText("Meetings and scheduling").performClick()
                 search.performTextReplacement("calendar")
                 val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
@@ -153,15 +165,36 @@ class ConnectorAccountFlowTest {
                 compose.onNodeWithContentDescription("Back").performClick()
                 calendar.assertIsDisplayed().assertIsFocused()
                 search.assertTextContains("calendar")
-                category.assert(
+                filter.assert(
                     SemanticsMatcher.expectValue(
                         SemanticsProperties.StateDescription,
-                        "Meetings and scheduling",
+                        "Connected only · Meetings and scheduling",
                     ),
                 )
             }
         } finally {
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun emptyConnectedScopeReturnsFocusToTheFilter() = withKeyboard {
+        withDirectory(
+            configure = {
+                it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                it.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            },
+        ) { _, _ ->
+            awaitText("Google Calendar")
+            val filter = compose.onNodeWithTag("connector_filter")
+            filter.performClick()
+            compose.onNodeWithText("Connected only").performClick()
+            awaitText("No accounts connected yet")
+            compose.onNodeWithText("Discover connectors").performClick()
+
+            filter.assertIsFocused()
+            awaitText("Google Calendar")
         }
     }
 
@@ -175,7 +208,7 @@ class ConnectorAccountFlowTest {
         ) { fixture, _ ->
             awaitText("Google Calendar")
 
-            val search = compose.onNodeWithTag("connector-search")
+            val search = compose.onNodeWithTag("chat_search_query")
             search.performTextReplacement("gmail")
             val gmailRow = hasTestTag("connector-gmail")
             compose.waitUntilAtLeastOneExists(gmailRow, 10_000)
@@ -199,8 +232,9 @@ class ConnectorAccountFlowTest {
                 compose.onNode(gmailRow).assertDoesNotExist()
                 gmailDetail.assertIsDisplayed()
 
-                compose.onNodeWithText("Connected").performClick()
-                compose.onNodeWithContentDescription("Filter by service category").performClick()
+                compose.onNodeWithTag("connector_filter").performClick()
+                compose.onNodeWithText("Connected only").performClick()
+                compose.onNodeWithTag("connector_filter").performClick()
                 compose.onNodeWithText("Meetings and scheduling").performClick()
                 compose.waitUntilAtLeastOneExists(
                     hasTestTag("connector-$CONNECTOR_CALENDAR"),
@@ -236,9 +270,11 @@ class ConnectorAccountFlowTest {
             },
         ) { fixture, model ->
             val empty = "No accounts connected yet"
-            compose.onNodeWithText("Connected").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
+            compose.onNodeWithText("Connected only").performClick()
             awaitText(empty)
-            compose.onNodeWithText("Discover").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
+            compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
             awaitText("Google Calendar")
 
             val directory = compose.onNodeWithTag("connector-directory")
@@ -258,12 +294,13 @@ class ConnectorAccountFlowTest {
                 .assertIsDisplayed()
             assertEquals(directoryBounds, directory.getUnclippedBoundsInRoot())
             assertEquals(rowBounds, calendar.getUnclippedBoundsInRoot())
-            compose.onNodeWithText("Connected").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
+            compose.onNodeWithText("Connected only").performClick()
             compose.onNodeWithText(empty).assertIsDisplayed()
             compose.onNode(feedback).assertDoesNotExist()
 
             fixture.failDiscovery = false
-            compose.onNodeWithContentDescription("Filter by service category").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
             compose.onNodeWithText("Email").performClick()
             awaitText("No connectors in this category")
             compose.onNodeWithText("Clear category filter").performClick()
@@ -359,7 +396,8 @@ class ConnectorAccountFlowTest {
             compose.onNodeWithText(permissions).assertDoesNotExist()
 
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithText("Connected").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
+            compose.onNodeWithText("Connected only").performClick()
             compose.onNodeWithTag("connector-gmail").performClick()
             compose.onNodeWithText("Couldn’t load connectors.").assertIsDisplayed()
         }
@@ -373,20 +411,21 @@ class ConnectorAccountFlowTest {
             },
         ) { fixture, _ ->
             awaitText("Google Calendar")
-            compose.onNodeWithText("Connected").performClick()
+            compose.onNodeWithTag("connector_filter").performClick()
+            compose.onNodeWithText("Connected only").performClick()
             awaitText("Gmail")
 
             val releaseCategory = CountDownLatch(1)
             fixture.discoveryGate = releaseCategory
             try {
-                compose.onNodeWithContentDescription("Filter by service category").performClick()
+                compose.onNodeWithTag("connector_filter").performClick()
                 compose.onNodeWithText("Email").performClick()
                 compose.onNodeWithText("No connectors in this category").assertDoesNotExist()
             } finally {
                 releaseCategory.countDown()
             }
             awaitText("Gmail")
-            compose.onNodeWithTag("connector-search").performTextReplacement("gmail@example.com")
+            compose.onNodeWithTag("chat_search_query").performTextReplacement("gmail@example.com")
             compose.onNodeWithTag("connector-gmail").assertIsDisplayed()
             compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").assertDoesNotExist()
         }
@@ -757,7 +796,14 @@ class ConnectorAccountFlowTest {
                         )[ConnectorModel::class]
                 }
                 val content: @Composable () -> Unit = {
-                    OkouTheme(false) { ConnectorsPage(model, listWidth) {} }
+                    OkouTheme(false) {
+                        WorkspaceHubStandalone(
+                            initialType = WorkspaceSearchType.Connectors,
+                            connectors = model,
+                            listWidth = listWidth,
+                            onClose = {},
+                        )
+                    }
                 }
                 if (restoration == null) compose.setContent(content)
                 else restoration.setContent(content)

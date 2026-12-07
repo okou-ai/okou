@@ -409,13 +409,11 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun openFile(title: String) {
         app.responseGate.countDown()
-        compose.onNodeWithContentDescription("Artifacts").let { button ->
-            compose.waitUntilExactlyOneExists(
-                androidx.compose.ui.test.hasContentDescription("Artifacts"),
-                10_000,
-            )
-            button.performClick()
-        }
+        compose.waitUntilExactlyOneExists(
+            androidx.compose.ui.test.hasTestTag("workspace_search_entry"),
+            10_000,
+        )
+        openArtifactsHub()
         awaitText(title)
         compose.onNodeWithText(title).performClick()
     }

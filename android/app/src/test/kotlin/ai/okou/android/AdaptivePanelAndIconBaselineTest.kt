@@ -576,7 +576,7 @@ class AdaptivePanelAndIconBaselineTest {
                 id = "acct-1",
                 authMethod = "oauth",
                 displayName = "Primary",
-                identity = "primary@example.com",
+                identities = listOf("primary@example.com"),
                 status = ConnectorAccountStatus.Connected,
             )
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)

@@ -96,6 +96,7 @@
     <string name="workflow_save">Enregistrer</string>
     <string name="workflow_schedule">Planification</string>
     <string name="workflow_search">Rechercher des workflows</string>
+    <string name="workflow_scope_filter">Filtrer par portée du workflow</string>
     <string name="workflow_select">Sélectionnez un workflow pour afficher ses détails</string>
     <string name="workflow_shadowed">Un workflow privé utilise cette commande.</string>
     <string name="workflow_shared">Partagés</string>

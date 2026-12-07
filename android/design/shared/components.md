@@ -46,7 +46,7 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `bodyMedium` | 14/20sp, 400 | Standard supporting copy, list/settings/account subtitles, sheet explanations, collapsed earlier replies, trigger sources, Snackbar copy, monospace code blocks |
 | `bodySmall` | 12/16sp, 400 | Field `supportingText`, above-field labels, activity status (`Working…`), turn summaries, completion timestamps, model notices, status/workflow metadata, code headers/footers |
 | `labelLarge` | 14/20sp, 500 (`700` for matched characters) | Buttons, `FilterChip`, `SuggestionChip`, `ExtendedFAB`, `PrimaryTabRow`, `DropdownMenuItem`, viewer scope labels, slash command names |
-| `labelMedium` | 12/16sp, 500 | Conversation `TopAppBar` Project subtitle, home tool shortcuts, swipe action labels, reading jump pill, compact slash-popup headings |
+| `labelMedium` | 12/16sp, 500 | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings |
 | `labelSmall` | 11/16sp, 500 | Numeric `Badge` counts (For You unread and queue count) |
 
 Three deliberate text-size exceptions apply beyond the 15 default roles: the
@@ -180,18 +180,18 @@ chat](../features/connectors.md#connectors-in-chat)) as flat transparent
 ## Search bars and filters
 
 Use the Material 3 `SearchBar` appearance for search and its normal focus
-behavior. Standalone directory and home search bars use the larger of 48dp and
-the dp equivalent of the scaled 24sp line height plus 16dp, a radius of half
-the resulting height, 12dp inner horizontal padding, a 20dp search icon, and an
-8dp gap to the 16/24sp text. Full-page search destinations (Workspace Search
-and Find messages) use an integrated search pill with a minimum height of the
-larger of 56dp and the scaled 24sp line height plus 16dp, inset 16dp
-horizontally from the content column, with 4dp leading padding around the
-48 × 48dp Back `IconButton`, a 4dp gap to the 16/24sp text, and symmetric 4dp
-trailing padding when the clear `IconButton` is shown (16dp when absent). The
-roles are `SurfaceContainerHigh`, `OnSurface`, and `OnSurfaceVariant`. Use a
-`Primary` cursor and the theme selection background (40% `Primary`). Keep the
-start and height stable across focus changes.
+behavior. The home search bar and reference-panel search inputs use the larger
+of 48dp and the dp equivalent of the scaled 24sp line height plus 16dp, a
+radius of half the resulting height, 12dp inner horizontal padding, a 20dp
+search icon, and an 8dp gap to the 16/24sp text. Full-page search destinations
+(Workspace Search hub and Find messages) use an integrated search pill with a
+minimum height of the larger of 56dp and the scaled 24sp line height plus 16dp,
+inset 16dp horizontally from the content column, with 4dp leading padding
+around the 48 × 48dp Back `IconButton`, a 4dp gap to the 16/24sp text, and
+symmetric 4dp trailing padding when the clear `IconButton` is shown (16dp when
+absent). The roles are `SurfaceContainerHigh`, `OnSurface`, and
+`OnSurfaceVariant`. Use a `Primary` cursor and the theme selection background
+(40% `Primary`). Keep the start and height stable across focus changes.
 
 With text present, show a clear `IconButton` with a 20dp icon in a 48 × 48dp
 target. Clearing keeps the scope and restores its default results and input
@@ -220,23 +220,20 @@ filter into view outside the edge fade.
 
 ## Tool directory and actions
 
-Workflow, connector, and artifact catalog rows and loading placeholders use
-16dp-inset segmented [list rows](#list-rows) within the catalog's 730dp width
-cap so their outer card edges align flush with the 16dp-inset search bar and
-the leading chip start edge, while row media tiles sit at 32dp from the catalog
-edge. Omit the app bar divider above a fixed search header. Place the shared
-search bar 4dp below the toolbar with 16dp horizontal insets, leave a 4dp
-layout gap to the edge-to-edge `FilterChip` strip (12dp visual gap to the 32dp
-chip container), and start the scrolling results immediately below the strip's
-48dp touch bounds. Align group headings with the 16dp card start edge, using
-8dp top and 8dp bottom padding on a leading heading and 12dp top and 8dp bottom
-padding on subsequent headings; start unheaded segmented lists and loading
-skeletons 8dp below the filter strip.
-The leading icon or thumbnail region
-is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the title.
-Filter and query updates
-replace results in place. In an empty detail pane, center 14/20sp
-`OnSurfaceVariant` guidance within 16dp padding.
+Workflow, connector, and artifact catalogs live inside the
+[workspace search](../features/inbox.md#workspace-search) omnibox hub. Their
+rows and loading placeholders use 16dp-inset segmented [list rows](#list-rows)
+within the hub's 720dp content width cap so outer card edges align flush with
+the 16dp-inset integrated search pill, the leading chip start edge, and the
+trailing filter button's 40dp visual edge, while row media tiles sit at 32dp
+from the column edge. Align group headings with the 16dp card start edge, using
+8dp top and 8dp bottom padding on a leading heading (0dp bottom padding when a
+trailing 48dp `New` or `View all` `TextButton` supplies clearance) and 12dp top
+and 8dp bottom padding on subsequent headings; start unheaded segmented lists
+and loading skeletons 8dp below the filter strip. The leading icon or thumbnail
+region is 40 × 40dp with 12dp corners, a 20dp symbol, and a 12dp gap to the
+title. Filter and query updates replace results in place. In an empty detail
+pane, center 14/20sp `OnSurfaceVariant` guidance within 16dp padding.
 
 Use Material 3 filled `Button` for a primary action, `OutlinedButton` for
 a secondary action with a boundary, and `TextButton` for tertiary actions.

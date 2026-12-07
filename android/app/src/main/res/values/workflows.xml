@@ -96,6 +96,7 @@
     <string name="workflow_save">Save</string>
     <string name="workflow_schedule">Schedule</string>
     <string name="workflow_search">Search workflows</string>
+    <string name="workflow_scope_filter">Filter by workflow scope</string>
     <string name="workflow_select">Select a workflow to see its details</string>
     <string name="workflow_shadowed">A private workflow uses this command.</string>
     <string name="workflow_shared">Workspace shared</string>
