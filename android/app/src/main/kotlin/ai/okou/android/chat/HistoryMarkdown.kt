@@ -11,6 +11,7 @@ import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.artifactHttpsUrl
+import ai.okou.android.artifacts.hasFileExtension
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.label
@@ -1780,9 +1781,10 @@ private fun renderHistoryMarkdownNode(
             private fun Node.spanRange(): IntRange? {
                 val spans = sourceSpans
                 if (spans.isEmpty()) return null
-                val first = activeCellEscapes.originalMarkdownIndex(spans.first().inputIndex)
+                val escapes = if (this is TableCell) emptyList() else activeCellEscapes
+                val first = escapes.originalMarkdownIndex(spans.first().inputIndex)
                 val last =
-                    activeCellEscapes.originalMarkdownIndex(
+                    escapes.originalMarkdownIndex(
                         spans.last().let { it.inputIndex + it.length },
                     )
                 if (first < 0 || last < first || source == null || last > source.text.length)
@@ -1814,26 +1816,58 @@ private fun renderHistoryMarkdownNode(
                 ) {
                     return false
                 }
+                val lineEnd =
+                    rawSource.indexOfAny(charArrayOf('\n', '\r'), runStart).let {
+                        if (it < 0) rawSource.length else it
+                    }
                 val candidate =
                     source
-                        .tokens(runStart, probeRange.last + 1)
+                        .tokens(runStart, lineEnd)
                         .lastOrNull { it.start < runEnd }
-                        ?.takeIf { it.end > runEnd } ?: return false
+                        ?.takeIf { it.end > probeRange.last } ?: return false
                 val pendingUrl = rawSource.substring(candidate.start, runEnd)
-                val prevChar = rawSource[runEnd - 1]
+                val extendedUrl = rawSource.substring(candidate.start, candidate.end)
                 val probeStart = rawSource[probeRange.first]
-                val trailingAsteriskEmphasis =
-                    probeStart == '*' &&
-                        (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit())
-                val trailingUnderscoreEmphasis =
-                    probeStart == '_' &&
-                        prevChar in TrailingSentencePunctuation &&
-                        !pendingUrl.endsWith("/.")
-                if (!trailingAsteriskEmphasis && !trailingUnderscoreEmphasis) return true
-
-                return isMailDraftBatchUrl(rawSource.substring(candidate.start, candidate.end)) ||
-                    (trailingUnderscoreEmphasis &&
-                        isWalletActionUrl(pendingUrl.trimEnd { it in TrailingSentencePunctuation }))
+                if (
+                    isMailDraftBatchUrl(extendedUrl) ||
+                        (probeStart == '_' &&
+                            isWalletActionUrl(
+                                pendingUrl.trimEnd { it in TrailingSentencePunctuation },
+                            ))
+                ) {
+                    return true
+                }
+                if (
+                    (pendingUrl.startsWith("https://", ignoreCase = true) ||
+                        pendingUrl.startsWith("http://", ignoreCase = true)) &&
+                        pendingUrl.substringAfter("://").none { it in "/?#" }
+                ) {
+                    return false
+                }
+                val prevChar = rawSource[runEnd - 1]
+                if (
+                    (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit()) &&
+                        probeSlice.any { it.code >= 128 }
+                ) {
+                    return false
+                }
+                val afterProbe = rawSource.substring(probeRange.last + 1, candidate.end)
+                if (
+                    afterProbe.any { it in "/?&=#" } ||
+                        (probeStart == '_' &&
+                            afterProbe.startsWith('.') &&
+                            (probeSlice + afterProbe).hasFileExtension())
+                ) {
+                    return true
+                }
+                if (prevChar in TrailingSentencePunctuation) {
+                    return probeStart == '_' && pendingUrl.endsWith("/.")
+                }
+                if (probeStart == '*' && prevChar.isLetterOrDigit()) {
+                    if (probe is StrongEmphasis) return false
+                    return '?' in pendingUrl || '#' in pendingUrl || !pendingUrl.hasFileExtension()
+                }
+                return true
             }
 
             private fun Node.outerEmphasisStart(): Int? {

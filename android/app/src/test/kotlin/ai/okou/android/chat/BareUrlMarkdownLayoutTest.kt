@@ -356,8 +356,15 @@ class BareUrlMarkdownLayoutTest {
     fun bareUrlContainingEmphasisMarkersInQueryStaysUnbrokenWhileAdjacentProseEmphasisPreservesFormatting() {
         val crossMemberWithStars =
             "https://app.okou.ai/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1&callbackPrompt=*hi*_now"
+        val duplicateThreadAfterIntrawordStars =
+            "https://app.okou.ai/connectors/github/connect?threadId=$threadId&callbackPrompt=run*1*now&threadId=$otherThreadId"
+        val duplicateThreadAfterDotUnderscores =
+            "https://app.okou.ai/connectors/github/connect?threadId=$threadId&callbackPrompt=check._init_now&threadId=$otherThreadId"
         val dunderUrl = "https://github.com/org/repo/blob/main/pkg/__init__.py"
         val dotDunderUrl = "https://github.com/org/repo/blob/main/.__init__.py"
+        val stemDotUnderscoreUrl = "https://github.com/org/repo/blob/main/foo._bar_.py"
+        val intrawordStarPathUrl = "https://example.com/foo*bar*baz"
+        val hostEmphasisUrl = "https://example.com"
         val batchStarTitle =
             "https://app.okou.ai/mail/drafts/batch?ids=11111111-1111-4111-8111-111111111111&title=Very*Hot*Update"
         val walletDotUnderscore =
@@ -368,17 +375,27 @@ class BareUrlMarkdownLayoutTest {
             """
             Check $crossMemberWithStars please.
 
+            $duplicateThreadAfterIntrawordStars
+
+            $duplicateThreadAfterDotUnderscores
+
             See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and 【https://a.okou.io/cccccccccc.png**Tag**】
 
             Also https://a.okou.io/dddddddddd.png._Italic note_ and 【https://a.okou.io/eeeeeeeeee.png.__Bold note__】
 
             请看 https://a.okou.io/gggggggggg.png**重点**说明 以及 https://a.okou.io/hhhhhhhhhh.png.**注意**事项
 
-            Trailing prose https://a.okou.io/iiiiiiiiii.png.**Note**s and https://a.okou.io/kkkkkkkkkk.png._Summary_—details
+            Trailing prose https://a.okou.io/iiiiiiiiii.png.**Note**s and https://a.okou.io/kkkkkkkkkk.png._Summary_—details and https://a.okou.io/mmmmmmmmmm.png*ItalicTail*
 
             Code link: $dunderUrl
 
             Dot code link: $dotDunderUrl
+
+            Stem underscore link: $stemDotUnderscoreUrl
+
+            Star path link: $intrawordStarPathUrl
+
+            Host emphasis link: $hostEmphasisUrl*HostNote*
 
             Batch link: $batchStarTitle and https://a.okou.io/ffffffffff.png.**Next**
 
@@ -410,7 +427,10 @@ class BareUrlMarkdownLayoutTest {
                 }
             }
         }
-        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
+        compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(3)
+        compose
+            .onAllNodes(hasText("threadId=$otherThreadId", substring = true))
+            .assertCountEquals(0)
         compose.onNodeWithText("Check", substring = true).assertIsDisplayed()
         compose.onNodeWithText("please.", substring = true).assertIsDisplayed()
         compose
@@ -450,6 +470,10 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .performClick()
         compose
+            .onNode(hasText("mmmmmmmmmm.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        compose
             .onNode(hasText("ffffffffff.png") and hasClickAction())
             .performScrollTo()
             .performClick()
@@ -464,6 +488,7 @@ class BareUrlMarkdownLayoutTest {
                 "https://a.okou.io/hhhhhhhhhh.png",
                 "https://a.okou.io/iiiiiiiiii.png",
                 "https://a.okou.io/kkkkkkkkkk.png",
+                "https://a.okou.io/mmmmmmmmmm.png",
                 "https://a.okou.io/ffffffffff.png",
             ),
             cardOpened,
@@ -492,8 +517,15 @@ class BareUrlMarkdownLayoutTest {
             .onNodeWithText(".Summary—details", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+        compose.onNodeWithText("ItalicTail", substring = true).performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText("Host emphasis link: ${hostEmphasisUrl}HostNote", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         compose.onNodeWithText(".Next", substring = true).performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("*ItalicTail*", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasText("*HostNote*", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("_Italic", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("_Summary", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasText("__Bold", substring = true)).assertCountEquals(0)
@@ -506,6 +538,18 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .performFirstLinkClick()
         compose
+            .onNodeWithText(stemDotUnderscoreUrl, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        compose
+            .onNodeWithText(intrawordStarPathUrl, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        compose
+            .onNodeWithText("Host emphasis link: ${hostEmphasisUrl}HostNote", substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        compose
             .onNodeWithText(batchStarTitle, substring = true)
             .performScrollTo()
             .performFirstLinkClick()
@@ -514,7 +558,15 @@ class BareUrlMarkdownLayoutTest {
             .performScrollTo()
             .performFirstLinkClick()
         assertEquals(
-            listOf(dunderUrl, dotDunderUrl, batchStarTitle, walletDotUnderscore),
+            listOf(
+                dunderUrl,
+                dotDunderUrl,
+                stemDotUnderscoreUrl,
+                intrawordStarPathUrl,
+                "$hostEmphasisUrl/",
+                batchStarTitle,
+                walletDotUnderscore,
+            ),
             inlineOpened.map { (it as ConversationLink.Web).url.toString() },
         )
     }
@@ -938,9 +990,12 @@ class BareUrlMarkdownLayoutTest {
     fun tableCellWithEscapedPipeSlicesBareUrlCleanly() {
         val url = "https://example.com/docs"
         val quotedUrl = "https://example.com/quoted-table"
+        val tailPipeUrl = "https://example.com/tail-pipe"
         val opened = mutableListOf<ConversationLink>()
         val source =
             """
+            <img alt="unclosed
+
             | Col | Value |
             | --- | --- |
             | Note | A \| B $url |
@@ -948,7 +1003,10 @@ class BareUrlMarkdownLayoutTest {
             > | Quoted |
             > | --- |
             > | $quotedUrl |
-            """
+
+            | Tail |
+            | --- |
+            | X \| Y $tailPipeUrl"""
                 .trimIndent()
         compose.setContent {
             OkouTheme(dark = false) {
@@ -970,9 +1028,10 @@ class BareUrlMarkdownLayoutTest {
         }
         compose.onNodeWithText("A | B $url").assertIsDisplayed().performFirstLinkClick()
         compose.onNodeWithText(quotedUrl, substring = true).performFirstLinkClick()
-        assertEquals(2, opened.size)
+        compose.onNodeWithText("X | Y $tailPipeUrl").assertIsDisplayed().performFirstLinkClick()
+        assertEquals(3, opened.size)
         assertEquals(
-            listOf(url, quotedUrl),
+            listOf(url, quotedUrl, tailPipeUrl),
             opened.map { (it as ConversationLink.Web).url.toString() },
         )
     }
