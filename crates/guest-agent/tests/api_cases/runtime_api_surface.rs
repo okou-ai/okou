@@ -31,7 +31,6 @@ const RUN_SCOPED_PATH_READER_NAMES: &[&str] = &[
     "final_session_history_identity_file",
     "failure_diagnostic_file",
     "system_log_file",
-    "agent_log_file",
     "metrics_log_file",
     "sandbox_ops_file",
     "telemetry_system_log_pos_file",

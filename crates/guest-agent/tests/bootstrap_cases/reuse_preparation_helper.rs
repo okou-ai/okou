@@ -206,7 +206,7 @@ async fn prepare_for_reuse_preserves_generation_when_candidate_runtime_is_absent
         retained.join("final-session-history-identity.json"),
         b"retained",
     )?;
-    std::fs::write(stale.join("agent.jsonl"), b"stale")?;
+    std::fs::write(stale.join("system.log"), b"stale")?;
     std::fs::write(runs.join("stale-file"), b"stale")?;
     std::fs::write(outside.join("keep"), b"outside")?;
     symlink(&outside, runs.join("stale-link"))?;
@@ -384,7 +384,7 @@ async fn prepare_for_reuse_rejects_missing_protected_generation_before_cleanup()
     let missing_generation = runs.join("missing-generation");
     let stale = runs.join("stale");
     std::fs::create_dir_all(&stale)?;
-    std::fs::write(stale.join("agent.jsonl"), b"stale")?;
+    std::fs::write(stale.join("system.log"), b"stale")?;
 
     let output = run_helper(&ReusePreparationRequest {
         current_runtime_dir: path_string(&missing_generation),
@@ -397,7 +397,7 @@ async fn prepare_for_reuse_rejects_missing_protected_generation_before_cleanup()
         Some(REUSE_PREPARATION_EXIT_CLEANUP_FAILED)
     );
     assert!(!missing_generation.exists());
-    assert_eq!(std::fs::read(stale.join("agent.jsonl"))?, b"stale");
+    assert_eq!(std::fs::read(stale.join("system.log"))?, b"stale");
     Ok(())
 }
 
@@ -921,7 +921,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
             "run-payload/payload.json",
             "connector-account-context/context.json",
             "pi-launch-payload/payload.json",
-            "logs/agent.jsonl",
+            "logs/system.log",
             "telemetry/system-log.pos",
             "claude-append-system-prompt",
             "final-session-history-identity.json",

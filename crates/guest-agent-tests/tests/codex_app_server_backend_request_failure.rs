@@ -1,6 +1,6 @@
 //! Direct Codex native failure evidence through the real app-server backend.
 
-use cli_test_support::json_fixture::read_json_lines;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use guest_contracts::codex_failure::{
@@ -121,18 +121,22 @@ async fn native_request_failure_retains_evidence_and_progress_without_claiming_r
                     resume_session_id: None,
                 },
             )?;
+            std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
         }
-        let runtime = common::guest_runtime_from_process_env()?;
+        let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+        let mut runtime = common::guest_runtime_from_process_env()?;
+        common::deliver_events_to_recording_server(&mut runtime, &server)?;
         let run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-        let result = tokio::time::timeout(
+        let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
             Duration::from_secs(5),
             common::execute_cli_for_runtime(
                 &runtime,
                 &SecretMasker::from_raw(""),
                 common::spawn_dummy_heartbeat(),
             ),
-        )
-        .await??;
+        ))
+        .await;
+        let result = result??;
         assert_eq!(result.exit_code, 1, "{scenario}");
         assert!(result.control_error.is_none(), "{scenario}");
         let failure = guest_agent::failure_diagnostics::cli_nonzero_failure_for_config(
@@ -197,7 +201,7 @@ async fn native_request_failure_retains_evidence_and_progress_without_claiming_r
                     (SEND_ERROR, "Partial answer before request sending failure")
                 };
             assert_eq!(failure.message, expected_message);
-            let events = read_json_lines(runtime.paths.agent_log_file())?;
+            let events = common::debug_payload_events(&debug_payloads)?;
             assert_eq!(
                 events
                     .iter()

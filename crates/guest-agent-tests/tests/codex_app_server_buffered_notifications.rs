@@ -1,25 +1,11 @@
 //! Notifications before an RPC response must preserve output and allow the
 //! response and turn to finish without exhausting a local protocol queue.
 
-mod codex_large_stdout;
-
-use codex_large_stdout::LocalItem;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use serde_json::Value;
 use std::time::Duration;
-
-#[derive(serde::Deserialize)]
-struct LocalEvent<'a> {
-    #[serde(rename = "type")]
-    kind: String,
-    message: Option<String>,
-    #[serde(borrow)]
-    item: Option<LocalItem<'a>>,
-    #[serde(flatten)]
-    _remaining: serde::de::IgnoredAny,
-}
 
 #[tokio::test]
 async fn codex_app_server_preserves_notifications_before_turn_start_response()
@@ -63,38 +49,6 @@ async fn codex_app_server_preserves_notifications_before_turn_start_response()
     let mut expected_order = vec!["thread.started", "turn.started"];
     expected_order.extend(std::iter::repeat_n("warning", 129));
     expected_order.extend(["item.completed", "turn.completed"]);
-
-    let log = std::fs::read_to_string(runtime.paths.agent_log_file())?;
-    let mut local_order = Vec::new();
-    let mut warnings = 0;
-    for line in log.lines() {
-        let event: LocalEvent<'_> = serde_json::from_str(line)?;
-        if event.kind == "warning" {
-            assert_eq!(
-                event.message,
-                Some(format!("codex-mock warning {warnings}"))
-            );
-            warnings += 1;
-        }
-        if event.kind == "item.completed" {
-            let item = event.item.ok_or("local command item missing")?;
-            assert_eq!(item.id, "large-command");
-            let output = item.aggregated_output;
-            assert_eq!(output.len(), 65 * 1024 * 1024 + 22);
-            assert!(output.starts_with("large-head-"));
-            assert!(output.ends_with("-large-tail"));
-            const EXPECTED_CHUNK: [u8; 8192] = [b'x'; 8192];
-            assert!(
-                output.as_bytes()[11..output.len() - 11]
-                    .chunks(EXPECTED_CHUNK.len())
-                    .all(|chunk| chunk == &EXPECTED_CHUNK[..chunk.len()])
-            );
-        }
-        local_order.push(event.kind);
-    }
-    assert_eq!(warnings, 129);
-    assert_eq!(local_order, expected_order);
-    drop(log);
 
     assert_eq!(
         common::webhook_event_sequences(&server.into_requests()?)?,

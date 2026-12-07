@@ -120,7 +120,6 @@ fn runtime_for_command_test<'a>(
             Duration::from_secs(constants::POST_RESULT_TOTAL_CAP_SECS),
             Duration::from_secs(constants::POST_RESULT_SIGKILL_GRACE_SECS),
         ),
-        agent_log_file: Cow::Borrowed("/tmp/agent.log"),
         session_id_file: Cow::Borrowed("/tmp/session-id"),
         activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
         debug_run: false,

@@ -3,9 +3,9 @@
 //! This test lives in its own binary to isolate process env, working directory,
 //! and guest runtime path overrides used during setup.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -27,26 +27,29 @@ async fn codex_app_server_backend_preserves_reachable_thread_items()
                 resume_session_id: None,
             },
         )?;
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
         std::env::set_var(
             guest_contracts::env::CANONICAL_API_START_TIME_ENV,
             "1699999999000",
         );
     }
-    let runtime = common::guest_runtime_from_process_env()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let mut runtime = common::guest_runtime_from_process_env()?;
+    common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
     let masker = SecretMasker::from_raw("");
-    let cli_result = tokio::time::timeout(
+    let (cli_result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
-    )
-    .await
-    .expect("execute_cli should return promptly")?;
+    ))
+    .await;
+    let cli_result = cli_result.expect("execute_cli should return promptly")?;
 
     assert_eq!(cli_result.exit_code, common::CLEAN_EXIT);
     assert!(cli_result.failure_diagnostic.is_none());
 
-    let events = read_json_lines(runtime.paths.agent_log_file())?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert_eq!(
         event_types(&events),
         [

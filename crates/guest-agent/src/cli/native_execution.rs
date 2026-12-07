@@ -111,7 +111,7 @@ impl NativeRunOutcome {
         active_input.finalize_steered_declarations().await
     }
 
-    /// Resolve the terminal result after declaration finalization and the agent log flush.
+    /// Resolve the terminal result after declaration finalization.
     pub(super) fn finish(
         self,
         shutdown_result: Result<(), impl Display>,

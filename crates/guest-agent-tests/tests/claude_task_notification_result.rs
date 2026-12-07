@@ -1,13 +1,11 @@
-//! A Claude Code result for a startup task notification is observable but
-//! cannot terminate the actual user command or arm post-result cleanup.
+//! A Claude Code result for a startup task notification cannot terminate the
+//! actual user command or arm post-result cleanup.
 
 use guest_agent_tests as common;
 
 use guest_contracts::diagnostics::CliTerminationReason;
 use serde_json::json;
 use std::time::Duration;
-
-const TRANSCRIPT_CHECKPOINT_PADDING_BYTES: usize = 16 * 1024;
 
 #[tokio::test]
 async fn task_notification_result_does_not_end_the_user_command()
@@ -66,10 +64,7 @@ async fn task_notification_result_does_not_end_the_user_command()
             "message": {
                 "role": "assistant",
                 "content": [{ "type": "text", "text": continued_activity }]
-            },
-            // Keep this checkpoint larger than the transcript buffer. Its
-            // persisted marker proves the earlier task result was consumed.
-            "checkpoint_padding": "x".repeat(TRANSCRIPT_CHECKPOINT_PADDING_BYTES)
+            }
         })
         .to_string(),
     ]
@@ -88,9 +83,10 @@ async fn task_notification_result_does_not_end_the_user_command()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoint = common::VirtualTimeCheckpoint::new(
-        runtime.paths.agent_log_file(),
-        continued_activity,
+        &stdout_fences,
+        common::MOCK_ECHO_OUTPUT_CONSUMED_EVENT,
         runtime.config.post_result_total_cap,
     );
 
@@ -127,10 +123,6 @@ async fn task_notification_result_does_not_end_the_user_command()
     );
     assert!(result.jsonl_result.is_none());
     assert!(result.post_result_cleanup_jsonl_result.is_none());
-
-    let agent_log = std::fs::read_to_string(runtime.paths.agent_log_file())?;
-    assert!(agent_log.contains(r#""kind":"task-notification""#));
-    assert!(agent_log.contains(continued_activity));
 
     Ok(())
 }

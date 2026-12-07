@@ -1,5 +1,5 @@
-//! An oversized LF-terminated Claude Code stdout record must fail before it
-//! is retained or logged and must trigger bounded cleanup of a live child.
+//! An oversized LF-terminated Claude Code stdout record must fail without
+//! exposing its content and must trigger bounded cleanup of a live child.
 
 use guest_agent_tests as common;
 
@@ -58,7 +58,6 @@ async fn oversized_newline_terminated_stdout_terminates_promptly()
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
     assert!(!termination.escalated);
     assert_eq!(termination.observed_exit_code, Some(common::SIGTERM_EXIT));
-    assert_eq!(std::fs::metadata(runtime.paths.agent_log_file())?.len(), 0);
 
     Ok(())
 }

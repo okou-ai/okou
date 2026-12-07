@@ -3,9 +3,9 @@
 //! All cases run sequentially in one test because setup mutates process env and
 //! the current directory.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::error::AgentError;
 use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{FailureClass, FailureReason};
@@ -157,6 +157,7 @@ async fn codex_app_server_classifies_supported_structured_errors()
                     resume_session_id: None,
                 },
             )?;
+            std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
             let runtime_dir =
                 guest_contracts::runtime_paths::run_dir_for_home(tmp.path(), &run_id)?;
             common::set_user_env_file_env_for_test(
@@ -167,18 +168,20 @@ async fn codex_app_server_classifies_supported_structured_errors()
                 )]),
             )?;
         }
-        let runtime = common::guest_runtime_from_process_env()?;
+        let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+        let mut runtime = common::guest_runtime_from_process_env()?;
+        common::deliver_events_to_recording_server(&mut runtime, &server)?;
         let run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-        let result = tokio::time::timeout(
+        let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
             Duration::from_secs(5),
             common::execute_cli_for_runtime(
                 &runtime,
                 &SecretMasker::from_raw(""),
                 common::spawn_dummy_heartbeat(),
             ),
-        )
-        .await
-        .expect("execute_cli should return promptly")?;
+        ))
+        .await;
+        let result = result.expect("execute_cli should return promptly")?;
 
         assert_eq!(result.exit_code, 1, "scenario: {}", case.scenario);
         let diagnostic = result
@@ -218,7 +221,7 @@ async fn codex_app_server_classifies_supported_structured_errors()
                 serialized["failureReason"],
                 "codex_access_program_unavailable"
             );
-            let events = read_json_lines(runtime.paths.agent_log_file())?;
+            let events = common::debug_payload_events(&debug_payloads)?;
             let expected_type = if case.scenario == "runtime-access-program-error" {
                 "error"
             } else {
@@ -242,7 +245,7 @@ async fn codex_app_server_classifies_supported_structured_errors()
                 diagnostic.message,
                 "Incomplete response returned, reason: max_output_tokens"
             );
-            let events = read_json_lines(runtime.paths.agent_log_file())?;
+            let events = common::debug_payload_events(&debug_payloads)?;
             assert_eq!(
                 events
                     .iter()

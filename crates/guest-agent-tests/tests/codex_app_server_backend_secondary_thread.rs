@@ -3,10 +3,10 @@
 //! This test lives in its own binary to isolate process env, working directory,
 //! and guest runtime path overrides used during setup.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use guest_agent::active_input::ActiveInputControlOutcome;
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::time::Duration;
@@ -32,12 +32,15 @@ async fn codex_app_server_backend_ignores_secondary_thread_notifications()
                 resume_session_id: None,
             },
         )?;
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
         std::env::set_var(
             guest_contracts::env::CANONICAL_API_START_TIME_ENV,
             "1699999999000",
         );
     }
-    let runtime = common::guest_runtime_from_process_env()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let mut runtime = common::guest_runtime_from_process_env()?;
+    common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
     let active_input = common::active_input_runtime(&runtime)?;
@@ -48,7 +51,7 @@ async fn codex_app_server_backend_ignores_secondary_thread_notifications()
     );
 
     let masker = SecretMasker::from_raw("");
-    let cli_result = tokio::time::timeout(
+    let (cli_result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
@@ -56,9 +59,9 @@ async fn codex_app_server_backend_ignores_secondary_thread_notifications()
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         ),
-    )
-    .await
-    .expect("execute_cli_with_active_input should return promptly")?;
+    ))
+    .await;
+    let cli_result = cli_result.expect("execute_cli_with_active_input should return promptly")?;
 
     assert_eq!(cli_result.exit_code, common::CLEAN_EXIT);
     assert!(cli_result.failure_diagnostic.is_none());
@@ -70,7 +73,7 @@ async fn codex_app_server_backend_ignores_secondary_thread_notifications()
     assert_eq!(input_events.len(), 1);
     assert_eq!(input_events[0]["kind"], "initial");
 
-    let events = read_json_lines(runtime.paths.agent_log_file())?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     let event_types = events
         .iter()
         .filter_map(|event| event.get("type").and_then(Value::as_str))

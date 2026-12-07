@@ -43,7 +43,6 @@ async fn invalid_stdout_utf8_terminates_promptly_without_logging_content()
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
     assert!(!termination.escalated);
     assert_eq!(termination.observed_exit_code, Some(common::SIGTERM_EXIT));
-    assert_eq!(std::fs::metadata(runtime.paths.agent_log_file())?.len(), 0);
 
     Ok(())
 }

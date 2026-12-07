@@ -24,9 +24,10 @@ async fn execution_timeout_reaps_a_sigterm_deaf_cli() -> Result<(), Box<dyn std:
         .config
         .agent_execution_timeout
         .expect("test config should set an execution timeout");
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_TERMINATION_READY_EVENT,
             execution_timeout,
         ),

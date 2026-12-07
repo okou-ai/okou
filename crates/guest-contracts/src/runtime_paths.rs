@@ -219,11 +219,6 @@ pub fn system_log_file(run_dir: impl AsRef<Path>) -> PathBuf {
     log_file(run_dir, "system.log")
 }
 
-/// Return the `logs/agent.jsonl` file.
-pub fn agent_log_file(run_dir: impl AsRef<Path>) -> PathBuf {
-    log_file(run_dir, "agent.jsonl")
-}
-
 /// Return the `logs/metrics.jsonl` file.
 pub fn metrics_log_file(run_dir: impl AsRef<Path>) -> PathBuf {
     log_file(run_dir, "metrics.jsonl")

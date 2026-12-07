@@ -43,8 +43,9 @@ async fn nonretryable_client_rejection_records_one_attempt()
         run_id,
         Duration::ZERO,
     )?;
-    let agent_log_file = runtime.paths.agent_log_file().to_string();
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
+    let system_log_file = tmp.path().join("system.log");
+    let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
 
     let execution = tokio::spawn(async move {
         common::execute_cli_for_runtime(
@@ -56,9 +57,10 @@ async fn nonretryable_client_rejection_records_one_attempt()
     });
 
     let first_request = server.next_request(Duration::from_secs(5)).await?;
+    // Drain starts only after the CLI exits and its stdout is fully ingested.
     common::wait_for_file_contains(
-        std::path::Path::new(&agent_log_file),
-        "nonretryable-rejection-sentinel",
+        &system_log_file,
+        "Event delivery drain started:",
         Duration::from_secs(5),
     )
     .await?;

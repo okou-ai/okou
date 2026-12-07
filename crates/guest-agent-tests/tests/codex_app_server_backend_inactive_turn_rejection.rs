@@ -3,6 +3,7 @@
 use guest_agent_tests as common;
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
 use guest_agent::masker::SecretMasker;
@@ -70,8 +71,15 @@ async fn assert_rejection_scenario(
         "MOCK_CODEX_APP_SERVER_SCENARIO".to_string(),
         scenario.to_string(),
     );
+    config.debug_run = true;
+    let events_server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let runtime = GuestRuntime {
-        http: HttpClient::for_config(&config)?,
+        http: HttpClient::with_api_config(
+            &events_server.base_url,
+            "test-token",
+            RUN_ID,
+            Duration::ZERO,
+        )?,
         config,
         paths,
         workload_containment: None,
@@ -108,7 +116,7 @@ async fn assert_rejection_scenario(
             ActiveInputControlOutcome::Accepted
         );
     }
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(10),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
@@ -116,8 +124,9 @@ async fn assert_rejection_scenario(
             common::spawn_dummy_heartbeat(),
             input.into_writer(),
         ),
-    )
-    .await?;
+    ))
+    .await;
+    let result = result?;
     let status = match scenario {
         "steer-rejected-after-completion" | "steer-rejected-before-completion" => Some("completed"),
         "steer-rejected-failed-turn" => Some("failed"),
@@ -131,7 +140,7 @@ async fn assert_rejection_scenario(
             if status == "completed" { 0 } else { 1 },
             "{scenario}"
         );
-        let events = common::json_fixture::read_json_lines(runtime.paths.agent_log_file())?;
+        let events = common::debug_payload_events(&debug_payloads)?;
         let terminal = events
             .iter()
             .find(|event| event.get("type").and_then(Value::as_str) == Some("turn.completed"))

@@ -41,7 +41,6 @@ async fn event_delivery_aborts_after_the_global_drain_deadline()
         run_id,
         Duration::from_secs(1),
     )?;
-    let agent_log_file = runtime.paths.agent_log_file().to_string();
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let system_log_file = tmp.path().join("system.log");
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
@@ -55,12 +54,6 @@ async fn event_delivery_aborts_after_the_global_drain_deadline()
         .await
     });
     let stalled_request = server.next_request(Duration::from_secs(5)).await?;
-    common::wait_for_file_contains(
-        std::path::Path::new(&agent_log_file),
-        "drain-timeout-sentinel",
-        Duration::from_secs(5),
-    )
-    .await?;
     common::wait_for_file_contains(
         &system_log_file,
         "Event delivery drain started:",

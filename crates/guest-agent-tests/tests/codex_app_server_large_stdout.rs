@@ -1,24 +1,11 @@
 //! A supported Codex notification above the former stdout cap must complete
-//! execution, retain full local output, and bound its diagnostic copy.
+//! execution and bound its diagnostic copy.
 
-mod codex_large_stdout;
-
-use codex_large_stdout::LocalItem;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use serde_json::Value;
 use std::time::Duration;
-
-#[derive(serde::Deserialize)]
-struct LocalEvent<'a> {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(borrow)]
-    item: Option<LocalItem<'a>>,
-    #[serde(flatten)]
-    _remaining: serde::de::IgnoredAny,
-}
 
 #[tokio::test]
 async fn codex_app_server_preserves_notification_above_former_stdout_limit()
@@ -58,31 +45,6 @@ async fn codex_app_server_preserves_notification_above_former_stdout_limit()
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(result.control_error.is_none());
     assert!(result.event_delivery.is_none());
-
-    let log = std::fs::read_to_string(runtime.paths.agent_log_file())?;
-    let mut saw_command = false;
-    let mut saw_completion = false;
-    for line in log.lines() {
-        let event: LocalEvent<'_> = serde_json::from_str(line)?;
-        if let Some(item) = event.item
-            && item.id == "large-command"
-        {
-            let output = item.aggregated_output;
-            assert_eq!(output.len(), 65 * 1024 * 1024 + 22);
-            assert!(output.starts_with("large-head-"));
-            assert!(output.ends_with("-large-tail"));
-            const EXPECTED_CHUNK: [u8; 8192] = [b'x'; 8192];
-            assert!(
-                output.as_bytes()[11..output.len() - 11]
-                    .chunks(EXPECTED_CHUNK.len())
-                    .all(|chunk| chunk == &EXPECTED_CHUNK[..chunk.len()])
-            );
-            saw_command = true;
-        }
-        saw_completion |= event.kind == "turn.completed";
-    }
-    assert!(saw_command && saw_completion);
-    drop(log);
 
     assert_eq!(
         common::webhook_event_sequences(&server.into_requests()?)?,

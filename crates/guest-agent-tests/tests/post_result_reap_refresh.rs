@@ -36,21 +36,22 @@ async fn post_result_reap_refreshes_quiet_deadline_on_meaningful_event()
         .expect("the refreshed quiet deadline should follow the original deadline");
     let release_one = tmp.path().join(common::MOCK_POST_RESULT_RELEASE_ONE_SOCKET);
     let release_two = tmp.path().join(common::MOCK_POST_RESULT_RELEASE_TWO_SOCKET);
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_READY_EVENT,
             event_offset,
         )
         .release_after_advance(&release_one),
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_ACTIVITY_ONE_EVENT,
             stale_deadline_after_event,
         )
         .release_after_advance(&release_two),
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_POST_RESULT_LIVENESS_EVENT,
             refreshed_deadline_after_stale,
         ),

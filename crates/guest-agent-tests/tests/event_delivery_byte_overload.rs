@@ -50,8 +50,9 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
         std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
     }
     let runtime = common::guest_runtime_from_process_env()?;
-    let agent_log_file = runtime.paths.agent_log_file().to_string();
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
+    let system_log_file = tmp.path().join("system.log");
+    let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
 
     let execution = tokio::spawn(async move {
         tokio::time::timeout(
@@ -65,9 +66,10 @@ async fn claude_code_event_delivery_byte_overload_keeps_recent_events()
         .await
     });
     let first = server.next_request(Duration::from_secs(5)).await?;
-    cli_test_support::readiness::wait_for_appended_file_contains(
-        std::path::Path::new(&agent_log_file),
-        "byte-overload-finished",
+    // Drain starts only after the CLI exits and its stdout is fully ingested.
+    common::wait_for_file_contains(
+        &system_log_file,
+        "Event delivery drain started:",
         Duration::from_secs(5),
     )
     .await?;

@@ -1,8 +1,8 @@
 //! Legacy-style resume coverage when Codex does not replay historical usage.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::time::Duration;
@@ -25,25 +25,28 @@ async fn codex_app_server_backend_derives_resume_usage_without_replay()
                 resume_session_id: Some(resume_thread_id),
             },
         )?;
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
         std::env::set_var(
             guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV,
             resume_thread_id,
         );
     }
-    let runtime = common::guest_runtime_from_process_env()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let mut runtime = common::guest_runtime_from_process_env()?;
+    common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let masker = SecretMasker::from_raw("");
 
-    let cli_result = tokio::time::timeout(
+    let (cli_result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
-    )
-    .await
-    .expect("execute_cli should return promptly")?;
+    ))
+    .await;
+    let cli_result = cli_result.expect("execute_cli should return promptly")?;
 
     assert_eq!(cli_result.exit_code, common::CLEAN_EXIT);
     assert!(cli_result.failure_diagnostic.is_none());
-    let events = read_agent_log_events(&runtime.paths)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     let completed = events
         .iter()
         .find(|event| event.get("type").and_then(Value::as_str) == Some("turn.completed"))
@@ -51,10 +54,4 @@ async fn codex_app_server_backend_derives_resume_usage_without_replay()
     assert_eq!(completed["usage"], common::expected_codex_turn_usage());
 
     Ok(())
-}
-
-fn read_agent_log_events(
-    paths: &guest_agent::paths::GuestPaths,
-) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    read_json_lines(paths.agent_log_file())
 }

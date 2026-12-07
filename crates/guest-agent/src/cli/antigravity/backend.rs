@@ -18,9 +18,9 @@ use crate::cli::native_execution::{
     native_execution_result, run_with_execution_deadline,
 };
 use crate::cli::{
-    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
-    ParsedEventAction, child_env, cli_exit_summary_from_status, session_output, user_env_value,
+    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
+    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction, child_env,
+    cli_exit_summary_from_status, session_output, user_env_value,
 };
 use crate::env::Framework;
 use crate::error::AgentError;
@@ -51,7 +51,6 @@ enum AcpRunEvent {
 
 struct EventSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
-    agent_log: &'a mut BestEffortAgentLog,
     masker: &'a SecretMasker,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
@@ -59,19 +58,9 @@ struct EventSink<'a, 'startup> {
 
 impl EventSink<'_, '_> {
     async fn ingest(&mut self, event: Value) -> Result<(), AgentError> {
-        let mut transcript = event.clone();
-        self.masker.mask_value(&mut transcript);
-        let raw_line = transcript.to_string();
         let action = self
             .ingestor
-            .begin_event(
-                self.agent_log,
-                &raw_line,
-                &event,
-                self.masker,
-                Framework::Antigravity,
-            )
-            .await;
+            .begin_event(&event, self.masker, Framework::Antigravity);
         if matches!(action, ParsedEventAction::Forward) {
             self.ingestor.enqueue_event(
                 event,
@@ -166,7 +155,6 @@ async fn run_antigravity_acp(
     let launch = Launch::prepare(runtime)?;
     let acp_config = build_acp_config(&launch, runtime, workload_containment.cloned())?;
 
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
     let mut ingestor = CliEventIngestor::new_with_session_metadata(
         runtime,
         CliStartupTiming::default(),
@@ -188,7 +176,6 @@ async fn run_antigravity_acp(
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
-        agent_log: &mut agent_log,
         masker,
         should_send_events,
         event_tx,
@@ -520,7 +507,6 @@ async fn run_antigravity_acp(
     let active_input_result = run_outcome
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
-    agent_log.flush().await;
 
     run_outcome.finish(
         shutdown_result,

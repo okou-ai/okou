@@ -11,6 +11,7 @@ use tokio::process::Command;
 
 const RUN_ID: &str = "event-delivery-count-overload-test";
 const CHILD_COMPLETE: &str = "Claude count-overload assertions passed";
+const CHILD_SYSTEM_LOG: &str = "system.log";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn claude_code_event_delivery_count_overload_keeps_recent_events()
@@ -86,12 +87,13 @@ async fn claude_code_event_delivery_count_overload_keeps_recent_events()
 
     // Clean up the child's session, including CLI descendants, before releasing
     // the mock server and temporary files on success, failure, or timeout.
-    let paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir);
+    let system_log_file = tmp.path().join(CHILD_SYSTEM_LOG);
     let delivery = async {
         let first = server.next_request(Duration::from_secs(5)).await?;
+        // Drain starts only after the CLI exits and its stdout is fully ingested.
         common::wait_for_file_contains(
-            std::path::Path::new(paths.agent_log_file()),
-            "count-overload-finished",
+            &system_log_file,
+            "Event delivery drain started:",
             Duration::from_secs(5),
         )
         .await?;
@@ -145,6 +147,9 @@ async fn claude_code_event_delivery_count_overload_child() -> Result<(), Box<dyn
 {
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
+    let home = std::env::var_os("HOME").ok_or("count-overload child requires HOME")?;
+    let _system_log =
+        common::SystemLogOverrideGuard::set(std::path::Path::new(&home).join(CHILD_SYSTEM_LOG));
 
     let masker = SecretMasker::from_raw("");
     let execution = tokio::time::timeout(

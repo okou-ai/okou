@@ -1,5 +1,4 @@
-//! Oversized Codex app-server events retain bounded delivery payloads and
-//! complete local normalized events.
+//! Oversized Codex app-server events retain bounded delivery payloads.
 
 use common::delivery_image;
 use guest_agent_tests as common;
@@ -10,7 +9,7 @@ use guest_agent::masker::SecretMasker;
 use serde::{Serialize, ser::SerializeMap as _};
 use serde_json::Value;
 use std::{
-    io::{BufRead, BufReader, BufWriter, Read, Write},
+    io::{BufWriter, Read, Write},
     time::Duration,
 };
 
@@ -533,88 +532,6 @@ async fn codex_app_server_reduces_oversized_events_before_delivery()
     }
     drop(debug_events);
 
-    let mut saw_local_collaborations = vec![false; original_collaborations.len()];
-    let mut saw_local_agent = false;
-    let mut saw_local_plan = false;
-    let mut saw_local_multi_change = false;
-    let mut saw_local_image = false;
-    let expected_local_image = Value::Array(vec![owned_image(large_image)]);
-    let mut reader = BufReader::with_capacity(
-        1024 * 1024,
-        std::fs::File::open(runtime.paths.agent_log_file())?,
-    );
-    let mut line = String::new();
-    while {
-        line.clear();
-        reader.read_line(&mut line)? != 0
-    } {
-        let event: Value = serde_json::from_str(&line)?;
-        let item_id = event.pointer("/item/id").and_then(Value::as_str);
-        if let Some(index) = original_collaborations
-            .iter()
-            .position(|original| original["id"].as_str() == item_id)
-            && !saw_local_collaborations[index]
-        {
-            assert_eq!(
-                event["item"]["agents_states"],
-                original_collaborations[index]["agentsStates"]
-            );
-            saw_local_collaborations[index] = true;
-        }
-        if item_id == Some("oversized-agent-message") && !saw_local_agent {
-            let local_text = event["item"]["text"]
-                .as_str()
-                .ok_or("local agent message omitted text")?;
-            assert!(local_text.len() > MAX_REQUEST_BYTES);
-            assert!(local_text.contains(SECRET));
-            assert!(!local_text.contains(DELIVERY_MARKER));
-            saw_local_agent = true;
-        }
-        if event["type"] == "turn.plan.updated" && !saw_local_plan {
-            assert_eq!(event["plan"].as_array().map(Vec::len), Some(75_000));
-            assert!(!common::contains_json_text(&event, FALLBACK_MARKER));
-            saw_local_plan = true;
-        }
-        if item_id == Some("oversized-multi-change") && !saw_local_multi_change {
-            assert_eq!(event["item"]["changes"].as_array().map(Vec::len), Some(2));
-            assert!(
-                event["item"]["changes"]
-                    .as_array()
-                    .is_some_and(|changes| changes.iter().all(|change| {
-                        change["diff"].as_str().is_some_and(|diff| {
-                            diff.contains(SECRET) && !diff.contains(DELIVERY_MARKER)
-                        })
-                    }))
-            );
-            saw_local_multi_change = true;
-        }
-        if item_id == Some("large-image") && !saw_local_image {
-            assert_eq!(event["item"]["output"], expected_local_image);
-            saw_local_image = true;
-        }
-    }
-    drop(reader);
-    drop(line);
-    for (seen, original) in saw_local_collaborations
-        .into_iter()
-        .zip(&original_collaborations)
-    {
-        assert!(
-            seen,
-            "local collaboration {} was not recorded",
-            original["id"]
-        );
-    }
-    assert!(saw_local_agent, "local agent message was not recorded");
-    assert!(
-        saw_local_plan,
-        "local oversized plan update was not recorded"
-    );
-    assert!(
-        saw_local_multi_change,
-        "local multi-change was not recorded"
-    );
-    assert!(saw_local_image, "local large image was not recorded");
     let system_log = std::fs::read_to_string(runtime.paths.system_log_file())?;
     assert_eq!(
         system_log

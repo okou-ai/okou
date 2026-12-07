@@ -12,10 +12,6 @@ use std::time::Duration;
 // assertion below fails instead of silently weakening the boundary coverage.
 const TRACKED_TOOL_CAPACITY: usize = 256;
 
-// Keep the fence larger than the 8 KiB agent-log buffer. Observing the marker
-// on disk then proves all preceding events completed the sequential read loop.
-const AGENT_LOG_FENCE_PADDING_BYTES: usize = 16 * 1024;
-
 #[tokio::test]
 async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -77,16 +73,6 @@ async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
         })
         .to_string(),
     );
-    prompt_lines.push(
-        json!({
-            "type": "stream_event",
-            "event": {
-                "type": common::MOCK_TERMINATION_READY_EVENT,
-                "padding": "x".repeat(AGENT_LOG_FENCE_PADDING_BYTES)
-            }
-        })
-        .to_string(),
-    );
 
     unsafe {
         common::setup_env(&mock, tmp.path(), &prompt_lines.join("\n"), 1, 1)?;
@@ -99,9 +85,10 @@ async fn claude_tool_tracking_overflow_preserves_later_watchdog_coverage()
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let masker = guest_agent::masker::SecretMasker::from_raw("");
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [common::VirtualTimeCheckpoint::new(
-        runtime.paths.agent_log_file(),
-        common::MOCK_TERMINATION_READY_EVENT,
+        &stdout_fences,
+        common::MOCK_ECHO_OUTPUT_CONSUMED_EVENT,
         Duration::from_secs(5),
     )];
     let execution = tokio::time::timeout(

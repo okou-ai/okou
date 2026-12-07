@@ -32,10 +32,6 @@ fn guest_paths_derives_runtime_files_from_run_dir() {
         guest_contracts::runtime_paths::system_log_file(&runtime_dir).to_string_lossy()
     );
     assert_eq!(
-        paths.agent_log_file(),
-        guest_contracts::runtime_paths::agent_log_file(&runtime_dir).to_string_lossy()
-    );
-    assert_eq!(
         paths.metrics_log_file(),
         guest_contracts::runtime_paths::metrics_log_file(&runtime_dir).to_string_lossy()
     );
@@ -68,8 +64,8 @@ fn guest_paths_from_home_uses_default_runtime_layout() {
 
     assert_eq!(paths.runtime_dir(), expected_runtime.as_path());
     assert_eq!(
-        paths.agent_log_file(),
-        guest_contracts::runtime_paths::agent_log_file(&expected_runtime).to_string_lossy()
+        paths.system_log_file(),
+        guest_contracts::runtime_paths::system_log_file(&expected_runtime).to_string_lossy()
     );
 }
 

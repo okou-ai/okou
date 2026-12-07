@@ -1,10 +1,10 @@
 //! User cancellation must interrupt an established Codex turn before shutdown.
 
-use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use std::time::Duration;
 
+use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use serde_json::Value;
@@ -26,17 +26,21 @@ async fn user_cancellation_interrupts_the_active_codex_turn()
                 resume_session_id: None,
             },
         )?;
+        std::env::set_var(guest_contracts::env::CANONICAL_DEBUG_RUN_ENV, "1");
     }
-    let runtime = common::guest_runtime_from_process_env()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let mut runtime = common::guest_runtime_from_process_env()?;
+    common::deliver_events_to_recording_server(&mut runtime, &server)?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let masker = SecretMasker::from_raw("");
     let cancellation = CancellationToken::new();
-    let execution = common::execute_cli_with_cancellation_for_runtime(
-        &runtime,
-        &masker,
-        common::spawn_dummy_heartbeat(),
-        cancellation.clone(),
-    );
+    let execution =
+        capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
+            &runtime,
+            &masker,
+            common::spawn_dummy_heartbeat(),
+            cancellation.clone(),
+        ));
     tokio::pin!(execution);
     let ready_file = tmp.path().join(common::MOCK_CODEX_ACTIVE_TURN_READY_FILE);
     tokio::select! {
@@ -51,9 +55,10 @@ async fn user_cancellation_interrupts_the_active_codex_turn()
     }
 
     cancellation.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(10), execution)
+    let (result, debug_payloads) = tokio::time::timeout(Duration::from_secs(10), execution)
         .await
-        .map_err(|_| std::io::Error::other("active-turn cancellation did not finish"))??;
+        .map_err(|_| std::io::Error::other("active-turn cancellation did not finish"))?;
+    let result = result?;
 
     assert_eq!(result.exit_code, 1);
     let error = result
@@ -81,7 +86,7 @@ async fn user_cancellation_interrupts_the_active_codex_turn()
     )
     .await?;
 
-    let events = read_agent_log_events(&runtime.paths)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     let completed = events
         .iter()
         .find(|event| event.get("type").and_then(Value::as_str) == Some("turn.completed"))
@@ -92,10 +97,4 @@ async fn user_cancellation_interrupts_the_active_codex_turn()
     );
 
     Ok(())
-}
-
-fn read_agent_log_events(
-    paths: &guest_agent::paths::GuestPaths,
-) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    read_json_lines(paths.agent_log_file())
 }

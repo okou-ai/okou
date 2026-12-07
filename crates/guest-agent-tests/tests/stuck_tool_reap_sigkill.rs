@@ -25,9 +25,10 @@ async fn stuck_tool_reap_escalates_to_sigkill_when_sigterm_ignored()
 
     let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
+    let stdout_fences = common::mock_stdout_fence_file(tmp.path());
     let checkpoints = [
         common::VirtualTimeCheckpoint::new(
-            runtime.paths.agent_log_file(),
+            &stdout_fences,
             common::MOCK_TERMINATION_READY_EVENT,
             Duration::from_secs(5),
         ),

@@ -55,12 +55,6 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
         ),
         "oversized event omitted its warning: {log}"
     );
-    let source_event = prompt.split_once('\n').ok_or("missing source event")?.1;
-    assert!(
-        std::fs::read_to_string(runtime.paths.agent_log_file())?
-            .lines()
-            .any(|line| line == source_event)
-    );
     events.assert_calls_async(0).await;
 
     Ok(())

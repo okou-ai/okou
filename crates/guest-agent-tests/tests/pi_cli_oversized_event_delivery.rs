@@ -9,7 +9,7 @@ use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -679,46 +679,6 @@ async fn deliver_pi_rpc(
             assert!(actual == expected, "{} changed", path.display());
         }
         assert_eq!(file.read(&mut [0])?, 0, "{}: extra bytes", path.display());
-    }
-    {
-        let mut original_lines = original
-            .lines()
-            .map(|line| (line, false))
-            .collect::<Vec<_>>();
-        let capacity = original_lines
-            .iter()
-            .map(|(line, _)| line.len())
-            .max()
-            .unwrap_or(0);
-        let mut line = Vec::with_capacity(capacity + 1);
-        let mut local = BufReader::new(std::fs::File::open(runtime.paths.agent_log_file())?);
-        while local.read_until(b'\n', &mut line)? != 0 {
-            let actual = line
-                .strip_suffix(b"\r\n")
-                .or_else(|| line.strip_suffix(b"\n"))
-                .unwrap_or(&line);
-            let mut matched = None;
-            for (expected, found) in &mut original_lines {
-                if actual == expected.as_bytes() {
-                    *found = true;
-                    matched = Some(*expected);
-                }
-            }
-            // A full byte match already establishes valid UTF-8.
-            let text = match matched {
-                Some(expected) => expected,
-                None => std::str::from_utf8(actual)?,
-            };
-            assert!(
-                !text.contains("for delivery"),
-                "delivery marker in local Pi log"
-            );
-            line.clear();
-        }
-        assert!(
-            original_lines.iter().all(|(_, found)| *found),
-            "original Pi message was not recorded"
-        );
     }
     let commands = std::fs::read_to_string(commands_path)?;
     assert_eq!(commands.lines().count(), 2);

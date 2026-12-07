@@ -10,7 +10,7 @@ const LARGE_LOG_BYTES: usize = 20 * 1024 * 1024;
 #[tokio::test]
 async fn readiness_observes_large_raw_log_after_creation() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
-    let log_path = temp.path().join("agent.jsonl");
+    let log_path = temp.path().join("readiness.log");
     let mut contents = vec![b'x'; LARGE_LOG_BYTES];
     // Readiness searches raw bytes, including a non-UTF-8 prefix and an
     // incomplete marker before the complete sentinel at the end of the log.
@@ -29,7 +29,7 @@ async fn readiness_observes_large_raw_log_after_creation() -> io::Result<()> {
 async fn readiness_rejects_empty_marker() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let error = common::wait_for_file_contains(
-        &temp.path().join("agent.jsonl"),
+        &temp.path().join("readiness.log"),
         "",
         Duration::from_secs(5),
     )

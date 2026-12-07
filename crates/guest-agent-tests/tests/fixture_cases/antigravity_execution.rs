@@ -599,9 +599,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 _ => return Err(format!("Unknown Antigravity fixture scenario: {mode}").into()),
             }
         }
-        let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-        assert!(!log.contains("provider-private-marker"));
-        assert!(!log.contains("configured-secret"));
         let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
         assert!(rules_dir.exists());
         assert!(!rules_dir.join(".agents").exists());
@@ -941,12 +938,13 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             .map(|(id, text)| guest_contracts::active_input::encode_active_input(id, text))
             .collect::<Result<_, _>>()?;
 
-        let execute = common::execute_cli_with_active_input_for_runtime(
-            &runtime,
-            &masker,
-            common::spawn_dummy_heartbeat(),
-            active_input.into_writer(),
-        );
+        let execute =
+            capture_debug_event_payloads(common::execute_cli_with_active_input_for_runtime(
+                &runtime,
+                &masker,
+                common::spawn_dummy_heartbeat(),
+                active_input.into_writer(),
+            ));
         let steer = async {
             common::wait_for_path(&dir.join("ready"), Duration::from_secs(5)).await?;
             for payload in &payloads {
@@ -958,11 +956,13 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
             }
             Ok::<_, std::io::Error>(())
         };
-        let (result, steered) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(execute, steer)
-        })
-        .await?;
+        let ((result, debug_payloads), steered) =
+            tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::join!(execute, steer)
+            })
+            .await?;
         steered?;
+        let delivered = serde_json::to_string(&common::debug_payload_events(&debug_payloads)?)?;
 
         match expected_exit_code {
             Some(code) => {
@@ -984,18 +984,16 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,
                         Some(FailureReason::InvalidCredentials)
                     );
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(log.contains("pre-steer-tool-done"));
-                    assert!(!log.contains("provider-private-marker"));
+                    assert!(delivered.contains("pre-steer-tool-done"));
+                    assert!(!delivered.contains("provider-private-marker"));
                 } else if mode == "steer-after-executor-error-recovers" {
                     assert_eq!(
                         result.jsonl_result.as_ref().unwrap().status,
                         JsonlResultStatus::Success
                     );
                     assert!(result.failure_diagnostic.is_none());
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(!log.contains("provider-private-marker"));
-                    assert!(log.contains("Recovered answer"));
+                    assert!(!delivered.contains("provider-private-marker"));
+                    assert!(delivered.contains("Recovered answer"));
                 } else if mode == "steer-after-executor-error-empty" {
                     assert_eq!(
                         result.jsonl_result.as_ref().unwrap().status,
@@ -1005,8 +1003,7 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
                         result.failure_diagnostic.as_ref().unwrap().failure_reason,
                         Some(FailureReason::ProviderServerError)
                     );
-                    let log = fs::read_to_string(runtime.paths.agent_log_file())?;
-                    assert!(!log.contains("provider-private-marker"));
+                    assert!(!delivered.contains("provider-private-marker"));
                 }
             }
             None => {
@@ -1049,14 +1046,6 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
 // Exceeds agy's internal 5-second cancel release timers (holdTurnWithMuHeld /
 // FinishTurnAfter) while staying within guest-agent's widened CANCEL_GRACE.
 const PAST_FIVE_SECOND_HOLD: Duration = Duration::from_millis(5_500);
-
-fn read_agent_log_events(runtime: &GuestRuntime) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
-    fs::read_to_string(runtime.paths.agent_log_file())?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()
-        .map_err(Into::into)
-}
 
 fn assert_cancel_drain_flushed_events(events: &[Value]) {
     assert!(
@@ -1113,7 +1102,8 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
     let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-timeout";
-    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1133,19 +1123,20 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         )
         .release_after_advance(&release_socket),
     ];
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_with_cancellation_for_runtime(
+            capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
                 &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
-            ),
+            )),
             &checkpoints,
         ),
     )
-    .await???;
+    .await??;
+    let result = result?;
 
     assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
     assert_eq!(
@@ -1163,7 +1154,7 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         dir.join("checkpointed-session").exists(),
         "session/cancel settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -1179,7 +1170,8 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-user";
-    let runtime = runtime(root.path(), "", mode, None)?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime(root.path(), &server.base_url, mode, None)?;
     let dir = root.path().join(mode);
     let cancel_received = dir.join("cancel-received");
     let release_socket = dir.join("r.sock");
@@ -1193,12 +1185,12 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     .release_after_advance(&release_socket)];
     let token = CancellationToken::new();
     let execute = common::execute_with_virtual_time_checkpoints(
-        common::execute_cli_with_cancellation_for_runtime(
+        capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
             &runtime,
             &masker,
             common::spawn_dummy_heartbeat(),
             token.clone(),
-        ),
+        )),
         &checkpoints,
     );
     let cancel = async {
@@ -1211,7 +1203,8 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     })
     .await?;
     cancelled?;
-    let result = executed??;
+    let (result, debug_payloads) = executed?;
+    let result = result?;
 
     assert_eq!(result.exit_code, 1);
     assert_eq!(
@@ -1229,7 +1222,7 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
         dir.join("checkpointed-session").exists(),
         "user cancellation settling after >5s hold must shut down cleanly via session/close and EOF"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert_cancel_drain_flushed_events(&events);
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
@@ -1245,7 +1238,8 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
     let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-grace-exceeded";
-    let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let runtime = runtime_with_timeout(root.path(), &server.base_url, mode, None, Some("10"))?;
     let dir = root.path().join(mode);
     let ready = dir.join("ready");
     let cancel_received = dir.join("cancel-received");
@@ -1263,19 +1257,20 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
             Duration::from_secs(8) + Duration::from_millis(100),
         ),
     ];
-    let result = tokio::time::timeout(
+    let (result, debug_payloads) = tokio::time::timeout(
         Duration::from_secs(30),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_with_cancellation_for_runtime(
+            capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
                 &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
-            ),
+            )),
             &checkpoints,
         ),
     )
-    .await???;
+    .await??;
+    let result = result?;
 
     assert_eq!(result.exit_code, AGENT_EXECUTION_TIMEOUT_EXIT_CODE);
     assert_eq!(
@@ -1293,7 +1288,7 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
         !dir.join("checkpointed-session").exists(),
         "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
     );
-    let events = read_agent_log_events(&runtime)?;
+    let events = common::debug_payload_events(&debug_payloads)?;
     assert!(
         events.iter().any(|event| {
             event.get("type").and_then(Value::as_str) == Some("assistant")

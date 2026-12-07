@@ -15,8 +15,7 @@
 //!   and then delivers accepted active-input frames. The stdout loop routes
 //!   `response` records into the writer's bounded response channel without
 //!   waiting for capacity.
-//! - The stdout loop owns child stdout. It retains each ordinary raw record in
-//!   the best-effort local agent transcript, projects supported records into
+//! - The stdout loop owns child stdout. It projects supported records into
 //!   the existing public event shape, and passes projected events through
 //!   normalization, secret masking, sequencing, bounded FIFO delivery, and the
 //!   HTTP event worker.
@@ -92,32 +91,29 @@
 //! ## Record admission and projection
 //!
 //! `PiRpcProjection::project` receives only official records admitted by the
-//! startup boundary. The common loop records the raw JSONL line locally even
-//! when the record has no public projection. The routing contract is:
+//! startup boundary. The routing contract is:
 //!
 //! - `response`: every response is routed to the command channel. Admission is
 //!   bounded by count and by retained stdout-record bytes. The byte budget is
 //!   held while the response is queued or being validated by the writer. Only
 //!   the first successful `get_state` response emits `system/init`; prompt,
-//!   steer, abort, and other responses are acknowledgement records only. The
-//!   raw response remains in the local transcript.
+//!   steer, abort, and other responses are acknowledgement records only.
 //! - `message_end` with an assistant message: the latest assistant terminal
 //!   state is cached. Supported content is emitted as an `assistant` event;
 //!   Empty content, unknown content blocks, and assistant messages with no
-//!   supported content emit no public event. Their raw records remain local.
+//!   supported content emit no public event.
 //! - `message_end` with a `toolResult` message: required tool-result fields are
 //!   validated and one public `user` event containing one `tool_result` block is
-//!   emitted. The raw record remains local. Other message roles are ignored
-//!   publicly and retained locally.
+//!   emitted. Other message roles are ignored.
 //! - `agent_settled`: this is the sole Pi owner of the public terminal
 //!   `result` event. It consumes the cached assistant terminal state. Neither
 //!   `message_end` nor `agent_end` owns the public terminal result.
 //! - `extension_error`: no public event is emitted. Projection becomes
 //!   terminal and returns an execution error; later records are discarded from
 //!   public projection while the stdout loop continues its controlled failure
-//!   and local-transcript handling.
+//!   handling.
 //! - Unsupported official records, including `agent_end`, emit no public
-//!   event and are retained locally unless the projection is already terminal.
+//!   event.
 //!
 //! After projection, assistant and user events with multiple content blocks
 //! are split by `provider_event_normalization` into one independently

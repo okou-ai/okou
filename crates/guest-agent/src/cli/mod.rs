@@ -105,14 +105,12 @@ use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use termination::{CliTerminationRuntime, ControlFailure, PostResultCleanupPolicy};
-use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::sync::oneshot;
 use tokio::time::Sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
-const AGENT_LOG_BUFFER_BYTES: usize = 8 * 1024;
 const OPENAI_BASE_URL_ENV_KEY: &str = "OPENAI_BASE_URL";
 const CODEX_SERVICE_TIER_CANONICAL_ENV: &str = "OKOU_CODEX_SERVICE_TIER";
 const WEB_SEARCH_TOOL_NAME: &str = "WebSearch";
@@ -328,7 +326,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_execution_deadline: Option<AgentExecutionDeadline>,
     stuck_tool_timeout_secs: u64,
     post_result_cleanup_policy: PostResultCleanupPolicy,
-    agent_log_file: Cow<'a, str>,
     session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
@@ -431,7 +428,6 @@ impl<'a> CliRuntimeConfig<'a> {
                 config.post_result_total_cap,
                 config.post_result_sigkill_grace,
             ),
-            agent_log_file: Cow::Borrowed(paths.agent_log_file()),
             session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
@@ -626,64 +622,6 @@ enum ParsedEventAction {
     Skip,
 }
 
-struct BestEffortAgentLog {
-    file: Option<BufWriter<tokio::fs::File>>,
-}
-
-impl BestEffortAgentLog {
-    fn open(path: &str) -> Self {
-        match guest_contracts::runtime_paths::create_private(path) {
-            Ok(file) => Self {
-                file: Some(BufWriter::with_capacity(
-                    AGENT_LOG_BUFFER_BYTES,
-                    tokio::fs::File::from_std(file),
-                )),
-            },
-            Err(error) => {
-                Self::warn_failure("open", &error);
-                Self { file: None }
-            }
-        }
-    }
-
-    async fn write_raw_line(&mut self, raw_line: impl AsRef<[u8]>) {
-        let result = {
-            let Some(file) = self.file.as_mut() else {
-                return;
-            };
-            match file.write_all(raw_line.as_ref()).await {
-                Ok(()) => file.write_all(b"\n").await,
-                Err(error) => Err(error),
-            }
-        };
-        if let Err(error) = result {
-            self.disable("write", error);
-        }
-    }
-
-    async fn flush(&mut self) {
-        let result = match self.file.as_mut() {
-            Some(file) => file.flush().await,
-            None => return,
-        };
-        if let Err(error) = result {
-            self.disable("flush", error);
-        }
-    }
-
-    fn disable(&mut self, operation: &str, error: std::io::Error) {
-        self.file = None;
-        Self::warn_failure(operation, &error);
-    }
-
-    fn warn_failure(operation: &str, error: &std::io::Error) {
-        log_warn!(
-            LOG_TAG,
-            "Agent log {operation} failed; continuing without local transcript: {error}"
-        );
-    }
-}
-
 /// Framework startup observations completed from the shared event stream.
 ///
 /// Each framework completes at most one of these, at the record that proves
@@ -733,10 +671,8 @@ impl<'a> CliEventIngestor<'a> {
         timing::record_e2e_from_api_start_at(op_name, &self.api_start_time, observed_at_ms);
     }
 
-    async fn begin_event(
+    fn begin_event(
         &mut self,
-        agent_log: &mut BestEffortAgentLog,
-        raw_line: impl AsRef<[u8]>,
         event: &serde_json::Value,
         masker: &SecretMasker,
         framework: env::Framework,
@@ -758,8 +694,6 @@ impl<'a> CliEventIngestor<'a> {
         {
             pi_startup.record_success_at(Instant::now());
         }
-        agent_log.write_raw_line(raw_line).await;
-
         if is_stream_event {
             return ParsedEventAction::Skip;
         }
@@ -1191,10 +1125,6 @@ async fn execute_cli_inner(
         workload_containment.configure_command(&mut cmd)?;
     }
 
-    // The local transcript is best-effort observability. A backend must not
-    // fail an otherwise healthy run because this sink is unavailable.
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
-
     if let Some(timing) = pi_startup {
         timing.before_spawn();
     }
@@ -1562,15 +1492,12 @@ async fn execute_cli_inner(
                             if let Some(projection) = pi_rpc_projection.as_mut() {
                                 match projection.project(event, &pi_rpc_response_tx, line.len()) {
                                     Ok(projected) => {
-                                        if let Some(projected) = projected {
-                                            event = projected;
-                                        } else {
-                                            agent_log.write_raw_line(line.as_bytes()).await;
+                                        let Some(projected) = projected else {
                                             continue;
-                                        }
+                                        };
+                                        event = projected;
                                     },
                                     Err(error) => {
-                                        agent_log.write_raw_line(line.as_bytes()).await;
                                         active_input_controller.close_terminal();
                                         if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                             error,
@@ -1583,31 +1510,19 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            let replay_marker: Option<&[u8]> = if replay_user_messages {
+                            if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {
-                                    ReplayUserEventAction::External => None,
-                                    ReplayUserEventAction::InternalInitialPrompt => Some(
-                                        br#"{"type":"vm0_internal","event":"filtered_replayed_initial_prompt"}"#,
-                                    ),
-                                    ReplayUserEventAction::InternalActiveInput => Some(
-                                        br#"{"type":"vm0_internal","event":"filtered_replayed_active_input"}"#,
-                                    ),
+                                    ReplayUserEventAction::External => {}
+                                    ReplayUserEventAction::InternalInitialPrompt
+                                    | ReplayUserEventAction::InternalActiveInput => continue,
                                     ReplayUserEventAction::UnknownPromptUser => {
                                         log_warn!(
                                             LOG_TAG,
                                             "Filtered unknown top-level Claude user replay event"
                                         );
-                                        Some(
-                                            br#"{"type":"vm0_internal","event":"filtered_unknown_prompt_user"}"#,
-                                        )
+                                        continue;
                                     }
                                 }
-                            } else {
-                                None
-                            };
-                            if let Some(replay_marker) = replay_marker {
-                                agent_log.write_raw_line(replay_marker).await;
-                                continue;
                             }
 
                             let Some(event_pipeline) = event_pipeline.as_mut() else {
@@ -1628,16 +1543,11 @@ async fn execute_cli_inner(
 
                             let post_result_cleanup_was_armed =
                                 termination_runtime.has_post_result_cleanup();
-                            let event_action = event_pipeline
-                                .ingestor
-                                .begin_event(
-                                    &mut agent_log,
-                                    line.as_bytes(),
-                                    &event,
-                                    masker,
-                                    runtime.framework,
-                                )
-                                .await;
+                            let event_action = event_pipeline.ingestor.begin_event(
+                                &event,
+                                masker,
+                                runtime.framework,
+                            );
                             match event_action {
                                 ParsedEventAction::Forward => {}
                                 ParsedEventAction::Skip => continue,
@@ -1772,8 +1682,6 @@ async fn execute_cli_inner(
                             ) {
                                 break Err(error);
                             }
-                        } else {
-                            agent_log.write_raw_line(line.as_bytes()).await;
                         }
                     }
                     Ok(None) => {
@@ -1983,10 +1891,6 @@ async fn execute_cli_inner(
             }
         }
     };
-
-    // Publish buffered transcript bytes and finish any in-flight file write
-    // before callers observe the completed execution and read the run log.
-    agent_log.flush().await;
 
     active_input_controller.close_terminal();
     let mut active_input_error = None;
