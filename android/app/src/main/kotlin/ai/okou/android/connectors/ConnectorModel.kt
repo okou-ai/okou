@@ -193,7 +193,10 @@ class ConnectorModel(
                     is ConnectorPolicyOrigin.Composer -> true
                 }
             },
-            onError = ::notifySessionFailure,
+            onError = { error ->
+                notifySessionFailure(error)
+                clearActionIfUnauthorized()
+            },
         )
     private val recentMatches =
         TimedLruSnapshots<ConnectorBrowseFilter, ConnectorRead<ConnectorBrowse>>(
@@ -837,9 +840,9 @@ class ConnectorModel(
             }
             var interval = step.interval
             var outcomeUncertain = false
-            while (!deadline.hasPassedNow()) {
+            while (authorized() && !deadline.hasPassedNow()) {
                 delay(minOf(interval.coerceAtLeast(1.seconds), -deadline.elapsedNow()))
-                if (deadline.hasPassedNow()) break
+                if (!authorized() || deadline.hasPassedNow()) break
                 try {
                     when (val result = service.pollDevice(target.slug, step)) {
                         is ConnectorDeviceResult.Waiting -> interval = result.interval
@@ -867,6 +870,7 @@ class ConnectorModel(
                     interval = maxOf(interval, 5.seconds)
                 }
             }
+            if (!authorized()) return@launch
             if (outcomeUncertain && mutableState.value.action?.authorization == step) {
                 authorizationDeadline = null
                 updateAction {
@@ -1299,7 +1303,11 @@ class ConnectorModel(
                             mutableState.value.action?.awaitingExternalReceipt != true)
                 )
                     pendingExternalCode = null
-                updateAction { it.copy(busy = false) }
+                mutableState.update { state ->
+                    val current = state.action
+                    if (current?.busy == true) state.copy(action = current.copy(busy = false))
+                    else state
+                }
                 scheduleVerification()
             }
         }
@@ -1414,6 +1422,11 @@ class ConnectorModel(
             if (it.policy == null) it else it.copy(policy = null)
         }
 
+        val restartAccounts = mutableState.value.slug == slug && accountsJob?.isActive == true
+        if (restartAccounts) {
+            accountsJob?.cancel()
+            accountsJob = null
+        }
         recentServices.getFresh(slug)?.let { cached ->
             putRecentService(slug, cached.copy(accounts = ConnectorRead()))
         }
@@ -1434,6 +1447,7 @@ class ConnectorModel(
                     if (state.slug == slug)
                         state.accounts.copy(
                             data = state.accounts.data?.let(::clearPolicies),
+                            startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
                             confirmedAt = null,
                         )
                     else state.accounts,
@@ -1445,6 +1459,7 @@ class ConnectorModel(
                     else state.cachedAccounts,
             )
         }
+        if (restartAccounts && canLoad()) refreshDetail()
     }
 
     private fun cancelReadsExcept(callerJob: Job?) {
@@ -1463,12 +1478,20 @@ class ConnectorModel(
         accountsJob = cancelOther(accountsJob)
         permissionJob = cancelOther(permissionJob)
         impactJob = cancelOther(impactJob)
+        actionJob = cancelOther(actionJob)
+        deviceJob = cancelOther(deviceJob)
         verificationJob = cancelOther(verificationJob)
     }
 
     private fun evictConnectorSnapshots(callerJob: Job? = null, evictChatOptions: Boolean = true) {
         renameEditor = null
         cancelReadsExcept(callerJob)
+        val keepCallerAction = callerJob != null && actionJob === callerJob
+        if (!keepCallerAction) {
+            authorizationDeadline = null
+            pendingExternalCode = null
+            verificationFailures = 0
+        }
         recentMatches.clear()
         recentServices.clear()
         if (evictChatOptions) chatOptions.evictCachedSnapshots(callerJob)
@@ -1493,8 +1516,21 @@ class ConnectorModel(
                     state.impact?.let {
                         it.copy(read = it.read.evicted(impactJob))
                     },
+                action = state.action.takeIf { keepCallerAction },
             )
         }
+    }
+
+    private fun clearActionIfUnauthorized() {
+        if (authorized()) return
+        deviceJob?.cancel()
+        deviceJob = null
+        verificationJob?.cancel()
+        verificationJob = null
+        authorizationDeadline = null
+        pendingExternalCode = null
+        verificationFailures = 0
+        mutableState.update { if (it.action == null) it else it.copy(action = null) }
     }
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
@@ -1504,6 +1540,7 @@ class ConnectorModel(
             evictConnectorSnapshots(callerJob)
         }
         notifySessionFailure(error)
+        clearActionIfUnauthorized()
     }
 
     private fun notifySessionFailure(error: Exception) {

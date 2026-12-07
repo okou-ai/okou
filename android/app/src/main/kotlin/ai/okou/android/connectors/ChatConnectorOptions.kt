@@ -914,6 +914,16 @@ internal class ChatConnectorOptions(
                 read.job.cancel()
             }
         }
+        val cancelledPolicies = mutableSetOf<ConnectorAccountKey>()
+        val policyWriteIterator = policyJobs.entries.iterator()
+        while (policyWriteIterator.hasNext()) {
+            val (key, job) = policyWriteIterator.next()
+            if (job !== callerJob) {
+                policyWriteIterator.remove()
+                cancelledPolicies += key
+                job.cancel()
+            }
+        }
         recentPolicies.clear()
         mutable.update { previous ->
             val keepOverviewStart = callerJob != null && overviewRequest === callerJob
@@ -937,12 +947,22 @@ internal class ChatConnectorOptions(
                             ),
                     )
                 }
-            if (previous.overview == overview && details == previous.details) previous
-            else
+            val pendingPolicies =
+                if (cancelledPolicies.isEmpty()) previous.pendingPolicies
+                else previous.pendingPolicies - cancelledPolicies
+            if (
+                previous.overview == overview &&
+                    details == previous.details &&
+                    pendingPolicies == previous.pendingPolicies
+            ) {
+                previous
+            } else {
                 previous.copy(
                     overview = overview,
                     details = details,
+                    pendingPolicies = pendingPolicies,
                 )
+            }
         }
     }
 

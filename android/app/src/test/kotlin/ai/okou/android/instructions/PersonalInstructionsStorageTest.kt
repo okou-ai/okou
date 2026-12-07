@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -263,6 +264,27 @@ class PersonalInstructionsStorageTest {
             assertEquals("Saved", keptWindow.uiState.value.draft?.content)
             keptWindow.edit("Edited while offline")
             assertEquals("Edited while offline", keptWindow.uiState.value.draft?.content)
+            keptWindow.discardEdits(keptWindow.uiState.value.draftRevision)
+
+            // Attaching a controller with a new authorizationScope cancels an older scope's
+            // in-flight read so its late response cannot repopulate the shared owner.
+            val staleRead = CompletableDeferred<PersonalInstructions>()
+            readBehavior = { staleRead.await() }
+            keptWindow.refresh()
+            runCurrent()
+            assertEquals(InstructionsRequest.Reading, keptWindow.uiState.value.request)
+            val rescopedIdentity = reauthenticatedIdentity.copy(authorizationScope = "scope-b")
+            active = true
+            readBehavior = { base.copy(content = "Rescoped instructions", version = "v3") }
+            val rescoped = createModel("rescoped", rescopedIdentity)
+            staleRead.complete(base.copy(content = "Stale scope instructions", version = "v2"))
+            runCurrent()
+            assertNull(store.freshConfirmed(reauthenticatedIdentity))
+            assertNull(rescoped.uiState.value.saved)
+            rescoped.open()
+            runCurrent()
+            assertEquals("Rescoped instructions", rescoped.uiState.value.saved?.content)
+            assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
         } finally {
             secondaryStore.clear()
             owners.clear()

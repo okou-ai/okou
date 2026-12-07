@@ -70,6 +70,7 @@ internal class BuiltInToolsSettings(
     private var visible = false
     private var foreground = true
     private var read: Job? = null
+    private var catalogRead: Job? = null
     private var catalogRefreshToken: Any? = null
     private var catalogSnapshot: TimedMemorySnapshot<List<DataToolFamily>>? = null
     private var toolRevision = 0L
@@ -105,6 +106,7 @@ internal class BuiltInToolsSettings(
         } else {
             read?.cancel()
             read = null
+            catalogRead = null
             clearCatalogFeedback()
         }
     }
@@ -113,6 +115,7 @@ internal class BuiltInToolsSettings(
         visible = false
         read?.cancel()
         read = null
+        catalogRead = null
         clearCatalogFeedback()
     }
 
@@ -125,9 +128,16 @@ internal class BuiltInToolsSettings(
         if (!visible || !foreground || !authorized()) return
         // Reconnecting starts fresh reads even if a request on the old link is still pending.
         read?.cancel()
+        catalogRead = null
         clearCatalogFeedback()
         read = scope.launch {
-            launch { refreshCatalog() }
+            catalogRead = launch {
+                try {
+                    refreshCatalog()
+                } finally {
+                    if (catalogRead === currentCoroutineContext()[Job]) catalogRead = null
+                }
+            }
             launch { refreshToolPreferences() }
             launch { refreshImagePreference() }
         }
@@ -161,7 +171,12 @@ internal class BuiltInToolsSettings(
                     try {
                         service.catalog()
                     } catch (error: Exception) {
-                        if (error.isCatalogAccessDenied()) evictCatalog(unavailable = true)
+                        if (error.isCatalogAccessDenied()) {
+                            evictCatalog(
+                                unavailable = true,
+                                callerJob = currentCoroutineContext()[Job],
+                            )
+                        }
                         throw error
                     }
                 }
@@ -170,7 +185,7 @@ internal class BuiltInToolsSettings(
             if (families == null) {
                 val denied = terminalError.isCatalogAccessDenied()
                 if (denied) {
-                    evictCatalog(unavailable = true)
+                    evictCatalog(unavailable = true, callerJob = currentCoroutineContext()[Job])
                     return
                 }
                 val failure =
@@ -300,22 +315,30 @@ internal class BuiltInToolsSettings(
     private suspend fun saveTool(id: String, first: Boolean) {
         var attempted = first
         var hasUnresolvedWrite = false
+        val callerJob = currentCoroutineContext()[Job]
         while (authorized()) {
             val write =
                 attemptCoalescedWrite(
                     canWrite = authorized,
                     isSuperseded = { state.value.savingTools[id]?.enabled != attempted },
                     awaitSuperseded = { state.first { it.savingTools[id]?.enabled != attempted } },
-                    onError = ::reportSessionFailure,
+                    onError = { reportSessionFailure(it, callerJob) },
                 ) {
                     service.setEnabled(id, attempted)
-                } ?: return
+                }
+            if (write == null || !authorized()) {
+                clearPendingTool(id)
+                return
+            }
             val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
             hasUnresolvedWrite =
                 confirmed == null &&
                     (hasUnresolvedWrite || write is CoalescedWriteAttempt.Unresolved)
             currentCoroutineContext().ensureActive()
-            if (!authorized()) return
+            if (!authorized()) {
+                clearPendingTool(id)
+                return
+            }
             val current = state.value
             val latest = current.savingTools.getValue(id)
             val confirmedEnabled = confirmed ?: current.disabled?.let { id !in it }
@@ -352,6 +375,13 @@ internal class BuiltInToolsSettings(
             }
             attempted = latest.enabled
         }
+        clearPendingTool(id)
+    }
+
+    private fun clearPendingTool(id: String) {
+        mutable.update {
+            if (id in it.savingTools) it.copy(savingTools = it.savingTools - id) else it
+        }
     }
 
     fun chooseImage(id: String) {
@@ -373,22 +403,30 @@ internal class BuiltInToolsSettings(
     private suspend fun saveImage(first: String) {
         var attempted = first
         var hasUnresolvedWrite = false
+        val callerJob = currentCoroutineContext()[Job]
         while (authorized()) {
             val write =
                 attemptCoalescedWrite(
                     canWrite = authorized,
                     isSuperseded = { state.value.pendingImage?.id != attempted },
                     awaitSuperseded = { state.first { it.pendingImage?.id != attempted } },
-                    onError = ::reportSessionFailure,
+                    onError = { reportSessionFailure(it, callerJob) },
                 ) {
                     service.selectImageModel(attempted) ?: defaultImageToolModel
-                } ?: return
+                }
+            if (write == null || !authorized()) {
+                clearPendingImage()
+                return
+            }
             val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
             hasUnresolvedWrite =
                 confirmed == null &&
                     (hasUnresolvedWrite || write is CoalescedWriteAttempt.Unresolved)
             currentCoroutineContext().ensureActive()
-            if (!authorized()) return
+            if (!authorized()) {
+                clearPendingImage()
+                return
+            }
             val current = state.value
             val latest = checkNotNull(current.pendingImage)
             val saved = confirmed ?: current.confirmedImage
@@ -412,6 +450,11 @@ internal class BuiltInToolsSettings(
             }
             attempted = latest.id
         }
+        clearPendingImage()
+    }
+
+    private fun clearPendingImage() {
+        mutable.update { if (it.pendingImage != null) it.copy(pendingImage = null) else it }
     }
 
     private suspend fun <T : Any> readResource(
@@ -437,7 +480,9 @@ internal class BuiltInToolsSettings(
                     throw error
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
-                    if (reportFailure && authorized()) reportSessionFailure(error)
+                    if (reportFailure && authorized()) {
+                        reportSessionFailure(error, currentCoroutineContext()[Job])
+                    }
                     error.takeIf { authorized() }
                 }
             }
@@ -445,21 +490,37 @@ internal class BuiltInToolsSettings(
         return value
     }
 
-    internal fun evictCatalog(unavailable: Boolean = false) {
+    internal fun evictCatalog(unavailable: Boolean = false, callerJob: Job? = null) {
+        val retiringCatalog = catalogRead?.takeIf { it !== callerJob }
+        if (retiringCatalog != null) {
+            catalogRead = null
+            catalogRefreshToken = null
+        }
         catalogSnapshot = null
         mutable.update {
+            val keepTiming = callerJob != null && catalogRead === callerJob
             val next =
                 SettingsRead<List<DataToolFamily>>(
                     unavailable = unavailable || it.catalog.unavailable && it.catalog.value == null,
+                    refreshing = it.catalog.refreshing && keepTiming,
+                    initialReadStartedAt = it.catalog.initialReadStartedAt.takeIf { keepTiming },
                 )
             if (it.catalog == next) it else it.copy(catalog = next)
         }
+        retiringCatalog?.cancel()
     }
 
-    private fun reportSessionFailure(error: Exception) {
+    private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
-            evictCatalog()
+            evictCatalog(callerJob = callerJob)
         onSessionFailure(error)
+        if (!authorized()) {
+            val retiring = read
+            read = null
+            catalogRead = null
+            clearCatalogFeedback()
+            retiring?.cancel()
+        }
     }
 
     private fun cacheDisabled(value: Set<String>) {

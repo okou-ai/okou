@@ -1,6 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.WorkflowAutomation
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkspaceWorkflowAutomationsItem
@@ -238,8 +239,8 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertNotNull(model.state.value.catalog)
             assertNotNull(model.state.value.detail)
 
-            // An in-flight instruction save failing with Unauthenticated after deselecting the
-            // workflow still reports the session failure and evicts cached snapshots.
+            // An in-flight instruction save failing with Unauthenticated on the open detail
+            // clears writing and editing so recovery reads are never deadlocked.
             val heldSave = CompletableDeferred<WorkflowDetail>()
             service.updateInstructions = { _, _ -> heldSave.await() }
             val opened = checkNotNull(model.state.value.detail).editableInstructions()
@@ -247,11 +248,15 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.edit(edited)
             model.save(edited)
             runCurrent()
-            model.select(null)
+            assertTrue(model.state.value.writing)
+            assertNotNull(model.state.value.editing)
             heldSave.completeExceptionally(ApiFailure.Unauthenticated())
             runCurrent()
             assertEquals(3, failures.size)
             assertTrue(failures.last() is ApiFailure.Unauthenticated)
+            assertFalse(model.state.value.writing)
+            assertNull(model.state.value.editing)
+            assertNull(model.state.value.detail)
 
             val nextCatalog = CompletableDeferred<List<WorkflowSummary>>()
             val nextDetail = CompletableDeferred<WorkflowDetail>()
@@ -262,9 +267,31 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.visibilityChanged(true)
             runCurrent()
             assertNull(model.state.value.catalog)
+            assertNotNull(model.state.value.catalogStartedAt)
             model.select(service.summary.id, WorkflowTab.Automations)
             runCurrent()
             assertNull(model.state.value.detail)
+            assertNotNull(model.state.value.detailReadStart)
+            nextCatalog.complete(listOf(service.summary))
+            nextDetail.complete(service.detail)
+            runCurrent()
+            assertNotNull(model.state.value.catalog)
+            assertNotNull(model.state.value.detail)
+
+            // An in-flight toggle failing with 401 after deselecting the workflow also clears
+            // writing and Submitting toggles and evicts cached snapshots.
+            val heldToggle = CompletableDeferred<WorkflowAutomation>()
+            service.toggle = { _, _ -> heldToggle.await() }
+            model.toggle(rule)
+            runCurrent()
+            assertTrue(model.state.value.writing)
+            model.select(null)
+            heldToggle.completeExceptionally(ApiFailure.Http(401, null, null, null))
+            runCurrent()
+            assertEquals(4, failures.size)
+            assertFalse(model.state.value.writing)
+            assertTrue(model.state.value.toggles.isEmpty())
+            assertNull(model.state.value.catalog)
         } finally {
             store.clear()
             runCurrent()

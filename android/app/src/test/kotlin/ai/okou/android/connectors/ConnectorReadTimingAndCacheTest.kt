@@ -4,6 +4,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -318,17 +320,36 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             }
             model.await { it.accounts.data?.size == 2 }
 
-            // Conversely, a 403 observed from the chat picker evicts ConnectorModel caches too.
+            // Conversely, a 403 observed from the chat picker evicts ConnectorModel caches too,
+            // and cancels an already-started ConnectorModel accounts read that fetched policies
+            // before revocation.
             model.select("slack")
             model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
-            model.setOpen(false)
             picker.openOverview()
-            fixture.denyPolicyReads = true
             picker.showAccounts("slack", opening = true)
             withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details["slack"]?.policies?.failure == ConnectorReadFailure.Unavailable
+                picker.state.first { it.details["slack"]?.accounts?.confirmedAt != null }
+            }
+            val slackAccountsGate = CountDownLatch(1)
+            try {
+                fixture.accountsReplyGate = slackAccountsGate
+                model.pause()
+                model.resume()
+                withTimeout(10.seconds) {
+                    model.uiState.first { it.accounts.startedAt != null }
                 }
+                model.setOpen(false)
+                fixture.denyPolicyReads = true
+                clock += 10.minutes
+                picker.showAccounts("slack", opening = false)
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.details["slack"]?.policies?.failure == ConnectorReadFailure.Unavailable
+                    }
+                }
+            } finally {
+                fixture.accountsReplyGate = null
+                slackAccountsGate.countDown()
             }
             assertTrue(
                 model.uiState.value.accountsFor("slack").all { account -> account.policy == null },
@@ -444,10 +465,49 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
                             model.pause()
                             model.setOpen(false)
+                            fixture.rejectOverviewStatus = null
                             isAuthorized = true
                             model.setOpen(true)
                             model.select(CONNECTOR_CALENDAR)
                             assertNull(model.uiState.value.detail.data)
+                            model.resume()
+                            model.await {
+                                it.detail.data?.entry?.slug == CONNECTOR_CALENDAR &&
+                                    it.accounts.data != null
+                            }
+
+                            // An unauthenticated account action clears action busy/state and
+                            // cancels sibling in-flight picker policy writes instead of stranding
+                            // busy == true.
+                            val policyGate = CountDownLatch(1)
+                            try {
+                                fixture.policyWriteReplyGate = policyGate
+                                picker.saveDirectoryPolicy(
+                                    CONNECTOR_CALENDAR,
+                                    CONNECTOR_CALENDAR_PRIMARY,
+                                    ConnectorAccountPolicyRequestPolicy.DENY,
+                                )
+                                assertTrue(
+                                    withContext(Dispatchers.IO) {
+                                        fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS)
+                                    },
+                                )
+                                assertFalse(picker.state.value.pendingPolicies.isEmpty())
+                                fixture.unauthenticated = true
+                                assertTrue(
+                                    model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"),
+                                )
+                                withTimeout(10.seconds) {
+                                    model.uiState.first { !isAuthorized && it.action == null }
+                                }
+                                assertNull(model.uiState.value.action)
+                                assertNull(model.uiState.value.accounts.data)
+                                assertTrue(picker.state.value.pendingPolicies.isEmpty())
+                            } finally {
+                                fixture.unauthenticated = false
+                                fixture.policyWriteReplyGate = null
+                                policyGate.countDown()
+                            }
 
                             // Standalone ChatConnectorOptions also evicts recentPolicies on
                             // 401 and Unauthenticated.

@@ -218,10 +218,12 @@ class BuiltInToolsCatalogCacheTest {
             assertEquals(families, settings.state.value.catalog.value)
         }
 
-        // Workspace preference 401 also evicts catalogSnapshot even when onSessionFailure
-        // synchronously flips authorized to false.
+        // Workspace preference 401 also evicts catalogSnapshot, cancels any concurrent pre-401
+        // public catalog read, and clears savingTools even when onSessionFailure synchronously
+        // flips authorized to false.
         var isAuthorized = true
         var failDisabledTools = false
+        var failSetEnabled = false
         var holdCatalog: CompletableDeferred<List<DataToolFamily>>? = null
         val workspaceService =
             object : FixtureService() {
@@ -231,6 +233,11 @@ class BuiltInToolsCatalogCacheTest {
                 override suspend fun disabledTools(): Set<String> {
                     if (failDisabledTools) throw ApiFailure.Http(401, null, null, null)
                     return emptySet()
+                }
+
+                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+                    if (failSetEnabled) throw ApiFailure.Http(401, null, null, null)
+                    return enabled
                 }
             }
         val workspaceTools =
@@ -248,16 +255,24 @@ class BuiltInToolsCatalogCacheTest {
         runCurrent()
         assertEquals(families, workspaceTools.state.value.catalog.value)
 
+        val pre401Catalog = CompletableDeferred<List<DataToolFamily>>()
+        holdCatalog = pre401Catalog
         failDisabledTools = true
         workspaceTools.refresh()
         runCurrent()
         assertFalse(isAuthorized)
         assertNull(workspaceTools.state.value.catalog.value)
 
-        // Recovering while the page remains open performs a cold first read rather than retaining
-        // evicted catalog content as an expired-while-open refresh.
+        // Completing the pre-401 public catalog call after re-authorizing cannot resurrect the
+        // evicted snapshot before a new read is requested.
         failDisabledTools = false
         isAuthorized = true
+        pre401Catalog.complete(families)
+        runCurrent()
+        assertNull(workspaceTools.state.value.catalog.value)
+
+        // Recovering while the page remains open performs a cold first read rather than retaining
+        // evicted catalog content as an expired-while-open refresh.
         val reloaded = CompletableDeferred<List<DataToolFamily>>()
         holdCatalog = reloaded
         workspaceTools.show()
@@ -268,6 +283,22 @@ class BuiltInToolsCatalogCacheTest {
         reloaded.complete(families)
         runCurrent()
         assertEquals(families, workspaceTools.state.value.catalog.value)
+
+        // A 401 during a tool toggle evicts the catalog and clears savingTools so subsequent
+        // preference refreshes are not blocked on an orphaned pending toggle.
+        holdCatalog = null
+        failSetEnabled = true
+        workspaceTools.toggle(webSearchTool, false)
+        runCurrent()
+        assertFalse(isAuthorized)
+        assertNull(workspaceTools.state.value.catalog.value)
+        assertTrue(workspaceTools.state.value.savingTools.isEmpty())
+        failSetEnabled = false
+        isAuthorized = true
+        workspaceTools.show()
+        runCurrent()
+        assertEquals(families, workspaceTools.state.value.catalog.value)
+        assertEquals(true, workspaceTools.state.value.enabled(webSearchTool))
     }
 
     @Test
@@ -479,8 +510,21 @@ class BuiltInToolsCatalogCacheTest {
             assertNotNull(rolledBack.options)
             assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
 
-            // A 401 on catalog refresh evicts options even when onFailure retires the session.
+            // A 401 on write evicts options, clears the unconfirmed pending save, and reloads
+            // cleanly when re-entering Settings Overview after authorization recovers.
+            writeError = ApiFailure.Http(401, null, null, null)
+            model.select("claude-test")
+            runCurrent()
+            assertFalse(isAuthorized)
+            assertNull(model.state.value.options)
+            assertNull(model.state.value.pending)
+
             writeError = null
+            isAuthorized = true
+            model.showSettings(SettingsDestination.Overview)
+            model.state.first { it.options != null }
+
+            // A 401 on catalog refresh evicts options even when onFailure retires the session.
             catalogError = ApiFailure.Http(401, null, null, null)
             model.foreground(false)
             model.foreground(true)

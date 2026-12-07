@@ -627,7 +627,17 @@ internal constructor(
                         .first { !it }
                 },
             ) {
-                service.setAutomationEnabled(rule.id, enabled)
+                try {
+                    service.setAutomationEnabled(rule.id, enabled)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized() && !canRetryToggle(mutable.value)) {
+                        reportSessionFailure(error, currentCoroutineContext()[Job])
+                    }
+                    throw error
+                }
             }
         }
     }
@@ -734,59 +744,60 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
                 if (authorized() && selected == detail.id) {
-                    val status = (error as? ApiFailure.Http)?.status
-                    val current = mutable.value
-                    if (ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()) {
-                        // Keep the displayed detail. Reentering it must read before toggling again.
-                        invalidateCachedDetail(detail.id)
-                        mutable.value =
-                            current.copy(
-                                toggles =
-                                    current.toggles +
-                                        (ruleId to
-                                            WorkflowToggle(
-                                                toggleTo,
-                                                WorkflowTogglePhase.Checking,
-                                            )),
-                            )
-                    } else {
-                        val failure =
-                            when {
-                                creating && (status == null || status >= 500) ->
-                                    WorkflowWriteFailure.UncertainCreate
-                                error is ApiFailure.Network -> WorkflowWriteFailure.Network
-                                !creating && ruleId == null && status == 409 ->
-                                    WorkflowWriteFailure.Conflict
-                                else -> WorkflowWriteFailure.Failed
+                    if (mutable.value.detail != null) {
+                        val status = (error as? ApiFailure.Http)?.status
+                        val current = mutable.value
+                        if (ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()) {
+                            // Keep the displayed detail. Reentering it must read before toggling
+                            // again.
+                            invalidateCachedDetail(detail.id)
+                            mutable.value =
+                                current.copy(
+                                    toggles =
+                                        current.toggles +
+                                            (ruleId to
+                                                WorkflowToggle(
+                                                    toggleTo,
+                                                    WorkflowTogglePhase.Checking,
+                                                )),
+                                )
+                        } else {
+                            val failure =
+                                when {
+                                    creating && (status == null || status >= 500) ->
+                                        WorkflowWriteFailure.UncertainCreate
+                                    error is ApiFailure.Network -> WorkflowWriteFailure.Network
+                                    !creating && ruleId == null && status == 409 ->
+                                        WorkflowWriteFailure.Conflict
+                                    else -> WorkflowWriteFailure.Failed
+                                }
+                            val rejectedDraft = submittedDraft.takeIf {
+                                failure == WorkflowWriteFailure.Failed ||
+                                    failure == WorkflowWriteFailure.Conflict
                             }
-                        val rejectedDraft = submittedDraft.takeIf {
-                            failure == WorkflowWriteFailure.Failed ||
-                                failure == WorkflowWriteFailure.Conflict
+                            mutable.value =
+                                current.copy(
+                                    issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft),
+                                )
                         }
-                        mutable.value =
-                            current.copy(issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft))
                     }
                     readsAfterWrite.add(WorkflowReadScope.Detail)
                 }
             } finally {
-                if (authorized()) {
-                    val current = mutable.value
-                    mutable.value =
-                        current.copy(
-                            writing = false,
-                            toggles =
-                                if (
-                                    ruleId != null &&
-                                        current.toggles[ruleId]?.phase ==
-                                            WorkflowTogglePhase.Submitting
-                                )
-                                    current.toggles - ruleId
-                                else current.toggles,
-                        )
-                    val pending = readsAfterWrite.toSet()
-                    readsAfterWrite.clear()
-                    refresh(pending)
+                val current = mutable.value
+                val updatedToggles =
+                    if (
+                        ruleId != null &&
+                            current.toggles[ruleId]?.phase == WorkflowTogglePhase.Submitting
+                    )
+                        current.toggles - ruleId
+                    else current.toggles
+                if (current.writing || updatedToggles !== current.toggles) {
+                    mutable.value = current.copy(writing = false, toggles = updatedToggles)
                 }
+                val pending = readsAfterWrite.toSet()
+                readsAfterWrite.clear()
+                if (authorized() && pending.isNotEmpty()) refresh(pending)
             }
         }
     }
@@ -902,6 +913,10 @@ internal constructor(
                     rulesFailure = null,
                     connectionsFailure = null,
                     detailFailure = null,
+                    toggles = emptyMap(),
+                    editing = null,
+                    savedRuleId = null,
+                    issue = null,
                 )
         }
         if (

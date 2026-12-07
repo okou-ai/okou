@@ -162,7 +162,7 @@ internal constructor(
             nowMillis = nowMillis,
             monotonicMillis = monotonicMillis,
         ) {
-            reportSessionFailure(it)
+            reportSessionFailure(it, fromDefaultModel = true)
         }
     internal val builtInTools =
         service.builtInTools?.let {
@@ -172,7 +172,7 @@ internal constructor(
                 identity,
                 cache,
                 authorized,
-                ::reportSessionFailure,
+                { error -> reportSessionFailure(error, fromBuiltInTools = true) },
                 nowMillis = nowMillis,
                 catalogClock = monotonicTimeSource(monotonicMillis),
                 notice = ::reportActionFailure,
@@ -651,12 +651,16 @@ internal constructor(
         mutable.update { it.copy(creditRefreshFailure = SettingsRefreshFailure()) }
     }
 
-    private fun reportSessionFailure(error: Exception) {
+    private fun reportSessionFailure(
+        error: Exception,
+        fromDefaultModel: Boolean = false,
+        fromBuiltInTools: Boolean = false,
+    ) {
         if (
             error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
         ) {
-            defaultModel.evictCatalogOptions()
-            builtInTools?.evictCatalog()
+            if (!fromDefaultModel) defaultModel.evictCatalogOptions()
+            if (!fromBuiltInTools) builtInTools?.evictCatalog()
         }
         if (
             error is ApiFailure.Unauthenticated ||
@@ -664,5 +668,8 @@ internal constructor(
                 error is ApiFailure.Http && error.status == 401
         )
             onSessionFailure(error)
+        if (!authorized()) {
+            defaultModel.synchronizeAfterSessionFailure()
+        }
     }
 }

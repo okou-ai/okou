@@ -61,6 +61,12 @@ internal class PersonalInstructionsOwner(
 
     fun attach(connection: Connection) {
         identity = connection.identity
+        operation
+            ?.takeIf { !it.connection.identity.sameConfirmedScope(connection.identity) }
+            ?.let {
+                finish(it, interrupted = true)
+                it.job?.cancel()
+            }
         if (savedIdentity?.sameConfirmedScope(connection.identity) == false) {
             store.forgetConfirmed(connection.identity)
             evictConfirmed()
