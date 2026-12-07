@@ -79,7 +79,7 @@ pub(super) enum BackgroundFillAction {
     /// An archive hit observed during preparation; it may be evicted before execution.
     WarmDecoded(decoded::DecodedCache),
     /// Optional post-Run download with no writer held during HTTP.
-    WarmCommittedMemory,
+    WarmCommittedMemory(decoded::DecodedCache),
     RetireArchive(decoded::DecodedCache),
 }
 
@@ -165,6 +165,7 @@ impl StorageCacheBackgroundFillCoordinator {
         version_id: &str,
         archive_url: &str,
         archive_size: u64,
+        decoded: decoded::DecodedCache,
         reporter: SandboxOpReporter,
     ) {
         if archive_size == 0 || archive_size > CACHE_MAX_SIZE {
@@ -190,7 +191,7 @@ impl StorageCacheBackgroundFillCoordinator {
             group,
             home,
             reporter,
-            BackgroundFillAction::WarmCommittedMemory,
+            BackgroundFillAction::WarmCommittedMemory(decoded),
             false,
         );
     }
@@ -274,14 +275,16 @@ impl StorageCacheBackgroundFillCoordinator {
                     }
                     (
                         BackgroundFillAction::Fill(cache),
-                        BackgroundFillAction::WarmDecoded(next),
+                        BackgroundFillAction::WarmDecoded(next)
+                        | BackgroundFillAction::WarmCommittedMemory(next),
                     ) => {
                         if cache.is_none() {
                             *cache = Some(next);
                         }
                     }
                     (
-                        BackgroundFillAction::WarmDecoded(cache),
+                        BackgroundFillAction::WarmDecoded(cache)
+                        | BackgroundFillAction::WarmCommittedMemory(cache),
                         BackgroundFillAction::Fill(next),
                     ) => {
                         let next = next.or_else(|| Some(cache.clone()));
@@ -291,10 +294,6 @@ impl StorageCacheBackgroundFillCoordinator {
                     }
                     (
                         current @ BackgroundFillAction::RetireArchive(_),
-                        next @ BackgroundFillAction::Fill(_),
-                    )
-                    | (
-                        current @ BackgroundFillAction::WarmCommittedMemory,
                         next @ BackgroundFillAction::Fill(_),
                     ) => {
                         *current = next;
@@ -738,10 +737,19 @@ async fn run_background_fill_work(
     http: Client,
 ) -> BackgroundFillWorkerResult {
     let started_at = Instant::now();
-    let committed_memory = matches!(&work.action, BackgroundFillAction::WarmCommittedMemory);
+    let committed_memory = matches!(&work.action, BackgroundFillAction::WarmCommittedMemory(_));
     let outcome = async {
-        if committed_memory {
-            return warm_committed_memory_archive(&work.group, &http, &work.home).await;
+        if let BackgroundFillAction::WarmCommittedMemory(decoded) = &work.action {
+            let result = warm_committed_memory_archive(&work.group, &http, &work.home).await?;
+            if result.archive_present {
+                decoded
+                    .warm_from_archive(&work.key.0, &work.key.1)
+                    .await
+                    .map_err(|error| {
+                        RunnerError::Internal(format!("warm extracted storage cache: {error}"))
+                    })?;
+            }
+            return Ok(result.outcome);
         }
         if let BackgroundFillAction::RetireArchive(cache) = &work.action {
             return cache

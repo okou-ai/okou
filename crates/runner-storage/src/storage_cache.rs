@@ -2837,36 +2837,66 @@ async fn process_group_background_fill(
     process_one_background_fill(target, group.archive_size, http, home).await
 }
 
+struct CommittedMemoryArchiveOutcome {
+    outcome: BackgroundFillOutcome,
+    archive_present: bool,
+}
+
 async fn warm_committed_memory_archive(
     group: &CacheTargetGroup,
     http: &Client,
     home: &HomePaths,
-) -> RunnerResult<BackgroundFillOutcome> {
+) -> RunnerResult<CommittedMemoryArchiveOutcome> {
     let target = &group.representative;
     let cache_dir = home.storage_cache_dir(&target.name, &target.version);
     let archive_path = cache_dir.join("archive.tar.gz");
     if fs::try_exists(&archive_path).await? {
-        return Ok(BackgroundFillOutcome::Skipped);
+        return Ok(CommittedMemoryArchiveOutcome {
+            outcome: BackgroundFillOutcome::Skipped,
+            archive_present: true,
+        });
     }
 
     // An imminent successor keeps its normal foreground admission while the
     // optional HTTP download runs. Acquire a writer only for publication.
     let bytes = match fetch_cache_target(target, group.archive_size, http).await? {
         CacheFetchOutcome::Downloaded(bytes) => bytes,
-        CacheFetchOutcome::Unavailable => return Ok(BackgroundFillOutcome::Unavailable),
-        CacheFetchOutcome::Skipped => return Ok(BackgroundFillOutcome::Skipped),
+        CacheFetchOutcome::Unavailable => {
+            return Ok(CommittedMemoryArchiveOutcome {
+                outcome: BackgroundFillOutcome::Unavailable,
+                archive_present: false,
+            });
+        }
+        CacheFetchOutcome::Skipped => {
+            return Ok(CommittedMemoryArchiveOutcome {
+                outcome: BackgroundFillOutcome::Skipped,
+                archive_present: false,
+            });
+        }
     };
     let lock_path = home.storage_lock(&target.name, &target.version);
     let _writer = match lock::try_acquire_or_busy(lock_path).await? {
         lock::TryLock::Acquired(lock) => lock,
-        lock::TryLock::Busy => return Ok(BackgroundFillOutcome::Busy),
+        lock::TryLock::Busy => {
+            return Ok(CommittedMemoryArchiveOutcome {
+                outcome: BackgroundFillOutcome::Busy,
+                // A foreground writer may have published during the download.
+                archive_present: fs::try_exists(&archive_path).await?,
+            });
+        }
     };
     if fs::try_exists(&archive_path).await? {
-        return Ok(BackgroundFillOutcome::Skipped);
+        return Ok(CommittedMemoryArchiveOutcome {
+            outcome: BackgroundFillOutcome::Skipped,
+            archive_present: true,
+        });
     }
     write_to_cache(&cache_dir, &bytes).await?;
-    Ok(BackgroundFillOutcome::Filled {
-        size: bytes.len() as u64,
+    Ok(CommittedMemoryArchiveOutcome {
+        outcome: BackgroundFillOutcome::Filled {
+            size: bytes.len() as u64,
+        },
+        archive_present: true,
     })
 }
 
