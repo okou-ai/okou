@@ -81,6 +81,11 @@ import {
   subscriptionResetResourceKey,
   type SubscriptionResetDescriptor,
 } from "./subscription-reset-block.ts";
+import {
+  elicitationActionResourceKey,
+  parseElicitationActionUrl,
+  type ElicitationActionDescriptor,
+} from "./elicitation-action-block.ts";
 
 import {
   resolveHostedSiteDomains,
@@ -190,6 +195,11 @@ export type ParsedBodyBlock =
       type: "browser-user-action";
       resourceKey: string;
       descriptor: BrowserUserActionDescriptor;
+    }
+  | {
+      type: "elicitation-action";
+      resourceKey: string;
+      descriptor: ElicitationActionDescriptor;
     };
 
 export { classifyChatAttachment };
@@ -233,7 +243,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|f|artifacts|browsers|computer-use)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers|computer-use)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 const URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN =
   /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
 const URL_TOKEN_EMBEDDING_DELIMITER_PATTERN = /^[-./\\_*;~=&%+@#?]$/u;
@@ -618,6 +628,31 @@ function createBrowserUserActionBlock(
   return null;
 }
 
+function createElicitationActionBlock(
+  url: string,
+  chatActionContext: ChatActionContext | undefined,
+): Extract<
+  ParsedBodyBlock,
+  { type: "elicitation-action" | "unavailable-action" }
+> | null {
+  const result = parseElicitationActionUrl(url, chatActionContext);
+  if (result.status === "valid") {
+    return {
+      type: "elicitation-action",
+      resourceKey: elicitationActionResourceKey(result.descriptor),
+      descriptor: result.descriptor,
+    };
+  }
+  if (result.status === "invalid") {
+    return {
+      type: "unavailable-action",
+      resourceKey: result.originalUrl,
+      descriptor: { originalUrl: result.originalUrl },
+    };
+  }
+  return null;
+}
+
 function createWalletActionBlock(url: string): CardDescriptorBlock | null {
   const parsedUrl = tryParseUrl(url);
   const walletAction = parsedUrl ? parseWalletActionUrl(parsedUrl, url) : null;
@@ -874,6 +909,14 @@ function createActionBlockFromUrl(
   );
   if (browserUserAction) {
     return browserUserAction;
+  }
+
+  const elicitationAction = createElicitationActionBlock(
+    url,
+    chatActionContext,
+  );
+  if (elicitationAction) {
+    return elicitationAction;
   }
 
   const computerAuthorization = createComputerAuthorizationBlock(url);
@@ -1677,53 +1720,10 @@ export type CardDescriptorBlock = Exclude<ParsedBodyBlock, ParsedMarkdownBlock>;
 
 /** The URL a card's slot stands on, and the key its signals are looked up by. */
 export function cardSlotUrl(block: CardDescriptorBlock): string {
-  switch (block.type) {
-    case "subscription-reset": {
-      return block.descriptor.originalUrl;
-    }
-    case "connector-action": {
-      return block.descriptor.originalUrl;
-    }
-    case "connector-account-action":
-    case "remote-device-approval": {
-      return block.descriptor.originalUrl;
-    }
-    case "permission-action":
-    case "permission-batch-action": {
-      return block.descriptor.originalUrl;
-    }
-    case "banking-action": {
-      return block.descriptor.originalUrl;
-    }
-    case "wallet-action": {
-      return block.descriptor.originalUrl;
-    }
-    case "unavailable-action": {
-      return block.descriptor.originalUrl;
-    }
-    case "browser-authorization":
-    case "computer-use-authorization": {
-      return block.descriptor.originalUrl;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization":
-    case "desktop-shell-authorization": {
-      return block.descriptor.originalUrl;
-    }
-    case "plan-upgrade": {
-      return block.descriptor.href;
-    }
-    case "mail-draft-batch":
-    case "mail-draft": {
-      return block.descriptor.originalUrl;
-    }
-    case "browser-session": {
-      return block.descriptor.href;
-    }
-    case "browser-user-action": {
-      return block.descriptor.originalUrl;
-    }
+  if (block.type === "plan-upgrade" || block.type === "browser-session") {
+    return block.descriptor.href;
   }
+  return block.descriptor.originalUrl;
 }
 
 function cardSlotMarkdown(url: string): string {

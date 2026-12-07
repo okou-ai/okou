@@ -1,0 +1,901 @@
+import {
+  isSingleSelectEnumField,
+  mcpElicitationFieldOptions,
+  type McpElicitationContentValue,
+  type McpElicitationField,
+  type McpElicitationFieldIssue,
+  type McpElicitationStringFormat,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Input,
+  Radio,
+  RadioGroup,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from "@okouai/ui";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { AlertCircle, CheckCircle2, ClipboardList } from "lucide-react";
+import type { FormEvent, KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+
+import type {
+  ElicitationActionSignals,
+  ElicitationCardReceiptState,
+} from "../../signals/chat-page/elicitation-action-block.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { ROUTES } from "../../signals/route-paths.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
+import { Link } from "../router/link.tsx";
+import { ChatCard } from "./components/chat-card.tsx";
+
+export type ElicitationActionCardVariant = "inline" | "standalone";
+
+const COMPACT_RADIO_OPTION_LIMIT = 5;
+
+export function ElicitationActionCard({
+  signals,
+  variant = "inline",
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly variant?: ElicitationActionCardVariant;
+}) {
+  return (
+    <div
+      className={
+        variant === "standalone"
+          ? "@container w-full"
+          : "@container w-full max-w-xl"
+      }
+    >
+      <ChatCard
+        data-testid="elicitation-action-card"
+        className={cn(
+          "grid w-full items-start",
+          variant === "standalone" ? "p-5 sm:p-6" : "p-4",
+        )}
+      >
+        <ElicitationActionCardBody signals={signals} variant={variant} />
+      </ChatCard>
+    </div>
+  );
+}
+
+type ElicitationReceiptViewState =
+  "loading" | "error" | ElicitationCardReceiptState;
+
+function resolveReceiptViewState(
+  receiptLoadable: ReturnType<
+    typeof useLastLoadable<ElicitationCardReceiptState>
+  >,
+): ElicitationReceiptViewState {
+  if (receiptLoadable.state === "hasData") {
+    return receiptLoadable.data;
+  }
+  return receiptLoadable.state === "hasError" ? "error" : "loading";
+}
+
+function ElicitationActionCardBody({
+  signals,
+  variant,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly variant: ElicitationActionCardVariant;
+}) {
+  const { t } = useTranslation();
+  const receiptState = resolveReceiptViewState(
+    useLastLoadable(signals.receipt$),
+  );
+  return (
+    <>
+      <ElicitationCardContent
+        signals={signals}
+        variant={variant}
+        receiptState={receiptState}
+      />
+      {receiptState === "unavailable" && (
+        <p
+          className="col-start-1 row-start-1 text-sm text-muted-foreground"
+          role="status"
+        >
+          {t(($) => {
+            return $.chat.actionUnavailable.title;
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ElicitationCardHeader({
+  source,
+  title,
+  message,
+}: {
+  readonly source?: string;
+  readonly title?: string;
+  readonly message: string;
+}) {
+  const { t } = useTranslation();
+  const resolvedTitle =
+    title ??
+    t(($) => {
+      return $.chat.elicitation.defaultTitle;
+    });
+
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
+        <ClipboardList className="h-4 w-4" aria-hidden="true" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[0.9375rem] font-medium leading-5 text-foreground">
+            {resolvedTitle}
+          </h3>
+          {source && (
+            <Badge className="max-w-full truncate text-xs font-medium text-muted-foreground">
+              {source}
+            </Badge>
+          )}
+        </div>
+        <p className="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">
+          {message}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ElicitationFormFooter({
+  answered,
+  submitting,
+  declining,
+  busy,
+  alertKind,
+  threadId,
+  variant,
+  onDecline,
+}: {
+  readonly answered: boolean;
+  readonly submitting: boolean;
+  readonly declining: boolean;
+  readonly busy: boolean;
+  readonly alertKind: "load" | "submit" | null;
+  readonly threadId: string;
+  readonly variant: ElicitationActionCardVariant;
+  readonly onDecline: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center">
+      <div className="flex w-full min-w-0 flex-1 flex-wrap items-center gap-2">
+        {/* Both states size the same grid cell, including when translated actions wrap. */}
+        <div className="grid min-w-0 items-center">
+          <div
+            aria-hidden={answered}
+            inert={answered}
+            className="col-start-1 row-start-1 flex flex-wrap items-center gap-2 aria-hidden:invisible"
+          >
+            <Button
+              type="submit"
+              size="sm"
+              disabled={busy}
+              pending={submitting && !answered}
+              aria-label={
+                submitting && !answered
+                  ? t(($) => {
+                      return $.chat.elicitation.submitting;
+                    })
+                  : undefined
+              }
+            >
+              {t(($) => {
+                return $.chat.elicitation.submit;
+              })}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              pending={declining && !answered}
+              onClick={onDecline}
+            >
+              {t(($) => {
+                return $.chat.elicitation.decline;
+              })}
+            </Button>
+          </div>
+          <div
+            data-testid={
+              answered ? "elicitation-action-card-submitted" : undefined
+            }
+            role={answered ? "status" : undefined}
+            aria-hidden={!answered}
+            className="col-start-1 row-start-1 flex items-center gap-2 text-sm text-foreground aria-hidden:invisible"
+          >
+            <CheckCircle2
+              className="size-4 shrink-0 text-brand-text"
+              aria-hidden="true"
+            />
+            {t(($) => {
+              return $.chat.elicitation.submitted;
+            })}
+          </div>
+        </div>
+        <ElicitationFormAlert kind={answered ? null : alertKind} />
+      </div>
+      {variant === "standalone" && (
+        <Link
+          pathname={ROUTES.chat}
+          options={{ pathParams: { threadId } }}
+          className="shrink-0 text-xs font-medium text-link underline-offset-4 hover:text-link-hover hover:underline"
+        >
+          {t(($) => {
+            return $.chat.elicitation.openConversation;
+          })}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+const FORMAT_ERROR_KEYS = {
+  email: "invalidEmail",
+  uri: "invalidUrl",
+  date: "invalidDate",
+  "date-time": "invalidDateTime",
+} as const satisfies Record<McpElicitationStringFormat, string>;
+
+const FIELD_ERROR_KEYS = {
+  required: "required",
+  invalid_number: "invalidNumber",
+  invalid_integer: "invalidInteger",
+  number_too_small: "minNumber",
+  number_too_large: "maxNumber",
+  string_too_short: "minLength",
+  string_too_long: "maxLength",
+  invalid_option: "invalidOption",
+  too_few_options: "minItems",
+  select_at_least_one: "selectAtLeastOne",
+  too_many_options: "maxItems",
+  invalid_boolean: "invalidValue",
+  invalid_text: "invalidValue",
+  invalid_option_list: "invalidValue",
+  duplicate_options: "invalidValue",
+} as const satisfies Record<
+  Exclude<McpElicitationFieldIssue["code"], "invalid_format">,
+  string
+>;
+
+function ElicitationFieldError({
+  issue,
+}: {
+  readonly issue: McpElicitationFieldIssue;
+}) {
+  const { t } = useTranslation();
+  const key =
+    issue.code === "invalid_format"
+      ? FORMAT_ERROR_KEYS[issue.format]
+      : FIELD_ERROR_KEYS[issue.code];
+  return (
+    <p className="text-xs text-destructive" role="alert">
+      {t(($) => {
+        return $.chat.elicitation.validation[key];
+      }, issue)}
+    </p>
+  );
+}
+
+function ElicitationFormAlert({
+  kind,
+}: {
+  readonly kind: "load" | "submit" | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span
+      data-testid={
+        kind === "load" ? "elicitation-action-card-error" : undefined
+      }
+      className="grid min-w-0 flex-[1_1_9rem] grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 text-xs text-destructive aria-hidden:invisible"
+      aria-hidden={kind === null}
+      role={kind === null ? undefined : "alert"}
+    >
+      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span
+        aria-hidden={kind !== "load"}
+        className="col-start-2 row-start-1 aria-hidden:invisible"
+      >
+        {t(($) => {
+          return $.chat.elicitation.loadFailed;
+        })}
+      </span>
+      <span
+        aria-hidden={kind !== "submit"}
+        className="col-start-2 row-start-1 aria-hidden:invisible"
+      >
+        {t(($) => {
+          return $.chat.elicitation.submitFailed;
+        })}
+      </span>
+    </span>
+  );
+}
+
+function mutationFailed(mutation: {
+  readonly state: string;
+  readonly error?: unknown;
+}): boolean {
+  return mutation.state === "hasError" && !isAbortError(mutation.error);
+}
+
+function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (
+    event.key === "Enter" &&
+    (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+  ) {
+    event.preventDefault();
+  }
+}
+
+function ElicitationCardContent({
+  signals,
+  variant,
+  receiptState,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly variant: ElicitationActionCardVariant;
+  readonly receiptState: ElicitationReceiptViewState;
+}) {
+  const pageSignal = useGet(pageSignal$);
+  const answeredInTranscript = useGet(signals.answeredInTranscript$);
+  const draft = useGet(signals.draft$);
+  const numericText = useGet(signals.numericText$);
+  const validation = useGet(signals.validation$);
+  const showValidation = useGet(signals.showValidation$);
+  const inFlightAction = useGet(signals.inFlightAction$);
+  const setFieldValue = useSet(signals.setFieldValue$);
+  const setNumericText = useSet(signals.setNumericText$);
+  const toggleMultiOption = useSet(signals.toggleMultiOption$);
+  const [submitOp, submit] = useLoadableSet(signals.submit$);
+  const [declineOp, decline] = useLoadableSet(signals.decline$);
+
+  const submitting =
+    inFlightAction === "accept" || submitOp.state === "loading";
+  const declining =
+    inFlightAction === "decline" || declineOp.state === "loading";
+  const busy = inFlightAction !== null || submitting || declining;
+  const isAnswered = answeredInTranscript || receiptState === "submitted";
+  const unavailable = receiptState === "unavailable";
+  const controlsDisabled =
+    busy || isAnswered || receiptState === "loading" || unavailable;
+  const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
+  const alertKind = failed
+    ? "submit"
+    : receiptState === "error"
+      ? "load"
+      : null;
+
+  const { payload } = signals;
+  const propertyEntries = Object.entries(payload.requestedSchema.properties);
+  const requiredSet = new Set(payload.requestedSchema.required ?? []);
+  const fieldIssues =
+    !isAnswered && showValidation && !validation.valid
+      ? validation.fieldIssues
+      : undefined;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!controlsDisabled) {
+      detach(submit(pageSignal), Reason.DomCallback);
+    }
+  };
+
+  const handleDecline = () => {
+    if (!controlsDisabled) {
+      detach(decline(pageSignal), Reason.DomCallback);
+    }
+  };
+
+  return (
+    <div
+      className="col-start-1 row-start-1 min-w-0 space-y-4 aria-hidden:invisible"
+      aria-hidden={unavailable}
+      inert={unavailable}
+    >
+      <ElicitationCardHeader
+        source={payload.source}
+        title={payload.title}
+        message={payload.message}
+      />
+
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={preventComposingEnter}
+        aria-busy={receiptState === "loading" || busy}
+        noValidate
+        className="space-y-4"
+      >
+        {propertyEntries.length > 0 && (
+          <div className="space-y-3">
+            {propertyEntries.map(([key, field]) => {
+              return (
+                <ElicitationFormField
+                  key={key}
+                  fieldKey={key}
+                  field={field}
+                  required={requiredSet.has(key)}
+                  value={isAnswered ? undefined : draft[key]}
+                  numericText={
+                    !isAnswered && Object.hasOwn(numericText, key)
+                      ? numericText[key]!
+                      : ""
+                  }
+                  issue={
+                    fieldIssues && Object.hasOwn(fieldIssues, key)
+                      ? fieldIssues[key]
+                      : undefined
+                  }
+                  disabled={controlsDisabled}
+                  onValueChange={(nextValue) => {
+                    setFieldValue(key, nextValue);
+                  }}
+                  onNumericTextChange={(nextText) => {
+                    setNumericText(key, nextText);
+                  }}
+                  onToggleMultiOption={(optionValue, checked) => {
+                    toggleMultiOption(key, optionValue, checked);
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        <ElicitationFormFooter
+          answered={isAnswered}
+          submitting={submitting}
+          declining={declining}
+          busy={controlsDisabled}
+          alertKind={alertKind}
+          threadId={signals.threadId}
+          variant={variant}
+          onDecline={handleDecline}
+        />
+      </form>
+    </div>
+  );
+}
+
+function ElicitationBooleanField({
+  label,
+  description,
+  issue,
+  required,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly issue?: McpElicitationFieldIssue;
+  readonly required: boolean;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="flex cursor-default items-start gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed">
+        <Checkbox
+          checked={checked}
+          disabled={disabled}
+          aria-description={description}
+          aria-invalid={issue !== undefined || undefined}
+          className="mt-0.5"
+          onCheckedChange={(nextChecked) => {
+            onCheckedChange(nextChecked === true);
+          }}
+        />
+        <span className="min-w-0 flex-1 font-medium leading-5">
+          {label}
+          {required && (
+            <span aria-hidden="true" className="ml-0.5 text-destructive">
+              *
+            </span>
+          )}
+        </span>
+      </label>
+      {description && (
+        <p className="pl-[1.625rem] text-xs leading-4 text-muted-foreground">
+          {description}
+        </p>
+      )}
+      {issue && <ElicitationFieldError issue={issue} />}
+    </div>
+  );
+}
+
+function isChoiceElicitationField(
+  field: Exclude<McpElicitationField, { type: "boolean" }>,
+): boolean {
+  return field.type === "array" || isSingleSelectEnumField(field);
+}
+
+function ElicitationFormField({
+  fieldKey,
+  field,
+  required,
+  value,
+  numericText,
+  issue,
+  disabled,
+  onValueChange,
+  onNumericTextChange,
+  onToggleMultiOption,
+}: {
+  readonly fieldKey: string;
+  readonly field: McpElicitationField;
+  readonly required: boolean;
+  readonly value: McpElicitationContentValue | undefined;
+  readonly numericText: string;
+  readonly issue?: McpElicitationFieldIssue;
+  readonly disabled: boolean;
+  readonly onValueChange: (
+    next: McpElicitationContentValue | undefined,
+  ) => void;
+  readonly onNumericTextChange: (next: string) => void;
+  readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
+}) {
+  const label = field.title ?? fieldKey;
+
+  if (field.type === "boolean") {
+    return (
+      <ElicitationBooleanField
+        label={label}
+        description={field.description}
+        issue={issue}
+        required={required}
+        checked={value === true}
+        disabled={disabled}
+        onCheckedChange={(checked) => {
+          onValueChange(checked);
+        }}
+      />
+    );
+  }
+
+  const header = (
+    <span className="block space-y-0.5">
+      <span className="block text-sm font-medium leading-5 text-foreground">
+        {label}
+        {required && (
+          <span aria-hidden="true" className="ml-0.5 text-destructive">
+            *
+          </span>
+        )}
+      </span>
+      {field.description && (
+        <span className="block text-xs leading-4 text-muted-foreground">
+          {field.description}
+        </span>
+      )}
+    </span>
+  );
+
+  const control = (
+    <ElicitationFieldControl
+      label={label}
+      description={field.description}
+      field={field}
+      value={value}
+      numericText={numericText}
+      hasError={issue !== undefined}
+      disabled={disabled}
+      onValueChange={onValueChange}
+      onNumericTextChange={onNumericTextChange}
+      onToggleMultiOption={onToggleMultiOption}
+    />
+  );
+
+  return (
+    <div className="space-y-1.5">
+      {isChoiceElicitationField(field) ? (
+        <>
+          {header}
+          {control}
+        </>
+      ) : (
+        <label className="block space-y-1.5">
+          {header}
+          {control}
+        </label>
+      )}
+
+      {issue && <ElicitationFieldError issue={issue} />}
+    </div>
+  );
+}
+
+function ElicitationMultiSelectControl({
+  label,
+  description,
+  field,
+  value,
+  hasError,
+  disabled,
+  onToggleMultiOption,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly field: Extract<McpElicitationField, { type: "array" }>;
+  readonly value: McpElicitationContentValue | undefined;
+  readonly hasError: boolean;
+  readonly disabled: boolean;
+  readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
+}) {
+  const options = mcpElicitationFieldOptions(field) ?? [];
+  const selected = new Set(Array.isArray(value) ? value : []);
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      aria-description={description}
+      aria-invalid={hasError || undefined}
+      className="space-y-2 pt-0.5"
+    >
+      {options.map((option) => {
+        return (
+          <label
+            key={option.value}
+            className="flex cursor-default items-center gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed"
+          >
+            <Checkbox
+              checked={selected.has(option.value)}
+              disabled={disabled}
+              onCheckedChange={(checked) => {
+                onToggleMultiOption(option.value, checked === true);
+              }}
+            />
+            <span className="min-w-0 break-words leading-5">
+              {option.label}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+function ElicitationSingleSelectControl({
+  label,
+  description,
+  field,
+  value,
+  hasError,
+  disabled,
+  onValueChange,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly field: McpElicitationField;
+  readonly value: McpElicitationContentValue | undefined;
+  readonly hasError: boolean;
+  readonly disabled: boolean;
+  readonly onValueChange: (
+    next: McpElicitationContentValue | undefined,
+  ) => void;
+}) {
+  const { t } = useTranslation();
+  const options = mcpElicitationFieldOptions(field) ?? [];
+  const currentValue = typeof value === "string" ? value : "";
+  if (options.length <= COMPACT_RADIO_OPTION_LIMIT) {
+    return (
+      <RadioGroup
+        value={currentValue}
+        disabled={disabled}
+        aria-label={label}
+        aria-description={description}
+        aria-invalid={hasError || undefined}
+        className="space-y-2 pt-0.5"
+        onValueChange={(nextValue) => {
+          if (typeof nextValue === "string") {
+            onValueChange(nextValue);
+          }
+        }}
+      >
+        {options.map((option) => {
+          return (
+            <label
+              key={option.value}
+              className="flex cursor-default items-center gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed"
+            >
+              <Radio value={option.value} />
+              <span className="min-w-0 break-words leading-5">
+                {option.label}
+              </span>
+            </label>
+          );
+        })}
+      </RadioGroup>
+    );
+  }
+
+  return (
+    <Select
+      items={options}
+      value={typeof value === "string" ? value : null}
+      disabled={disabled}
+      onValueChange={(nextValue) => {
+        onValueChange(nextValue ?? undefined);
+      }}
+    >
+      <SelectTrigger
+        aria-label={label}
+        aria-description={description}
+        aria-invalid={hasError || undefined}
+      >
+        <SelectValue
+          placeholder={t(($) => {
+            return $.chat.elicitation.selectPlaceholder;
+          })}
+        />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => {
+          return (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function ElicitationTextInputControl({
+  label,
+  description,
+  format,
+  value,
+  hasError,
+  disabled,
+  onValueChange,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly format?: string;
+  readonly value: McpElicitationContentValue | undefined;
+  readonly hasError: boolean;
+  readonly disabled: boolean;
+  readonly onValueChange: (
+    next: McpElicitationContentValue | undefined,
+  ) => void;
+}) {
+  const { t } = useTranslation();
+  const inputType =
+    format === "email"
+      ? "email"
+      : format === "uri"
+        ? "url"
+        : format === "date"
+          ? "date"
+          : "text";
+
+  return (
+    <Input
+      type={inputType}
+      value={typeof value === "string" ? value : ""}
+      disabled={disabled}
+      placeholder={
+        format === "date-time"
+          ? t(($) => {
+              return $.chat.elicitation.dateTimePlaceholder;
+            })
+          : undefined
+      }
+      aria-label={label}
+      aria-description={description}
+      aria-invalid={hasError || undefined}
+      onChange={(event) => {
+        onValueChange(event.target.value);
+      }}
+    />
+  );
+}
+
+function ElicitationFieldControl({
+  label,
+  description,
+  field,
+  value,
+  numericText,
+  hasError,
+  disabled,
+  onValueChange,
+  onNumericTextChange,
+  onToggleMultiOption,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly field: Exclude<McpElicitationField, { type: "boolean" }>;
+  readonly value: McpElicitationContentValue | undefined;
+  readonly numericText: string;
+  readonly hasError: boolean;
+  readonly disabled: boolean;
+  readonly onValueChange: (
+    next: McpElicitationContentValue | undefined,
+  ) => void;
+  readonly onNumericTextChange: (next: string) => void;
+  readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
+}) {
+  if (field.type === "array") {
+    return (
+      <ElicitationMultiSelectControl
+        label={label}
+        description={description}
+        field={field}
+        value={value}
+        hasError={hasError}
+        disabled={disabled}
+        onToggleMultiOption={onToggleMultiOption}
+      />
+    );
+  }
+
+  if (field.type === "number" || field.type === "integer") {
+    return (
+      <Input
+        type="number"
+        inputMode={field.type === "integer" ? "numeric" : "decimal"}
+        step={field.type === "integer" ? 1 : "any"}
+        min={field.minimum}
+        max={field.maximum}
+        value={numericText}
+        disabled={disabled}
+        aria-label={label}
+        aria-description={description}
+        aria-invalid={hasError || undefined}
+        onChange={(event) => {
+          onNumericTextChange(event.target.value);
+        }}
+      />
+    );
+  }
+
+  if (isSingleSelectEnumField(field)) {
+    return (
+      <ElicitationSingleSelectControl
+        label={label}
+        description={description}
+        field={field}
+        value={value}
+        hasError={hasError}
+        disabled={disabled}
+        onValueChange={onValueChange}
+      />
+    );
+  }
+
+  return (
+    <ElicitationTextInputControl
+      label={label}
+      description={description}
+      format={"format" in field ? field.format : undefined}
+      value={value}
+      hasError={hasError}
+      disabled={disabled}
+      onValueChange={onValueChange}
+    />
+  );
+}

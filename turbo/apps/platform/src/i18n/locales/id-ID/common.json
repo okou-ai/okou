@@ -2685,6 +2685,36 @@
       "title": "Konektor"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Tolak",
+      "defaultTitle": "Tindakan diperlukan",
+      "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "openConversation": "Buka percakapan",
+      "selectPlaceholder": "Pilih opsi",
+      "submit": "Kirim",
+      "submitFailed": "Tidak dapat mengirim respons Anda. Silakan coba lagi.",
+      "submitted": "Respons terkirim",
+      "submitting": "Mengirim…",
+      "validation": {
+        "invalidDate": "Harus berupa tanggal yang valid",
+        "invalidDateTime": "Harus berupa tanggal dan waktu yang valid",
+        "invalidEmail": "Harus berupa alamat email yang valid",
+        "invalidInteger": "Harus berupa bilangan bulat",
+        "invalidNumber": "Harus berupa angka yang valid",
+        "invalidOption": "Pilih opsi yang valid",
+        "invalidUrl": "Harus berupa URL yang valid",
+        "invalidValue": "Masukkan nilai yang valid",
+        "maxItems": "Pilih maksimal {{max}}",
+        "maxLength": "Maksimal {{max}} karakter",
+        "maxNumber": "Maksimal {{max}}",
+        "minItems": "Pilih minimal {{min}}",
+        "minLength": "Minimal {{min}} karakter",
+        "minNumber": "Minimal {{min}}",
+        "required": "Kolom ini wajib diisi",
+        "selectAtLeastOne": "Pilih setidaknya satu opsi"
+      }
+    },
     "errors": {
       "genericTitle": "Proses ini tidak dapat diselesaikan",
       "noModelProviderAction": "Kelola langganan",

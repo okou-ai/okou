@@ -2727,6 +2727,36 @@
       "title": "Conectores"
     },
     "documentTitle": "Chat",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Rechazar",
+      "defaultTitle": "Acción requerida",
+      "loadFailed": "No se pudo cargar esta solicitud.",
+      "openConversation": "Abrir conversación",
+      "selectPlaceholder": "Selecciona una opción",
+      "submit": "Enviar",
+      "submitFailed": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
+      "submitted": "Respuesta enviada",
+      "submitting": "Enviando…",
+      "validation": {
+        "invalidDate": "Debe ser una fecha válida",
+        "invalidDateTime": "Debe ser una fecha y hora válidas",
+        "invalidEmail": "Debe ser una dirección de correo válida",
+        "invalidInteger": "Debe ser un número entero",
+        "invalidNumber": "Debe ser un número válido",
+        "invalidOption": "Selecciona una opción válida",
+        "invalidUrl": "Debe ser una URL válida",
+        "invalidValue": "Introduce un valor válido",
+        "maxItems": "Selecciona como máximo {{max}}",
+        "maxLength": "Debe tener como máximo {{max}} caracteres",
+        "maxNumber": "Debe ser como máximo {{max}}",
+        "minItems": "Selecciona al menos {{min}}",
+        "minLength": "Debe tener al menos {{min}} caracteres",
+        "minNumber": "Debe ser al menos {{min}}",
+        "required": "Este campo es obligatorio",
+        "selectAtLeastOne": "Selecciona al menos una opción"
+      }
+    },
     "errors": {
       "genericTitle": "No se pudo completar esta ejecución",
       "noModelProviderAction": "Gestionar suscripciones",

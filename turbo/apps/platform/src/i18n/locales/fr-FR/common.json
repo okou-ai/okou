@@ -2727,6 +2727,36 @@
       "title": "Connecteurs"
     },
     "documentTitle": "Discussion",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "Refuser",
+      "defaultTitle": "Action requise",
+      "loadFailed": "Impossible de charger cette demande.",
+      "openConversation": "Ouvrir la conversation",
+      "selectPlaceholder": "Sélectionner une option",
+      "submit": "Envoyer",
+      "submitFailed": "Impossible d’envoyer votre réponse. Veuillez réessayer.",
+      "submitted": "Réponse envoyée",
+      "submitting": "Envoi…",
+      "validation": {
+        "invalidDate": "Doit être une date valide",
+        "invalidDateTime": "Doit être une date et une heure valides",
+        "invalidEmail": "Doit être une adresse e-mail valide",
+        "invalidInteger": "Doit être un nombre entier",
+        "invalidNumber": "Doit être un nombre valide",
+        "invalidOption": "Sélectionnez une option valide",
+        "invalidUrl": "Doit être une URL valide",
+        "invalidValue": "Saisissez une valeur valide",
+        "maxItems": "Sélectionnez au maximum {{max}}",
+        "maxLength": "Doit contenir au maximum {{max}} caractères",
+        "maxNumber": "Doit être au maximum {{max}}",
+        "minItems": "Sélectionnez au moins {{min}}",
+        "minLength": "Doit contenir au moins {{min}} caractères",
+        "minNumber": "Doit être au moins {{min}}",
+        "required": "Ce champ est obligatoire",
+        "selectAtLeastOne": "Sélectionnez au moins une option"
+      }
+    },
     "errors": {
       "genericTitle": "Cette exécution n’a pas pu se terminer",
       "noModelProviderAction": "Gérer les abonnements",

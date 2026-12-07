@@ -2694,6 +2694,36 @@
       "title": "कनेक्टर्स"
     },
     "documentTitle": "चैट",
+    "elicitation": {
+      "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
+      "decline": "अस्वीकार करें",
+      "defaultTitle": "कार्रवाई आवश्यक है",
+      "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
+      "openConversation": "वार्तालाप खोलें",
+      "selectPlaceholder": "कोई विकल्प चुनें",
+      "submit": "सबमिट करें",
+      "submitFailed": "आपका उत्तर सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।",
+      "submitted": "उत्तर सबमिट किया गया",
+      "submitting": "सबमिट हो रहा है…",
+      "validation": {
+        "invalidDate": "मान्य तारीख दर्ज करें",
+        "invalidDateTime": "मान्य तारीख और समय दर्ज करें",
+        "invalidEmail": "मान्य ईमेल पता दर्ज करें",
+        "invalidInteger": "पूर्ण संख्या दर्ज करें",
+        "invalidNumber": "मान्य संख्या दर्ज करें",
+        "invalidOption": "मान्य विकल्प चुनें",
+        "invalidUrl": "मान्य URL दर्ज करें",
+        "invalidValue": "मान्य मान दर्ज करें",
+        "maxItems": "अधिकतम {{max}} चुनें",
+        "maxLength": "अधिकतम {{max}} वर्ण होने चाहिए",
+        "maxNumber": "अधिकतम {{max}} होना चाहिए",
+        "minItems": "कम से कम {{min}} चुनें",
+        "minLength": "कम से कम {{min}} वर्ण होने चाहिए",
+        "minNumber": "कम से कम {{min}} होना चाहिए",
+        "required": "यह फ़ील्ड आवश्यक है",
+        "selectAtLeastOne": "कम से कम एक विकल्प चुनें"
+      }
+    },
     "errors": {
       "genericTitle": "यह रन पूरा नहीं हो सका",
       "noModelProviderAction": "सब्सक्रिप्शन प्रबंधित करें",
