@@ -2584,12 +2584,10 @@ async fn acp_client_captures_stderr_and_logs_warning_when_eof_grace_expires() {
 
 #[test]
 fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classification() {
-    let masker = crate::masker::SecretMasker::from_raw("");
-
     // 1. Incomplete prefix stays unarmed; complete notice arms, ignores async metadata
     //    and inherited tool updates, and resets only on appended notice text.
     let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
-    let mut projector = EventProjector::new(MODEL, Some(output), &masker);
+    let mut projector = EventProjector::new(MODEL, Some(output));
     projector.begin_session(SESSION_ID.into());
     projector
         .project_notification_with_progress(&session_update(json!({
@@ -2736,7 +2734,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             "status": "in_progress",
         })),
     ] {
-        let mut p = EventProjector::new(MODEL, None, &masker);
+        let mut p = EventProjector::new(MODEL, None);
         p.begin_session(SESSION_ID.into());
         let armed = p
             .project_notification_with_progress(&agent_text("\n⚠ agent executor error: demo\n"))
@@ -2756,7 +2754,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         "⚠ You have exhausted your quota on this model.",
         "⚠ You have exhausted your quota on this model.\n",
     ] {
-        let mut standalone = EventProjector::new(MODEL, None, &masker);
+        let mut standalone = EventProjector::new(MODEL, None);
         standalone.begin_session(SESSION_ID.into());
         let projected = standalone
             .project_notification_with_progress(&agent_text(text))
@@ -2788,7 +2786,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
 
     // 4. Latching an orphaned notice after an earlier unrecovered prompt failure
     //    preserves the earlier failure reason.
-    let mut chained = EventProjector::new(MODEL, None, &masker);
+    let mut chained = EventProjector::new(MODEL, None);
     chained.begin_session(SESSION_ID.into());
     chained
         .project_notification(&agent_text(

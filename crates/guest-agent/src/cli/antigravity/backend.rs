@@ -689,8 +689,7 @@ async fn settle_orphaned_terminal_notice(
             Ok(Err(error)) => {
                 log_warn!(
                     LOG_TAG,
-                    "Antigravity ACP orphaned-prompt cancellation failed; terminating child: {}",
-                    sink.masker.mask_string(&error.to_string()),
+                    "Antigravity ACP orphaned-prompt cancellation failed; terminating child: {error}",
                 );
                 true
             }
@@ -706,7 +705,7 @@ async fn settle_orphaned_terminal_notice(
             client
                 .terminate()
                 .await
-                .map_err(|err| NativeRunError::Execution(acp_error(sink.masker, err)))?;
+                .map_err(|err| NativeRunError::Execution(acp_error(err)))?;
         }
     }
     let (terminal, diagnostic) = projector.finish_failure(reason, message);

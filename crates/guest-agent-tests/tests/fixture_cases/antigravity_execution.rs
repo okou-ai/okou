@@ -1636,7 +1636,6 @@ fn run_virtual_time_steer_case(
             })
         })
         .collect();
-    let masker = SecretMasker::from_raw("");
     let runtime = runtime(root, "", mode, None)?;
     let dir = root.join(mode);
     let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
@@ -1660,7 +1659,6 @@ fn run_virtual_time_steer_case(
     let result = test_runtime.block_on(async {
         let execute = common::execute_with_virtual_time_checkpoints(
             execute_cli_with_controls_for_config_started_at(
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 runtime.http.clone(),
                 CliExecutionControls::new(
