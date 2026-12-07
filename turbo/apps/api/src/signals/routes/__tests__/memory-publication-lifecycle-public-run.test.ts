@@ -174,7 +174,7 @@ test(
       });
       expect(contactedHosts).toHaveLength(2);
       expect(new Set(contactedHosts).size).toBe(2);
-      expect(peerHosts).toEqual(expect.arrayContaining(contactedHosts));
+      expect(peerHosts).toStrictEqual(expect.arrayContaining(contactedHosts));
       await expect(
         archiveContents(published.body.archive.archiveUrl),
       ).resolves.toStrictEqual(expectedArchive);
