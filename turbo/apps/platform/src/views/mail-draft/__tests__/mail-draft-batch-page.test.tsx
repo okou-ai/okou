@@ -256,6 +256,52 @@ test("The first twenty drafts stay available while a later draft is still loadin
   ).resolves.toBeEnabled();
 });
 
+test("Leaving a loading batch retires its mailbox reads and Back restores the full review", async () => {
+  const ids = Array.from({ length: 90 }, (_, index) => {
+    return batchMailId(index + 1);
+  });
+  const release = context.mocks.deferred<void>();
+  const reads: Request[] = [];
+  context.mocks.api(
+    mailContract.getDraft,
+    async ({ params, request, respond }) => {
+      reads.push(request);
+      await release.promise;
+      return respond(200, mailResponse(params.mailDraftId, batchGmailDraft(1)));
+    },
+  );
+  const page = await startPage({
+    context,
+    path: batchMailPath(ids),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  try {
+    await page.content;
+    await waitFor(() => {
+      expect(reads).toHaveLength(8);
+    });
+    click(screen.getByAltText("Okou"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+    });
+  } finally {
+    release.resolve();
+  }
+  await page.ready;
+  expect(reads).toHaveLength(8);
+  for (const request of reads) {
+    expect(request.signal.aborted).toBeTruthy();
+  }
+
+  window.history.back();
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await expect(
+    findBatchSendButton(panel, "Send 90 emails"),
+  ).resolves.toBeEnabled();
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+});
+
 test("Opening a large portable link restores the complete membership from its fragment", async () => {
   const ids = Array.from({ length: 90 }, (_, i) => {
     return batchMailId(i + 1);

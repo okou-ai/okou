@@ -18,7 +18,7 @@ import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
@@ -259,20 +259,20 @@ function createMailDraftResourceSignals(
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
   const draftReloadVersion$ = state(0);
+  const readRemote$ = state<
+    ((client: ApiClientFactory) => Promise<MailDraft | null>) | null
+  >(null);
   const draft$ = computed(async (get): Promise<MailDraft | null> => {
     get(draftReloadVersion$);
     const override = get(draftOverride$);
     if (override !== undefined) {
       return override;
     }
-    const client = get(apiClient$)(mailContract);
-    const response = await limitReads(() => {
-      return accept(
-        client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
-        [200, 404],
-      );
-    });
-    return response.status === 200 ? response.body.mailDraft : null;
+    const read = get(readRemote$);
+    if (!read) {
+      throw new Error("Mail draft read owner is not initialized");
+    }
+    return await read(get(apiClient$));
   });
   const sidebarDraft$ = draft$;
   const reloadDraft$ = command(({ get, set }) => {
@@ -305,6 +305,24 @@ function createMailDraftResourceSignals(
     },
   );
   const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
+    // Registration owns both realtime updates and all reads for this card.
+    const read = (client: ApiClientFactory) => {
+      return limitReads(async () => {
+        signal.throwIfAborted();
+        const response = await accept(
+          client(mailContract).getDraft({
+            params: { mailDraftId: descriptor.mailDraftId },
+            fetchOptions: { signal },
+          }),
+          [200, 404],
+          signal,
+        );
+        return response.status === 200 ? response.body.mailDraft : null;
+      });
+    };
+    set(readRemote$, () => {
+      return read;
+    });
     set(
       setAblyInvalidationLoop$,
       {

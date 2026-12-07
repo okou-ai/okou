@@ -189,29 +189,33 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
       }
     };
     signal.addEventListener("abort", retire, { once: true });
+    // A selection from the thread-wide list can include drafts with no mounted card.
+    const drafts = pending.mails.map(({ mailDraftId }) => {
+      const href = `/mail/drafts/${mailDraftId}`;
+      return set(registry.register$, {
+        mailDraftId,
+        href,
+        originalUrl: new URL(href, window.location.origin).href,
+      });
+    });
+    set(registry.subscribe$, ownerSignal);
     let succeeded = 0;
     let failed = 0;
     let awaitingConfirmation = 0;
     let skipped = 0;
-    for (const mail of pending.mails) {
+    for (const draft of drafts) {
       signal.throwIfAborted();
       // Re-read the explicit source before each turn; never widen a confirmation
       // to the full thread or send a row which stopped being ready.
       const source = await get(selection.mails$);
       signal.throwIfAborted();
       const current = source.find((row) => {
-        return row.mailDraftId === mail.mailDraftId;
+        return row.mailDraftId === draft.mailDraftId;
       });
       if (!current || !isActionableMail(current, pending.action)) {
         skipped += 1;
       } else {
-        const href = `/mail/drafts/${mail.mailDraftId}`;
-        const signals = set(registry.register$, {
-          mailDraftId: mail.mailDraftId,
-          href,
-          originalUrl: new URL(href, window.location.origin).href,
-        });
-        const outcome = await set(signals.mutate$, pending.action, signal);
+        const outcome = await set(draft.mutate$, pending.action, signal);
         signal.throwIfAborted();
         if (outcome.outcome === "sent" || outcome.outcome === "deleted") {
           succeeded += 1;
@@ -224,7 +228,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
         }
         if (outcome.outcome !== "failed") {
           const next = new Set(get(selection.selected$));
-          next.delete(mail.mailDraftId);
+          next.delete(draft.mailDraftId);
           set(selection.selected$, next);
         }
       }
