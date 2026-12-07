@@ -57,10 +57,9 @@ def validate(directory, cases=CASES, policy_key="native_batch_replacement_policy
             message="replacement original saving/old refusal/new recovery order changed",
         )
         blocked, tail, pool, progress, saved, waiting, refused, retired, joined = [e["evidence"] for e in events]
-        path = blocked.get("status_path")
-        status_evidence.claim_status_path(path, paths, "replacement private status path changed")
-        initial = blocked.get("published_status")
-        status_evidence.original_status(initial,sandbox=identity[0])
+        path, initial = status_evidence.claim_parked_status(
+            blocked, identity[0], paths, path_error="replacement private status path changed",
+        )
         reuse = initial["idle_sandboxes"][0]["reuse_key"]
         selected = blocked.get("selected_revision")
         if not pressure.integer(selected,1):

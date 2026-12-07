@@ -49,10 +49,9 @@ def validate(directory):
         if report.witness_identity_changed(events, identity):
             raise ValueError("later parking changed original owner")
         blocked, pool, tail, waiting, complete, retired, joined = [e["evidence"] for e in events]
-        path = blocked.get("status_path")
-        status_evidence.claim_status_path(path, paths, "private status path changed")
-        initial = blocked.get("published_status")
-        status_evidence.original_status(initial, sandbox=identity[0])
+        path, initial = status_evidence.claim_parked_status(
+            blocked, identity[0], paths, path_error="private status path changed",
+        )
         preparation = blocked.get("preparation")
         if not isinstance(preparation, dict):
             raise ValueError("missing actual incoming preparation")
