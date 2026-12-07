@@ -78,7 +78,9 @@ final class ChatComposerAccessTests: XCTestCase {
   func testBrowserSelectionExplicitlyClearsComputerAndIsReadBack() async throws {
     let selected = Mutex<ChatComputerAccess?>(nil)
     let fixture = ChatHTTPFixture { request in
-      if request.url!.path.hasSuffix("/computer-use-host") {
+      if matchesChatRequest(
+        request, method: "POST", path: "/api/chat-threads/\(FixtureData.threadID)/computer-use-host"
+      ) {
         struct Body: Decodable {
           let cloudBrowserEnabled: Bool
           let computerUseHostId: String?
@@ -90,6 +92,9 @@ final class ChatComposerAccessTests: XCTestCase {
           }
         }
         let value = try JSONDecoder().decode(Body.self, from: chatRequestBody(request))
+        guard value.cloudBrowserEnabled, value.computerUseHostId == nil else {
+          throw URLError(.unsupportedURL)
+        }
         selected.withLock {
           $0 = ChatComputerAccess(
             computerUseHostId: value.computerUseHostId,
@@ -97,7 +102,9 @@ final class ChatComposerAccessTests: XCTestCase {
         }
         return ChatHTTPResponse(status: 204, body: "")
       }
-      if request.url!.path.hasSuffix("/metadata") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat-threads/\(FixtureData.threadID)/metadata")
+      {
         let value = try XCTUnwrap(selected.withLock { $0 })
         return ChatHTTPResponse(
           body: """

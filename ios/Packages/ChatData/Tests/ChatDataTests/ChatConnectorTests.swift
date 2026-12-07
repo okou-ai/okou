@@ -149,7 +149,13 @@ final class ChatConnectorTests: XCTestCase {
       FixtureData.account(id: FixtureData.siblingID),
       FixtureData.account().replacingOccurrences(of: "slack", with: "github")
     ] {
-      let fixture = ChatHTTPFixture { _ in ChatHTTPResponse(body: body) }
+      let fixture = ChatHTTPFixture { request in
+        guard
+          FixtureData.matchesBuiltinRead(
+            request, path: "/api/connector-accounts/\(FixtureData.accountID)", slug: "slack")
+        else { throw URLError(.unsupportedURL) }
+        return ChatHTTPResponse(body: body)
+      }
       do {
         _ = try await ChatConnectorService(client: fixture.client).account(
           id: FixtureData.accountID, target: .builtin("slack"))

@@ -45,8 +45,12 @@ final class ChatClientTests: XCTestCase {
   }
 
   func testUpgradeRequiredBlocksHistory() async throws {
-    let fixture = ChatHTTPFixture { _ in
-      ChatHTTPResponse(
+    let fixture = ChatHTTPFixture { request in
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/event-snapshot")
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(
         status: 426, body: "{\"error\":{\"message\":\"Client update required\"}}")
     }
     do {

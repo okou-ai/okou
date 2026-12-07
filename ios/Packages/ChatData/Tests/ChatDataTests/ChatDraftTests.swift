@@ -44,7 +44,12 @@ final class ChatDraftTests: XCTestCase {
   }
 
   func testIncompleteRemoteResponseFailsInsteadOfBecomingAnEmptyDraft() async throws {
-    let fixture = ChatHTTPFixture { _ in ChatHTTPResponse(body: "{\"draftUserMessage\":null}") }
+    let fixture = ChatHTTPFixture { request in
+      guard matchesChatRequest(request, method: "GET", path: "/api/chat-drafts/composer") else {
+        throw URLError(.unsupportedURL)
+      }
+      return ChatHTTPResponse(body: "{\"draftUserMessage\":null}")
+    }
     do {
       _ = try await ChatDraftRepository(client: fixture.client).load(.workspace)
       XCTFail("Missing required draft metadata must not silently clear local content")
