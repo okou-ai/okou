@@ -2,6 +2,7 @@
 
 use guest_agent_tests as common;
 
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -16,6 +17,8 @@ use guest_agent::error::AgentError;
 use guest_agent::http::HttpClient;
 use guest_agent::paths::GuestPaths;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
+use rustix::fs::{CWD, Mode, OFlags, mkfifoat, open};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use tokio_util::sync::CancellationToken;
 
 type TestError = Box<dyn std::error::Error>;
@@ -48,6 +51,20 @@ printf '%s\n' 'steer-read' > "$PI_CHECKPOINT_PATH"
 case "$PI_STEER_OUTCOME" in
   disconnect) exit 2 ;;
   timeout) exec sleep 60 ;;
+  cancelled)
+    IFS= read -r abort_command
+    case "$abort_command" in
+      *'"type":"abort"'*) ;;
+      *) exit 26 ;;
+    esac
+    printf '%s\n' "{\"id\":\"${OKOU_RUN_ID}:pi:abort\",\"type\":\"response\",\"command\":\"abort\",\"success\":true}"
+    (
+      if IFS= read -r release < "$PI_CANCEL_GATE_PATH"; then
+        printf '%s\n' '{"type":"extension_error","error":"write failed: ENOSPC"}'
+      fi
+    ) &
+    exit 2
+    ;;
   settled) ;;
   *) exit 24 ;;
 esac
@@ -60,7 +77,7 @@ exec sleep 60
 "#;
 
 struct SteerFixture {
-    _home: tempfile::TempDir,
+    home: tempfile::TempDir,
     config: GuestConfig,
     paths: GuestPaths,
     http: HttpClient,
@@ -114,10 +131,17 @@ impl SteerFixture {
                 "PI_CHILD_PID_PATH".into(),
                 child_pid_path.to_string_lossy().into_owned(),
             ),
+            (
+                "PI_CANCEL_GATE_PATH".into(),
+                home.path()
+                    .join("cancel-gate")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
         ]);
         let http = HttpClient::for_config(&config)?;
         Ok(Self {
-            _home: home,
+            home,
             config,
             paths,
             http,
@@ -129,6 +153,7 @@ impl SteerFixture {
 
     fn execute(
         &self,
+        cancellation: CancellationToken,
     ) -> Result<impl Future<Output = Result<CliExecutionResult, AgentError>>, TestError> {
         let input =
             ActiveInputRuntime::new(&self.config.run_id, &self.config.prompt, self.http.clone());
@@ -141,7 +166,7 @@ impl SteerFixture {
         Ok(execute_cli_with_controls_for_config_started_at(
             common::spawn_dummy_heartbeat(),
             self.http.clone(),
-            CliExecutionControls::new(input.into_writer(), CancellationToken::new(), None),
+            CliExecutionControls::new(input.into_writer(), cancellation, None),
             &self.config,
             &self.paths,
             Instant::now(),
@@ -158,16 +183,23 @@ impl SteerFixture {
         )];
         let result = tokio::time::timeout(
             Duration::from_secs(10),
-            common::execute_with_virtual_time_checkpoints(self.execute()?, &checkpoints),
+            common::execute_with_virtual_time_checkpoints(
+                self.execute(CancellationToken::new())?,
+                &checkpoints,
+            ),
         )
         .await??;
         Ok(result?)
     }
 
-    fn assert_reaped(&self) -> Result<(), TestError> {
-        let pid = std::fs::read_to_string(&self.child_pid_path)?
+    fn child_pid(&self) -> Result<i32, TestError> {
+        Ok(std::fs::read_to_string(&self.child_pid_path)?
             .trim()
-            .parse::<u32>()?;
+            .parse()?)
+    }
+
+    fn assert_reaped(&self) -> Result<(), TestError> {
+        let pid = self.child_pid()?;
         assert!(
             !std::path::Path::new(&format!("/proc/{pid}")).exists(),
             "Pi child must be reaped before execution returns"
@@ -192,10 +224,13 @@ impl SteerFixture {
 #[tokio::test]
 async fn pi_disconnect_settles_an_unacknowledged_steer() -> Result<(), TestError> {
     let fixture = SteerFixture::new("00000000-0000-4000-8000-000000000147", "disconnect").await?;
-    let error = tokio::time::timeout(Duration::from_secs(3), fixture.execute()?)
-        .await
-        .expect("Pi must settle before the 5s sink-quiescence timeout")
-        .expect_err("unacknowledged steer after child exit must fail execution");
+    let error = tokio::time::timeout(
+        Duration::from_secs(3),
+        fixture.execute(CancellationToken::new())?,
+    )
+    .await
+    .expect("Pi must settle before the 5s sink-quiescence timeout")
+    .expect_err("unacknowledged steer after child exit must fail execution");
     assert_eq!(
         std::fs::read_to_string(&fixture.checkpoint_path)?,
         "steer-read\n"
@@ -264,5 +299,50 @@ async fn pi_execution_timeout_wins_over_pipe_close_during_steer() -> Result<(), 
     assert!(!error.warrants_disk_probe());
     fixture.assert_reaped()?;
     assert_eq!(fixture.steered_declarations()?, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn pi_cancellation_wins_over_a_late_cli_error_after_exit() -> Result<(), TestError> {
+    let fixture = SteerFixture::new("00000000-0000-4000-8000-000000000149", "cancelled").await?;
+    let gate_path = fixture.home.path().join("cancel-gate");
+    mkfifoat(CWD, &gate_path, Mode::RUSR | Mode::WUSR)?;
+    let mut gate = std::fs::File::from(open(
+        &gate_path,
+        OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let cancellation = CancellationToken::new();
+    let execution = fixture.execute(cancellation.clone())?;
+    tokio::pin!(execution);
+    tokio::select! {
+        result = &mut execution => return Err(format!("Pi exited before steer: {result:?}").into()),
+        ready = common::wait_for_file_contains(&fixture.checkpoint_path, "steer-read", Duration::from_secs(5)) => ready?,
+    }
+    let pid = Pid::from_raw(fixture.child_pid()?).ok_or("invalid Pi child PID")?;
+    let pidfd = pidfd_open(pid, PidfdFlags::empty())?;
+    // SAFETY: the descriptor is exclusively owned by the registration.
+    let exited = unsafe { tokio::io::unix::AsyncFd::register(pidfd) }?;
+    cancellation.cancel();
+    tokio::select! {
+        result = &mut execution => return Err(format!("Pi returned before late stdout: {result:?}").into()),
+        ready = tokio::time::timeout(Duration::from_secs(5), exited.readable()) => {
+            let _ready = ready??;
+        }
+    }
+    // A descendant still owns stdout. Let its disk error arrive only after
+    // the original child acknowledges the abort and exits.
+    gate.write_all(b"release\n")?;
+    let result = tokio::time::timeout(Duration::from_secs(5), execution).await??;
+    let termination = result.cli_termination.ok_or("missing cancellation")?;
+    assert_eq!(termination.reason, CliTerminationReason::UserCancellation);
+    let error = result.control_error.ok_or("missing cancellation error")?;
+    assert!(
+        error.to_string().contains("Run cancelled by user"),
+        "{error}"
+    );
+    assert!(!error.warrants_disk_probe());
+    assert_eq!(fixture.steered_declarations()?, 0);
+    fixture.assert_reaped()?;
     Ok(())
 }

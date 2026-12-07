@@ -2024,7 +2024,7 @@ async fn execute_cli_inner(
 
     let event_error = if active_input_error.is_some() {
         active_input_error
-    } else if has_control_error {
+    } else if has_control_termination {
         None
     } else {
         event_result.err()
