@@ -160,10 +160,18 @@ order. Show Google AI whenever at least one linked Google AI account is
 available, matching `/api/v2/models` and Web without waiting on or gating
 already-linked accounts behind `_geminiAntigravity`. Keep the loading skeletons
 and per-provider `No accounts connected` rows limited to ChatGPT and Claude.
-Rows display email or recognizable name, available plan, quota
-and `Currently in use` as confirmed. Align them on the same start line. Tap a
-different whole row and show `Switching…` immediately with stable order and
-focus and one write per provider group. The confirmed account owns
+Each provider has one `SurfaceContainerLow` card with dividers between
+accounts. Headers and details share that surface in every selection state.
+Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
+Place a default Material 3 radio at the end of each header. Give the email
+or name the full text column. Put the plan and localized status on a
+supporting line below the name, with `Currently in use` in semibold. Allow
+the supporting line to wrap for longer labels or large text. Align the
+header text and quota details at the same start inset.
+The full header owns the radio action, ripple, and keyboard focus outline.
+Tap a different header and show `Switching…` immediately with stable order
+and focus and one write per provider group. Show `Reconnect required` with
+an independent Web action in the details. The confirmed account owns
 future runs. Existing runs retain launch configuration and any
 server-scheduled continuation follows ordinary recovery.
 
@@ -360,6 +368,13 @@ handle the link.
   and supports plan, quota, reconnect and account switching regardless of
   `_geminiAntigravity`. Verify `Reconnect required` supporting text on a
   selectable reconnect-required model in the model panel.
+- In light and dark themes, verify active and standby accounts share the same
+  card surface from header to details. Only the confirmed account has a
+  selected radio and `Currently in use`. Verify that the header is the sole
+  selection control and that switching and reconnect states remain distinct.
+  Check that a typical email fits on one line at standard phone width.
+  At 320dp and 200% font scale, verify supporting text can wrap and quota
+  windows stack, with credits and reset controls still readable and reachable.
 - On Model accounts, verify eligible active and standby ChatGPT accounts with
   positive reset credits show remaining resets, future expiration time (omitted
   when absent or past), and `Reset usage` while Claude, Google AI,

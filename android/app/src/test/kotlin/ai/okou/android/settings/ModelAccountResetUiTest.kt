@@ -4,14 +4,20 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionCredits
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsage
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.state.SettingsDestination
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,6 +45,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -272,20 +279,47 @@ class ModelAccountResetUiTest {
     }
 
     @Test
-    fun narrowWidthAndLargeFontStackResetSectionInLightAndDarkThemes() {
+    fun modelAccountDetailsStackAtNarrowWidthAndLargeFontInBothThemes() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
         val dark = mutableStateOf(false)
+        val usage =
+            RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
+                fiveHour =
+                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
+                        usedPercent = null,
+                        remainingPercent = 75.0,
+                        resetAt = null,
+                        windowSeconds = 18_000.0,
+                    ),
+                weekly =
+                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
+                        usedPercent = null,
+                        remainingPercent = 60.0,
+                        resetAt = null,
+                        windowSeconds = 604_800.0,
+                    ),
+            )
         val codex =
             account(
-                id = "codex-active",
-                email = "active@example.test",
-                active = true,
-                resetSupported = true,
-                resetCredits = 2L,
-                resetExpiry = "2025-12-08T12:00:00Z",
-            )
-        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(codex)))
+                    id = "codex-active",
+                    email = "active@example.test",
+                    active = true,
+                    resetSupported = true,
+                    resetCredits = 2L,
+                    resetExpiry = "2025-12-08T12:00:00Z",
+                )
+                .copy(
+                    subscriptionUsage = usage,
+                    subscriptionCredits =
+                        CanonicalOptional.Present(
+                            RecoverySubscriptionsSubscriptionsItemSubscriptionCredits(
+                                balance = 12.5,
+                                unlimited = false,
+                            ),
+                        ),
+                )
+        val state = mutableStateOf(WorkspaceSettingsState(accounts = SettingsRead(listOf(codex))))
 
         compose.setContent {
             val window = LocalWindowInfo.current
@@ -300,10 +334,10 @@ class ModelAccountResetUiTest {
                     },
             ) {
                 OkouTheme(dark = dark.value) {
-                    Column(Modifier.width(width.intValue.dp)) {
+                    Column(Modifier.width(width.intValue.dp).padding(horizontal = 24.dp)) {
                         ModelAccounts(
                             workspace = "Test workspace",
-                            state = state,
+                            state = state.value,
                             viewportHeight = 800.dp,
                             activateAccount = {},
                             nowMillis = { fixedNowMillis },
@@ -315,22 +349,66 @@ class ModelAccountResetUiTest {
 
         val inlineMeta = compose.onNodeWithText("Resets available · 2").getUnclippedBoundsInRoot()
         val inlineAction = compose.onNodeWithText("Reset usage").getUnclippedBoundsInRoot()
+        val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
+        val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
+        assertTrue(
+            shortQuota.getUnclippedBoundsInRoot().right <=
+                weeklyQuota.getUnclippedBoundsInRoot().left,
+        )
         assertTrue(inlineAction.left >= inlineMeta.right)
         assertTrue(inlineAction.bottom - inlineAction.top >= 48.dp)
 
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
-            dark.value = true
         }
-        val stackedMeta = compose.onNodeWithText("Resets available · 2").getUnclippedBoundsInRoot()
-        val stackedExpiry =
-            compose.onNodeWithText("Expires", substring = true).getUnclippedBoundsInRoot()
-        val stackedAction = compose.onNodeWithText("Reset usage").getUnclippedBoundsInRoot()
-        assertTrue(stackedExpiry.top >= stackedMeta.bottom)
-        assertTrue(stackedAction.top >= stackedExpiry.bottom)
-        assertTrue(stackedAction.right <= 320.dp)
-        assertTrue(stackedAction.bottom - stackedAction.top >= 48.dp)
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            val email =
+                compose
+                    .onNodeWithText("active@example.test", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            val status =
+                compose
+                    .onNodeWithText("Currently in use", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            val short = shortQuota.getUnclippedBoundsInRoot()
+            val weekly = weeklyQuota.getUnclippedBoundsInRoot()
+            val shortLabel = compose.onNodeWithText("5-hour quota").getUnclippedBoundsInRoot()
+            val weeklyLabel = compose.onNodeWithText("Weekly quota").getUnclippedBoundsInRoot()
+            val credits =
+                compose
+                    .onNodeWithText("ChatGPT credits", substring = true)
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            val stackedMeta =
+                compose.onNodeWithText("Resets available · 2").getUnclippedBoundsInRoot()
+            val stackedExpiry =
+                compose.onNodeWithText("Expires", substring = true).getUnclippedBoundsInRoot()
+            val stackedAction =
+                compose.onNodeWithText("Reset usage").assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(email.bottom <= status.top)
+            assertTrue(status.left >= email.left && status.right <= short.right)
+            assertEquals(email.left, short.left)
+            assertEquals(short.left, weekly.left)
+            assertEquals(short.right, weekly.right)
+            assertTrue(shortLabel.bottom <= weeklyLabel.top)
+            assertTrue(weeklyLabel.bottom <= credits.top)
+            assertTrue(stackedExpiry.top >= stackedMeta.bottom)
+            assertTrue(stackedAction.top >= stackedExpiry.bottom)
+            assertTrue(stackedAction.right <= 296.dp)
+            assertTrue(stackedAction.bottom - stackedAction.top >= 48.dp)
+        }
+
+        val dualQuota = weeklyQuota.getUnclippedBoundsInRoot()
+        compose.runOnIdle {
+            val weeklyOnly = codex.copy(subscriptionUsage = usage.copy(fiveHour = null))
+            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(weeklyOnly)))
+        }
+        shortQuota.assertDoesNotExist()
+        val singleQuota = weeklyQuota.getUnclippedBoundsInRoot()
+        assertEquals(dualQuota.left, singleQuota.left)
+        assertEquals(dualQuota.right, singleQuota.right)
     }
 
     @OptIn(ExperimentalTestApi::class)

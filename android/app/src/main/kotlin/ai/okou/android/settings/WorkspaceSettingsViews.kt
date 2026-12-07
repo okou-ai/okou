@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -567,8 +569,8 @@ private fun ModelAccountRow(
         }
     val colors = MaterialTheme.colorScheme
     val isActive = account.isActive == true
-    val foreground = if (isActive) colors.onSecondaryContainer else colors.onSurface
-    val supportingColor = if (isActive) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val selectionEnabled = actionsEnabled && !account.needsReconnect
+    val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
     val selectionStyle = MaterialTheme.typography.bodyMedium
     val selectionWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
@@ -609,12 +611,11 @@ private fun ModelAccountRow(
                 .focusRequester(rowFocus)
                 .semantics { if (groupSwitching) disabled() }
                 .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
-                .then(if (isActive) Modifier.background(colors.secondaryContainer) else Modifier)
                 .selectable(
                     selected = isActive,
                     interactionSource = null,
                     indication = settingsRowRipple,
-                    enabled = actionsEnabled && !account.needsReconnect,
+                    enabled = selectionEnabled,
                     role = Role.RadioButton,
                     onClick = { if (!groupSwitching) activateAccount(account.id) },
                 )
@@ -625,14 +626,14 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
-                account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                    Text(
-                        it.replaceFirstChar { letter -> letter.titlecase() },
-                        style = selectionStyle,
-                        color = supportingColor,
-                    )
-                }
-                if (showStacked) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
+                        Text(
+                            it.replaceFirstChar { letter -> letter.titlecase() },
+                            style = selectionStyle,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         selection,
                         color = foreground,
@@ -641,14 +642,11 @@ private fun ModelAccountRow(
                     )
                 }
             }
-            if (!showStacked) {
-                Text(
-                    selection,
-                    color = foreground,
-                    style = selectionStyle,
-                    fontWeight = selectionWeight,
-                )
-            }
+            RadioButton(
+                selected = isActive,
+                onClick = null,
+                enabled = selectionEnabled && !groupSwitching,
+            )
         }
     }
 
