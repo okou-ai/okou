@@ -10,6 +10,7 @@ import ai.okou.android.auth.NativeSession
 import android.util.Log
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,7 +79,7 @@ internal constructor(
     private var syncJob: Job? = null
     private var resyncRequested = false
     private var signingOutSession: Pair<String, String>? = null
-    @Volatile private var latestToken: String? = null
+    private val latestToken = AtomicReference<String?>(null)
 
     private val mutableState = MutableStateFlow<PushRegistrationState>(PushRegistrationState.Idle)
     val state: StateFlow<PushRegistrationState> = mutableState.asStateFlow()
@@ -99,11 +99,8 @@ internal constructor(
 
     suspend fun onNewToken(token: String) {
         if (token.isBlank()) return
-        latestToken = token
-        authentication.initialize()
-        withTimeoutOrNull(authWaitTimeoutMillis) {
-            authentication.state.first { it.initialized || it.failed }
-        }
+        latestToken.set(token)
+        withTimeoutOrNull(authWaitTimeoutMillis) { authentication.awaitInitialized() }
         requestSync(cancelInFlight = true).join()
     }
 
@@ -274,6 +271,7 @@ internal constructor(
             if (
                 confirmed != null &&
                     record.installationId != null &&
+                    confirmed.revision == record.revision &&
                     confirmed.apiOrigin == apiOrigin &&
                     confirmed.userId == session.userId &&
                     confirmed.sessionId == session.sessionId &&
@@ -334,7 +332,7 @@ internal constructor(
             } catch (error: ApiFailure.Http) {
                 when (error.status) {
                     400 -> {
-                        latestToken = null
+                        latestToken.compareAndSet(token, null)
                         mutableState.value = PushRegistrationState.TransientFailure
                     }
                     401,
@@ -382,17 +380,13 @@ internal constructor(
     }
 
     private suspend fun resolveToken(): String? {
-        val cached = latestToken?.takeIf { it.isNotBlank() }
+        val cached = latestToken.get()?.takeIf { it.isNotBlank() }
         if (cached != null) return cached
         return when (val result = tokenProvider.fetchToken()) {
-            is PushTokenResult.Available -> {
-                val newer = latestToken?.takeIf { it.isNotBlank() }
-                if (newer != null) newer
-                else {
-                    latestToken = result.token
-                    result.token
+            is PushTokenResult.Available ->
+                latestToken.updateAndGet { current ->
+                    current?.takeIf { it.isNotBlank() } ?: result.token
                 }
-            }
             PushTokenResult.Unavailable -> {
                 mutableState.value = PushRegistrationState.Unavailable
                 null

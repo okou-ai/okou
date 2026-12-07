@@ -370,8 +370,9 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     var signOutAction: suspend () -> Unit = {
         state.value = AuthenticationState(initialized = true)
     }
+    var initializeAction: () -> Unit = {}
 
-    override fun initialize() = Unit
+    override fun initialize() = initializeAction()
 
     override suspend fun refresh(expected: NativeSession): MembershipAccess? {
         refreshAction(expected)

@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 data class NativeAccount(val userId: String, val email: String)
 
@@ -42,6 +43,15 @@ interface Authentication {
         get() = emptyFlow()
 
     fun initialize()
+
+    /**
+     * Trigger initialization (or reinitialization after an error) and suspend until [state] settles
+     * to `initialized` or `failed`.
+     */
+    suspend fun awaitInitialized(): AuthenticationState {
+        initialize()
+        return state.first { it.initialized || it.failed }
+    }
 
     suspend fun refresh(expected: NativeSession): MembershipAccess?
 

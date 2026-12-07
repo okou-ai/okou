@@ -239,6 +239,25 @@ class AndroidPushRegistrarTest {
         // Repeated sync while disabled does not send duplicate DELETEs.
         registrar.syncNow()
         assertEquals(1, service.unregistered.size)
+
+        // If a later DELETE loses its response after advancing revision on disk, re-enabling
+        // notifications must not trust the older confirmed revision and must POST again.
+        enabled = true
+        registrar.syncNow()
+        assertEquals(3L, service.registered.last().second.revision)
+
+        enabled = false
+        service.unregisterAction = { _, _ -> throw ApiFailure.Network(IOException("lost 204")) }
+        registrar.syncNow()
+        assertEquals(2, service.unregistered.size)
+        assertEquals(4L, service.unregistered.last().second.revision)
+        assertEquals(3L, store.read().confirmed?.revision)
+        assertEquals(4L, store.read().revision)
+
+        enabled = true
+        registrar.syncNow()
+        assertEquals(5L, service.registered.last().second.revision)
+        assertEquals(PushRegistrationState.Registered("install-2", 5L), registrar.state.value)
     }
 
     @Test
@@ -554,7 +573,11 @@ class AndroidPushRegistrarTest {
             registrar.syncNow()
             assertEquals(3L, service.registered.last().second.revision)
             service.registerAction = { _, _ -> }
-            service.unregisterAction = { _, _ -> }
+            // Even when the sign-out DELETE loses its HTTP response (leaving confirmed.revision = 3
+            // behind store.revision = 4), a rejected Clerk sign-out must re-POST at revision 5.
+            service.unregisterAction = { _, _ ->
+                throw ApiFailure.Network(IOException("lost signout delete response"))
+            }
             auth.signOutAction = { throw IllegalStateException("clerk signout rejected") }
             model.signOut(model.uiState.value.generation)
             runCurrent()

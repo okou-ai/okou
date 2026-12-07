@@ -6,7 +6,6 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -45,11 +44,9 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
             renderNotification: (Context, AndroidPushPayload) -> Boolean =
                 PushNotificationRenderer::showRunNotification,
         ): Boolean {
-            app.authentication.initialize()
             val auth =
-                withTimeoutOrNull(authReadyTimeoutMillis) {
-                    app.authentication.state.first { it.initialized || it.failed }
-                } ?: return false
+                withTimeoutOrNull(authReadyTimeoutMillis) { app.authentication.awaitInitialized() }
+                    ?: return false
             val session = auth.session
             if (
                 !auth.initialized ||

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
 import okhttp3.Response
 
 /** Application-lifetime SDK adapter. Its encrypted storage is the only credential owner. */
@@ -96,6 +97,11 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         } catch (_: IllegalStateException) {
             setupFailed.value = true
         }
+    }
+
+    override suspend fun awaitInitialized(): AuthenticationState {
+        withContext(Dispatchers.Main.immediate) { initialize() }
+        return state.first { it.initialized || it.failed }
     }
 
     private fun matchingSessionIdentity(

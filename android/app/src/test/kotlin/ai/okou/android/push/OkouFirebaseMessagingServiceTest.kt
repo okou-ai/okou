@@ -222,6 +222,33 @@ class OkouFirebaseMessagingServiceTest {
             ),
         )
         assertEquals(1, shadowOf(nm).allNotifications.size)
+
+        // When a prior cold-start attempt failed (initialized = false, failed = true),
+        // awaitInitialized() clears failed inside initialize() before waiting for restoration.
+        auth.state.value = AuthenticationState(initialized = false, failed = true)
+        auth.initializeAction = { auth.state.value = AuthenticationState(initialized = false) }
+        try {
+            val reinitJob = launch {
+                delay(20)
+                auth.state.value =
+                    testAuthenticationState(
+                        user = "user-a",
+                        session = "sess-a",
+                        workspace = "org-a",
+                    )
+            }
+            assertTrue(
+                OkouFirebaseMessagingService.handleRunNotification(
+                    app,
+                    app,
+                    samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-6"),
+                ),
+            )
+            reinitJob.join()
+            assertEquals(2, shadowOf(nm).allNotifications.size)
+        } finally {
+            auth.initializeAction = {}
+        }
     }
 
     @Test
