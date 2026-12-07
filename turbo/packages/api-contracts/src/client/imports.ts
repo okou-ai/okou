@@ -308,6 +308,7 @@ export const clientContractImportManifest = [
       "chatThreadRenameContract",
       "chatThreadUnpinContract",
       "chatThreadUsageContract",
+      "chatThreadWorkspaceContract",
       "chatThreadsContract",
     ],
     bindings: [

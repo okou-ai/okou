@@ -3581,6 +3581,23 @@
     "workflows": {
       "named": "ワークフロー {{title}}",
       "open": "ワークフロー {{title}} を開く"
+    },
+    "workspace": {
+      "back": "戻る",
+      "changeFolder": "フォルダを変更…",
+      "chooseComputer": "コンピュータを選択",
+      "confirm": "完了",
+      "connectComputer": "コンピュータを接続",
+      "enterPath": "パスを入力",
+      "label": "ワークスペース",
+      "needsAccess": "デバイスアクセスが必要",
+      "noComputers": "接続されたデスクトップがありません",
+      "pathLabel": "フォルダパス",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "最近使用",
+      "remove": "ワークスペースを削除",
+      "selectedLabel": "ワークスペース: {{name}}",
+      "switchComputer": "コンピュータを切り替え…"
     }
   },
   "cloudflareAccess": {

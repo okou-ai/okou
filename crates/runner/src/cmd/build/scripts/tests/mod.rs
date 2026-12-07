@@ -591,6 +591,18 @@ fn template_installs_and_verifies_ffmpeg() {
 }
 
 #[test]
+fn template_installs_and_verifies_rsync() {
+    assert!(
+        template_build_installs_apt_package("rsync"),
+        "build-template.sh should install rsync into sandbox templates"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(r#"check_required_executable "/usr/bin/rsync" "rsync""#),
+        "verify-rootfs.sh should verify rsync is present in sandbox images"
+    );
+}
+
+#[test]
 fn template_installs_and_verifies_python_command() {
     assert!(
         template_build_installs_apt_package("python-is-python3"),

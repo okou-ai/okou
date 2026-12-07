@@ -2,6 +2,7 @@ import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-
 import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
+  ChatThreadWorkspace,
   GenerationTemplateRequest,
   ResolvedAttachFile,
   UserMessageDocument,
@@ -95,6 +96,7 @@ interface SendNewThreadMessageRequest {
   onOptimisticSend?: (threadId: string) => void;
   initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
   initialPhoneUse?: PhoneUseSelection;
+  workspace?: ChatThreadWorkspace;
 }
 
 interface PreparedNewThreadPayload {
@@ -345,6 +347,7 @@ async function createChatThread(
     readonly models: V2ModelsResponse;
     readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
     readonly initialPhoneUse?: PhoneUseSelection;
+    readonly workspace?: ChatThreadWorkspace;
   },
   signal: AbortSignal,
 ): Promise<void> {
@@ -366,6 +369,7 @@ async function createChatThread(
           ? {}
           : { reasoningEffort: selectedEffort }),
         ...(args.title ? { title: args.title } : {}),
+        ...(args.workspace ? { workspace: args.workspace } : {}),
         ...(args.initialRemoteAccessOverrides?.length
           ? {
               initialRemoteAccessOverrides: [
@@ -595,6 +599,7 @@ const reserveNewThreadSubmissionIdentity$ = command(
             cloudBrowserEnabled: request.cloudBrowserEnabled,
             initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
             initialPhoneUse: request.initialPhoneUse,
+            workspace: request.workspace,
           }),
         );
     signal.throwIfAborted();
@@ -654,6 +659,7 @@ function newThreadRecordOptions(args: {
     models: resolved.models,
     initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
     initialPhoneUse: request.initialPhoneUse,
+    workspace: request.workspace,
   };
 }
 
@@ -661,7 +667,9 @@ function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
 ): boolean {
-  return Boolean(request.initialPhoneUse || customDirection);
+  return Boolean(
+    request.initialPhoneUse || request.workspace || customDirection,
+  );
 }
 
 const sendNewThreadMessage$ = command(

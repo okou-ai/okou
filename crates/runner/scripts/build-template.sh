@@ -354,7 +354,7 @@ install_packages() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y \
-    procps wget git ripgrep jq file iproute2 sudo ffmpeg \
+    procps wget git ripgrep rsync jq file iproute2 sudo ffmpeg \
     libreoffice-impress poppler-utils \
     fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     libharfbuzz0b libharfbuzz-subset0 \

@@ -16,6 +16,7 @@ import { command, computed, type Computed } from "ccstate";
 import {
   type ChatThreadDraft,
   type ChatThreadDetail,
+  type ChatThreadWorkspace,
   type CodexServiceTier,
   type PersistedAttachment,
   type UserMessageInputDocument,
@@ -436,6 +437,7 @@ interface CreateChatThreadArgs {
   readonly selectedModel: string | null;
   readonly modelSettings?: ModelSettings;
   readonly cloudBrowserEnabled?: boolean;
+  readonly workspace?: ChatThreadWorkspace;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly committedThread?: ExistingChatThread;
   readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
@@ -462,6 +464,12 @@ function ordinaryChatThreadInsertPlan(args: CreateChatThreadArgs) {
     selectedModel: args.selectedModel,
     modelSettings: args.modelSettings,
     cloudBrowserEnabled: args.cloudBrowserEnabled,
+    ...(args.workspace
+      ? {
+          workspaceConnectionId: args.workspace.connectionId,
+          workspacePath: args.workspace.path,
+        }
+      : {}),
     codexServiceTier: args.codexServiceTier,
   });
 }

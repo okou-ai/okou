@@ -3581,6 +3581,23 @@
     "workflows": {
       "named": "工作流 {{title}}",
       "open": "開啟工作流 {{title}}"
+    },
+    "workspace": {
+      "back": "返回",
+      "changeFolder": "更換資料夾…",
+      "chooseComputer": "選擇電腦",
+      "confirm": "確定",
+      "connectComputer": "連接新電腦",
+      "enterPath": "輸入路徑",
+      "label": "工作區",
+      "needsAccess": "需要裝置存取權限",
+      "noComputers": "尚未連接桌面電腦",
+      "pathLabel": "資料夾路徑",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "最近使用",
+      "remove": "移除工作區",
+      "selectedLabel": "工作區：{{name}}",
+      "switchComputer": "切換電腦…"
     }
   },
   "cloudflareAccess": {

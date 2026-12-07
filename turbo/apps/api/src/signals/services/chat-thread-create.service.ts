@@ -29,6 +29,8 @@ interface NewChatThreadArgs {
   readonly codexServiceTier: CodexServiceTier | null;
   readonly computerUseHostId?: string | null;
   readonly cloudBrowserEnabled?: boolean;
+  readonly workspaceConnectionId?: string | null;
+  readonly workspacePath?: string | null;
   readonly lastReadAt?: Date | SQL;
   readonly lastMessageAt?: Date;
   readonly createdAt?: Date;

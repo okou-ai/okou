@@ -14,6 +14,7 @@ import {
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
   chatThreadComputerUseHostContract,
+  chatThreadWorkspaceContract,
   chatThreadModelSelectionContract,
   chatThreadEventsContract,
   chatThreadUsageContract,
@@ -192,6 +193,21 @@ export const chatThreadHandlers = [
   // POST /api/chat-threads/:id/computer-use-host
   mockApi(chatThreadComputerUseHostContract.update, ({ respond }) => {
     return respond(204);
+  }),
+
+  // GET /api/chat-threads/recent-workspaces
+  mockApi(chatThreadWorkspaceContract.recent, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  }),
+
+  // GET /api/chat-threads/:id/workspace
+  mockApi(chatThreadWorkspaceContract.get, ({ respond }) => {
+    return respond(200, { workspace: null });
+  }),
+
+  // PUT /api/chat-threads/:id/workspace
+  mockApi(chatThreadWorkspaceContract.update, ({ body, respond }) => {
+    return respond(200, { workspace: body.workspace });
   }),
 
   // POST /api/chat-thread-unreads/mark-read

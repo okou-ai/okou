@@ -3600,6 +3600,23 @@
     "workflows": {
       "named": "वर्कफ़्लो {{title}}",
       "open": "वर्कफ़्लो {{title}} खोलें"
+    },
+    "workspace": {
+      "back": "वापस",
+      "changeFolder": "फ़ोल्डर बदलें…",
+      "chooseComputer": "कंप्यूटर चुनें",
+      "confirm": "पूर्ण",
+      "connectComputer": "कंप्यूटर कनेक्ट करें",
+      "enterPath": "पाथ दर्ज करें",
+      "label": "वर्कस्पेस",
+      "needsAccess": "डिवाइस एक्सेस आवश्यक",
+      "noComputers": "कोई डेस्कटॉप कंप्यूटर कनेक्ट नहीं है",
+      "pathLabel": "फ़ोल्डर पाथ",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "हाल के",
+      "remove": "वर्कस्पेस हटाएँ",
+      "selectedLabel": "वर्कस्पेस: {{name}}",
+      "switchComputer": "कंप्यूटर बदलें…"
     }
   },
   "cloudflareAccess": {

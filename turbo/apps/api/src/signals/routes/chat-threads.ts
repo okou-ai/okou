@@ -40,6 +40,7 @@ import type { RouteEntry } from "../route-entry";
 import { chatThreadsArtifactsSyncRoutes } from "./chat-threads-artifacts-sync";
 import { chatThreadComputerUseHostRoutes } from "./chat-threads-computer-use-host";
 import { chatThreadConnectorSelectionRoutes } from "./chat-threads-connector-selections";
+import { chatThreadWorkspaceRoutes } from "./chat-threads-workspace";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
 import { chatThreadDeleteRoutes } from "./chat-threads-delete";
 import { chatThreadDraftGetRoutes } from "./chat-threads-draft-get";
@@ -412,6 +413,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
       listChatThreadDraftsInner$,
     ),
   },
+  ...chatThreadWorkspaceRoutes,
   {
     route: chatThreadByIdContract.get,
     handler: authRoute({ requireOrganization: true }, getChatThreadInner$),

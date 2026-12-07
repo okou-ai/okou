@@ -26,6 +26,13 @@ export type PickedChatThread = Readonly<
   }
 >;
 
+export interface ThreadWorkspaceFacts {
+  readonly connectionId: string;
+  readonly deviceId: string;
+  readonly computerName: string;
+  readonly path: string;
+}
+
 /** Preparation facts only: neither a connector grant nor commit-time authority. */
 export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
@@ -35,6 +42,7 @@ export interface ChatRunPreparationFacts {
     readonly hostId: string;
     readonly displayName: string;
   } | null;
+  readonly threadWorkspace: ThreadWorkspaceFacts | null;
   readonly phoneUseGrant: {
     readonly deviceId: string;
     readonly grantId: string;

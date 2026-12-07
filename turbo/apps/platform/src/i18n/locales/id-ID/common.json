@@ -3581,6 +3581,23 @@
     "workflows": {
       "named": "Alur kerja {{title}}",
       "open": "Buka alur kerja {{title}}"
+    },
+    "workspace": {
+      "back": "Kembali",
+      "changeFolder": "Ubah folder…",
+      "chooseComputer": "Pilih komputer",
+      "confirm": "Selesai",
+      "connectComputer": "Hubungkan komputer",
+      "enterPath": "Masukkan jalur",
+      "label": "Ruang kerja",
+      "needsAccess": "Perlu akses perangkat",
+      "noComputers": "Belum ada komputer desktop terhubung",
+      "pathLabel": "Jalur folder",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "Terbaru",
+      "remove": "Hapus ruang kerja",
+      "selectedLabel": "Ruang kerja: {{name}}",
+      "switchComputer": "Ganti komputer…"
     }
   },
   "cloudflareAccess": {

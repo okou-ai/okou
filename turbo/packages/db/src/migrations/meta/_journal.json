@@ -4362,6 +4362,13 @@
       "when": 1796626204054,
       "tag": "1701_validate_antigravity_agent_runs_capture_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 1702,
+      "version": "7",
+      "when": 1796631937682,
+      "tag": "1702_add_chat_thread_workspace",
+      "breakpoints": true
     }
   ]
 }
