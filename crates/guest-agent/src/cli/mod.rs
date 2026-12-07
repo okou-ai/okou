@@ -1464,6 +1464,11 @@ async fn execute_cli_inner(
                                                 pi_rpc_startup_tx.take();
                                                 startup_boundary.discard_remaining();
                                                 active_input_controller.close_terminal();
+                                                exit_state.try_observe(
+                                                    &mut child,
+                                                    &active_input_controller,
+                                                    &mut termination_runtime,
+                                                )?;
                                                 if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                     error,
                                                     exit_state.observed.is_some(),
@@ -1483,6 +1488,11 @@ async fn execute_cli_inner(
                                                     .to_string(),
                                             );
                                             active_input_controller.close_terminal();
+                                            exit_state.try_observe(
+                                                &mut child,
+                                                &active_input_controller,
+                                                &mut termination_runtime,
+                                            )?;
                                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                 error,
                                                 exit_state.observed.is_some(),
@@ -1506,6 +1516,11 @@ async fn execute_cli_inner(
                                     },
                                     Err(error) => {
                                         active_input_controller.close_terminal();
+                                        exit_state.try_observe(
+                                            &mut child,
+                                            &active_input_controller,
+                                            &mut termination_runtime,
+                                        )?;
                                         if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                             error,
                                             exit_state.observed.is_some(),
@@ -1538,6 +1553,11 @@ async fn execute_cli_inner(
                                         .to_string(),
                                 );
                                 active_input_controller.close_terminal();
+                                exit_state.try_observe(
+                                    &mut child,
+                                    &active_input_controller,
+                                    &mut termination_runtime,
+                                )?;
                                 if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                     error,
                                     exit_state.observed.is_some(),
@@ -1683,6 +1703,11 @@ async fn execute_cli_inner(
                             pi_rpc_startup_tx.take();
                             let error = pi_rpc::PiRpcStartupBoundary::malformed_record_error();
                             active_input_controller.close_terminal();
+                            exit_state.try_observe(
+                                &mut child,
+                                &active_input_controller,
+                                &mut termination_runtime,
+                            )?;
                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
                                 exit_state.observed.is_some(),
@@ -1703,6 +1728,11 @@ async fn execute_cli_inner(
                             }
                             pi_rpc_startup_tx.take();
                             let error = pi_rpc::PiRpcStartupBoundary::missing_error();
+                            exit_state.try_observe(
+                                &mut child,
+                                &active_input_controller,
+                                &mut termination_runtime,
+                            )?;
                             if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
                                 exit_state.observed.is_some(),
@@ -1748,12 +1778,15 @@ async fn execute_cli_inner(
                                 // mid-serialisation, so its type is recovered
                                 // from a bounded leading window, never parsed.
                                 let labels = record_labels::prefix_labels(&stdout_partial_line);
-                                AgentError::Execution(format!(
-                                    "CLI stdout line exceeded {ORDINARY_CLI_STDOUT_MAX_LINE_BYTES} bytes: event_type={} item_type={} size_bucket={}",
-                                    labels.event_type,
-                                    labels.item_type,
-                                    record_labels::size_bucket(stdout_partial_line.len()),
-                                ))
+                                AgentError::NativeCliFailure {
+                                    message: format!(
+                                        "CLI stdout line exceeded {ORDINARY_CLI_STDOUT_MAX_LINE_BYTES} bytes: event_type={} item_type={} size_bucket={}",
+                                        labels.event_type,
+                                        labels.item_type,
+                                        record_labels::size_bucket(stdout_partial_line.len()),
+                                    ),
+                                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                                }
                             }
                             line_reader::BoundedLineError::InvalidUtf8 {
                                 valid_up_to,
@@ -1768,9 +1801,12 @@ async fn execute_cli_inner(
                                         "incomplete utf-8 byte sequence from index {valid_up_to}"
                                     ),
                                 };
-                                AgentError::Execution(format!(
-                                    "CLI stdout line is not UTF-8: {utf8_error}; line_bytes={line_bytes}"
-                                ))
+                                AgentError::NativeCliFailure {
+                                    message: format!(
+                                        "CLI stdout line is not UTF-8: {utf8_error}; line_bytes={line_bytes}"
+                                    ),
+                                    disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+                                }
                             }
                         };
 
@@ -2049,7 +2085,8 @@ async fn execute_cli_inner(
         ));
     }
 
-    if let Some(err) = event_error {
+    if let Some(mut err) = event_error {
+        err.apply_stderr_disk_evidence(&stderr_lines);
         return Err(err);
     }
 

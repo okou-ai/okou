@@ -153,6 +153,19 @@ impl PromptFailure {
             }
         }
     }
+
+    pub(super) fn disk_probe_policy(self) -> crate::error::CliDiskProbe {
+        use crate::error::CliDiskProbe;
+        match self {
+            Self::Reported(..) => CliDiskProbe::Never,
+            Self::Opaque { disk_full: true } => CliDiskProbe::Always,
+            Self::Opaque { disk_full: false } => CliDiskProbe::IfStderrExplicit,
+        }
+    }
+}
+
+pub(super) fn rpc_disk_probe_policy(error: &JsonRpcError) -> crate::error::CliDiskProbe {
+    classify_rpc_error(error).disk_probe_policy()
 }
 
 pub(super) struct LatchedOrphanedNotice {

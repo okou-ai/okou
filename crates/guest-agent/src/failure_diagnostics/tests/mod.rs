@@ -2729,6 +2729,78 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             "{source:?} (terminated={terminated}): {message}"
         );
     }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let payload_path = tmp
+        .path()
+        .join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME)
+        .join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    paths::ensure_parent_dir(payload_path.to_str().unwrap()).unwrap();
+    paths::write_private(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
+    )
+    .unwrap();
+    let config = env::GuestConfig::from_raw(env::GuestConfigRaw {
+        run_id: "codex-probe-test".into(),
+        cli_agent_type: "codex".into(),
+        home: Some("/home/user".into()),
+        run_payload_file: payload_path.to_string_lossy().into_owned(),
+        guest_runtime_dir: Some(tmp.path().to_path_buf()),
+        ..env::GuestConfigRaw::default()
+    })
+    .unwrap();
+    let make_codex_result =
+        |message: &str, evidence: guest_contracts::codex_failure::CodexFailureEvidence| {
+            cli::CliExecutionResult {
+                exit_code: 1,
+                cli_observed_exit: None,
+                stderr_lines: Vec::new(),
+                last_event_sequence: None,
+                event_delivery: None,
+                heartbeat: None,
+                jsonl_result: None,
+                post_result_cleanup_jsonl_result: None,
+                failure_diagnostic: Some(cli::CliFailureDiagnostic {
+                    message: message.into(),
+                    source: FailureDetailSource::CodexJsonl,
+                    failure_reason: None,
+                    codex_failure: Some(evidence),
+                }),
+                control_error: None,
+                cli_termination: None,
+                disk_full_signal: false,
+            }
+        };
+    let remote_compaction = cli_nonzero_failure_for_config(
+        &config,
+        None,
+        &make_codex_result(
+            "Error running remote compact task: unexpected status 400 Bad Request: SQLITE_FULL",
+            guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: Some(
+                    guest_contracts::codex_failure::CodexFailureStage::RemoteCompaction,
+                ),
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            },
+        ),
+    );
+    assert!(!remote_compaction.probe_disk);
+
+    let local_other = cli_nonzero_failure_for_config(
+        &config,
+        None,
+        &make_codex_result(
+            "persist turn: SQLITE_FULL",
+            guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: None,
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            },
+        ),
+    );
+    assert!(local_other.probe_disk);
 }
 
 #[test]

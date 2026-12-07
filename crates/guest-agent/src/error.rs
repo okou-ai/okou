@@ -121,9 +121,8 @@ impl AgentError {
         match self {
             Self::CliProcessExited { .. } => true,
             Self::NativeCliFailure { disk_probe, .. } => *disk_probe == CliDiskProbe::Always,
-            Self::Io(error) | Self::SessionHistoryRead(error) => {
-                error.kind() == std::io::ErrorKind::StorageFull
-            }
+            Self::Io(error) => cli_io_warrants_disk_probe(error),
+            Self::SessionHistoryRead(error) => error.kind() == std::io::ErrorKind::StorageFull,
             Self::Execution(message) | Self::Finalization(message) => {
                 is_explicit_disk_full_message(message)
             }
@@ -143,15 +142,7 @@ impl AgentError {
     }
 
     pub(crate) fn from_cli_io(message: String, error: &std::io::Error) -> Self {
-        use std::io::ErrorKind;
-        let disk_probe = if matches!(
-            error.kind(),
-            ErrorKind::BrokenPipe
-                | ErrorKind::ConnectionReset
-                | ErrorKind::ConnectionAborted
-                | ErrorKind::UnexpectedEof
-                | ErrorKind::StorageFull
-        ) {
+        let disk_probe = if cli_io_warrants_disk_probe(error) {
             CliDiskProbe::Always
         } else {
             CliDiskProbe::IfStderrExplicit
@@ -161,4 +152,16 @@ impl AgentError {
             disk_probe,
         }
     }
+}
+
+fn cli_io_warrants_disk_probe(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::BrokenPipe
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::UnexpectedEof
+            | ErrorKind::StorageFull
+    )
 }

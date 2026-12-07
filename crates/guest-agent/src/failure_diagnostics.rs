@@ -138,10 +138,10 @@ pub fn cli_nonzero_failure_for_config(
 
     let remote_codex_failure = diagnostic.codex_failure.is_some_and(|evidence| {
         evidence.http_status.is_some()
-            || evidence.native_kind
-                == Some(
-                    guest_contracts::codex_failure::CodexNativeFailureKind::HttpConnectionFailed,
-                )
+            || evidence.reported_stage.is_some()
+            || evidence.native_kind.is_some_and(|kind| {
+                kind != guest_contracts::codex_failure::CodexNativeFailureKind::Other
+            })
     });
 
     CliNonzeroFailure {

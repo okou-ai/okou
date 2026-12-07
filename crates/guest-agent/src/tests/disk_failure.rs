@@ -134,6 +134,7 @@ async fn assert_full_home_completions() -> TestResult {
         detail_source: FailureDetailSource,
         failure_message: Option<&'static str>,
         explicit_disk_full_signal: bool,
+        codex_failure: Option<guest_contracts::codex_failure::CodexFailureEvidence>,
         reason: Option<FailureReason>,
         termination: Option<CliTerminationReason>,
         expected_reason: Option<&'static str>,
@@ -151,6 +152,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some(ENOSPC_MESSAGE),
             explicit_disk_full_signal: true,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: Some("guest_home_filesystem_full"),
@@ -162,6 +164,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::FallbackExitCode,
             failure_message: Some("Antigravity exited without a terminal result"),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: Some("guest_home_filesystem_full"),
@@ -173,6 +176,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::AntigravityResult,
             failure_message: Some("Antigravity reported an execution error"),
             explicit_disk_full_signal: true,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: Some("guest_home_filesystem_full"),
@@ -184,6 +188,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some("error"),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: Some("unknown"),
@@ -195,6 +200,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some("SQLITE_FULL"),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: Some("unknown"),
@@ -206,6 +212,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::FallbackExitCode,
             failure_message: None,
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: Some(CliTerminationReason::PostResultReap),
             expected_reason: Some("unknown"),
@@ -219,6 +226,27 @@ async fn assert_full_home_completions() -> TestResult {
                 r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
             ),
             explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "codex-remote-compaction-echoing-disk-keyword",
+            framework: env::Framework::Codex,
+            exit_code: 1,
+            detail_source: FailureDetailSource::CodexJsonl,
+            failure_message: Some(
+                "Error running remote compact task: unexpected status 400 Bad Request: SQLITE_FULL",
+            ),
+            explicit_disk_full_signal: false,
+            codex_failure: Some(guest_contracts::codex_failure::CodexFailureEvidence {
+                reported_stage: Some(
+                    guest_contracts::codex_failure::CodexFailureStage::RemoteCompaction,
+                ),
+                native_kind: Some(guest_contracts::codex_failure::CodexNativeFailureKind::Other),
+                http_status: None,
+            }),
             reason: None,
             termination: None,
             expected_reason: Some("unknown"),
@@ -230,6 +258,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some("error"),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: Some(FailureReason::ProviderRateLimited),
             termination: None,
             expected_reason: Some("provider_rate_limited"),
@@ -241,6 +270,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some(ENOSPC_MESSAGE),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: Some(FailureReason::ExecutionTimeout),
             termination: Some(CliTerminationReason::ExecutionTimeout),
             expected_reason: Some("execution_timeout"),
@@ -252,6 +282,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: Some(ENOSPC_MESSAGE),
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: Some(CliTerminationReason::UserCancellation),
             expected_reason: None,
@@ -263,6 +294,7 @@ async fn assert_full_home_completions() -> TestResult {
             detail_source: FailureDetailSource::PiResult,
             failure_message: None,
             explicit_disk_full_signal: false,
+            codex_failure: None,
             reason: None,
             termination: None,
             expected_reason: None,
@@ -297,7 +329,7 @@ async fn assert_full_home_completions() -> TestResult {
                     message: message.into(),
                     source: case.detail_source,
                     failure_reason: case.reason,
-                    codex_failure: None,
+                    codex_failure: case.codex_failure,
                 }),
             control_error: None,
             cli_termination: case.termination.map(CliTerminationDiagnostic::new),
@@ -431,6 +463,55 @@ async fn assert_full_home_completions() -> TestResult {
                 probe_disk: error.warrants_disk_probe(),
                 failure_diagnostic: Some(diagnostic),
                 session_metadata: Some(&codex_metadata),
+            },
+        )
+        .await?;
+        assert_eq!(request["failureReason"], expected_reason, "{message}");
+    }
+
+    // Shared Claude/Pi pipe and disconnect execution errors after session
+    // capture corroborate the exhausted home mount, while non-pipe/non-storage
+    // OS errors stay unknown.
+    for (framework, error, expected_reason) in [
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message: "Pi RPC stdout closed before the command was acknowledged".into(),
+                disk_probe: guest_agent::error::CliDiskProbe::Always,
+            },
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::NotFound)),
+            "unknown",
+        ),
+    ] {
+        let mut execution_config = config.clone();
+        execution_config.framework = framework;
+        execution_config.cli_agent_type = framework.agent_type().to_string();
+        let message = error.to_string();
+        let diagnostic =
+            failure_diagnostics::cli_execution_error_for_config(&execution_config, &error);
+        let request = record_first_completion(
+            server,
+            &guest_paths,
+            execution_config,
+            1,
+            CompletionState {
+                last_event_sequence: Some(23),
+                failure_message: Some(&message),
+                probe_disk: error.warrants_disk_probe(),
+                failure_diagnostic: Some(diagnostic),
+                session_metadata: Some(match framework {
+                    env::Framework::Pi => &metadata,
+                    _ => &native_only_metadata,
+                }),
             },
         )
         .await?;

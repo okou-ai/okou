@@ -92,7 +92,7 @@ impl From<AntigravityAcpError> for AgentError {
             AntigravityAcpError::Io(error) => AgentError::from_cli_io(message, &error),
             AntigravityAcpError::Rpc { error, .. } => AgentError::NativeCliFailure {
                 message,
-                disk_probe: error.disk_probe_policy(),
+                disk_probe: super::events::rpc_disk_probe_policy(&error),
             },
             AntigravityAcpError::Protocol(_) | AntigravityAcpError::Json(_) => {
                 AgentError::NativeCliFailure {

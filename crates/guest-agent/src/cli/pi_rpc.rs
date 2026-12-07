@@ -304,6 +304,7 @@ impl PiRpcStartupBoundary {
         boundary_error(
             "PI_HANDOFF_BOUNDARY_MISSING",
             "Pi RPC stdout closed before RPC startup",
+            crate::error::CliDiskProbe::Always,
         )
     }
 
@@ -311,6 +312,7 @@ impl PiRpcStartupBoundary {
         boundary_error(
             "PI_HANDOFF_BOUNDARY_INVALID",
             "Pi RPC stdout was not JSON before RPC startup",
+            crate::error::CliDiskProbe::IfStderrExplicit,
         )
     }
 
@@ -319,8 +321,33 @@ impl PiRpcStartupBoundary {
     }
 }
 
-fn boundary_error(code: &str, message: &str) -> AgentError {
-    AgentError::Execution(format!("[{code}] {message}"))
+fn boundary_error(code: &str, message: &str, disk_probe: crate::error::CliDiskProbe) -> AgentError {
+    AgentError::NativeCliFailure {
+        message: format!("[{code}] {message}"),
+        disk_probe,
+    }
+}
+
+fn protocol_error(message: impl Into<String>) -> AgentError {
+    AgentError::NativeCliFailure {
+        message: message.into(),
+        disk_probe: crate::error::CliDiskProbe::IfStderrExplicit,
+    }
+}
+
+fn reported_rpc_error(message: String, raw_detail: &str) -> AgentError {
+    use crate::error::CliDiskProbe;
+    let disk_probe = if crate::failure_diagnostics::is_upstream_http_error_message(raw_detail) {
+        CliDiskProbe::Never
+    } else if crate::failure_diagnostics::is_explicit_disk_full_message(raw_detail) {
+        CliDiskProbe::Always
+    } else {
+        CliDiskProbe::IfStderrExplicit
+    };
+    AgentError::NativeCliFailure {
+        message,
+        disk_probe,
+    }
 }
 
 #[derive(Default)]
@@ -516,13 +543,14 @@ impl PiRpcProjection {
             }
             Some("extension_error") => {
                 self.terminal_error = true;
-                Err(AgentError::Execution(format!(
-                    "Pi RPC extension failed: {}",
-                    record
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .unwrap_or("unknown extension error")
-                )))
+                let detail = record
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown extension error");
+                Err(reported_rpc_error(
+                    format!("Pi RPC extension failed: {detail}"),
+                    detail,
+                ))
             }
             _ => Ok(None),
         }
@@ -543,22 +571,16 @@ impl PiRpcProjection {
                 .pointer("/data/sessionId")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    AgentError::Execution(
-                        "Pi RPC get_state response omitted the session id".to_string(),
-                    )
+                    protocol_error("Pi RPC get_state response omitted the session id")
                 })?;
             if session_id != self.session_id {
-                return Err(AgentError::Execution(
-                    "Pi RPC reported an unexpected session id".to_string(),
-                ));
+                return Err(protocol_error("Pi RPC reported an unexpected session id"));
             }
             let session_file = response
                 .pointer("/data/sessionFile")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    AgentError::Execution(
-                        "Pi RPC get_state response omitted the session file".to_string(),
-                    )
+                    protocol_error("Pi RPC get_state response omitted the session file")
                 })?;
             self.emitted_session_init = true;
             Some(json!({
@@ -619,9 +641,7 @@ impl PiRpcProjection {
     fn project_message_end(&mut self, event: Value) -> Result<Option<Value>, AgentError> {
         let mut event = event;
         let Some(message) = event.get_mut("message").map(Value::take) else {
-            return Err(AgentError::Execution(
-                "Pi RPC message_end omitted its message".to_string(),
-            ));
+            return Err(protocol_error("Pi RPC message_end omitted its message"));
         };
         let projected = match message.get("role").and_then(Value::as_str) {
             Some("assistant") => {
@@ -722,16 +742,12 @@ impl PiRpcProjection {
     fn project_tool_result_message(&self, mut message: Value) -> Result<Value, AgentError> {
         let tool_use_id = take_string_field(&mut message, "toolCallId")
             .filter(|tool_use_id| !tool_use_id.is_empty())
-            .ok_or_else(|| {
-                AgentError::Execution(
-                    "Pi RPC toolResult message omitted its tool call id".to_string(),
-                )
-            })?;
+            .ok_or_else(|| protocol_error("Pi RPC toolResult message omitted its tool call id"))?;
         let blocks = match message.get_mut("content").map(Value::take) {
             Some(Value::Array(blocks)) => blocks,
             _ => {
-                return Err(AgentError::Execution(
-                    "Pi RPC toolResult message omitted its content".to_string(),
+                return Err(protocol_error(
+                    "Pi RPC toolResult message omitted its content",
                 ));
             }
         };
@@ -744,11 +760,7 @@ impl PiRpcProjection {
         let is_error = message
             .get("isError")
             .and_then(Value::as_bool)
-            .ok_or_else(|| {
-                AgentError::Execution(
-                    "Pi RPC toolResult message omitted its error status".to_string(),
-                )
-            })?;
+            .ok_or_else(|| protocol_error("Pi RPC toolResult message omitted its error status"))?;
         let tool_result = owned_object([
             ("type", Value::from("tool_result")),
             ("tool_use_id", Value::String(tool_use_id)),
@@ -854,21 +866,15 @@ fn assistant_content(
 fn project_tool_call(mut block: Value) -> Result<Value, AgentError> {
     let id = take_string_field(&mut block, "id")
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its id".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its id"))?;
     let name = take_string_field(&mut block, "name")
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its name".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its name"))?;
     let arguments = block
         .get_mut("arguments")
         .filter(|arguments| arguments.is_object())
         .map(Value::take)
-        .ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolCall content omitted its arguments".to_string())
-        })?;
+        .ok_or_else(|| protocol_error("Pi RPC toolCall content omitted its arguments"))?;
     Ok(owned_object([
         ("type", Value::from("tool_use")),
         ("id", Value::String(id)),
@@ -879,9 +885,8 @@ fn project_tool_call(mut block: Value) -> Result<Value, AgentError> {
 
 fn project_tool_result_content(mut block: Value) -> Result<Option<Value>, AgentError> {
     if block.get("type").and_then(Value::as_str) == Some("text") {
-        let text = take_string_field(&mut block, "text").ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolResult text content omitted its text".to_string())
-        })?;
+        let text = take_string_field(&mut block, "text")
+            .ok_or_else(|| protocol_error("Pi RPC toolResult text content omitted its text"))?;
         return Ok(Some(owned_object([
             ("type", Value::from("text")),
             ("text", Value::String(text)),
@@ -889,13 +894,10 @@ fn project_tool_result_content(mut block: Value) -> Result<Option<Value>, AgentE
     }
     if block.get("type").and_then(Value::as_str) == Some("image") {
         let media_type = take_string_field(&mut block, "mimeType").ok_or_else(|| {
-            AgentError::Execution(
-                "Pi RPC toolResult image content omitted its media type".to_string(),
-            )
+            protocol_error("Pi RPC toolResult image content omitted its media type")
         })?;
-        let data = take_string_field(&mut block, "data").ok_or_else(|| {
-            AgentError::Execution("Pi RPC toolResult image content omitted its data".to_string())
-        })?;
+        let data = take_string_field(&mut block, "data")
+            .ok_or_else(|| protocol_error("Pi RPC toolResult image content omitted its data"))?;
         let source = owned_object([
             ("type", Value::from("base64")),
             ("media_type", Value::String(media_type)),
@@ -977,12 +979,10 @@ async fn wait_for_response(
             if allow_unmatched {
                 continue;
             }
-            return Err(AgentError::Execution(
-                "Pi RPC returned an unexpected response id".to_string(),
-            ));
+            return Err(protocol_error("Pi RPC returned an unexpected response id"));
         }
         if response.get("command").and_then(Value::as_str) != Some(expected_command) {
-            return Err(AgentError::Execution(format!(
+            return Err(protocol_error(format!(
                 "Pi RPC response {expected_id} named an unexpected command"
             )));
         }
@@ -995,15 +995,17 @@ async fn wait_for_response(
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown RPC failure");
-            return Err(AgentError::Execution(format!(
-                "Pi RPC {expected_command} failed: {message}"
-            )));
+            return Err(reported_rpc_error(
+                format!("Pi RPC {expected_command} failed: {message}"),
+                message,
+            ));
         }
         return Ok(MessageOutcome::Accepted);
     }
-    Err(AgentError::Execution(
-        "Pi RPC stdout closed before the command was acknowledged".to_string(),
-    ))
+    Err(AgentError::NativeCliFailure {
+        message: "Pi RPC stdout closed before the command was acknowledged".to_string(),
+        disk_probe: crate::error::CliDiskProbe::Always,
+    })
 }
 
 async fn abort(

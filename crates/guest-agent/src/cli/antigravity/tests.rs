@@ -2969,6 +2969,19 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         let disk_full = projector.settled_disk_full_signal(&[]);
         assert!(!disk_full, "{label}");
         assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
+
+        let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
+            method: "session/cancel".into(),
+            error: Box::new(rpc_error),
+        });
+        if label == "unclassified-non-disk" {
+            assert!(!converted.warrants_disk_probe(), "{label}");
+            converted.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+            assert!(converted.warrants_disk_probe(), "{label}");
+        } else {
+            converted.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+            assert!(!converted.warrants_disk_probe(), "{label}");
+        }
     }
 }
 
