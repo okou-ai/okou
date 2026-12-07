@@ -70,6 +70,7 @@
 //! diagnostics are bounded by [`MAX_DIAGNOSTIC_BYTES`].
 
 mod codec;
+mod framing;
 /// Separate, additive version-one managed-task channel; legacy tool IPC is unchanged.
 pub mod managed_task;
 mod placement;
