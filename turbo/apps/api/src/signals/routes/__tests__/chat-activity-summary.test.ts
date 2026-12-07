@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -26,7 +25,6 @@ import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -843,7 +841,6 @@ describe("thread activity summary", () => {
       }
       const member = { ...actor, orgId: actor.orgId };
       await owner.run(async () => {
-        owner.ownsFeatureSwitches();
         mockCodexDeviceAuthProvider();
         const auth = createAuthDeviceApiActions(context);
         const start = await auth.requestCodexStart(member, "personal", [200], {
@@ -853,9 +850,6 @@ describe("thread activity summary", () => {
           throw new Error("Expected a supported personal Codex device flow");
         }
         await auth.requestCodexComplete(member, start.body.sessionToken, [200]);
-        await updateFeatureSwitchesForUser(context, member, {
-          [FeatureSwitchKey.CodexExecution]: true,
-        });
       });
       const run = await owner.sendChatRun(member, {
         prompt: "Find the owners for the launch checklist",

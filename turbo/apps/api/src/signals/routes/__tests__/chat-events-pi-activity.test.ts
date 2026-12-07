@@ -40,7 +40,7 @@ const summaryClient = setupAppWithRoutes({
   routes: chatThreadActivitySummaryRoutes,
 })(chatThreadActivitySummaryContract);
 
-async function createPiCodexChatActor(
+async function createAutoPiChatActor(
   ctx: TestContext,
   options: { readonly includePersonalClaude?: boolean } = {},
 ) {
@@ -82,7 +82,6 @@ async function createPiCodexChatActor(
     return Promise.all([
       fixture.api.configureRunnerGroup(),
       bdd.bootstrapLimitedFreeOnboarding(actor),
-      fixture.connectSubscriptionPiModel(actor),
       ...(options.includePersonalClaude
         ? [
             fixture.api.createPersonalModelProvider(actor, {
@@ -120,12 +119,12 @@ describe("chat-events-pi-activity", () => {
     "chat-events-pi-activity-001 (3/5) clears resumable Pi generation after uninitialized failure and cancellation while keeping recovery guidance and prompts",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const chatActor = await createPiCodexChatActor(context);
+      const chatActor = await createAutoPiChatActor(context);
       const { actor, fixture } = chatActor;
 
       const failedPrompt = "First prompt that fails before Pi init";
       const run1 = await chatActor.sendChatRun(actor, {
-        model: "gpt-6-luna",
+        model: null,
         prompt: failedPrompt,
       });
       const exec1 = await chatActor.runExecution(run1.runId);
@@ -146,7 +145,7 @@ describe("chat-events-pi-activity", () => {
       const cancelledPrompt = "Second prompt cancelled before Pi init";
       const run2 = await chatActor.sendChatRun(actor, {
         threadId: run1.threadId,
-        model: "gpt-6-luna",
+        model: null,
         prompt: cancelledPrompt,
       });
       const exec2 = await chatActor.runExecution(run2.runId);
@@ -157,7 +156,7 @@ describe("chat-events-pi-activity", () => {
       const recoveryPrompt = "Third prompt after uninitialized turns";
       const run3 = await chatActor.sendChatRun(actor, {
         threadId: run1.threadId,
-        model: "gpt-6-luna",
+        model: null,
         prompt: recoveryPrompt,
       });
       const exec3 = await chatActor.runExecution(run3.runId);
@@ -185,10 +184,10 @@ describe("chat-events-pi-activity", () => {
   );
 
   it(
-    "chat-events-pi-activity-001 (1/5) launches personal Codex in Pi, captures tool activity summary, and preserves Memory version",
+    "chat-events-pi-activity-001 (1/5) launches Auto in Pi, captures tool activity summary, and preserves Memory version",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const chatActor = await createPiCodexChatActor(context);
+      const chatActor = await createAutoPiChatActor(context);
       const { actor, fixture } = chatActor;
       const summaryPrompts: string[] = [];
       const summaryTitle = "Checking workspace files";
@@ -204,7 +203,7 @@ describe("chat-events-pi-activity", () => {
       });
 
       const run = await chatActor.sendChatRun(actor, {
-        model: "gpt-6-luna",
+        model: null,
         prompt: "Inspect the workspace notes and report back",
       });
       const { execution, sandboxHeaders } = await chatActor.runExecution(
@@ -220,9 +219,10 @@ describe("chat-events-pi-activity", () => {
       });
       expect(execution.piLaunchConfig).toStrictEqual({ schemaVersion: 2 });
       expect(execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: "gpt-6-luna",
+        provider: "openrouter",
+        dialect: "openai-completions",
+        model: "@preset/okou-1-0",
+        catalogModel: "auto",
       });
       expect(execution.appendSystemPrompt).toContain(
         "You are currently running inside: Web",
@@ -403,11 +403,11 @@ describe("chat-events-pi-activity", () => {
     "chat-events-pi-activity-001 (2/5) replays Pi completion and outputs idempotently while rejecting conflicting session or framework writes",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const chatActor = await createPiCodexChatActor(context);
+      const chatActor = await createAutoPiChatActor(context);
       const { actor, fixture } = chatActor;
 
       const run = await chatActor.sendChatRun(actor, {
-        model: "gpt-6-luna",
+        model: null,
         prompt: "Complete Pi session and verify idempotent replays",
       });
       const { sandboxHeaders } = await chatActor.runExecution(run.runId);
@@ -519,11 +519,11 @@ describe("chat-events-pi-activity", () => {
     "chat-events-pi-activity-001 (4/5) records an initialized Pi failure, replays identically, and resumes its generation on the next Pi Run",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const chatActor = await createPiCodexChatActor(context);
+      const chatActor = await createAutoPiChatActor(context);
       const { actor, fixture } = chatActor;
 
       const run1 = await chatActor.sendChatRun(actor, {
-        model: "gpt-6-luna",
+        model: null,
         prompt: "Initialize Pi then fail mid-turn",
       });
       const exec1 = await chatActor.runExecution(run1.runId);
@@ -583,7 +583,7 @@ describe("chat-events-pi-activity", () => {
 
       const run2 = await chatActor.sendChatRun(actor, {
         threadId: run1.threadId,
-        model: "gpt-6-luna",
+        model: null,
         prompt: "Continue from the initialized failed Pi turn",
       });
       const exec2 = await chatActor.runExecution(run2.runId);
@@ -603,14 +603,14 @@ describe("chat-events-pi-activity", () => {
     "chat-events-pi-activity-001 (5/5) launches Claude Code on the same thread without Pi session fields and with Chat recovery guidance",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const chatActor = await createPiCodexChatActor(context, {
+      const chatActor = await createAutoPiChatActor(context, {
         includePersonalClaude: true,
       });
       const { actor, fixture } = chatActor;
 
       const piRun = await chatActor.sendChatRun(actor, {
-        model: "gpt-6-luna",
-        prompt: "Start the thread on personal Codex via Pi",
+        model: null,
+        prompt: "Start the thread on Auto via Pi",
       });
       const piExec = await chatActor.runExecution(piRun.runId);
       await chatActor.run(() => {

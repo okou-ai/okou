@@ -1056,7 +1056,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
     async () => {
       const setup = await setupNativeRunMember({
         includeCodex: true,
-        featureSwitches: { [FeatureSwitchKey.CodexExecution]: true },
       });
 
       await Promise.all([

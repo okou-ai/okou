@@ -695,7 +695,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
       }
       const threadId = automation.chatThreadId;
 
-      // Given: complete a first Claude Code turn and configure personal gpt-6-luna.
+      // Given: complete a first Claude Code turn.
       const firstDelivery = await fixture.postThreadPiAutomationEvent({
         webhookUrl: automation.webhookUrl,
         webhookSecret: automation.webhookSecret,
@@ -705,12 +705,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
       expect(firstDelivery).toStrictEqual({ success: true, duplicate: false });
 
       const firstRunId = await lastAutomationRunId(actor, threadId);
-      const [firstExecution] = await Promise.all([
-        fixture.runExecution(firstRunId),
-        fixture.connectSubscriptionPiModel(actor, {
-          accountId: "luna-rotation-account",
-        }),
-      ]);
+      const firstExecution = await fixture.runExecution(firstRunId);
       tracker.track(firstRunId, firstExecution.execution.sandboxToken);
       expect(firstExecution.execution.cliAgentType).toBe("claude-code");
 
@@ -732,12 +727,8 @@ describe("thread-bound Pi Automation execution and effort", () => {
       tracker.markDone(firstRunId);
       await flushWaitUntilForTest();
 
-      // When: switch the automation thread to gpt-6-luna, post and replay a signed event.
-      await fixture.chat.updateThreadModelSelection(
-        actor,
-        threadId,
-        "gpt-6-luna",
-      );
+      // When: switch the automation thread to Auto, post and replay a signed event.
+      await fixture.chat.updateThreadModelSelection(actor, threadId, null);
 
       const rotatedTimestamp = Math.floor(now() / 1000) + 1;
       const rotatedEvent = await fixture.postThreadPiAutomationEvent({
@@ -763,8 +754,8 @@ describe("thread-bound Pi Automation execution and effort", () => {
       tracker.track(secondRunId, secondExecution.execution.sandboxToken);
       expect(secondExecution.execution.cliAgentType).toBe("pi");
       expect(secondExecution.execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
+        provider: "openrouter",
+        model: "@preset/okou-1-0",
       });
       expect(secondExecution.execution.piSessionId).toBe(threadId);
 
@@ -794,8 +785,8 @@ describe("thread-bound Pi Automation execution and effort", () => {
       tracker.track(thirdRun.runId, thirdExecution.execution.sandboxToken);
       expect(thirdExecution.execution.cliAgentType).toBe("pi");
       expect(thirdExecution.execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6-luna",
+        provider: "openrouter",
+        model: "@preset/okou-1-0",
       });
       expect(thirdExecution.execution.piSessionId).toBe(threadId);
 
@@ -841,15 +832,13 @@ describe("thread-bound Pi Automation execution and effort", () => {
       const tracker = createRunTracker(actor);
       configureBaseChatEnvironment();
       fixture.bdd.acceptStorageWrites();
-      fixture.mockPiObjectStore();
-      fixture.mockPiResourceArchiveDownloads();
 
       const [workflow] = await Promise.all([
         accept(
           workflowsApi.create({
             headers: fixture.sessionHeaders(actor),
             body: {
-              name: `pi-fail-once-${randomUUID().slice(0, 8)}`,
+              name: `codex-fail-once-${randomUUID().slice(0, 8)}`,
               visibility: "private",
             },
           }),
@@ -886,11 +875,9 @@ describe("thread-bound Pi Automation execution and effort", () => {
       const runId = await lastAutomationRunId(actor, threadId);
       const execution = await fixture.runExecution(runId);
       tracker.track(runId, execution.execution.sandboxToken);
-      expect(execution.execution.cliAgentType).toBe("pi");
-      expect(execution.execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: "gpt-6.1-sol",
-      });
+      expect(execution.execution.cliAgentType).toBe("codex");
+      expect(execution.execution.environment?.OPENAI_MODEL).toBe("gpt-6.1-sol");
+      expect(execution.execution.piModelConfig).toBeUndefined();
 
       // When: Sandbox reports failure and retries the failed completion.
       await accept(
@@ -899,7 +886,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
           body: {
             runId,
             exitCode: 1,
-            error: "Pi sandbox exited with failure",
+            error: "Codex sandbox exited with failure",
           },
         }),
         [200],
@@ -911,7 +898,7 @@ describe("thread-bound Pi Automation execution and effort", () => {
           body: {
             runId,
             exitCode: 1,
-            error: "Pi sandbox exited with failure",
+            error: "Codex sandbox exited with failure",
           },
         }),
         [200],

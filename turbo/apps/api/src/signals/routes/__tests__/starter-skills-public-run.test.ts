@@ -1,22 +1,16 @@
 import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import {
-  createChatEventsFixture,
-  type RunnerExecutionInput,
-} from "./helpers/chat-events-fixture";
+import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
 const callbacks = createWebhookCallbackApi(context);
-const fixture = createChatEventsFixture(context);
 
 async function finish(input: RunnerExecutionInput, threadId: string) {
   await callbacks.requestAgentComplete(
@@ -50,19 +44,10 @@ test(
   async () => {
     const owner = await publicChatActor(context, { stripeTransport: "http" });
     const actor = owner.actor;
-    if (!actor.orgId) {
-      throw new Error("Expected a workspace for the user-scoped model switch");
-    }
-    owner.ownsFeatureSwitches();
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: actor.orgId },
-      { [FeatureSwitchKey.CodexExecution]: false },
-    );
-    await fixture.connectSubscriptionPiModel(actor);
+    // Only Auto runs on Pi; personal subscriptions use their native harness.
     const sent = await owner.sendChatRun(actor, {
       prompt: "Use the starter workflow tools",
-      model: "gpt-6-luna",
+      model: null,
     });
     const input = await owner.executionInput(sent.runId);
     expect(input.cliAgentType).toBe("pi");

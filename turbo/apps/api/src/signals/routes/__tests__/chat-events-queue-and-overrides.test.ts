@@ -6,11 +6,6 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
-import { getModelProviderPiEndpoint } from "../../../lib/model-provider-firewalls";
-import {
-  PI_MODEL_CONFIG_CURRENT_GENERATION,
-  PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,
-} from "@okouai/api-contracts/contracts/runners";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -38,7 +33,6 @@ import {
   createChatEventsFixture,
   modelProviderSecretPlaceholder,
   okouTokenFromExecution,
-  type PiGptBddModel,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
@@ -49,8 +43,6 @@ import { readThreadModelCredits } from "./helpers/public-thread-usage";
 const RUN_TIME_BUDGET_STEER_AT_MS = 115 * 60 * 1000;
 const BUDGET_FALLBACK_EPOCH_MS = Date.parse("2020-01-01T00:00:00.000Z");
 const COMPUTER_USE_STALE_ADVANCE_MS = 95 * 1000;
-const CODEX_RESPONSES_INFERENCE_URL =
-  "https://chatgpt.com/backend-api/codex/responses";
 const CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token";
 
 const context = testContext();
@@ -141,11 +133,12 @@ function findBudgetEvents(events: readonly ChatEvent[]) {
   });
 }
 
-function assertCodexPiDispatch(args: {
+type CodexSubscriptionModel = "gpt-6-luna" | "gpt-6.1-sol";
+
+function assertNativeCodexDispatch(args: {
   readonly execution: RunnerExecutionInput;
-  readonly threadId: string;
-  readonly model: PiGptBddModel;
-  readonly thinkingLevel: "xhigh" | "medium";
+  readonly model: CodexSubscriptionModel;
+  readonly effort: "xhigh" | "medium";
   readonly serviceTier: "fast" | undefined;
   readonly accountSourceId: string;
   readonly rawAccountId: string;
@@ -153,29 +146,10 @@ function assertCodexPiDispatch(args: {
   readonly expiredAccessToken: string;
 }) {
   const { execution } = args;
-  expect(execution.cliAgentType).toBe("pi");
-  expect(execution.piSessionId).toBe(args.threadId);
-  expect(execution.piModelConfig).toMatchObject({
-    schemaVersion:
-      args.serviceTier === "fast"
-        ? PI_MODEL_CONFIG_DIALECT_TIER_GENERATION
-        : PI_MODEL_CONFIG_CURRENT_GENERATION,
-    dialect: "openai-codex-responses",
-    transport: "sse",
-    provider: "openai-codex",
-    baseUrl: "https://chatgpt.com/backend-api",
-    model: args.model,
-    thinkingLevel: args.thinkingLevel,
-  });
-  if (args.serviceTier === "fast") {
-    expect(execution.piModelConfig).toMatchObject({ serviceTier: "fast" });
-  } else {
-    expect(execution.piModelConfig).not.toHaveProperty("serviceTier");
-  }
-  expect(
-    getModelProviderPiEndpoint("codex-oauth-token", "openai-codex-responses")
-      ?.inferenceUrl,
-  ).toBe(CODEX_RESPONSES_INFERENCE_URL);
+  expect(execution.cliAgentType).toBe("codex");
+  expect(execution.piModelConfig).toBeUndefined();
+  expect(execution.piLaunchConfig).toBeUndefined();
+  expect(execution.piSessionId).toBeUndefined();
 
   expect(execution.environment).toMatchObject({
     CHATGPT_ACCESS_TOKEN: modelProviderSecretPlaceholder(
@@ -187,6 +161,14 @@ function assertCodexPiDispatch(args: {
       "CHATGPT_ACCOUNT_ID",
     ),
     OPENAI_MODEL: args.model,
+    CODEX_OAUTH_ACCOUNT_ID: args.rawAccountId,
+  });
+  expect(execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe(args.effort);
+  expect(execution.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
+    args.serviceTier,
+  );
+  expect(execution.secretConnectorMap).toMatchObject({
+    CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
   });
   expect(execution.secretConnectorMetadataMap).toMatchObject({
     CHATGPT_ACCESS_TOKEN: {
@@ -200,7 +182,6 @@ function assertCodexPiDispatch(args: {
   });
 
   const serialized = JSON.stringify(execution);
-  expect(serialized).not.toContain(args.rawAccountId);
   expect(serialized).not.toContain(args.rawRefreshToken);
   expect(serialized).not.toContain(args.expiredAccessToken);
 
@@ -231,9 +212,9 @@ async function resolveCodexProviderHeaders(execution: RunnerExecutionInput) {
   return response.body;
 }
 
-async function runNativeCodexPiScenario(args: {
-  readonly model: PiGptBddModel;
-  readonly thinkingLevel: "xhigh" | "medium";
+async function runNativeCodexSubscriptionScenario(args: {
+  readonly model: CodexSubscriptionModel;
+  readonly effort: "xhigh" | "medium";
   readonly serviceTier: "fast" | undefined;
   readonly outcome: "completed" | "cancelled";
 }) {
@@ -267,11 +248,10 @@ async function runNativeCodexPiScenario(args: {
     authorization: `Bearer ${execution1.sandboxToken}`,
   };
 
-  assertCodexPiDispatch({
+  assertNativeCodexDispatch({
     execution: execution1,
-    threadId: run1.threadId,
     model: args.model,
-    thinkingLevel: args.thinkingLevel,
+    effort: args.effort,
     serviceTier: args.serviceTier,
     accountSourceId,
     rawAccountId,
@@ -300,12 +280,13 @@ async function runNativeCodexPiScenario(args: {
     await fixture.api.requestCancelRun(actor, run1.runId, [200]);
   }
 
+  const codexSessionId = randomUUID();
   const completionBody = {
     runId: run1.runId,
     exitCode: 0,
     completion: {
-      cliAgentType: "pi" as const,
-      cliAgentSessionId: run1.threadId,
+      cliAgentType: "codex" as const,
+      cliAgentSessionId: codexSessionId,
       cliAgentSessionHistoryDisposition: "native_only" as const,
     },
   };
@@ -339,25 +320,17 @@ async function runNativeCodexPiScenario(args: {
       owner.executionInput(run2.runId),
       readThreadModelCredits(context, actor, run1.threadId),
     ]);
-    expect(execution2.cliAgentType).toBe("pi");
-    expect(execution2.piSessionId).toBe(run1.threadId);
+    expect(execution2.cliAgentType).toBe("codex");
+    expect(execution2.environment).toMatchObject({ OPENAI_MODEL: args.model });
+    expect(execution2.piModelConfig).toBeUndefined();
+    expect(execution2.piSessionId).toBeUndefined();
     expect(execution2.nativeContinuation).toMatchObject({
-      sessionId: run1.threadId,
+      sessionId: codexSessionId,
       generationRunId: run1.runId,
     });
-    if (args.serviceTier === "fast") {
-      expect(execution2.piModelConfig).toMatchObject({
-        schemaVersion: PI_MODEL_CONFIG_DIALECT_TIER_GENERATION,
-        model: args.model,
-        serviceTier: "fast",
-      });
-    } else {
-      expect(execution2.piModelConfig).toMatchObject({
-        schemaVersion: PI_MODEL_CONFIG_CURRENT_GENERATION,
-        model: args.model,
-      });
-      expect(execution2.piModelConfig).not.toHaveProperty("serviceTier");
-    }
+    expect(execution2.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
+      args.serviceTier,
+    );
     expect(creditsAfterFollowup).toBe(0);
   }
 
@@ -704,12 +677,12 @@ describe("chat-events-identity", () => {
 
 describe("chat-events-model-overrides", () => {
   it(
-    "chat-events-model-overrides-004 hands native standard subscription gpt-6-luna runs to a generation-2 Sandbox with completed outcome and no built-in billing",
+    "chat-events-model-overrides-004 runs standard subscription gpt-6-luna on native Codex with completed outcome and no built-in billing",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const result = await runNativeCodexPiScenario({
+      const result = await runNativeCodexSubscriptionScenario({
         model: "gpt-6-luna",
-        thinkingLevel: "xhigh",
+        effort: "xhigh",
         serviceTier: undefined,
         outcome: "completed",
       });
@@ -718,12 +691,12 @@ describe("chat-events-model-overrides", () => {
   );
 
   it(
-    "chat-events-model-overrides-005 hands native Fast subscription gpt-6-luna runs to a generation-3 Sandbox with completed outcome and no built-in billing",
+    "chat-events-model-overrides-005 runs Fast subscription gpt-6-luna on native Codex with completed outcome and no built-in billing",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const result = await runNativeCodexPiScenario({
+      const result = await runNativeCodexSubscriptionScenario({
         model: "gpt-6-luna",
-        thinkingLevel: "xhigh",
+        effort: "xhigh",
         serviceTier: "fast",
         outcome: "completed",
       });
@@ -732,12 +705,12 @@ describe("chat-events-model-overrides", () => {
   );
 
   it(
-    "chat-events-model-overrides-009 hands native Fast subscription gpt-6.1-sol runs to a generation-3 Sandbox with cancelled outcome and no built-in billing",
+    "chat-events-model-overrides-009 runs Fast subscription gpt-6.1-sol on native Codex with cancelled outcome and no built-in billing",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const result = await runNativeCodexPiScenario({
+      const result = await runNativeCodexSubscriptionScenario({
         model: "gpt-6.1-sol",
-        thinkingLevel: "medium",
+        effort: "medium",
         serviceTier: "fast",
         outcome: "cancelled",
       });

@@ -3,7 +3,6 @@ import {
   isPiAdmittedRoute,
   isPiExecutionRoute,
   piCatalogModel,
-  piRouteCatalogIdentities,
 } from "../pi-execution";
 import {
   SEEDED_MODEL_CATALOG,
@@ -11,7 +10,7 @@ import {
 } from "./seeded-model-catalog";
 
 // Enumerate the platform source boundary so adding catalog rows cannot widen
-// Pi admission beyond Auto and personal Codex subscriptions.
+// Pi admission beyond Auto.
 describe("Auto-only platform admission", () => {
   it("admits only Auto from the platform, regardless of legacy catalog rows", () => {
     const admitted = SEEDED_ROUTED_MODELS.filter((model) => {
@@ -25,7 +24,7 @@ describe("Auto-only platform admission", () => {
     expect(admitted).toStrictEqual(["okou-1.0"]);
   });
 
-  it("keeps Pi-eligible Codex subscriptions independent of platform routes", () => {
+  it("keeps personal Codex subscriptions on the native Codex harness", () => {
     const models = new Set(
       SEEDED_MODEL_CATALOG.routes
         .filter((route) => {
@@ -52,11 +51,8 @@ describe("Auto-only platform admission", () => {
         runtimeProviderType: "codex-oauth-token",
         codexServiceTier: undefined,
       } as const;
-      expect(isPiAdmittedRoute(args)).toBe(true);
-      expect(piRouteCatalogIdentities(args)).toStrictEqual([
-        { provider: "openai-codex", model },
-      ]);
-      expect(isPiExecutionRoute(args)).toBe(true);
+      expect(isPiAdmittedRoute(args)).toBe(false);
+      expect(isPiExecutionRoute(args)).toBe(false);
     }
   });
 

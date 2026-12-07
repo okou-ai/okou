@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync, zstdDecompressSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
@@ -70,6 +70,9 @@ import {
 
 const CHAT_RECOVERY_COMMAND_SNIPPET =
   "okou chat messages --output-dir /tmp/okou-chat-history";
+
+/** Auto's OpenRouter preset: the Run's Pi model and its usage billing key. */
+const AUTO_PRESET = "@preset/okou-1-0";
 
 const IMAGE_MODEL_OVERRIDE_SNIPPET =
   "This model is fixed for the run. Do not pass `--model` to image generation commands.";
@@ -279,107 +282,79 @@ async function readPiExecutionMemoryInProcess(
       await writeFile(archiveFile, Buffer.from(await downloaded.arrayBuffer()));
       await extractTar({ file: archiveFile, cwd: memoryDir, strict: true });
     }
-    if (
-      !execution.piModelConfig ||
-      !execution.piLaunchConfig ||
-      !execution.piSessionId
-    ) {
+    const piModelConfig = execution.piModelConfig;
+    if (!piModelConfig || !execution.piLaunchConfig || !execution.piSessionId) {
       throw new Error("Expected a complete ordinary Pi execution");
+    }
+    if (piModelConfig.dialect !== "openai-completions") {
+      throw new Error("Expected Auto's Chat Completions route");
     }
 
     const baseUrl = `https://memory-provider-${randomUUID()}.example/v1`;
     let requestNumber = 0;
     server.use(
-      http.post(`${baseUrl}/codex/responses`, async ({ request }) => {
-        const raw = Buffer.from(await request.arrayBuffer());
-        const bytes =
-          request.headers.get("content-encoding") === "zstd"
-            ? zstdDecompressSync(raw)
-            : raw;
+      http.post(`${baseUrl}/chat/completions`, async ({ request }) => {
         const requestId = ++requestNumber;
-        requests.push(JSON.parse(bytes.toString("utf8")) as unknown);
+        const body: unknown = await request.json();
+        requests.push(body);
         if (requestId === 1) {
           await onFirstModelRequest?.();
         }
         const call = MEMORY_RECALL_TOOL_CALLS[requestId - 1];
-        const item = call
-          ? {
-              type: "function_call",
-              id: `fc_${requestId}`,
-              call_id: `call_${requestId}`,
-              name: call.name,
-              arguments: JSON.stringify(call.arguments),
-              status: "completed",
-            }
-          : {
-              type: "message",
-              id: "msg_done",
-              role: "assistant",
-              status: "completed",
-              content: [
-                {
-                  type: "output_text",
-                  text: "Read complete",
-                  annotations: [],
-                },
-              ],
-            };
-        const events = [
+        const chunk = {
+          id: "chatcmpl_memory",
+          object: "chat.completion.chunk",
+          model: piModelConfig.model,
+        };
+        const chunks = [
           {
-            type: "response.created",
-            response: {
-              id: "resp_memory",
-              object: "response",
-              status: "in_progress",
-              output: [],
-              usage: null,
-            },
+            ...chunk,
+            choices: [
+              {
+                index: 0,
+                delta: call
+                  ? {
+                      role: "assistant",
+                      tool_calls: [
+                        {
+                          index: 0,
+                          id: `call_${requestId}`,
+                          type: "function",
+                          function: {
+                            name: call.name,
+                            arguments: JSON.stringify(call.arguments),
+                          },
+                        },
+                      ],
+                    }
+                  : { role: "assistant", content: "Read complete" },
+                finish_reason: null,
+              },
+            ],
           },
           {
-            type: "response.output_item.added",
-            output_index: 0,
-            item: {
-              ...item,
-              ...(call ? { arguments: "" } : { content: [] }),
-              status: "in_progress",
-            },
+            ...chunk,
+            choices: [
+              {
+                index: 0,
+                delta: {},
+                finish_reason: call ? "tool_calls" : "stop",
+              },
+            ],
           },
-          ...(call
-            ? [
-                {
-                  type: "response.function_call_arguments.delta",
-                  output_index: 0,
-                  item_id: item.id,
-                  delta: item.arguments,
-                },
-              ]
-            : [
-                {
-                  type: "response.output_text.delta",
-                  output_index: 0,
-                  item_id: item.id,
-                  delta: "Read complete",
-                },
-              ]),
-          { type: "response.output_item.done", output_index: 0, item },
           {
-            type: "response.completed",
-            response: {
-              id: "resp_memory",
-              object: "response",
-              status: "completed",
-              output: [item],
-              usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8 },
-            },
+            ...chunk,
+            choices: [],
+            usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
           },
         ];
         return new HttpResponse(
-          events
+          chunks
             .map((event) => {
               return `data: ${JSON.stringify(event)}\n\n`;
             })
-            .join("")
-            .trimEnd(),
+            // End the final SSE frame at EOF so the response body is fully drained.
+            .join("") + "data: [DONE]",
           { headers: { "content-type": "text/event-stream" } },
         );
       }),
@@ -387,7 +362,7 @@ async function readPiExecutionMemoryInProcess(
 
     const model = await materializePiAgentModelConfig({
       config: {
-        ...execution.piModelConfig,
+        ...piModelConfig,
         baseUrl,
         transport: "sse",
       },
@@ -554,9 +529,9 @@ describe("chat-events-pi-lifecycle", () => {
     };
   }
 
+  /** Only Auto runs on Pi; it spends the actor's Built-in credits. */
   async function createPiActor(options?: {
     readonly includeClaude?: boolean;
-    readonly pro?: boolean;
     readonly enableRunContextRead?: boolean;
   }) {
     const actor = fixture.bdd.user();
@@ -571,10 +546,7 @@ describe("chat-events-pi-lifecycle", () => {
     await owned.run(async () => {
       await Promise.all([
         fixture.api.configureRunnerGroup(),
-        options?.pro
-          ? fixture.api.grantProEntitlement(actor)
-          : bddApi.bootstrapLimitedFreeOnboarding(actor),
-        fixture.connectSubscriptionPiModel(actor),
+        fixture.api.grantProEntitlement(actor),
         ...(options?.includeClaude
           ? [
               fixture.api.createPersonalModelProvider(actor, {
@@ -624,7 +596,7 @@ describe("chat-events-pi-lifecycle", () => {
   }) {
     const writer = await args.run(() => {
       return fixture.sendChatRun(args.actor, {
-        model: "gpt-6-luna",
+        model: null,
         prompt: args.prompt,
       });
     });
@@ -711,7 +683,7 @@ describe("chat-events-pi-lifecycle", () => {
     const blockerExec = await chatActor.runExecution(blocker.runId);
 
     const waiting = await chatActor.sendWaitingChatInput(actor, {
-      model: "gpt-6-luna",
+      model: null,
       prompt: firstPrompt,
     });
 
@@ -732,7 +704,7 @@ describe("chat-events-pi-lifecycle", () => {
         {
           idempotencyKey: randomUUID(),
           kind: "model" as const,
-          provider: "gpt-6-luna",
+          provider: AUTO_PRESET,
           category: "input_tokens",
           quantity: 1200,
         },
@@ -789,7 +761,7 @@ describe("chat-events-pi-lifecycle", () => {
     const secondPrompt = `${firstPrompt}\nfollow-up turn`;
     const run2 = await chatActor.sendChatRun(actor, {
       threadId: waiting.threadId,
-      model: "gpt-6-luna",
+      model: null,
       prompt: secondPrompt,
     });
     const exec2 = await chatActor.runExecution(run2.runId);
@@ -800,7 +772,7 @@ describe("chat-events-pi-lifecycle", () => {
         {
           idempotencyKey: randomUUID(),
           kind: "model" as const,
-          provider: "gpt-6-luna",
+          provider: AUTO_PRESET,
           category: "output_tokens",
           quantity: 640,
         },
@@ -854,11 +826,10 @@ describe("chat-events-pi-lifecycle", () => {
       await flushWaitUntilForTest();
     });
 
-    const [storedRun1, storedRun2, history, usage] = await Promise.all([
+    const [storedRun1, storedRun2, history] = await Promise.all([
       fixture.api.readRun(actor, run1.runId),
       fixture.api.readRun(actor, run2.runId),
       fixture.chat.listThreadEvents(actor, waiting.threadId),
-      readThreadModelUsage(context, actor, waiting.threadId),
     ]);
 
     return {
@@ -874,7 +845,6 @@ describe("chat-events-pi-lifecycle", () => {
       storedRun1,
       storedRun2,
       events: history.events,
-      usage,
       resourceDownloads,
       historyUploadCount: historyObjects.size,
     };
@@ -1010,24 +980,30 @@ describe("chat-events-pi-lifecycle", () => {
       "chat-events-pi-handoff-005 claims gpt-6-luna with Sandbox credentials without charging duplicate personal usage",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
-        const chatActor = await createPiActor();
+        const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
+        await chatActor.run(() => {
+          return fixture.connectSubscriptionPiModel(actor);
+        });
 
         const run = await chatActor.sendChatRun(actor, {
           model: "gpt-6-luna",
-          prompt: "Claim standard Luna in Pi and test duplicate usage",
+          prompt:
+            "Claim standard Luna on native Codex and test duplicate usage",
         });
         const { execution, sandboxHeaders } = await chatActor.runExecution(
           run.runId,
         );
 
-        expect(execution.cliAgentType).toBe("pi");
-        expect(execution.piModelConfig).toMatchObject({
-          provider: "openai-codex",
-          dialect: "openai-codex-responses",
-          model: "gpt-6-luna",
+        expect(execution.cliAgentType).toBe("codex");
+        expect(execution.environment).toMatchObject({
+          OPENAI_MODEL: "gpt-6-luna",
         });
-        expect(execution.piModelConfig).not.toHaveProperty("serviceTier");
+        expect(execution.platformEnvironment).not.toHaveProperty(
+          "OKOU_CODEX_SERVICE_TIER",
+        );
+        expect(execution.piModelConfig).toBeUndefined();
+        expect(execution.piSessionId).toBeUndefined();
         expect(executionEnvironment(execution).CHATGPT_ACCESS_TOKEN).toBe(
           modelProviderSecretPlaceholder(
             "codex-oauth-token",
@@ -1090,6 +1066,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec2.prompt).toBe(result.secondPrompt);
         expect(result.exec1.cliAgentType).toBe("pi");
         expect(result.exec2.cliAgentType).toBe("pi");
+        expect(result.exec1.modelUsageProvider).toBe(AUTO_PRESET);
+        expect(result.exec2.modelUsageProvider).toBe(AUTO_PRESET);
         expect(result.exec1.piSessionId).toBe(result.threadId);
         expect(result.exec2.piSessionId).toBe(result.threadId);
         expect(result.exec1.nativeContinuation).toStrictEqual({
@@ -1134,7 +1112,6 @@ describe("chat-events-pi-lifecycle", () => {
             sessionId: result.threadId,
           });
         }
-        expect(result.usage.tokens).toBe(0);
         expect(result.resourceDownloads).toBe(0);
         expect(result.historyUploadCount).toBe(0);
       },
@@ -1152,6 +1129,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(result.exec2.prompt).toBe(result.secondPrompt);
         expect(result.exec1.cliAgentType).toBe("pi");
         expect(result.exec2.cliAgentType).toBe("pi");
+        expect(result.exec1.modelUsageProvider).toBe(AUTO_PRESET);
+        expect(result.exec2.modelUsageProvider).toBe(AUTO_PRESET);
         expect(result.exec1.piSessionId).toBe(result.threadId);
         expect(result.exec2.piSessionId).toBe(result.threadId);
         expect(result.exec1.nativeContinuation).toStrictEqual({
@@ -1196,7 +1175,6 @@ describe("chat-events-pi-lifecycle", () => {
             sessionId: result.threadId,
           });
         }
-        expect(result.usage.tokens).toBe(0);
         expect(result.resourceDownloads).toBe(0);
         expect(result.historyUploadCount).toBe(0);
       },
@@ -1336,7 +1314,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
         const targetThread = await fixture.chat.createThread(actor, {
           title: "Delegated Pi Target",
-          model: "gpt-6-luna",
+          model: null,
         });
         const sameOrgOtherThread = await fixture.chat.createThread(
           sameOrgOtherMember,
@@ -1370,7 +1348,7 @@ describe("chat-events-pi-lifecycle", () => {
             {
               threadId: targetThread.id,
               clientEventId: delegatedClientEventId,
-              model: "gpt-6-luna",
+              model: "auto",
               prompt: delegatedPrompt,
             },
             [201],
@@ -1403,8 +1381,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(piExec.execution.cliAgentType).toBe("pi");
         expect(piExec.execution.piSessionId).toBe(targetThread.id);
         expect(piExec.execution.piModelConfig).toMatchObject({
-          provider: "openai-codex",
-          model: "gpt-6-luna",
+          provider: "openrouter",
+          model: AUTO_PRESET,
         });
 
         await chatActor.run(async () => {
@@ -1507,7 +1485,7 @@ describe("chat-events-pi-lifecycle", () => {
         const { actor } = chatActor;
 
         const run1 = await chatActor.sendChatRun(actor, {
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Start native Pi conversation",
         });
         const exec1 = await chatActor.runExecution(run1.runId);
@@ -1558,7 +1536,7 @@ describe("chat-events-pi-lifecycle", () => {
 
         const run2 = await chatActor.sendChatRun(actor, {
           threadId: run1.threadId,
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Continue and fail after partial output",
         });
         const exec2 = await chatActor.runExecution(run2.runId);
@@ -1638,7 +1616,7 @@ describe("chat-events-pi-lifecycle", () => {
 
         const run3 = await chatActor.sendChatRun(actor, {
           threadId: run1.threadId,
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Resume from the partial failed native turn",
         });
         const exec3 = await chatActor.runExecution(run3.runId);
@@ -1700,7 +1678,7 @@ describe("chat-events-pi-lifecycle", () => {
         ).toBe("completed");
 
         const recall = await chatActor.sendChatRun(actor, {
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Recall the harbor project",
         });
         const recallExec = await chatActor.runExecution(recall.runId);
@@ -1784,7 +1762,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
 
         const queued = await chatActor.sendChatRun(actor, {
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Queued harbor check before newer memory",
         });
 
@@ -1813,7 +1791,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
 
         const freshRun = await chatActor.sendChatRun(actor, {
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Read latest harbor memory",
         });
         const freshExec = await chatActor.runExecution(freshRun.runId);
@@ -1851,7 +1829,7 @@ describe("chat-events-pi-lifecycle", () => {
         });
 
         const recall = await chatActor.sendChatRun(actor, {
-          model: "gpt-6-luna",
+          model: null,
           prompt: "Member one recall",
         });
         await chatActor.runExecution(recall.runId);
@@ -1861,9 +1839,8 @@ describe("chat-events-pi-lifecycle", () => {
           orgRole: "org:member",
         });
         const otherOwned = createOwnedActorRunner(context, otherMember);
-        await otherOwned.run(async () => {
-          await fixture.bdd.completeOnboarding(otherMember);
-          await fixture.connectSubscriptionPiModel(otherMember);
+        await otherOwned.run(() => {
+          return fixture.bdd.completeOnboarding(otherMember);
         });
 
         const foreignContext = await runsApi.requestRunContext(
@@ -1875,7 +1852,7 @@ describe("chat-events-pi-lifecycle", () => {
 
         const otherRun = await otherOwned.run(() => {
           return fixture.sendChatRun(otherMember, {
-            model: "gpt-6-luna",
+            model: null,
             prompt: "Recall any harbor memory",
           });
         });
@@ -2312,7 +2289,7 @@ describe("chat-events-pi-lifecycle", () => {
 
   describe("chat-events-pi-failures and preparation", () => {
     it(
-      "chat-events-pi-failures-002 preserves native subscription continuity and active steering input without history upload",
+      "chat-events-pi-failures-002 preserves native Pi continuity and active steering input without history upload",
       { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const actor = fixture.bdd.user();
@@ -2321,10 +2298,7 @@ describe("chat-events-pi-lifecycle", () => {
         await Promise.all([
           fixture.api.configureRunnerGroup(),
           owned.run(() => {
-            return bddApi.bootstrapLimitedFreeOnboarding(actor);
-          }),
-          owned.run(() => {
-            return fixture.connectSubscriptionPiModel(actor);
+            return fixture.api.grantProEntitlement(actor);
           }),
         ]);
         const historyObjects = fixture.mockPiObjectStore();
@@ -2334,7 +2308,7 @@ describe("chat-events-pi-lifecycle", () => {
           "Initial migration plan token-7f4e91c2 ready for review.";
         const run1 = await owned.run(() => {
           return fixture.sendChatRun(actor, {
-            model: "gpt-6-luna",
+            model: null,
             prompt: firstPrompt,
           });
         });
@@ -2380,7 +2354,7 @@ describe("chat-events-pi-lifecycle", () => {
         const run2 = await owned.run(() => {
           return fixture.sendChatRun(actor, {
             threadId: run1.threadId,
-            model: "gpt-6-luna",
+            model: null,
             prompt: secondPrompt,
           });
         });
@@ -2493,16 +2467,13 @@ describe("chat-events-pi-lifecycle", () => {
         await Promise.all([
           fixture.api.configureRunnerGroup(),
           owned.run(() => {
-            return bddApi.bootstrapLimitedFreeOnboarding(actor);
+            return fixture.api.grantProEntitlement(actor);
           }),
           owned.run(() => {
             return fixture.api.createPersonalModelProvider(actor, {
               type: "claude-code-oauth-token",
               secret: "bdd-personal-claude-token",
             });
-          }),
-          owned.run(() => {
-            return fixture.connectSubscriptionPiModel(actor);
           }),
         ]);
 
@@ -2521,10 +2492,10 @@ describe("chat-events-pi-lifecycle", () => {
           return execution;
         });
 
-        const queuedPrompt = "Launch personal gpt-6-luna once a slot frees";
+        const queuedPrompt = "Launch Auto once a slot frees";
         const waiting = await owned.run(() => {
           return fixture.sendWaitingChatInput(actor, {
-            model: "gpt-6-luna",
+            model: null,
             prompt: queuedPrompt,
           });
         });
@@ -2555,8 +2526,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(execution.piSessionId).toBe(waiting.threadId);
         expect(execution.piLaunchConfig).toStrictEqual({ schemaVersion: 2 });
         expect(execution.piModelConfig).toMatchObject({
-          provider: "openai-codex",
-          model: "gpt-6-luna",
+          provider: "openrouter",
+          model: AUTO_PRESET,
         });
       },
     );

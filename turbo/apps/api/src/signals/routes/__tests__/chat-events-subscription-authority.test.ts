@@ -126,18 +126,20 @@ describe("chat-events-subscription-authority", () => {
     };
   }
 
-  async function completePiRun(args: {
+  async function completeCodexRun(args: {
     readonly runId: string;
-    readonly threadId: string;
     readonly sandboxToken: string;
     readonly tracker: ReturnType<typeof createRunTracker>;
+    readonly sessionId?: string;
   }): Promise<void> {
     await fixture.completeChatRunOk(
       args.runId,
       { authorization: `Bearer ${args.sandboxToken}` },
       {
-        cliAgentType: "pi",
-        cliAgentSessionId: args.threadId,
+        cliAgentType: "codex",
+        ...(args.sessionId === undefined
+          ? {}
+          : { cliAgentSessionId: args.sessionId }),
       },
     );
     args.tracker.finish(args.runId);
@@ -222,18 +224,17 @@ describe("chat-events-subscription-authority", () => {
 
       const lunaExecution = await fixture.api.executionInput(replacement.runId);
       tracker.track(replacement.runId, lunaExecution.sandboxToken);
-      expect(lunaExecution.cliAgentType).toBe("pi");
-      expect(lunaExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(lunaExecution.cliAgentType).toBe("codex");
+      expect(lunaExecution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
+      });
+      expect(lunaExecution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
       await Promise.all([
-        completePiRun({
+        completeCodexRun({
           runId: replacement.runId,
-          threadId: busy.threadId,
           sandboxToken: lunaExecution.sandboxToken,
           tracker,
         }),
@@ -248,11 +249,11 @@ describe("chat-events-subscription-authority", () => {
   );
 
   it(
-    "chat-events-subscription-authority-005 reuses one subscription gpt-6-luna Pi session across standard, Fast, and standard turns",
+    "chat-events-subscription-authority-005 reuses one native Codex session for subscription gpt-6-luna across standard, Fast, and standard turns",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({});
-      const historyObjects = fixture.mockPiObjectStore();
+      const codexSessionId = randomUUID();
 
       const first = await fixture.sendChatRun(actor, {
         model: LUNA_MODEL,
@@ -260,23 +261,18 @@ describe("chat-events-subscription-authority", () => {
       });
       const firstExecution = await fixture.api.executionInput(first.runId);
       tracker.track(first.runId, firstExecution.sandboxToken);
-      expect(firstExecution.cliAgentType).toBe("pi");
-      expect(firstExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
+      expect(firstExecution.cliAgentType).toBe("codex");
+      expect(firstExecution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
       });
       expect(
-        firstExecution.piModelConfig &&
-          "serviceTier" in firstExecution.piModelConfig
-          ? firstExecution.piModelConfig.serviceTier
-          : undefined,
+        firstExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();
-      await completePiRun({
+      await completeCodexRun({
         runId: first.runId,
-        threadId: first.threadId,
         sandboxToken: firstExecution.sandboxToken,
         tracker,
+        sessionId: codexSessionId,
       });
 
       const second = await fixture.sendChatRun(actor, {
@@ -287,23 +283,19 @@ describe("chat-events-subscription-authority", () => {
       });
       const secondExecution = await fixture.api.executionInput(second.runId);
       tracker.track(second.runId, secondExecution.sandboxToken);
-      expect(secondExecution.cliAgentType).toBe("pi");
-      expect(secondExecution.piSessionId).toBe(firstExecution.piSessionId);
+      expect(secondExecution.cliAgentType).toBe("codex");
       expect(secondExecution.nativeContinuation).toMatchObject({
-        sessionId: first.threadId,
+        sessionId: codexSessionId,
         generationRunId: first.runId,
       });
-      expect(secondExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(secondExecution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
-      await completePiRun({
+      await completeCodexRun({
         runId: second.runId,
-        threadId: first.threadId,
         sandboxToken: secondExecution.sandboxToken,
         tracker,
+        sessionId: codexSessionId,
       });
 
       await fixture.chat.updateThreadModelSelection(
@@ -319,37 +311,27 @@ describe("chat-events-subscription-authority", () => {
       });
       const thirdExecution = await fixture.api.executionInput(third.runId);
       tracker.track(third.runId, thirdExecution.sandboxToken);
-      expect(thirdExecution.cliAgentType).toBe("pi");
-      expect(thirdExecution.piSessionId).toBe(firstExecution.piSessionId);
+      expect(thirdExecution.cliAgentType).toBe("codex");
       expect(thirdExecution.nativeContinuation).toMatchObject({
-        sessionId: first.threadId,
+        sessionId: codexSessionId,
         generationRunId: second.runId,
       });
-      expect(thirdExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-      });
       expect(
-        thirdExecution.piModelConfig &&
-          "serviceTier" in thirdExecution.piModelConfig
-          ? thirdExecution.piModelConfig.serviceTier
-          : undefined,
+        thirdExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();
-      await completePiRun({
+      await completeCodexRun({
         runId: third.runId,
-        threadId: first.threadId,
         sandboxToken: thirdExecution.sandboxToken,
         tracker,
+        sessionId: codexSessionId,
       });
 
       for (const runId of [first.runId, second.runId, third.runId]) {
         await expect(fixture.api.readRun(actor, runId)).resolves.toMatchObject({
           status: "completed",
-          sessionId: first.threadId,
+          sessionId: codexSessionId,
         });
       }
-      expect(historyObjects.size).toBe(0);
       expect(context.sessionHistoryBlobs.size).toBe(0);
       await expectThreadModelCredits(context, actor, first.threadId, 0);
     },
@@ -508,10 +490,12 @@ describe("chat-events-subscription-authority", () => {
       });
       const execution = await fixture.api.executionInput(run.runId);
       tracker.track(run.runId, execution.sandboxToken);
-      expect(execution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(execution.cliAgentType).toBe("codex");
+      expect(execution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
+      });
+      expect(execution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
       firewall.mockCodexTokenRefresh(() => {
@@ -551,9 +535,8 @@ describe("chat-events-subscription-authority", () => {
         connectors: ["codex-oauth-token"],
       });
 
-      await completePiRun({
+      await completeCodexRun({
         runId: run.runId,
-        threadId: run.threadId,
         sandboxToken: execution.sandboxToken,
         tracker,
       });
@@ -612,17 +595,16 @@ describe("chat-events-subscription-authority", () => {
 
       const lunaExecution = await fixture.api.executionInput(replacement.runId);
       tracker.track(replacement.runId, lunaExecution.sandboxToken);
-      expect(lunaExecution.cliAgentType).toBe("pi");
-      expect(lunaExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(lunaExecution.cliAgentType).toBe("codex");
+      expect(lunaExecution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
+      });
+      expect(lunaExecution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
-      await completePiRun({
+      await completeCodexRun({
         runId: replacement.runId,
-        threadId: busy.threadId,
         sandboxToken: lunaExecution.sandboxToken,
         tracker,
       });
@@ -669,17 +651,16 @@ describe("chat-events-subscription-authority", () => {
 
       const lunaExecution = await fixture.api.executionInput(replacement.runId);
       tracker.track(replacement.runId, lunaExecution.sandboxToken);
-      expect(lunaExecution.cliAgentType).toBe("pi");
-      expect(lunaExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(lunaExecution.cliAgentType).toBe("codex");
+      expect(lunaExecution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
+      });
+      expect(lunaExecution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
-      await completePiRun({
+      await completeCodexRun({
         runId: replacement.runId,
-        threadId: sentThreadId,
         sandboxToken: lunaExecution.sandboxToken,
         tracker,
       });
@@ -740,18 +721,17 @@ describe("chat-events-subscription-authority", () => {
 
       const lunaExecution = await fixture.api.executionInput(replacement.runId);
       tracker.track(replacement.runId, lunaExecution.sandboxToken);
-      expect(lunaExecution.cliAgentType).toBe("pi");
-      expect(lunaExecution.piModelConfig).toMatchObject({
-        provider: "openai-codex",
-        dialect: "openai-codex-responses",
-        model: LUNA_MODEL,
-        serviceTier: "fast",
+      expect(lunaExecution.cliAgentType).toBe("codex");
+      expect(lunaExecution.environment).toMatchObject({
+        OPENAI_MODEL: LUNA_MODEL,
+      });
+      expect(lunaExecution.platformEnvironment).toMatchObject({
+        OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
       await Promise.all([
-        completePiRun({
+        completeCodexRun({
           runId: replacement.runId,
-          threadId: sentThreadId,
           sandboxToken: lunaExecution.sandboxToken,
           tracker,
         }),

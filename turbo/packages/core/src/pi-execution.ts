@@ -69,7 +69,7 @@ export function piCatalogModel(
     if (
       route.enabled &&
       route.model === row.model &&
-      // Only a Codex subscription runs on Pi; Claude stays on its harness.
+      // Pi runtime capability is tracked only for Codex subscription routes.
       route.subscriptionType === "codex-oauth-token" &&
       route.providerType === route.subscriptionType &&
       !own.has(route.providerType)
@@ -102,8 +102,6 @@ export interface PiRouteArgs {
 
 export interface PiExecutionRouteArgs extends PiRouteArgs {
   readonly codexServiceTier: "fast" | "ultrafast" | undefined;
-  /** Only personal Codex subscriptions may opt into the native Codex harness. */
-  readonly codexExecution?: boolean;
 }
 
 function isAutoRoute(args: PiRouteArgs): boolean {
@@ -116,24 +114,12 @@ function isAutoRoute(args: PiRouteArgs): boolean {
   );
 }
 
-/** Claude subscriptions remain on the vendor harness, never Pi (vendor terms). */
+/**
+ * Only Auto runs on Pi. Personal subscriptions always run on their vendor's
+ * native harness: Codex for ChatGPT and Claude Code for Claude.
+ */
 export function isPiAdmittedRoute(args: PiExecutionRouteArgs): boolean {
-  if (isAutoRoute(args)) {
-    return args.codexServiceTier === undefined;
-  }
-  const model = args.catalogModel;
-  const subscription = model?.own.get("codex-oauth-token");
-  return (
-    model?.piRouteClass === "gpt-codex" &&
-    args.modelProviderType === "codex-oauth-token" &&
-    (args.runtimeProviderType == null ||
-      args.runtimeProviderType === "codex-oauth-token") &&
-    subscription !== undefined &&
-    (args.codexServiceTier === undefined ||
-      subscription.serviceTiers.includes(
-        args.codexServiceTier === "fast" ? "priority" : args.codexServiceTier,
-      ))
-  );
+  return isAutoRoute(args) && args.codexServiceTier === undefined;
 }
 
 export function piRouteCatalogIdentities(
@@ -162,15 +148,6 @@ export function isPiRouteRuntimeCapable(args: PiRouteArgs): boolean {
   );
 }
 
-/** The managed Auto preset only admits Pi requests, so Auto ignores the override. */
-function usesCodexExecutionOverride(args: PiExecutionRouteArgs): boolean {
-  return args.codexExecution === true && !isAutoRoute(args);
-}
-
 export function isPiExecutionRoute(args: PiExecutionRouteArgs): boolean {
-  return (
-    !usesCodexExecutionOverride(args) &&
-    isPiAdmittedRoute(args) &&
-    isPiRouteRuntimeCapable(args)
-  );
+  return isPiAdmittedRoute(args) && isPiRouteRuntimeCapable(args);
 }
