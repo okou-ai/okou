@@ -346,9 +346,10 @@ internal fun ChatComposerField(
     var compactWorkflow by
         remember(model, target.key) { mutableStateOf<CompactWorkflowVisit?>(null) }
     var restoreWorkflowKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
+    val workflowDismissed = input.value.sameDraftPosition(dismissedWorkflowInput)
     val workflowSuggestionsAvailable =
         workflowToken != null &&
-            !input.value.sameDraftPosition(dismissedWorkflowInput) &&
+            !workflowDismissed &&
             conversationSnackbar?.currentSnackbarData == null
     val workflowOpen =
         workflowSuggestionsAvailable && workflowHeight != null && compactWorkflow == null
@@ -404,7 +405,9 @@ internal fun ChatComposerField(
         dismissedWorkflowInput = updated
         if (editor.edit(updated)) model.edit(target, updated.text)
     }
-    val workflowStart = workflowToken?.range?.start
+    val workflowVisitToken =
+        compactWorkflow?.token ?: workflowToken.takeUnless { workflowDismissed }
+    val workflowStart = workflowVisitToken?.range?.start
     LaunchedEffect(target.key, workflowStart, workflowCatalog) {
         if (workflowStart != null) workflowCatalog?.refresh()
     }
@@ -872,7 +875,11 @@ internal fun ChatComposerField(
             alwaysFullScreen = true,
         ) {
             val picker = rememberComposerWorkflowPickerState(visit.token.query)
-            ComposerWorkflowPickerContent(checkNotNull(workflowCatalog), picker) {
+            ComposerWorkflowPickerContent(
+                checkNotNull(workflowCatalog),
+                picker,
+                refreshOnOpen = false,
+            ) {
                 if (latestInput.value.sameDraftPosition(visit.draft)) {
                     chooseWorkflow(it, visit.token)
                 }

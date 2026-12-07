@@ -268,7 +268,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun slashOpensTheFullScreenPickerWhenInlineRowsCannotFit() {
         val app = compose.activity.application as ComposerRootApplication
-        ComposerWorkflowApiFixture(app.fixture)
+        val workflows = ComposerWorkflowApiFixture(app.fixture)
         app.contextGate.countDown()
         compose.onNodeWithText("New chat").performClick()
         val input = readyInput()
@@ -278,9 +278,14 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         compose.waitUntilExactlyOneExists(searchTag or inlineTag, 8_000)
         compose.onNode(inlineTag).assertDoesNotExist()
         compose.onNode(searchTag).assertIsDisplayed().assertTextContains("rel")
+        compose.waitUntilExactlyOneExists(
+            hasText("/release-check") and hasAnyAncestor(isDialog()),
+            8_000,
+        )
         compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
         compose.onNode(searchTag).assertDoesNotExist()
         input.assertIsFocused().assertTextContains("Run /rel")
+        assertEquals(1, workflows.catalogReads.size)
 
         input.performTextReplacement("Run /dai")
         compose.waitUntilExactlyOneExists(

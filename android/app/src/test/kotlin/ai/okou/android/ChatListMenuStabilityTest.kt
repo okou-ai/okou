@@ -33,6 +33,7 @@ import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.WorkflowState
 import android.app.TimePickerDialog
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Row
@@ -307,7 +308,7 @@ class ChatListMenuStabilityTest {
 
     @Test
     @Config(sdk = [32])
-    fun systemBackDismissesOneLayerOfTheWorkspaceMenu() {
+    fun systemBackDismissesOneLayerAndOutsideTouchClosesTheWorkspaceMenu() {
         val page = mutableStateOf(2)
         compose.setContent {
             OkouTheme {
@@ -321,13 +322,14 @@ class ChatListMenuStabilityTest {
             }
         }
         val popup = compose.onNodeWithTag("workspace_popup")
+        fun popupWindow() =
+            WindowInspector.getGlobalWindowViews().single {
+                (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+                    WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+            }
         fun pressSystemBack() {
             compose.runOnIdle {
-                val window =
-                    WindowInspector.getGlobalWindowViews().single {
-                        (it.layoutParams as? WindowManager.LayoutParams)?.type ==
-                            WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
-                    }
+                val window = popupWindow()
                 for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
                     assertTrue(
                         window.dispatchKeyEvent(
@@ -341,6 +343,18 @@ class ChatListMenuStabilityTest {
         pressSystemBack()
         compose.onNodeWithText("More").assertIsDisplayed()
         pressSystemBack()
+        popup.assertDoesNotExist()
+
+        compose.runOnIdle { page.value = 2 }
+        compose.onNodeWithText("Filter").assertIsDisplayed()
+        compose.runOnIdle {
+            val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try {
+                assertTrue(popupWindow().dispatchTouchEvent(outside))
+            } finally {
+                outside.recycle()
+            }
+        }
         popup.assertDoesNotExist()
     }
 

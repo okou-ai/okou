@@ -202,6 +202,7 @@ internal fun rememberComposerWorkflowPickerState(
 internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
     pickerState: ComposerWorkflowPickerState,
+    refreshOnOpen: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val input = pickerState.input
@@ -218,7 +219,7 @@ internal fun ComposerWorkflowPickerContent(
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
         }
-    LaunchedEffect(catalog) { catalog.refresh() }
+    if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
     val bodyHeight = currentSettingsSheetBodyHeight()
     val grouped = candidates.recent.isNotEmpty()
     Layout(

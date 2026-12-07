@@ -91,6 +91,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
 
 private val searchFieldEdge = 12.dp
@@ -563,9 +566,13 @@ internal fun WorkspaceMenu(
         }
     Popup(
         popupPositionProvider = position,
-        onDismissRequest = back,
+        onDismissRequest = close,
         properties = PopupProperties(focusable = true),
     ) {
+        NavigationBackHandler(
+            rememberNavigationEventState(NavigationEventInfo.None),
+            onBackCompleted = back,
+        )
         Surface(
             modifier =
                 Modifier.width((window.width - 24).coerceIn(1, 244).dp)
