@@ -7,12 +7,10 @@ import {
   IMAGE_MODEL_CONFIGS,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
+import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
 import { monotonicNow } from "../../lib/time";
 import { joinAllInOrder } from "../utils";
-import { db$ } from "../external/db";
 import { billableFirewallsForPermissions } from "./built-in-route-pricing";
 import {
   FREE_PRESENTATION_SLIDE_LIMIT,
@@ -53,6 +51,7 @@ export type ExecutionContextRun = Pick<
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;
+  readonly codexImageModelChanged: boolean;
   readonly chatThreadId: string;
   readonly framework: "claude-code" | "codex" | "pi" | "antigravity";
   readonly vars: Record<string, string>;
@@ -97,6 +96,9 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(run.codexServiceTier
         ? { OKOU_CODEX_SERVICE_TIER: run.codexServiceTier }
         : {}),
+      ...(run.codexImageModelChanged
+        ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
+        : {}),
       ...(run.selectedImageModel === null
         ? {}
         : {
@@ -106,36 +108,6 @@ function executionPlatform({ run, facts }: ExecutionInput) {
     },
   };
 }
-
-const codexImageModelChanged$ = command(
-  async ({ get }, { run, facts }: ExecutionInput, signal: AbortSignal) => {
-    const previousRunId = facts.nativeContinuation.generationRunId;
-    if (
-      run.framework !== "codex" ||
-      previousRunId === null ||
-      run.selectedImageModel === null
-    ) {
-      return false;
-    }
-    const [previous] = await get(db$)
-      .select({ selectedImageModel: agentRuns.selectedImageModel })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, previousRunId),
-          eq(agentRuns.orgId, run.orgId),
-          eq(agentRuns.userId, run.userId),
-          eq(agentRuns.chatThreadId, run.chatThreadId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return (
-      previous !== undefined &&
-      previous.selectedImageModel !== run.selectedImageModel
-    );
-  },
-);
 
 function antigravityEnvironment(
   facts: ExecutionInput["facts"],
@@ -215,7 +187,7 @@ function executionEnvironment(input: ExecutionInput) {
 
 export const prepareExecutionRuntimeContext$ = command(
   async (
-    { set },
+    _context,
     input: ExecutionInput,
     resources: ExecutionRuntimeResources,
     signal: AbortSignal,
@@ -230,10 +202,7 @@ export const prepareExecutionRuntimeContext$ = command(
     const [prepared, networkPolicy] = await joinAllInOrder(
       [
         (async () => {
-          const [memory, imageModelChanged] = await Promise.all([
-            resources.memory,
-            set(codexImageModelChanged$, input, signal),
-          ]);
+          const memory = await resources.memory;
           signal.throwIfAborted();
           const prepared: PreparedExecutionContext = {
             ...executionModelConfiguration(
@@ -256,12 +225,7 @@ export const prepareExecutionRuntimeContext$ = command(
               Object.keys(untrustedEnvironment).length === 0
                 ? null
                 : untrustedEnvironment,
-            platformEnvironment: {
-              ...environment.platformEnvironment,
-              ...(imageModelChanged
-                ? { OKOU_CODEX_IMAGE_MODEL_CHANGED: "1" }
-                : {}),
-            },
+            platformEnvironment: environment.platformEnvironment ?? {},
             vars: environment.vars ?? null,
             firewalls: [...environment.firewalls],
             networkPolicies: environment.networkPolicies,

@@ -47,9 +47,11 @@ describe("CHAT-02: composer image model", () => {
       { [FeatureSwitchKey.ComposerImageModelPicker]: true },
     );
     mockEnv("CONCURRENT_RUN_LIMIT_CAP", "1");
-    const blocker = await sendChatRun(actor, { prompt: "Occupy the run slot" });
+    const first = await sendChatRun(actor, { prompt: "Occupy the run slot" });
+    const firstExecution = await api.executionInput(first.runId);
     const text = "Illustrate a lighthouse under a violet sky.";
     const waiting = await sendWaitingChatInput(actor, {
+      threadId: first.threadId,
       prompt: text,
       userMessage: {
         version: 1,
@@ -61,10 +63,21 @@ describe("CHAT-02: composer image model", () => {
       "gpt-6-astra",
       "google/nano-banana-2-lite",
     );
-    await cancelChatRun(actor, blocker.runId);
+    await completeChatRunOk(
+      first.runId,
+      { authorization: `Bearer ${firstExecution.sandboxToken}` },
+      {
+        cliAgentType: "codex",
+        cliAgentSessionId: "0193abcd-ef01-7234-89ab-cdef01234567",
+      },
+    );
     await flushWaitUntilForTest();
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
+    expect(execution.nativeContinuation.generationRunId).toBe(first.runId);
+    expect(execution.platformEnvironment.OKOU_CODEX_IMAGE_MODEL_CHANGED).toBe(
+      "1",
+    );
     expect(execution.appendSystemPrompt).toContain(
       "printenv OKOU_RUN_IMAGE_MODEL",
     );

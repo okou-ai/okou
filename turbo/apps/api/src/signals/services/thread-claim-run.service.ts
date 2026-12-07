@@ -615,6 +615,7 @@ interface ThreadRunContext {
   readonly identity: ThreadLaunchCommitInput["identity"];
   readonly callbacks: ThreadLaunchCommitInput["callbacks"];
   readonly launch: ThreadLaunchCommitInput["launch"];
+  readonly codexImageModelChanged: boolean;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
@@ -2529,6 +2530,8 @@ export function createThreadClaimRunObjects(
         return null;
       }
       const { input, runnerLaunch, callbacks, assembly } = resources;
+      const { predecessorImageModel } = input.args.threadContinuation;
+      const { launchSnapshot, selectedImageModel } = input.persisted;
       const { runId } = get(runIds$);
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
@@ -2554,6 +2557,12 @@ export function createThreadClaimRunObjects(
                 identity: { runId },
                 callbacks,
                 launch: runnerLaunch,
+                codexImageModelChanged:
+                  launchSnapshot.framework === "codex" &&
+                  selectedImageModel !== null &&
+                  predecessorImageModel !== null &&
+                  predecessorImageModel.selectedImageModel !==
+                    selectedImageModel,
                 networkPolicyInputs: input.networkPolicyInputs,
                 head,
                 launchRecord: claimLaunchRecord(
@@ -3825,6 +3834,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       modelProvider: rows.modelSelection.modelProviderType,
       selectedModel: rows.modelSelection.selectedModel,
       selectedImageModel: rows.selectedImageModel,
+      codexImageModelChanged: args.codexImageModelChanged,
       modelUsageProvider: metadata.modelUsageProvider,
       modelLongContextMinTotalInputTokens:
         metadata.modelLongContextMinTotalInputTokens,
