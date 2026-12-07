@@ -131,6 +131,20 @@ class AndroidPushRegistrarTest {
         } finally {
             job2.cancelAndJoin()
         }
+
+        val corruptFile = temporary.newFolder().resolve("corrupt.preferences_pb")
+        corruptFile.writeBytes(byteArrayOf(0xFF.toByte(), 0x00, 0x7F, 0x13))
+        val job3 = SupervisorJob(backgroundScope.coroutineContext[Job])
+        val scope3 = CoroutineScope(backgroundScope.coroutineContext + job3)
+        try {
+            val store3 = AndroidPushStore.create(scope3, { "recovered-uuid" }) { corruptFile }
+            assertEquals(AndroidPushRecord(), store3.read())
+            val (recoveredId, recoveredRev) = store3.nextMutation()
+            assertEquals("recovered-uuid", recoveredId)
+            assertEquals(1L, recoveredRev)
+        } finally {
+            job3.cancelAndJoin()
+        }
     }
 
     @Test
@@ -253,18 +267,22 @@ class AndroidPushRegistrarTest {
     }
 
     @Test
-    fun handles409ConflictCleanlyOnDeleteAndPost() = runTest {
+    fun handles409ConflictAnd400TokenRejectionCleanly() = runTest {
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
         val storeFile = temporary.newFolder().resolve("push-409.preferences_pb")
         val store = AndroidPushStore.create(backgroundScope, { "install-4" }) { storeFile }
         var enabled = true
+        var providerCalls = 0
         val registrar =
             AndroidPushRegistrar(
                 authentication = auth,
                 store = store,
                 service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
+                tokenProvider = {
+                    providerCalls++
+                    PushTokenResult.Available("token-$providerCalls")
+                },
                 apiOrigin = "https://api.okou.ai",
                 applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
                 notificationsEnabled = { enabled },
@@ -287,6 +305,20 @@ class AndroidPushRegistrarTest {
         assertEquals(2L, service.unregistered[0].second.revision)
         assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
         assertNull(store.read().attempted)
+
+        // HTTP 400 clears the cached FCM token so the next sync fetches a fresh token from
+        // PushTokenProvider instead of resending the rejected token.
+        enabled = true
+        service.registerAction = { _, _ -> throw ApiFailure.Http(400, "BAD_REQUEST", null, null) }
+        registrar.syncNow()
+        assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
+        assertEquals(1, providerCalls)
+
+        service.registerAction = { _, _ -> }
+        registrar.syncNow()
+        assertEquals(2, providerCalls)
+        assertEquals("token-2", service.registered.last().second.fcmToken)
+        assertEquals(PushRegistrationState.Registered("install-4", 4L), registrar.state.value)
     }
 
     @Test

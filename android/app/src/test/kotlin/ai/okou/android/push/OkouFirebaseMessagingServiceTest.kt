@@ -18,8 +18,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -80,29 +78,16 @@ class PushManifestAndChannelTest {
             assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
             assertEquals("Chat updates", channel.name.toString())
 
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context
-                        .getSystemService(android.app.LocaleManager::class.java)
-                        .applicationLocales = LocaleList.forLanguageTags("zh-Hans")
-                } else {
-                    AppCompatDelegate.setApplicationLocales(
-                        LocaleListCompat.forLanguageTags("zh-Hans"),
-                    )
+            val zhConfig =
+                Configuration(context.resources.configuration).apply {
+                    setLocales(LocaleList.forLanguageTags("zh-Hans"))
                 }
-                PushNotificationRenderer.ensureChatRunsChannel(context)
-                val localizedChannel =
-                    manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
-                assertEquals("对话更新", localizedChannel.name.toString())
-            } finally {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context
-                        .getSystemService(android.app.LocaleManager::class.java)
-                        .applicationLocales = LocaleList.getEmptyLocaleList()
-                } else {
-                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
-                }
-            }
+            PushNotificationRenderer.ensureChatRunsChannel(
+                context.createConfigurationContext(zhConfig),
+            )
+            val localizedChannel =
+                manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+            assertEquals("对话更新", localizedChannel.name.toString())
         }
 
         val locales =
@@ -210,6 +195,32 @@ class OkouFirebaseMessagingServiceTest {
                 samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-3"),
             )
         assertFalse(postedSignedOut)
+        assertEquals(1, shadowOf(nm).allNotifications.size)
+
+        // Cold-start initialization timeout and failed auth states fail closed without posting.
+        auth.state.value = AuthenticationState(initialized = false)
+        assertFalse(
+            OkouFirebaseMessagingService.handleRunNotification(
+                app,
+                app,
+                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-4"),
+                authReadyTimeoutMillis = 20L,
+            ),
+        )
+        auth.state.value =
+            AuthenticationState(
+                initialized = true,
+                failed = true,
+                session = NativeSession("user-a", "sess-a", "org-a", active = true),
+                complete = true,
+            )
+        assertFalse(
+            OkouFirebaseMessagingService.handleRunNotification(
+                app,
+                app,
+                samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-5"),
+            ),
+        )
         assertEquals(1, shadowOf(nm).allNotifications.size)
     }
 
@@ -338,6 +349,27 @@ class OkouFirebaseMessagingServiceTest {
         assertTrue(posted)
         assertEquals(listOf("thread-warm"), warmed)
         assertEquals(1, shadowOf(nm).allNotifications.size)
+
+        // A hanging warmer is bounded by prefetchTimeoutMillis after the notification is posted.
+        app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a") { threadId ->
+            warmed += threadId
+            delay(5_000L)
+        }
+        val postedWithHangingWarm =
+            OkouFirebaseMessagingService.handleRunNotification(
+                app,
+                app,
+                samplePayload(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = "thread-hanging",
+                    runId = "run-hanging",
+                ),
+                prefetchTimeoutMillis = 50L,
+            )
+        assertTrue(postedWithHangingWarm)
+        assertEquals(listOf("thread-warm", "thread-hanging"), warmed)
+        assertEquals(2, shadowOf(nm).allNotifications.size)
         app.pushForeground.clearOwner(owner)
     }
 
