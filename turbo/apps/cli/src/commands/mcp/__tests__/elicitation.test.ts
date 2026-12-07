@@ -58,7 +58,7 @@ describe("okou mcp form elicitation", () => {
     vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
-    vi.stubEnv("TMPDIR", tempDir);
+    vi.stubEnv("XDG_CACHE_HOME", tempDir);
   });
 
   afterEach(() => {
@@ -234,10 +234,16 @@ describe("okou mcp form elicitation", () => {
       actionUrl: string;
       source: string;
       title?: string;
+      resumeCommand: string;
+      nextStep: string;
     };
     expect(firstOutput.status).toBe("elicitation_required");
     expect(firstOutput.source).toBe("Gmail");
     expect(firstOutput.title).toBe("Use this data?");
+    expect(firstOutput.resumeCommand).toContain(
+      `okou mcp call gmail search_threads --elicitation-id ${firstOutput.elicitationId}`,
+    );
+    expect(firstOutput.nextStep).toContain("actionUrl");
 
     const parsedUrl = parseElicitationActionUrlParts(
       new URL(firstOutput.actionUrl),
@@ -248,17 +254,11 @@ describe("okou mcp form elicitation", () => {
     expect(parsedUrl?.threadId).toBe(THREAD_ID);
     expect(parsedUrl?.payload.title).toBe("Use this data?");
 
-    // Stored state file should exist with owner-only permissions
-    const uid = process.getuid?.();
-    const dirName =
-      uid !== undefined
-        ? `okou-mcp-elicitations-${uid}`
-        : "okou-mcp-elicitations";
-    const stateFile = join(
-      tempDir,
-      dirName,
-      `${firstOutput.elicitationId}.json`,
-    );
+    // Stored state directory and file should persist under XDG_CACHE_HOME with owner-only permissions
+    const stateDir = join(tempDir, "okou", "mcp-elicitations");
+    const dirStats = await stat(stateDir);
+    expect(dirStats.mode & 0o777).toBe(0o700);
+    const stateFile = join(stateDir, `${firstOutput.elicitationId}.json`);
     const fileStats = await stat(stateFile);
     expect(fileStats.mode & 0o777).toBe(0o600);
 
@@ -749,8 +749,10 @@ describe("okou mcp form elicitation", () => {
       status: string;
       elicitationId: string;
       actionUrl: string;
+      nextStep: string;
     };
     expect(out.status).toBe("ok");
+    expect(out.nextStep).toContain("actionUrl");
     const parsed = parseElicitationActionUrlParts(
       new URL(out.actionUrl),
       out.actionUrl,

@@ -40,6 +40,7 @@ export type ElicitationSubmittedOutcome =
 export type ElicitationInFlightAction = "accept" | "decline" | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
+  readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
   readonly draft$: Computed<
     Readonly<Record<string, McpElicitationContentValue | undefined>>
@@ -198,10 +199,17 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
-function createElicitationReceiptSignals(threadId: string, requestId: string) {
+function createElicitationReceiptSignals(
+  threadId: string,
+  requestId: string,
+  answeredInTranscript$: Computed<boolean>,
+) {
   const receiptRevision$ = state(0);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
+      if (get(answeredInTranscript$)) {
+        return "submitted";
+      }
       get(receiptRevision$);
       const client = get(apiClient$);
       const result = await accept(
@@ -218,12 +226,17 @@ function createElicitationReceiptSignals(threadId: string, requestId: string) {
 
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
+  answeredEventIds$?: Computed<ReadonlySet<string>>,
 ): ElicitationActionSignals {
   const { threadId, requestId, payload } = descriptor;
   const schema = payload.requestedSchema;
+  const answeredInTranscript$ = computed((get): boolean => {
+    return answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false;
+  });
   const { receiptRevision$, receipt$ } = createElicitationReceiptSignals(
     threadId,
     requestId,
+    answeredInTranscript$,
   );
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
@@ -294,7 +307,8 @@ export function createElicitationActionSignals(
     ): Promise<void> => {
       if (
         get(submittedOutcomeState$) !== null ||
-        get(inFlightActionState$) !== null
+        get(inFlightActionState$) !== null ||
+        get(answeredInTranscript$)
       ) {
         return;
       }
@@ -320,6 +334,7 @@ export function createElicitationActionSignals(
 
   return {
     ...descriptor,
+    answeredInTranscript$,
     receipt$,
     ...draftSignals,
     showValidation$: computed((get) => {
@@ -340,9 +355,13 @@ export function createElicitationActionSignals(
   };
 }
 
-export function createElicitationActionCardSignalsRegistry(): ElicitationActionCardSignalsRegistry {
+export function createElicitationActionCardSignalsRegistry(
+  answeredEventIds$?: Computed<ReadonlySet<string>>,
+): ElicitationActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
-    createElicitationActionSignals,
+    (descriptor) => {
+      return createElicitationActionSignals(descriptor, answeredEventIds$);
+    },
   );
 }

@@ -298,6 +298,7 @@ function ElicitationCardContent({
   readonly receiptState: ElicitationReceiptViewState;
 }) {
   const pageSignal = useGet(pageSignal$);
+  const answeredInTranscript = useGet(signals.answeredInTranscript$);
   const draft = useGet(signals.draft$);
   const numericText = useGet(signals.numericText$);
   const validation = useGet(signals.validation$);
@@ -316,7 +317,10 @@ function ElicitationCardContent({
     inFlightAction !== null ||
     submitOp.state === "loading" ||
     declineOp.state === "loading";
-  const isAnswered = submittedOutcome !== null || receiptState === "submitted";
+  const isAnswered =
+    submittedOutcome !== null ||
+    answeredInTranscript ||
+    receiptState === "submitted";
   const controlsDisabled = busy || isAnswered || receiptState === "loading";
   const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
   const alertKind = failed

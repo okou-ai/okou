@@ -1031,6 +1031,22 @@ function summarizeFieldValue(
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 
+function markdownFenceFor(text: string): string {
+  let maxBackticks = 2;
+  let current = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 0x60) {
+      current += 1;
+      if (current > maxBackticks) {
+        maxBackticks = current;
+      }
+    } else {
+      current = 0;
+    }
+  }
+  return "`".repeat(maxBackticks + 1);
+}
+
 export function formatElicitationIntentMessage(
   args: FormatElicitationIntentMessageArgs,
 ): string {
@@ -1041,20 +1057,22 @@ export function formatElicitationIntentMessage(
       elicitationId: args.elicitationId,
       action: "decline",
     });
-    return `Declined "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
+    const fence = markdownFenceFor(payload);
+    return `Declined "${subject}".\n\n${fence}json\n${payload}\n${fence}`;
   }
 
   const content = args.content ?? {};
   const entries = Object.entries(content);
   const summaryParts = entries.map(([key, value]) => {
     const field = args.requestedSchema.properties[key];
-    const displayValue = field
+    const rawDisplay = field
       ? summarizeFieldValue(field, value)
       : String(value);
+    const displayValue = rawDisplay.replace(/\s+/gu, " ").trim();
     if (entries.length === 1) {
       return displayValue;
     }
-    const label = field?.title ?? key;
+    const label = (field?.title ?? key).replace(/\s+/gu, " ").trim();
     return `${label}: ${displayValue}`;
   });
   const summary = summaryParts.length > 0 ? `: ${summaryParts.join("; ")}` : "";
@@ -1063,5 +1081,6 @@ export function formatElicitationIntentMessage(
     action: "accept",
     content,
   });
-  return `Submitted response for "${subject}"${summary}.\n\n\`\`\`json\n${payload}\n\`\`\``;
+  const fence = markdownFenceFor(payload);
+  return `Submitted response for "${subject}"${summary}.\n\n${fence}json\n${payload}\n${fence}`;
 }

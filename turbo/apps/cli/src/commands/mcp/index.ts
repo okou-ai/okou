@@ -78,6 +78,8 @@ interface McpJsonElicitationRequired {
   readonly title?: string;
   readonly message: string;
   readonly requestedSchema: McpElicitationRequestedSchema;
+  readonly resumeCommand: string;
+  readonly nextStep: string;
 }
 
 interface McpJsonFailure {
@@ -265,6 +267,13 @@ async function resolveCallReplayOrInput(
   };
 }
 
+function shellQuoteArg(value: string): string {
+  if (/^[A-Za-z0-9_.:/@-]+$/u.test(value)) {
+    return value;
+  }
+  return `'${value.replace(/'/gu, "'\\''")}'`;
+}
+
 async function emitPendingElicitation(args: {
   readonly connector: McpConnector;
   readonly toolName: string;
@@ -318,6 +327,10 @@ async function emitPendingElicitation(args: {
     await deletePendingMcpElicitation(args.previousStoredRequestId);
   }
 
+  const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  const nextStep =
+    "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn. When the user responds, run resumeCommand with their chosen action and content.";
+
   if (args.jsonOutput) {
     const payload: McpJsonElicitationRequired = {
       status: "elicitation_required",
@@ -329,6 +342,8 @@ async function emitPendingElicitation(args: {
         : {}),
       message: args.elicitation.message,
       requestedSchema: normalizedSchema,
+      resumeCommand,
+      nextStep,
     };
     console.log(JSON.stringify(payload));
     return;
@@ -343,9 +358,7 @@ async function emitPendingElicitation(args: {
   console.log(
     "Return the exact action URL above verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
   );
-  console.log(
-    `When the user responds, resume with: okou mcp call ${args.connector.slug} ${args.toolName} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`,
-  );
+  console.log(`When the user responds, resume with: ${resumeCommand}`);
 }
 
 class SchemaFileTooLargeError extends Error {}
@@ -676,6 +689,8 @@ const elicitationUrlCommand = new Command()
             status: "ok",
             elicitationId: requestId,
             actionUrl,
+            nextStep:
+              "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
           }),
         );
         return;

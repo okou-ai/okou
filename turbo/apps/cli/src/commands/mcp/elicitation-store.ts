@@ -1,5 +1,5 @@
 import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { JSONObject } from "@modelcontextprotocol/client";
@@ -67,9 +67,9 @@ export interface StoredMcpElicitationRecord {
 }
 
 function resolveStoreDir(): string {
-  const uid = process.getuid?.();
-  const suffix = uid !== undefined ? `-${uid}` : "";
-  return join(tmpdir(), `okou-mcp-elicitations${suffix}`);
+  const cacheHome =
+    process.env.XDG_CACHE_HOME?.trim() || join(homedir(), ".cache");
+  return join(cacheHome, "okou", "mcp-elicitations");
 }
 
 async function assertSafeOwnedDir(dir: string): Promise<void> {
@@ -136,12 +136,12 @@ export async function savePendingMcpElicitation(
 export async function loadPendingMcpElicitation(
   requestId: string,
 ): Promise<StoredMcpElicitationRecord> {
+  const filePath = elicitationRecordPath(requestId);
   await assertSafeOwnedDir(resolveStoreDir()).catch(() => {
     throw new Error(
       `Pending MCP elicitation "${requestId}" was not found. Start a fresh tool call if the previous prompt expired.`,
     );
   });
-  const filePath = elicitationRecordPath(requestId);
   let size: number;
   try {
     const fileStats = await lstat(filePath);
@@ -180,6 +180,7 @@ export async function deletePendingMcpElicitation(
   requestId: string,
 ): Promise<void> {
   try {
+    await assertSafeOwnedDir(resolveStoreDir());
     await rm(elicitationRecordPath(requestId), { force: true });
   } catch {
     // Cleanup is best-effort after tool execution completes.

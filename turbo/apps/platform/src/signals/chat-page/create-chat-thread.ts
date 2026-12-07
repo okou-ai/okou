@@ -2103,13 +2103,41 @@ function createUserMessageRenderDocumentSignals(
   return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
+function createElicitationAnsweredEventIds(
+  chatEvents$: Computed<readonly ChatEvent[]>,
+): Computed<ReadonlySet<string>> {
+  return computed((get): ReadonlySet<string> => {
+    const answered = new Set<string>();
+    for (const event of get(chatEvents$)) {
+      if (event.seqId === undefined) {
+        continue;
+      }
+      if (event.eventType === "input.prompt") {
+        answered.add(event.id.toLowerCase());
+        if (event.revokesEventId !== undefined) {
+          answered.add(event.revokesEventId.toLowerCase());
+        }
+      } else if (
+        (event.eventType === "input.rejected" ||
+          event.eventType === "control.revoke") &&
+        event.revokesEventId !== undefined
+      ) {
+        answered.add(event.revokesEventId.toLowerCase());
+      }
+    }
+    return answered;
+  });
+}
+
 function createPagedEventResources({
   chatActionContext,
+  chatEvents,
   connector,
   onBrowserPageInput$,
   driveAccountRevision$,
 }: {
   readonly chatActionContext: ChatActionContext;
+  readonly chatEvents: ChatEventSignals;
   readonly connector: ComposerConnectorSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
@@ -2145,7 +2173,9 @@ function createPagedEventResources({
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry();
+    createElicitationActionCardSignalsRegistry(
+      createElicitationAnsweredEventIds(chatEvents.chatEvents$),
+    );
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =
@@ -2539,6 +2569,7 @@ function createChatThreadMessagePipeline({
   const resources = createPagedEventResources({
     driveAccountRevision$,
     chatActionContext,
+    chatEvents,
     connector,
     onBrowserPageInput$,
   });

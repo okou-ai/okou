@@ -389,5 +389,24 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(declined).toContain(
       `{"elicitationId":"${REQUEST_ID}","action":"decline"}`,
     );
+
+    const fenced = formatElicitationIntentMessage({
+      elicitationId: REQUEST_ID,
+      title: "Provide\nsnippet",
+      action: "accept",
+      content: { snippet: "line1\n```js\nalert(1)\n```" },
+      requestedSchema: {
+        type: "object",
+        properties: {
+          snippet: { type: "string", title: "Code\nsnippet" },
+        },
+      },
+    });
+    expect(fenced).toContain(
+      'Submitted response for "Provide snippet": line1 ```js alert(1) ```.',
+    );
+    expect(fenced).toContain(
+      '\n\n````json\n{"elicitationId":"75000000-0000-4000-8000-000000000001","action":"accept","content":{"snippet":"line1\\n```js\\nalert(1)\\n```"}}\n````',
+    );
   });
 });

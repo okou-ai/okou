@@ -16,6 +16,8 @@ import {
   createChatRunFixtures,
   findEnabledButton,
   findLink,
+  promptEvent,
+  publishRunUpdate,
   queryButton,
   RUN_PATH,
   RUN_THREAD_ID,
@@ -618,4 +620,102 @@ test("inline elicitation card recovers from initial receipt load failure, ignore
   await view.findByText("Response submitted");
   expect(view.getByLabelText("Optional note")).toBeDisabled();
   expect(queryButton("Submit", card)).toBeNull();
+});
+
+test("inline elicitation card skips receipt fetch when answered in loaded transcript and syncs live when answered in another tab", async () => {
+  const alreadyAnsweredId = crypto.randomUUID();
+  const alreadyAnsweredUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId: alreadyAnsweredId,
+    threadId: RUN_THREAD_ID,
+    payload: googleApprovalPayload(),
+  });
+  const pendingId = crypto.randomUUID();
+  const pendingUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId: pendingId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      title: "Second approval",
+      message: "Confirm deploying from another tab?",
+      requestedSchema: {
+        type: "object",
+        properties: {},
+      },
+    },
+  });
+
+  const fetchedReceiptIds: string[] = [];
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    fetchedReceiptIds.push(params.eventId);
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "unavailable",
+      input: null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+
+  const runId = crypto.randomUUID();
+  const secondRunId = crypto.randomUUID();
+  const events = [
+    assistantEvent({
+      id: "elicitation-sync-first",
+      runId,
+      seqId: 1,
+      text: alreadyAnsweredUrl,
+    }),
+    completedEvent({ id: "elicitation-sync-done-1", runId, seqId: 2 }),
+    promptEvent({
+      id: alreadyAnsweredId,
+      runId: secondRunId,
+      seqId: 3,
+      text: 'Submitted response for "Confirm Gmail draft send": Allow once.',
+    }),
+    assistantEvent({
+      id: "elicitation-sync-second",
+      runId: secondRunId,
+      seqId: 4,
+      text: pendingUrl,
+    }),
+    completedEvent({
+      id: "elicitation-sync-done-2",
+      runId: secondRunId,
+      seqId: 5,
+    }),
+  ];
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: events,
+  });
+
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const firstCard = cards[0]!;
+  const secondCard = cards[1]!;
+
+  // First card is already answered in transcript -> rendered submitted with zero status fetch.
+  await within(firstCard).findByText("Response submitted");
+  expect(queryButton("Submit", firstCard)).toBeNull();
+  await findEnabledButton("Submit", secondCard);
+  expect(fetchedReceiptIds).toStrictEqual([pendingId]);
+
+  // Simulate submission from another tab (e.g. standalone /elicitation/:id) arriving over Ably.
+  events.push(
+    promptEvent({
+      id: pendingId,
+      seqId: 6,
+      text: 'Submitted response for "Second approval".',
+    }),
+  );
+  publishRunUpdate(RUN_THREAD_ID);
+
+  await within(secondCard).findByText("Response submitted");
+  expect(queryButton("Submit", secondCard)).toBeNull();
 });
