@@ -7,6 +7,7 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
@@ -32,12 +33,10 @@ import android.icu.util.TimeZone as IcuTimeZone
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,16 +51,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -90,10 +86,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -193,10 +187,10 @@ internal fun ArtifactCatalogList(
             .testTag("artifact_catalog"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtifactToolbar(
-            R.string.artifact_title,
-            R.string.artifact_return_workspace,
-            onClose,
+        WorkspaceDetailTopBar(
+            title = stringResource(R.string.artifact_title),
+            onBack = onClose,
+            backLabel = stringResource(R.string.artifact_return_workspace),
             showDivider = false,
         )
         WorkspaceToolDirectoryControls(
@@ -237,7 +231,9 @@ internal fun ArtifactCatalogList(
             return@Column
         }
         if (page == null && startupRecovery != null) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+            Box(Modifier.widthIn(max = 730.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+                startupRecovery()
+            }
             return@Column
         }
         val showSkeleton =
@@ -416,42 +412,6 @@ internal fun rememberArtifactCatalogSkeleton(
 }
 
 @Composable
-internal fun ArtifactToolbar(
-    @StringRes title: Int,
-    @StringRes back: Int,
-    onBack: () -> Unit,
-    horizontalPadding: Dp = 12.dp,
-    backFocus: FocusRequester? = null,
-    showDivider: Boolean = true,
-) {
-    val backModifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier
-    val titleLineHeight = MaterialTheme.typography.titleLarge.lineHeight
-    val minimum = with(LocalDensity.current) { maxOf(64.dp, titleLineHeight.toDp() + 16.dp) }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = minimum).padding(horizontal = horizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = backModifier.workspaceSearchFocusOutline(CircleShape),
-        ) {
-            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(back))
-        }
-        Text(
-            stringResource(title),
-            Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (showDivider) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@Composable
 private fun ArtifactRow(
     item: ArtifactItem,
     date: String,
@@ -497,7 +457,6 @@ private fun ArtifactThumbnail(
             painterResource(item.kind.icon()),
             null,
             Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onBackground,
         )
     }
 }

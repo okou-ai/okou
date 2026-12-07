@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.artifacts.ArtifactFilter
@@ -320,21 +321,31 @@ internal class ConnectorDirectoryState(
     slug: String? = null,
     category: String? = null,
     connected: Boolean = false,
-    query: TextFieldValue = TextFieldValue(),
+    initialQuery: String = "",
+    initialSelection: TextRange = TextRange(initialQuery.length),
 ) {
     var slug by mutableStateOf(slug)
     var category by mutableStateOf(category)
     var connected by mutableStateOf(connected)
-    var query by mutableStateOf(query)
-        private set
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
+    val input: TextFieldState
+        get() = queryInput.state
 
-    var committedQuery by mutableStateOf(query)
-        private set
+    val committedQuery: String
+        get() = queryInput.committedText
 
-    fun editQuery(value: TextFieldValue) {
-        query = value
-        if (value.composition == null) committedQuery = value
-    }
+    val hasPendingInput: Boolean
+        get() = hasPendingSearchText(input.text, input.composition, committedQuery.trim())
+
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
+
+    fun commitQuery(value: String): Boolean = queryInput.commit(value)
+
+    fun clearQuery(): Boolean = queryInput.clear()
+
+    fun cancelComposition() = queryInput.cancelComposition()
+
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 }
 
 @Composable
@@ -345,7 +356,7 @@ internal fun rememberConnectorDirectory(initialSlug: String?): ConnectorDirector
             listSaver<ConnectorDirectoryState, Any>(
                 save = {
                     val query =
-                        it.committedQuery.takeIf { value ->
+                        it.savedQuery().takeIf { value ->
                             value.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS
                         } ?: TextFieldValue()
                     listOf(
@@ -362,7 +373,8 @@ internal fun rememberConnectorDirectory(initialSlug: String?): ConnectorDirector
                         (it[0] as String).ifEmpty { null },
                         (it[1] as String).ifEmpty { null },
                         it[2] as Boolean,
-                        TextFieldValue(it[3] as String, TextRange(it[4] as Int, it[5] as Int)),
+                        it[3] as String,
+                        TextRange(it[4] as Int, it[5] as Int),
                     )
                 },
             ),
@@ -413,29 +425,30 @@ private class WorkspaceSearchScopeStart(val uptimeMillis: Long, private val cloc
 }
 
 internal class ChatSearchState(
-    query: TextFieldValue = TextFieldValue(),
+    initialQuery: String = "",
+    initialSelection: TextRange = TextRange(initialQuery.length),
     anchor: SearchResultAnchor? = null,
     type: WorkspaceSearchType = WorkspaceSearchType.All,
     restoredScopeStartMillis: Long? = null,
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ) {
-    private var committed = query
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
     private var scope by
         mutableStateOf(
             WorkspaceSearchScope(
-                query.text.trim(),
+                initialQuery.trim(),
                 type,
                 restoredScopeStartMillis?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
             ),
         )
-    var query by mutableStateOf(query)
-        private set
+    val input: TextFieldState
+        get() = queryInput.state
 
     val keyword: String
         get() = scope.keyword
 
     val hasPendingInput: Boolean
-        get() = hasPendingSearchText(query.text, query.composition, keyword)
+        get() = hasPendingSearchText(input.text, input.composition, keyword)
 
     val type: WorkspaceSearchType
         get() = scope.type
@@ -455,11 +468,11 @@ internal class ChatSearchState(
 
     val readFailureAnnouncement = ReadFailureAnnouncement()
 
-    fun edit(value: TextFieldValue) {
-        query = value
-        if (value.composition != null) return
-        committed = value
-        val nextKeyword = value.text.trim()
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
+
+    fun commitQuery(value: String) {
+        queryInput.commit(value)
+        val nextKeyword = value.trim()
         if (keyword != nextKeyword) {
             scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
             resetPosition()
@@ -472,10 +485,13 @@ internal class ChatSearchState(
         resetPosition()
     }
 
-    fun clearQuery() = edit(TextFieldValue())
+    fun clearQuery() {
+        queryInput.clear()
+        commitQuery("")
+    }
 
     fun returnToResult(key: String, inputMode: InputMode) {
-        query = committed
+        cancelComposition()
         pendingAnchor = savedAnchor()
         returnFocus.returningFrom(
             key,
@@ -486,11 +502,11 @@ internal class ChatSearchState(
         )
     }
 
-    fun savedQuery(): TextFieldValue = committed
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 
     fun reset() {
         scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
-        clearQuery()
+        queryInput.clear()
         readFailureAnnouncement.reset()
         resetPosition()
     }
@@ -501,9 +517,7 @@ internal class ChatSearchState(
         position.requestScrollToItem(0)
     }
 
-    fun cancelComposition() {
-        query = committed
-    }
+    fun cancelComposition() = queryInput.cancelComposition()
 
     fun restorePosition(index: Int?) {
         val anchor = pendingAnchor ?: return
@@ -555,19 +569,22 @@ internal fun rememberChatSearchState(
                 restore = { fields ->
                     val (text, start, end, key, offset) = fields
                     ChatSearchState(
-                            TextFieldValue(text as String, TextRange(start as Int, end as Int)),
-                            (key as String)
-                                .takeIf { it.isNotEmpty() }
-                                ?.let {
-                                    SearchResultAnchor(
-                                        it,
-                                        offset as Int,
-                                        fields.getOrNull(7) as? Int ?: 0,
-                                    )
-                                },
-                            WorkspaceSearchType.entries.firstOrNull {
-                                it.name == fields.getOrNull(5)
-                            } ?: WorkspaceSearchType.All,
+                            initialQuery = text as String,
+                            initialSelection = TextRange(start as Int, end as Int),
+                            anchor =
+                                (key as String)
+                                    .takeIf { it.isNotEmpty() }
+                                    ?.let {
+                                        SearchResultAnchor(
+                                            it,
+                                            offset as Int,
+                                            fields.getOrNull(7) as? Int ?: 0,
+                                        )
+                                    },
+                            type =
+                                WorkspaceSearchType.entries.firstOrNull {
+                                    it.name == fields.getOrNull(5)
+                                } ?: WorkspaceSearchType.All,
                             // The workspace's in-flight read can outlive this Activity.
                             restoredScopeStartMillis =
                                 (fields.getOrNull(9) as? Long)?.takeIf { it in 0L..uptimeMillis() },
@@ -1110,6 +1127,29 @@ internal fun rememberArtifactPageState(
             ),
     ) {
         ArtifactPageState()
+    }
+
+@Composable
+internal fun rememberArtifactSearchInput(): CommittedSearchInput =
+    rememberSaveable(
+        saver =
+            listSaver<CommittedSearchInput, Any>(
+                save = {
+                    val query =
+                        it.savedQuery().takeIf { value ->
+                            value.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                        } ?: TextFieldValue()
+                    listOf(query.text, query.selection.start, query.selection.end)
+                },
+                restore = {
+                    CommittedSearchInput(
+                        it[0] as String,
+                        TextRange(it[1] as Int, it[2] as Int),
+                    )
+                },
+            ),
+    ) {
+        CommittedSearchInput()
     }
 
 @Composable

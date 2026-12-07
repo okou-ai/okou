@@ -1,13 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.committedSearchText
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -120,8 +120,7 @@ internal class ConversationFindVisit(
                 ),
         )
     private var resultImageNames: Map<String, String>? = null
-    private var committedInput = initialQuery
-    private var committedSelection = initialSelection
+    private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
         get() = snapshot == null
@@ -130,7 +129,9 @@ internal class ConversationFindVisit(
         get() = snapshot?.messages?.isNotEmpty() == true
 
     val position = LazyListState(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
-    val input = TextFieldState(initialQuery, initialSelection)
+    val input: TextFieldState
+        get() = queryInput.state
+
     var inputFocused by mutableStateOf(false)
         private set
 
@@ -173,13 +174,9 @@ internal class ConversationFindVisit(
             )
     }
 
-    fun savedQuery(): TextFieldValue {
-        if (input.composition == null) {
-            committedInput = input.text.toString()
-            committedSelection = input.selection
-        }
-        return TextFieldValue(committedInput, committedSelection)
-    }
+    fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
+
+    fun savedQuery(): TextFieldValue = queryInput.savedQuery()
 
     fun entryFocused() {
         focusOnEntry = false
@@ -244,8 +241,7 @@ internal class ConversationFindVisit(
     }
 
     fun commitQuery(value: String) {
-        committedInput = value
-        committedSelection = input.selection
+        queryInput.commit(value)
         val normalized = normalizeFindText(value)
         if (normalized == keyword) return
         results = null
@@ -257,7 +253,15 @@ internal class ConversationFindVisit(
         position.requestScrollToItem(0)
     }
 
+    fun clearQuery() {
+        queryInput.clear()
+        commitQuery("")
+    }
+
+    fun cancelComposition() = queryInput.cancelComposition()
+
     fun open(result: FindResult) {
+        cancelComposition()
         returnFocus.cancel()
         val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == result.id }
         openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
@@ -606,11 +610,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     LaunchedEffect(visit, cacheDirectory) { visit.search(cacheDirectory) }
-    LaunchedEffect(visit) {
-        snapshotFlow { visit.input.committedSearchText() }
-            .filterNotNull()
-            .collect(visit::commitQuery)
-    }
+    ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
     val keyword = visit.keyword
     val results = visit.results
     val returnRequest = visit.returnFocus.pending
@@ -657,7 +657,7 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
             WorkspaceSearchInput(
                 state = visit.input,
                 label = label,
-                onClear = searchClearAction(inputFocus) { visit.input.clearText() },
+                onClear = searchClearAction(inputFocus, visit::clearQuery),
                 leadingAction = { WorkspaceSearchBackButton(onClose) },
                 containerModifier = Modifier.testTag("conversation_find_bar"),
                 modifier =

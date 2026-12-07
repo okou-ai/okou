@@ -8,6 +8,8 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -195,12 +197,12 @@ internal fun ChatArtifactResources(
                 .testTag("chat_artifact_resources"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ArtifactToolbar(
-                R.string.chat_resources,
-                R.string.back,
-                ::back,
-                toolbarPadding,
-                backFocus = backFocus,
+            WorkspaceDetailTopBar(
+                title = stringResource(R.string.chat_resources),
+                onBack = ::back,
+                backLabel = stringResource(R.string.back),
+                horizontalInset = toolbarPadding,
+                backModifier = Modifier.focusRequester(backFocus),
             )
             ArtifactInitialReadFailure(unavailable, Modifier.widthIn(max = 768.dp).weight(1f))
         }
@@ -405,12 +407,12 @@ internal fun ChatArtifactResources(
             .testTag("chat_artifact_resources"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtifactToolbar(
-            R.string.chat_resources,
-            R.string.back,
-            ::back,
-            toolbarPadding,
-            backFocus = backFocus,
+        WorkspaceDetailTopBar(
+            title = stringResource(R.string.chat_resources),
+            onBack = ::back,
+            backLabel = stringResource(R.string.back),
+            horizontalInset = toolbarPadding,
+            backModifier = Modifier.focusRequester(backFocus),
         )
         if (
             result == null &&
@@ -775,7 +777,7 @@ private fun ChatResourceRow(
     onClick: (() -> Unit)?,
 ) {
     val leading: @Composable () -> Unit = {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        WorkspaceToolDirectoryMedia {
             Icon(painterResource(icon), null, Modifier.size(20.dp))
         }
     }
