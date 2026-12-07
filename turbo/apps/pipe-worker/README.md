@@ -55,12 +55,16 @@ them, so a dropped connection loses nothing. The relay supports that:
 Production deploys run automatically through `.github/workflows/release-please.yml`
 (`deploy-pipe-worker-production`) via `.github/scripts/deploy-pipe-worker.sh`
 when a `chore: release main` PR releases `turbo/apps/pipe-worker`, after API and
-Runner promotion complete. The deploy script derives `PIPE_SIGNING_SECRET` from
-`SECRETS_ENCRYPTION_KEY` via HKDF-SHA256 (`okou-pipe-signing-v1`), deploys with
-`CF_ACCOUNT_ID` and `CF_API_WORKER_DEPLOY_API_TOKEN` (which needs `Workers
-Scripts Write` and `Workers Routes Write` on `okou.site`), and verifies
-`https://pipe.okou.site/healthz` (which returns `503` if `PIPE_SIGNING_SECRET`
-is missing or malformed). For a manual deploy, run
-`SECRETS_ENCRYPTION_KEY=<64-hex> bash .github/scripts/deploy-pipe-worker.sh production`
-with a Cloudflare account that owns the `okou.site` zone. Deploys restart the
-Durable Objects and drop every open socket; open pipes reconnect and resume.
+any Runner promotion in the same release complete. The deploy script derives
+`PIPE_SIGNING_SECRET` from `SECRETS_ENCRYPTION_KEY` via HKDF-SHA256
+(`okou-pipe-signing-v1`). The workflow then checks
+`https://pipe.okou.site/healthz`, which returns `503` if
+`PIPE_SIGNING_SECRET` is missing or malformed.
+
+For a manual deploy, supply `SECRETS_ENCRYPTION_KEY`,
+`CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` in the environment, then
+run `bash .github/scripts/deploy-pipe-worker.sh production` from the repository
+root. The Cloudflare token needs Workers Scripts Write and Workers Routes
+Write for the account that owns `okou.site`. Deploys restart the Durable
+Objects and drop every open socket. Pipes with valid grants reconnect and
+resume.

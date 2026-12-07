@@ -13,8 +13,8 @@ const API_BASE = "http://localhost:3000/api/computer-use";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
-const TEST_PIPE_SIG = "B".repeat(43);
-const TEST_PIPE_EXP = 1_900_000_000;
+const TEST_PIPE_SIG = "A".repeat(43);
+const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
 
 function createSandboxToken(capabilities: readonly string[]): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
@@ -28,11 +28,14 @@ function createSandboxToken(capabilities: readonly string[]): string {
 
 function startLocalRelay(): Promise<{
   readonly url: string;
+  readonly connections: () => number;
   readonly close: () => Promise<void>;
 }> {
   const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const pipes = new Map<string, Map<"client" | "host", RelaySocket>>();
+  let connections = 0;
   relayServer.on("connection", (socket, request) => {
+    connections += 1;
     const url = new URL(request.url ?? "/", "http://relay");
     if (
       url.searchParams.get("exp") !== String(TEST_PIPE_EXP) ||
@@ -93,6 +96,9 @@ function startLocalRelay(): Promise<{
       const { port } = relayServer.address() as AddressInfo;
       resolve({
         url: `ws://127.0.0.1:${port}`,
+        connections: () => {
+          return connections;
+        },
         close: () => {
           return new Promise<void>((done) => {
             for (const client of relayServer.clients) client.terminate();
@@ -125,7 +131,7 @@ const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
   throw new Error("process.exit called");
 });
 
-let relay: { readonly url: string; readonly close: () => Promise<void> };
+let relay: Awaited<ReturnType<typeof startLocalRelay>>;
 
 beforeEach(async () => {
   relay = await startLocalRelay();
@@ -499,6 +505,7 @@ describe("okou pipe command", () => {
       ]),
     ).rejects.toThrow("process.exit called");
 
+    expect(relay.connections()).toBe(0);
     expect(shellCalled).toBe(false);
     expect(errorSpy.mock.calls.flat().join("\n")).toContain(
       "Missing required capability: computer-use:shell:write",

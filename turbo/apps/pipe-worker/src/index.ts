@@ -5,9 +5,8 @@ import { DurableObject } from "cloudflare:workers";
 // one socket per role and forwards binary messages verbatim. Admission is
 // authenticated at the Worker edge before reaching Durable Objects via an
 // HMAC-SHA256 presigned grant (`?exp=<unixSeconds>&sig=<base64url>`) minted by
-// the Okou API using the `okou-pipe-signing-v1` HKDF subkey; the pipe ID itself
-// remains a 256-bit capability secret delivered only through Desktop Shell, and
-// the host enforces what a stream may access.
+// the Okou API using the `okou-pipe-signing-v1` HKDF subkey. Desktop Shell
+// delivers the signed URL to the host, which enforces what a stream may access.
 //
 // Peers own reliability: every data frame is sequenced and kept until the
 // other side acknowledges it, so a peer whose connection drops reconnects to
@@ -111,13 +110,12 @@ export class PipeRendezvous extends DurableObject<Env> {
     if (!role) {
       return new Response("Invalid role", { status: 400 });
     }
-    const expRaw = singleSearchParam(requestUrl, "exp");
-    const grantExp =
-      expRaw && PIPE_EXP_PATTERN.test(expRaw) ? Number(expRaw) : Number.NaN;
-    const maxExpiresAt =
-      Number.isSafeInteger(grantExp) && grantExp > 0
-        ? Math.min(Date.now() + MAX_PIPE_LIFETIME_MS, grantExp * 1000)
-        : Date.now() + MAX_PIPE_LIFETIME_MS;
+    const grantExp = parseGrantExpiry(requestUrl);
+    const now = Date.now();
+    if (grantExp === null || grantExp * 1000 <= now) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    const maxExpiresAt = Math.min(now + MAX_PIPE_LIFETIME_MS, grantExp * 1000);
 
     // A reconnecting peer replaces a socket that may not have noticed the
     // drop yet.
@@ -318,6 +316,11 @@ function singleSearchParam(url: URL, name: string): string | null {
   return values.length === 1 ? (values[0] ?? null) : null;
 }
 
+function parseGrantExpiry(url: URL): number | null {
+  const exp = singleSearchParam(url, "exp");
+  return exp !== null && PIPE_EXP_PATTERN.test(exp) ? Number(exp) : null;
+}
+
 async function getSigningKey(
   secret: string | undefined,
 ): Promise<CryptoKey | null> {
@@ -343,25 +346,22 @@ async function verifyPipeGrant(
   url: URL,
   env: Env,
 ): Promise<boolean> {
-  const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
-  if (!key) return false;
-  const expRaw = singleSearchParam(url, "exp");
-  const sigRaw = singleSearchParam(url, "sig");
-  if (!expRaw || !sigRaw || !PIPE_EXP_PATTERN.test(expRaw)) {
-    return false;
-  }
-  const exp = Number(expRaw);
+  const exp = parseGrantExpiry(url);
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (
-    !Number.isSafeInteger(exp) ||
+    exp === null ||
     exp <= nowSeconds ||
     exp > nowSeconds + MAX_PIPE_GRANT_TTL_SECONDS + MAX_CLOCK_SKEW_SECONDS
   ) {
     return false;
   }
+  const sigRaw = singleSearchParam(url, "sig");
+  if (!sigRaw) return false;
   const signature = bytesFromBase64Url(sigRaw);
   if (!signature) return false;
-  const message = UTF8_ENCODER.encode(`v1:${pipeId}:${expRaw}`);
+  const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
+  if (!key) return false;
+  const message = UTF8_ENCODER.encode(`v1:${pipeId}:${exp}`);
   return crypto.subtle.verify("HMAC", key, signature, message);
 }
 

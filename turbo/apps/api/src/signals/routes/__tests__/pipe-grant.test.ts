@@ -1,17 +1,12 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockOptionalEnv } from "../../../lib/env";
-import {
-  clearMockNow,
-  mockNow,
-  now,
-  withMockNowForTest,
-} from "../../../lib/time";
+import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { computerUseRoutes } from "../computer-use";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -47,10 +42,6 @@ describe("Desktop Shell pipe relay grant route", () => {
   const chatFixture = createChatEventsFixture(context);
   const webhooks = createWebhookCallbackApi(context);
   const authOrg = createAuthOrgBddApi(context);
-
-  afterEach(() => {
-    clearMockNow();
-  });
 
   it("mints an HKDF-signed 3-hour pipe grant for an authorized agent Run and rejects non-agent or missing-capability callers", async () => {
     const member = bdd.user();
@@ -220,29 +211,22 @@ describe("Desktop Shell pipe relay grant route", () => {
       throw new Error("Expected authorized execution OKOU_TOKEN");
     }
 
-    const fixedTimeMs = Date.parse("2026-12-07T06:00:00.789Z");
-    acceptedTime = fixedTimeMs;
-    mockNow(fixedTimeMs);
+    const grantTimeMs = now();
+    acceptedTime = grantTimeMs;
+    const request = {
+      headers: { authorization: `Bearer ${authorizedToken}` },
+      body: {},
+    };
+    const first = await withMockNowForTest(grantTimeMs, () => {
+      return accept(client.createPipe(request), [200]);
+    });
+    const second = await accept(client.createPipe(request), [200]);
 
-    const first = await accept(
-      client.createPipe({
-        headers: { authorization: `Bearer ${authorizedToken}` },
-        body: {},
-      }),
-      [200],
-    );
-    const second = await accept(
-      client.createPipe({
-        headers: { authorization: `Bearer ${authorizedToken}` },
-        body: {},
-      }),
-      [200],
-    );
-
+    expect(first.headers.get("cache-control")).toBe("private, no-store");
     expect(first.body.pipeId).toMatch(/^[A-Za-z0-9_-]{43}$/u);
     expect(second.body.pipeId).not.toBe(first.body.pipeId);
     expect(first.body.exp).toBe(
-      Math.floor(fixedTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
+      Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );
 
     const expectedKey = Buffer.from(

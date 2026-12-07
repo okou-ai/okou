@@ -475,12 +475,13 @@ const computerUseHostListAuthOptions = {
 } as const;
 
 const pipeCreateBody$ = bodyResultOf(desktopShellContract.createPipe);
-const pipeCreateInner$ = command(async ({ get }, signal: AbortSignal) => {
+const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const parsed = await get(pipeCreateBody$);
   signal.throwIfAborted();
   if (!parsed.ok) {
     return parsed.response;
   }
+  set(setResHeader$, "Cache-Control", "private, no-store");
   return {
     status: 200 as const,
     body: createPipeGrant(),

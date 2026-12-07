@@ -88,8 +88,15 @@ interface Peer {
   readonly closed: Promise<{ code: number; reason: string }>;
 }
 
-async function connect(id: string, role: string): Promise<Peer> {
-  const url = signedPipeUrl(baseUrl, id, role);
+function connect(
+  id: string,
+  role: string,
+  grant = signPipe(id),
+): Promise<Peer> {
+  return openPeer(signedPipeUrl(baseUrl, id, role, grant));
+}
+
+async function openPeer(url: URL): Promise<Peer> {
   url.protocol = "ws:";
   const socket = new WebSocket(url.href);
   socket.binaryType = "arraybuffer";
@@ -111,7 +118,7 @@ async function connect(id: string, role: string): Promise<Peer> {
       resolve();
     });
     socket.addEventListener("error", () => {
-      reject(new Error(`Could not connect ${role}`));
+      reject(new Error("Could not connect to the pipe relay"));
     });
   });
   return {
@@ -241,50 +248,14 @@ describe("pipe relay", () => {
     let disposed = false;
     try {
       const localBaseUrl = await localMiniflare.ready;
-      const openLocal = async (id: string, role: string): Promise<Peer> => {
-        const url = signedPipeUrl(localBaseUrl, id, role);
-        url.protocol = "ws:";
-        const socket = new WebSocket(url.href);
-        socket.binaryType = "arraybuffer";
-        const queue: Array<string | ArrayBuffer> = [];
-        const waiters: Array<(message: string | ArrayBuffer) => void> = [];
-        socket.addEventListener("message", (event: MessageEvent) => {
-          const data = event.data as string | ArrayBuffer;
-          const waiter = waiters.shift();
-          if (waiter) waiter(data);
-          else queue.push(data);
-        });
-        const closed = new Promise<{ code: number; reason: string }>(
-          (resolve) => {
-            socket.addEventListener("close", (event) => {
-              resolve({ code: event.code, reason: event.reason });
-            });
-          },
-        );
-        await new Promise<void>((resolve, reject) => {
-          socket.addEventListener("open", () => {
-            resolve();
-          });
-          socket.addEventListener("error", () => {
-            reject(new Error(`Could not connect ${role}`));
-          });
-        });
-        return {
-          socket,
-          closed,
-          next: async () => {
-            const queued = queue.shift();
-            if (queued !== undefined) return queued;
-            return new Promise((resolve) => {
-              waiters.push(resolve);
-            });
-          },
-        };
-      };
-
       const pairedId = pipeId();
-      const client = await openLocal(pairedId, "client");
-      const host = await openLocal(pairedId, "host");
+      const pairedGrant = signPipe(pairedId);
+      const client = await openPeer(
+        signedPipeUrl(localBaseUrl, pairedId, "client", pairedGrant),
+      );
+      const host = await openPeer(
+        signedPipeUrl(localBaseUrl, pairedId, "host", pairedGrant),
+      );
       await client.next();
       await host.next();
       client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
@@ -293,7 +264,9 @@ describe("pipe relay", () => {
       await client.closed;
 
       const loneId = pipeId();
-      const lone = await openLocal(loneId, "client");
+      const lone = await openPeer(
+        signedPipeUrl(localBaseUrl, loneId, "client"),
+      );
       lone.socket.close(1000, "cancelled");
       await lone.closed;
 
@@ -307,17 +280,18 @@ describe("pipe relay", () => {
     }
   });
 
-  it("keeps the peer open while the other side reconnects and pairs again", async () => {
+  it("keeps the peer open while the other side reconnects with the same grant", async () => {
     const id = pipeId();
-    const client = await connect(id, "client");
-    const firstHost = await connect(id, "host");
+    const grant = signPipe(id);
+    const client = await connect(id, "client", grant);
+    const firstHost = await connect(id, "host", grant);
     await client.next();
     await firstHost.next();
 
     // Any close without a close request is a drop, whatever its code.
     firstHost.socket.close(1000, "network went away");
     await firstHost.closed;
-    const host = await connect(id, "host");
+    const host = await connect(id, "host", grant);
 
     expect(JSON.parse(String(await host.next()))).toEqual({ type: "paired" });
     expect(JSON.parse(String(await client.next()))).toEqual({
@@ -327,6 +301,22 @@ describe("pipe relay", () => {
     expect(new Uint8Array((await host.next()) as ArrayBuffer)).toEqual(
       new Uint8Array([9]),
     );
+  });
+
+  it("closes connected peers at the signed expiry", async () => {
+    const id = pipeId();
+    const grant = signPipe(id, Math.ceil(Date.now() / 1000) + 3);
+    const [client, host] = await Promise.all([
+      connect(id, "client", grant),
+      connect(id, "host", grant),
+    ]);
+    const paired = JSON.stringify({ type: "paired" });
+    expect(await client.next()).toBe(paired);
+    expect(await host.next()).toBe(paired);
+
+    const closed = JSON.stringify({ type: "closed", reason: "Pipe expired" });
+    expect(await client.next()).toBe(closed);
+    expect(await host.next()).toBe(closed);
   });
 
   it("replaces a socket when the same role reconnects before the drop is noticed", async () => {
