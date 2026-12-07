@@ -362,7 +362,8 @@ const FEEDBACK_ITEM_NODE_NAME = "feedbackItem";
 const COMPOSER_INLINE_REFERENCE_CLASS = inlineReferenceVariants({
   interactive: true,
   selectable: true,
-  className: "max-w-full select-none whitespace-nowrap",
+  className:
+    "max-w-full select-none whitespace-nowrap motion-safe:data-[landed]:animate-reference-landed",
 });
 
 /** A selected template is a reference, not a second template browser. */
@@ -410,6 +411,10 @@ function createChatThreadMentionNodeView(node: ProseMirrorNode): NodeView {
   const title = document.createElement("span");
   title.className = "min-w-0 select-none truncate";
   dom.append(icon, title);
+  // Fork marks the reference it just placed; the highlight plays once.
+  dom.addEventListener("animationend", () => {
+    delete dom.dataset.landed;
+  });
 
   let currentNode = node;
   function render(nextNode: ProseMirrorNode): void {
