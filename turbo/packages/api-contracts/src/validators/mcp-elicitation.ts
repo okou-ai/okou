@@ -25,7 +25,6 @@ export const MCP_ELICITATION_MAX_DESCRIPTION_LENGTH = 512;
 export const MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH = 256;
 export const MCP_ELICITATION_MAX_OPTION_TITLE_LENGTH = 128;
 export const MCP_ELICITATION_MAX_STRING_VALUE_LENGTH = 2000;
-export const MCP_ELICITATION_MAX_PATTERN_LENGTH = 256;
 
 const BASE64URL_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -60,94 +59,6 @@ const titledOptionSchema = object({
 
 function hasUniqueStrings(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
-}
-
-function isQuantifierChar(char: string | undefined): boolean {
-  return char === "*" || char === "+" || char === "?" || char === "{";
-}
-
-function handleQuantifier(
-  char: string,
-  next: string | undefined,
-  groupQuantified: boolean[],
-): boolean {
-  if (groupQuantified.length > 0) {
-    groupQuantified[groupQuantified.length - 1] = true;
-  }
-  return char !== "{" && (next === "*" || next === "+" || next === "{");
-}
-
-function handleGroupClose(
-  next: string | undefined,
-  groupQuantified: boolean[],
-): boolean {
-  const innerQuantified = groupQuantified.pop() ?? false;
-  if (innerQuantified && isQuantifierChar(next)) {
-    return true;
-  }
-  if (isQuantifierChar(next) && groupQuantified.length > 0) {
-    groupQuantified[groupQuantified.length - 1] = true;
-  }
-  return false;
-}
-
-function hasUnsafeQuantifierOrAssertion(pattern: string): boolean {
-  let inCharClass = false;
-  let escaped = false;
-  const groupQuantified: boolean[] = [];
-
-  for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern.charAt(index);
-    const next = pattern[index + 1];
-    if (escaped) {
-      if (!inCharClass && char >= "1" && char <= "9") {
-        return true;
-      }
-      escaped = false;
-    } else if (char === "\\") {
-      escaped = true;
-    } else if (inCharClass) {
-      inCharClass = char !== "]";
-    } else if (char === "[") {
-      inCharClass = true;
-    } else if (char === "(") {
-      if (next === "?" && pattern[index + 2] !== ":") {
-        return true;
-      }
-      groupQuantified.push(false);
-    } else if (char === ")") {
-      if (handleGroupClose(next, groupQuantified)) {
-        return true;
-      }
-    } else if (char === "*" || char === "+" || char === "{") {
-      if (handleQuantifier(char, next, groupQuantified)) {
-        return true;
-      }
-    }
-  }
-  return escaped || inCharClass;
-}
-
-/**
- * Reject regex constructs prone to catastrophic backtracking (nested
- * quantifiers, backreferences, lookarounds) and invalid regex syntax so
- * server-supplied patterns cannot stall client-side form validation.
- */
-export function isSafeElicitationPattern(pattern: string): boolean {
-  if (
-    pattern.length === 0 ||
-    pattern.length > MCP_ELICITATION_MAX_PATTERN_LENGTH ||
-    hasUnsafeQuantifierOrAssertion(pattern)
-  ) {
-    return false;
-  }
-
-  try {
-    new RegExp(pattern, "u");
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export const mcpElicitationStringFormatSchema = zEnum([
@@ -371,13 +282,6 @@ const plainStringFieldSchema = object({
     .int()
     .min(1)
     .max(MCP_ELICITATION_MAX_STRING_VALUE_LENGTH)
-    .optional(),
-  pattern: string()
-    .min(1)
-    .max(MCP_ELICITATION_MAX_PATTERN_LENGTH)
-    .refine(isSafeElicitationPattern, {
-      message: "Pattern must be a valid, bounded regular expression",
-    })
     .optional(),
   format: mcpElicitationStringFormatSchema.optional(),
   default: string().max(MCP_ELICITATION_MAX_STRING_VALUE_LENGTH).optional(),
@@ -941,12 +845,6 @@ function validatePlainStringField(
     !isValidStringFormat(field.format, rawValue)
   ) {
     return { kind: "error", message: `Must be a valid ${field.format}` };
-  }
-  if (
-    field.pattern !== undefined &&
-    !new RegExp(field.pattern, "u").test(rawValue)
-  ) {
-    return { kind: "error", message: "Does not match the required format" };
   }
   return { kind: "ok", value: rawValue };
 }

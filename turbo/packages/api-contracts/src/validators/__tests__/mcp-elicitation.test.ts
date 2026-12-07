@@ -6,7 +6,6 @@ import {
   encodeBase64UrlUtf8,
   formatElicitationIntentMessage,
   initialElicitationContent,
-  isSafeElicitationPattern,
   mcpElicitationFieldOptions,
   mcpElicitationPayloadSchema,
   parseElicitationActionUrlParts,
@@ -121,12 +120,19 @@ describe("mcp-elicitation validators and URL codec", () => {
     }).toThrow(`${MCP_ELICITATION_MAX_URL_BYTES}-byte limit`);
   });
 
-  it("rejects nested objects, unsupported formats, and unsafe regex patterns", () => {
-    expect(isSafeElicitationPattern("^[A-Za-z0-9_-]+$")).toBe(true);
-    expect(isSafeElicitationPattern("(a+)+$")).toBe(false);
-    expect(isSafeElicitationPattern("(a)\\1")).toBe(false);
-    expect(isSafeElicitationPattern("(?=abc)")).toBe(false);
-    expect(isSafeElicitationPattern("[unclosed")).toBe(false);
+  it("rejects nested objects, unsupported formats, and non-MCP string keywords", () => {
+    expect(
+      mcpElicitationPayloadSchema.safeParse({
+        v: 1,
+        message: "Enter code",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            code: { type: "string", pattern: "^[A-Z]+$" },
+          },
+        },
+      }).success,
+    ).toBe(false);
 
     expect(
       mcpElicitationPayloadSchema.safeParse({
@@ -171,7 +177,6 @@ describe("mcp-elicitation validators and URL codec", () => {
             type: "string",
             minLength: 3,
             maxLength: 6,
-            pattern: "^[A-Z]+$",
           },
           count: { type: "integer", minimum: 1, maximum: 10, default: 2 },
           ratio: { type: "number", minimum: 0, maximum: 1 },
