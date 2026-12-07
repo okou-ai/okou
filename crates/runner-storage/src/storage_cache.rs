@@ -2880,7 +2880,8 @@ async fn warm_committed_memory_archive(
         lock::TryLock::Busy => {
             return Ok(CommittedMemoryArchiveOutcome {
                 outcome: BackgroundFillOutcome::Busy,
-                archive_present: false,
+                // A foreground writer may have published during the download.
+                archive_present: fs::try_exists(&archive_path).await?,
             });
         }
     };

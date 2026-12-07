@@ -26,9 +26,20 @@ fn memory_artifact_plan(url: &str, version: &str, archive_size: u64) -> StorageP
     plan_from_entries(Vec::new(), vec![entry], None)
 }
 
+async fn hold_archive_reader(home: &HomePaths, version: &str) -> nix::fcntl::Flock<std::fs::File> {
+    let lock::TryLock::Acquired(reader) =
+        lock::try_acquire_shared_or_busy(home.storage_lock("memory", version))
+            .await
+            .unwrap()
+    else {
+        panic!("foreground reader should be able to pin the resident archive");
+    };
+    reader
+}
+
 #[tokio::test]
 async fn committed_memory_download_leaves_foreground_writer_available() {
-    for foreground_wins in [false, true] {
+    for (foreground_wins, foreground_reads) in [(false, false), (true, false), (true, true)] {
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
         let decoded = decoded::DecodedCache::new(home.clone());
@@ -73,6 +84,11 @@ async fn committed_memory_download_leaves_foreground_writer_available() {
             (&content, committed_file)
         };
         drop(writer);
+        let reader = if foreground_reads {
+            Some(hold_archive_reader(&home, version).await)
+        } else {
+            None
+        };
         server.release.add_permits(1);
 
         let records = tokio::time::timeout(Duration::from_secs(5), observations.recv())
@@ -81,7 +97,9 @@ async fn committed_memory_download_leaves_foreground_writer_available() {
             .unwrap();
         assert_background_op(
             &records,
-            if foreground_wins {
+            if foreground_reads {
+                STORAGE_CACHE_BACKGROUND_FILL_BUSY
+            } else if foreground_wins {
                 STORAGE_CACHE_BACKGROUND_FILL_SKIPPED
             } else {
                 "storage_cache_committed_memory_warm_published"
@@ -98,6 +116,7 @@ async fn committed_memory_download_leaves_foreground_writer_available() {
         assert_eq!(cached.files.len(), 1);
         assert_eq!(cached.files[0].path, "file.txt");
         assert_eq!(cached.files[0].content, expected_file);
+        drop(reader);
         coordinator.shutdown().await;
         decoded.shutdown().await;
         server.task.await.unwrap().unwrap();
@@ -105,7 +124,7 @@ async fn committed_memory_download_leaves_foreground_writer_available() {
 }
 
 #[tokio::test]
-async fn committed_memory_warming_skips_invalid_size_and_resident_versions() {
+async fn committed_memory_reuses_resident_archive_and_skips_mismatched_download() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let decoded = decoded::DecodedCache::new(home.clone());
@@ -113,7 +132,7 @@ async fn committed_memory_warming_skips_invalid_size_and_resident_versions() {
     let resident_file = b"complete resident archive bytes";
     let body = tarball_with_contents(resident_file);
     write_to_cache(&resident, &body).await.unwrap();
-    write_storage_lock(&home, "memory", "resident");
+    let reader = hold_archive_reader(&home, "resident").await;
     let (url, server) = raw_http_url(http_response("200 OK", &body)).await;
     let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
     let (reports, mut observations) = tokio::sync::mpsc::unbounded_channel();
@@ -140,9 +159,12 @@ async fn committed_memory_warming_skips_invalid_size_and_resident_versions() {
         .get_ready("memory", "resident")
         .await
         .unwrap()
-        .expect("resident committed memory archive should still warm DecodedCache");
+        .expect(
+            "committed memory should warm DecodedCache while a foreground reader holds the archive",
+        );
     assert_eq!(resident_decoded.files.len(), 1);
     assert_eq!(resident_decoded.files[0].content, resident_file);
+    drop(reader);
 
     coordinator.warm_committed_memory(
         home.clone(),
