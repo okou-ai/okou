@@ -11,7 +11,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createDeferredPromise } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -459,6 +459,9 @@ describe("DB-backed subscription usage cache", () => {
     let minAcceptedGeneration = 1;
     let rejectRefreshGrant = false;
     let initialUsageCalls = 0;
+    const firstInitialUsageEntered = createDeferredPromise<void>(
+      context.signal,
+    );
     const secondInitialUsageEntered = createDeferredPromise<void>(
       context.signal,
     );
@@ -500,9 +503,14 @@ describe("DB-backed subscription usage cache", () => {
           if (generation === 0) {
             initialUsageCalls += 1;
             if (initialUsageCalls === 1) {
+              if (!firstInitialUsageEntered.settled()) {
+                firstInitialUsageEntered.resolve();
+              }
               await releaseFirstInitialUsage.promise;
             } else if (initialUsageCalls === 2) {
-              secondInitialUsageEntered.resolve();
+              if (!secondInitialUsageEntered.settled()) {
+                secondInitialUsageEntered.resolve();
+              }
               await releaseSecondInitialUsage.promise;
             }
           }
@@ -540,20 +548,56 @@ describe("DB-backed subscription usage cache", () => {
     // 1. Two concurrent list() calls read the same cached initial token and get 401:
     //    caller 1 forces 1 refresh; caller 2 adopts the rotated stored token via
     //    rejectedAccessToken without calling OpenAI token refresh a second time.
-    const firstPending = accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
-      [200],
-    );
-    const secondPending = accept(
-      app()(thirdPartySubscriptionsMainContract).list({ headers }),
-      [200],
-    );
-    await secondInitialUsageEntered.promise;
-    releaseFirstInitialUsage.resolve();
-    const recovered = await firstPending;
-    expect(refreshCount).toBe(1);
-    releaseSecondInitialUsage.resolve();
-    const coalesced = await secondPending;
+    const pendingRequests: Promise<unknown>[] = [];
+    const concurrentRecovery = await settleIncludingAbort(async () => {
+      const firstPending = accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      pendingRequests.push(firstPending);
+      await Promise.race([
+        firstInitialUsageEntered.promise,
+        firstPending.then(() => {
+          if (!firstInitialUsageEntered.settled()) {
+            throw new Error(
+              "The first Codex usage request did not reach upstream",
+            );
+          }
+        }),
+      ]);
+      const secondPending = accept(
+        app()(thirdPartySubscriptionsMainContract).list({ headers }),
+        [200],
+      );
+      pendingRequests.push(secondPending);
+      await Promise.race([
+        secondInitialUsageEntered.promise,
+        secondPending.then(() => {
+          if (!secondInitialUsageEntered.settled()) {
+            throw new Error(
+              "The second Codex usage request did not reach upstream",
+            );
+          }
+        }),
+      ]);
+      releaseFirstInitialUsage.resolve();
+      const recovered = await firstPending;
+      expect(refreshCount).toBe(1);
+      releaseSecondInitialUsage.resolve();
+      const coalesced = await secondPending;
+      return { recovered, coalesced };
+    });
+    if (!releaseFirstInitialUsage.settled()) {
+      releaseFirstInitialUsage.resolve();
+    }
+    if (!releaseSecondInitialUsage.settled()) {
+      releaseSecondInitialUsage.resolve();
+    }
+    await Promise.allSettled(pendingRequests);
+    if (!concurrentRecovery.ok) {
+      throw concurrentRecovery.error;
+    }
+    const { recovered, coalesced } = concurrentRecovery.value;
     expect(refreshCount).toBe(1);
     expect(seenAuthHeaders).toHaveLength(4);
     expect(seenAuthHeaders.slice(2)).toStrictEqual([
