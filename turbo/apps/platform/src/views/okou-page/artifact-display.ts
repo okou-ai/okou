@@ -332,3 +332,34 @@ export function artifactTitleSubtitle(
   );
   return parts.join(" · ");
 }
+
+/**
+ * The one-line subtitle under a compact preview, such as the link hover card.
+ * Its thumbnail or file icon already says what kind of artifact it is, and
+ * everything in a chat is generated, so the line keeps only what tells two
+ * files apart: format, size and time. A site keeps its "Updated" label,
+ * because a site changes after it is published.
+ */
+export function artifactCompactSubtitle(
+  kind: ArtifactDisplayKind,
+  meta: ArtifactTitleMetadata,
+  formats: ArtifactSubtitleFormats,
+): string {
+  const date = formats.generatedTime.format(new Date(meta.createdAt));
+  if (
+    artifactTitleKind(kind, meta.filename, meta.artifactKind) === "hosted-site"
+  ) {
+    return i18n.t(
+      ($) => {
+        return $.artifacts.metadata.updated;
+      },
+      { date },
+    );
+  }
+  const format = artifactFormat(meta);
+  return [
+    ...(format ? [format] : []),
+    formatArtifactBytes(meta.size, formats.bytes),
+    date,
+  ].join(" · ");
+}

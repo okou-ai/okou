@@ -95,7 +95,9 @@ const HoverCardContent = React.forwardRef<
                   data-slot="hover-card-content"
                   className={cn(
                     anchoredPopupTransitionClassName,
-                    "w-72 rounded-xl border border-[hsl(var(--gray-400))] bg-card text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-2px_rgba(0,0,0,0.05)] outline-none",
+                    // The light shadow disappears on the dark ground; Dark
+                    // uses DropdownMenuContent's deeper shadow.
+                    "w-72 rounded-xl border border-[hsl(var(--gray-400))] bg-card text-foreground shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-2px_rgba(0,0,0,0.05)] outline-none dark:shadow-[0_8px_40px_-8px_rgba(0,0,0,0.6)]",
                     className,
                   )}
                   {...props}

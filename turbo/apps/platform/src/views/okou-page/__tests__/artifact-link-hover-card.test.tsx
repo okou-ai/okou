@@ -11,6 +11,7 @@ import {
   artifactFile,
   findNamedMenuItem,
   mockAttachmentChat,
+  mockMessageArtifactDetails,
 } from "./chat-attachment-test-helpers.ts";
 import {
   assistantRow,
@@ -32,14 +33,40 @@ function workspaceAuth(orgId: string) {
   };
 }
 
+/** `artifactFile` fixtures are 1024 bytes, created 2026-03-10T00:00:01Z. */
+function fixtureCreatedAt(): string {
+  // Testing Library collapses the narrow space Intl puts before AM/PM.
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })
+    .format(new Date("2026-03-10T00:00:01Z"))
+    .replaceAll(/\s+/gu, " ");
+}
+
+function compactSubtitle(format: string): string {
+  return `${format} · 1 kB · ${fixtureCreatedAt()}`;
+}
+
 async function hoverCardConversation(
   options: NonNullable<Parameters<typeof mockAttachmentChat>[1]>,
   config?: {
     readonly orgId?: string;
     readonly featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>;
+    /** Holds artifact metadata back until it resolves. */
+    readonly metadata?: Promise<void>;
   },
 ) {
   mockAttachmentChat(context, options);
+  const metadata = config?.metadata;
+  if (metadata) {
+    mockMessageArtifactDetails(context, async () => {
+      await metadata;
+      return options.artifacts ?? [];
+    });
+  }
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
@@ -82,6 +109,10 @@ test("artifact-link-hover-card-001 hovering an image link opens an upward card w
     expect(src).toContain("/cdn-cgi/image/width=640,height=400,");
     expect(src).toContain(new URL(image.url).pathname);
   });
+  // The thumbnail already says "image": the subtitle is format, size and time.
+  await expect(
+    within(card).findByText(compactSubtitle("PNG")),
+  ).resolves.toBeInTheDocument();
 
   click(await findAction("button", "Copy link", card));
   await waitFor(() => {
@@ -210,6 +241,65 @@ test("artifact-link-hover-card-003 hovering a ZIP link offers direct download, c
     ]);
   });
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+});
+
+test("artifact-link-hover-card-005 names the card with the link text until metadata arrives", async () => {
+  const user = userEvent.setup();
+  const notes = attachment("launch-notes.md", "text/markdown");
+  serveReference(context, notes);
+  const metadata = context.mocks.deferred<void>();
+  await hoverCardConversation(
+    {
+      chatEvents: [assistantRow("[Launch notes](" + notes.path + ")")],
+      artifacts: [
+        artifactFile(notes.filename, {
+          id: notes.id,
+          url: notes.path,
+          contentType: notes.contentType,
+        }),
+      ],
+    },
+    { metadata: metadata.promise },
+  );
+
+  await user.hover(await findAction("link", "Launch notes"));
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  expect(within(card).getByText("Launch notes")).toBeInTheDocument();
+  expect(
+    within(card).getByTestId("artifact-hover-card-subtitle-pending"),
+  ).toBeInTheDocument();
+
+  metadata.resolve();
+  await expect(
+    within(card).findByText(notes.filename),
+  ).resolves.toBeInTheDocument();
+  expect(within(card).getByText(compactSubtitle("MD"))).toBeInTheDocument();
+  expect(
+    within(card).queryByTestId("artifact-hover-card-subtitle-pending"),
+  ).toBeNull();
+});
+
+test("artifact-link-hover-card-006 a site's subtitle is its update time", async () => {
+  const user = userEvent.setup();
+  const site = attachment("private-site.html", "text/html");
+  serveReference(context, site);
+  await hoverCardConversation({
+    chatEvents: [assistantRow("[Private publication](" + site.path + ")")],
+    artifacts: [
+      artifactFile(site.filename, {
+        id: site.id,
+        url: site.path,
+        artifactKind: "hosted-site",
+        contentType: site.contentType,
+      }),
+    ],
+  });
+
+  await user.hover(await findAction("link", "Private publication"));
+  const card = await screen.findByTestId("artifact-link-hover-card");
+  await expect(
+    within(card).findByText(`Updated at ${fixtureCreatedAt()}`),
+  ).resolves.toBeInTheDocument();
 });
 
 test.each([
