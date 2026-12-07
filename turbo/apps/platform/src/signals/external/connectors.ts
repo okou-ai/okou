@@ -136,21 +136,28 @@ export const builtinConnectorsReloadVersion$ = computed((get) => {
   );
 });
 
-/**
- * Catalog metadata initialized for UI; account readiness is loaded separately.
- */
-export const connectorCatalogStatus$ = computed(async (get) => {
-  get(builtinConnectorsReloadVersion$);
-  await get(featureSwitches$);
+/** Catalog metadata for display, loaded independently of account readiness. */
+export function connectorCatalogStatusBySlug(slugs?: readonly ConnectorSlug[]) {
+  const query = slugs === undefined ? undefined : { slugs: slugs.join(",") };
+  return computed(async (get) => {
+    get(builtinConnectorsReloadVersion$);
+    await get(featureSwitches$);
 
-  const createClient = get(apiClient$);
-  const client = createClient(connectorCatalogContract);
-  const result = await accept(client.status(), [200]);
-  return {
-    ...result.body,
-    connectors: result.body.connectors.map(withConnectorCompletion),
-  };
-});
+    const createClient = get(apiClient$);
+    const client = createClient(connectorCatalogContract);
+    const result = await accept(
+      client.status(query === undefined ? undefined : { query }),
+      [200],
+    );
+    return new Map(
+      result.body.connectors.map((connector) => {
+        return [connector.slug, withConnectorCompletion(connector)];
+      }),
+    );
+  });
+}
+
+export const connectorCatalogStatusBySlug$ = connectorCatalogStatusBySlug();
 
 /**
  * Every connector that connects in one browser step, each with what its card
@@ -167,15 +174,6 @@ export const oneClickConnectorCatalog$ = withBuiltinConnectorDefaults(
     return result.body.connectors;
   }),
 );
-
-export const connectorCatalogStatusBySlug$ = computed(async (get) => {
-  const { connectors } = await get(connectorCatalogStatus$);
-  return new Map(
-    connectors.map((connector) => {
-      return [connector.slug, connector];
-    }),
-  );
-});
 
 /**
  * Discovery for a browse surface. A category, when one is chosen, is asked for

@@ -96,7 +96,7 @@ import english from "../../i18n/locales/en-US/common.json";
 const englishCopy = english.chat.capabilityHome.quickActions.catalog;
 export type QuickActionCatalogCopy = typeof englishCopy;
 
-const QUICK_ACTION_TOOLS = [
+export const QUICK_ACTION_TOOLS = [
   "gmail",
   "google-drive",
   "google-docs",

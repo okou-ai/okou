@@ -21,6 +21,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { QUICK_ACTION_TOOLS } from "../quick-actions-catalog.ts";
 import { builtinConnector } from "./chat-composer-connectors-test-helpers.ts";
 import {
   composerWorkflow,
@@ -58,7 +59,8 @@ async function quickActionsPage(
     ...(authMethods ? { authMethods } : {}),
   });
   const meet = builtinConnector({ slug: "google-meet", label: "Google Meet" });
-  context.mocks.api(connectorCatalogContract.status, ({ respond }) => {
+  context.mocks.api(connectorCatalogContract.status, ({ query, respond }) => {
+    expect(query?.slugs).toBe(QUICK_ACTION_TOOLS.join(","));
     return respond(200, { connectors: [gmail, drive, meet] });
   });
   context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
