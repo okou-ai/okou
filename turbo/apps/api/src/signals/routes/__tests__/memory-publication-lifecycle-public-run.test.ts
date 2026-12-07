@@ -22,7 +22,6 @@ import {
   memoryFilesArchive,
 } from "./helpers/public-runner-memory";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 
 const context = testContext();
 const storage = setupApp({ context, routes: webhooksAgentStorageRoutes })(
@@ -87,28 +86,29 @@ test(
     await owner.run(async () => {
       const prepared = await owner.prepare(run, [{ path: filename, content }]);
       await accept(storage.storageCommit(prepareCommit(run, prepared)), [200]);
-      const pending = await readPublished(run);
-      expect(pending.body).toStrictEqual({});
-      await owner.completePublication(run, prepared.versionId);
-      await flushWaitUntilForTest();
-      const runners = createRunsApi(context);
       const group = optionalEnv("RUNNER_DEFAULT_GROUP");
       if (!group) {
         throw new Error("Expected the publishing Runner group");
       }
-      const hostnames = [
+      const peerHosts = [
         "peer-a.example.com",
         "peer-b.example.com",
         "peer-c.example.com",
-      ];
-      const peers = await Promise.all(
-        hostnames.map((hostname) => {
-          return runners.registerDirectRunner(group, { hostname });
+      ] as const;
+      const [peer] = await Promise.all([
+        owner.api.registerDirectRunner(group, { hostname: peerHosts[0] }),
+        owner.api.registerDirectRunner(`${group}-other`, {
+          hostname: "other-group.example.com",
         }),
-      );
-      await runners.registerDirectRunner(`${group}-other`, {
-        hostname: "other-group.example.com",
-      });
+        owner.api.registerDirectRunner(group, {
+          hostname: "draining.example.com",
+          heartbeat: { mode: "draining" },
+        }),
+        owner.api.registerDirectRunner(group, {
+          hostname: "inactive.example.com",
+          heartbeat: { ingressServiceActive: false },
+        }),
+      ]);
       const requests: {
         host: string;
         path: string;
@@ -131,6 +131,11 @@ test(
           return new HttpResponse(null, { status: 503 });
         }),
       );
+      const pending = await readPublished(run);
+      expect(pending.body).toStrictEqual({});
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([]);
+      await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);
       await flushWaitUntilForTest();
       expect(requests).toStrictEqual([]);
@@ -145,21 +150,31 @@ test(
         throw new Error("Expected the publication’s archive URL");
       }
       await flushWaitUntilForTest();
-      expect(
-        requests.sort((a, b) => {
-          return a.host.localeCompare(b.host);
-        }),
-      ).toStrictEqual(
-        peers.slice(0, 2).map((peer, index) => {
-          return {
-            host: hostnames[index],
-            path: `/runners/${peer.runnerId}/control/memory-warm`,
-            authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-            generation: String(peer.heartbeatGeneration),
-            archive: published.body.archive,
-          };
+      expect(requests).toStrictEqual([
+        {
+          host: peerHosts[0],
+          path: `/runners/${peer.runnerId}/control/memory-warm`,
+          authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+          generation: String(peer.heartbeatGeneration),
+          archive: published.body.archive,
+        },
+      ]);
+
+      // A second process on the first host must not consume another peer slot.
+      await Promise.all(
+        peerHosts.map((hostname) => {
+          return owner.api.registerDirectRunner(group, { hostname });
         }),
       );
+      requests.length = 0;
+      await readPublished(run);
+      await flushWaitUntilForTest();
+      const contactedHosts = requests.map(({ host }) => {
+        return host;
+      });
+      expect(contactedHosts).toHaveLength(2);
+      expect(new Set(contactedHosts).size).toBe(2);
+      expect(peerHosts).toEqual(expect.arrayContaining(contactedHosts));
       await expect(
         archiveContents(published.body.archive.archiveUrl),
       ).resolves.toStrictEqual(expectedArchive);
