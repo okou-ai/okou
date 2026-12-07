@@ -22,7 +22,6 @@ DECLARE
   observed_now timestamp without time zone;
   started_count integer;
   active_count bigint;
-  job_count bigint;
 BEGIN
   SELECT a.built_in_started_count
   INTO started_count
@@ -39,27 +38,24 @@ BEGIN
     date_trunc('milliseconds', clock_timestamp() AT TIME ZONE 'UTC')
   );
 
-  SELECT
-    count(*) FILTER (
-      WHERE j.status IN ('queued', 'running')
-        AND j.created_at > observed_now - p_ttl_ms * interval '1 millisecond'
-    ),
-    count(*)
-  INTO active_count, job_count
+  SELECT count(*)
+  INTO active_count
   FROM public.built_in_generation_jobs AS j
   WHERE j.run_id = p_run_id
-    AND j.type = 'image';
+    AND j.type = 'image'
+    AND j.status IN ('queued', 'running')
+    AND j.created_at > observed_now - p_ttl_ms * interval '1 millisecond';
 
   IF active_count >= p_max_in_flight THEN
     RETURN 'concurrency_limit';
   END IF;
 
-  IF GREATEST(started_count, job_count) >= p_max_started THEN
+  IF started_count >= p_max_started THEN
     RETURN 'usage_limit';
   END IF;
 
   UPDATE public.active_agent_runs
-  SET built_in_started_count = GREATEST(built_in_started_count, job_count) + 1
+  SET built_in_started_count = built_in_started_count + 1
   WHERE run_id = p_run_id;
 
   INSERT INTO public.built_in_generation_jobs (
