@@ -4,6 +4,8 @@ import os
 import queue
 import threading
 import time
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import addon_process_logging
@@ -153,8 +155,7 @@ def flush_log_path(log_path: str, *, timeout: float | None = None) -> bool:
         progress = _path_progress_locked(log_path)
         target = progress.accepted
         deadline = None if timeout is None else time.monotonic() + timeout
-        _increment_flush_waiter_locked(log_path)
-        try:
+        with _pin_flush_paths_locked((log_path,)):
             while progress.completed < target:
                 if deadline is None:
                     _condition.wait()
@@ -165,9 +166,6 @@ def flush_log_path(log_path: str, *, timeout: float | None = None) -> bool:
                     return False
                 _condition.wait(remaining)
             return True
-        finally:
-            _decrement_flush_waiter_locked(log_path)
-            _prune_completed_path_locked(log_path)
 
 
 def flush_all_logs() -> None:
@@ -179,18 +177,11 @@ def flush_all_logs() -> None:
     """
     with _condition:
         targets = {path: progress.accepted for path, progress in _progress_by_path.items()}
-        for path in targets:
-            _increment_flush_waiter_locked(path)
-        try:
+        with _pin_flush_paths_locked(targets):
             while any(
                 _progress_by_path[path].completed < target for path, target in targets.items()
             ):
                 _condition.wait()
-        finally:
-            for path in targets:
-                _decrement_flush_waiter_locked(path)
-            for path in targets:
-                _prune_completed_path_locked(path)
 
 
 def shutdown_writer(*, timeout: float | None = SHUTDOWN_JOIN_TIMEOUT_SECONDS) -> bool:
@@ -428,6 +419,20 @@ def _path_progress_locked(log_path: str) -> _PathProgress:
         progress = _PathProgress()
         _progress_by_path[log_path] = progress
     return progress
+
+
+@contextmanager
+def _pin_flush_paths_locked(paths: Collection[str]) -> Iterator[None]:
+    """Hold the captured paths' sequence progress for a synchronous wait."""
+    for path in paths:
+        _increment_flush_waiter_locked(path)
+    try:
+        yield
+    finally:
+        for path in paths:
+            _decrement_flush_waiter_locked(path)
+        for path in paths:
+            _prune_completed_path_locked(path)
 
 
 def _increment_flush_waiter_locked(log_path: str) -> None:
