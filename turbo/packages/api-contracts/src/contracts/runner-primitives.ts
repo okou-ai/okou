@@ -13,13 +13,9 @@ export const CANONICAL_WORKING_DIR = `${CANONICAL_GUEST_HOME_DIR}/workspace`;
  * Sandbox reuse outcome. One enum value per code branch in the runner's
  * reuse-decision block. `reused` means the sandbox was unparked from the idle
  * pool; the remaining variants describe why reuse did not happen.
- *
- * `noSessionId` is legacy: preceding runners use it for multiple causes,
- * so historical rows cannot identify the exact non-reuse reason.
  */
 export const sandboxReuseResultSchema = zEnum([
   "reused",
-  "noSessionId",
   "noReuseKey",
   "poolMiss",
   "profileMismatch",
