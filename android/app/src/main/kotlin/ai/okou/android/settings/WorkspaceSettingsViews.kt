@@ -286,6 +286,8 @@ private fun openExternalUri(browser: UriHandler, context: Context, url: String) 
         browser.openUri(url)
     } catch (_: IllegalArgumentException) {
         Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
     }
 }
 

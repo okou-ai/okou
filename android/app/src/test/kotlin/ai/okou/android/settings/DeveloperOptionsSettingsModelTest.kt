@@ -5,6 +5,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EnabledFeatureSwitches
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -211,6 +212,60 @@ class DeveloperOptionsSettingsModelTest {
         }
     }
 
+    @Test
+    fun debugOptionsCacheIsIsolatedAcrossWorkspaces() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val firstStore = ViewModelStore()
+        val secondStore = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                fixture.enabledFeatureSwitches = listOf("_debug")
+                val cacheFile = temporary.newFolder().resolve("settings.preferences_pb")
+                val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
+
+                val first = settings(firstStore, api, cache = cache)
+                first.visible(SettingsDestination.Overview)
+                assertEquals(
+                    true,
+                    first.uiState.first { it.debugOptions.value == true }.debugOptions.value,
+                )
+                first.visible(null)
+
+                val otherReadStarted = CompletableDeferred<Unit>()
+                val releaseOtherRead = CompletableDeferred<Unit>()
+                val otherService =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                            otherReadStarted.complete(Unit)
+                            releaseOtherRead.await()
+                            return EnabledFeatureSwitches(emptyList())
+                        }
+                    }
+                val otherWorkspace = api.identity.copy(workspaceId = "org-other")
+                val second =
+                    settings(
+                        secondStore,
+                        api,
+                        identity = otherWorkspace,
+                        cache = cache,
+                        service = otherService,
+                    )
+                second.visible(SettingsDestination.Overview)
+                otherReadStarted.await()
+                assertNull(second.uiState.value.debugOptions.value)
+
+                releaseOtherRead.complete(Unit)
+                assertEquals(
+                    false,
+                    second.uiState.first { it.debugOptions.value == false }.debugOptions.value,
+                )
+            }
+        } finally {
+            closeOwners(firstStore, secondStore)
+        }
+    }
+
     private suspend fun closeOwners(vararg stores: ViewModelStore) {
         try {
             withContext(NonCancellable) {
@@ -225,6 +280,7 @@ class DeveloperOptionsSettingsModelTest {
     private fun TestScope.settings(
         store: ViewModelStore,
         api: ChatListApiFixture,
+        identity: WorkspaceIdentity = api.identity,
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSession = api.service,
     ): WorkspaceSettingsModel =
@@ -240,7 +296,7 @@ class DeveloperOptionsSettingsModelTest {
                             )
                         WorkspaceSettingsModel(
                             service,
-                            api.identity,
+                            identity,
                             defaultModelStore,
                             initialWorkspaceAdmin = false,
                             readWorkspaceAdmin = { false },

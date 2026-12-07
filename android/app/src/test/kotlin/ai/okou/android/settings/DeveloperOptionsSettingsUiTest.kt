@@ -10,10 +10,17 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.openChatListSettings
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.state.WorkspaceNavigation
+import ai.okou.android.state.rememberWorkspaceNavigation
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -26,6 +33,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -181,11 +189,11 @@ class DeveloperOptionsPageTest {
     fun buildCommitRowOpensGithubLinkAndShowsToastWhenNoBrowserCanHandleIt() {
         val sampleSha = "0123456789abcdef0123456789abcdef01234567"
         val opened = mutableListOf<String>()
-        var rejectBrowser = false
+        var failure: RuntimeException? = null
         val browser =
             object : UriHandler {
                 override fun openUri(uri: String) {
-                    if (rejectBrowser) throw IllegalArgumentException("No browser")
+                    failure?.let { throw it }
                     opened += uri
                 }
             }
@@ -201,13 +209,34 @@ class DeveloperOptionsPageTest {
             opened,
         )
 
-        rejectBrowser = true
-        compose.onNodeWithText("Build commit").performClick()
         val expectedToast =
             InstrumentationRegistry.getInstrumentation()
                 .targetContext
                 .getString(R.string.artifact_browser_unavailable)
+        failure = IllegalArgumentException("No browser")
+        compose.onNodeWithText("Build commit").performClick()
         assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
+
+        ShadowToast.reset()
+        failure = SecurityException("Browser blocked by profile policy")
+        compose.onNodeWithText("Build commit").performClick()
+        assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun savedWorkspaceNavigationRestoresDeveloperOptionsDestination() {
+        val restoration = StateRestorationTester(compose)
+        val expected = WorkspaceNavigation(settings = SettingsDestination.DeveloperOptions)
+        var observed = WorkspaceNavigation()
+        restoration.setContent {
+            var navigation by rememberWorkspaceNavigation()
+            SideEffect { observed = navigation }
+            Button(onClick = { navigation = expected }) { Text("Open developer options") }
+        }
+
+        compose.onNodeWithText("Open developer options").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertEquals(expected, observed) }
     }
 
     @Test
