@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -44,6 +45,8 @@ export const activeAgentRuns = pgTable(
     claimId: uuid("claim_id"),
     claimExpiresAt: timestamp("claim_expires_at"),
     debugRun: boolean("debug_run"),
+    /** Monotonic per-run built-in generation admissions started while active. */
+    builtInStartedCount: integer("built_in_started_count").notNull().default(0),
     /** Immutable launch timestamp for ordering active indicators without touching agent_runs. */
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

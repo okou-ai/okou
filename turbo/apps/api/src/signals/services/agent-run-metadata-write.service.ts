@@ -15,10 +15,7 @@ type StoredRunMetadataValues = Pick<
   | "modelRuntimeProvider"
   | "modelRuntimeModel"
   | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
   | "builtInModelKeyId"
-  | "reasoningEffort"
-  | "codexServiceTier"
   | "selectedImageModel"
   | "chatThreadId"
   | "apiStartedAt"
@@ -69,10 +66,7 @@ function normalizeRunModelMetadata(
   | "modelRuntimeProvider"
   | "modelRuntimeModel"
   | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
   | "builtInModelKeyId"
-  | "reasoningEffort"
-  | "codexServiceTier"
 > {
   return {
     modelProvider: isBuiltInModelProviderType(input.modelProvider)
@@ -84,11 +78,7 @@ function normalizeRunModelMetadata(
     modelRuntimeProvider: input.modelRuntimeProvider ?? null,
     modelRuntimeModel: input.modelRuntimeModel ?? null,
     modelUsageProvider: input.modelUsageProvider ?? null,
-    modelLongContextMinTotalInputTokens:
-      input.modelLongContextMinTotalInputTokens ?? null,
     builtInModelKeyId: input.builtInModelKeyId ?? null,
-    reasoningEffort: input.reasoningEffort ?? null,
-    codexServiceTier: input.codexServiceTier ?? null,
   };
 }
 

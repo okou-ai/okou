@@ -1,4 +1,4 @@
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
 import { command } from "ccstate";

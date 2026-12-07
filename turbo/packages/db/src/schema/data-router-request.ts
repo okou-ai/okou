@@ -1,19 +1,11 @@
 import { index, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
-import { agentRuns } from "./agent-run";
 
 /** Run-local correlation only. Final prices and execution state belong to Router. */
 export const dataRouterRequests = pgTable(
   "data_router_requests",
   {
     requestId: uuid("request_id").primaryKey(),
-    runId: uuid("run_id")
-      .notNull()
-      .references(
-        () => {
-          return agentRuns.id;
-        },
-        { onDelete: "cascade" },
-      ),
+    runId: uuid("run_id").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => {

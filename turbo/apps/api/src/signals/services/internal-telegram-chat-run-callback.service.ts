@@ -480,7 +480,7 @@ const claimTelegramChatDelivery$ = command(
     const db = set(writeDb$);
     return await db
       .update(agentRunCallbacks)
-      .set({ attempts: 1, lastAttemptAt: nowDate() })
+      .set({ attempts: 1 })
       .where(
         and(
           eq(agentRunCallbacks.id, callbackId),
@@ -522,13 +522,9 @@ const completeTelegramChatDelivery$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     if (!delivery.ok) {
-      const message =
-        delivery.error instanceof Error
-          ? delivery.error.message
-          : "Unknown error";
       await db
         .update(agentRunCallbacks)
-        .set({ status: "failed", lastError: message.slice(0, 4000) })
+        .set({ status: "failed" })
         .where(eq(agentRunCallbacks.id, args.callbackId));
       recordDelivery({
         runId: args.runId,
@@ -545,7 +541,7 @@ const completeTelegramChatDelivery$ = command(
     }
     await db
       .update(agentRunCallbacks)
-      .set({ status: "delivered", deliveredAt: nowDate() })
+      .set({ status: "delivered" })
       .where(eq(agentRunCallbacks.id, args.callbackId));
     recordDelivery({
       runId: args.runId,

@@ -1,4 +1,6 @@
 import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../lib/model-provider-firewalls";
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   preparedExecutionContextSchema,
   type PreparedExecutionContext,
@@ -39,15 +41,11 @@ import {
 /** Captured inputs for one admitted Thread Run. */
 export type ExecutionContextRun = Pick<
   typeof agentRuns.$inferSelect,
-  | "id"
-  | "orgId"
-  | "userId"
-  | "triggerSource"
-  | "modelUsageProvider"
-  | "modelLongContextMinTotalInputTokens"
-  | "reasoningEffort"
-  | "codexServiceTier"
+  "id" | "orgId" | "userId" | "triggerSource" | "modelUsageProvider"
 > & {
+  readonly modelLongContextMinTotalInputTokens: number | null;
+  readonly reasoningEffort: ReasoningEffort | null;
+  readonly codexServiceTier: CodexServiceTier | null;
   readonly modelProvider: ModelFirstPin["modelProviderType"];
   readonly selectedModel: string;
   readonly selectedImageModel: ImageModel | null;

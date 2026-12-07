@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { billingRunAttribution } from "@okouai/db/schema/billing-run-attribution";
+import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { command } from "ccstate";
 import { and, eq, exists } from "drizzle-orm";

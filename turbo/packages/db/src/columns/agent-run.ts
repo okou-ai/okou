@@ -1,4 +1,3 @@
-import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import type { SandboxStartupPath } from "@okouai/api-contracts/contracts/runner-primitives";
 import {
@@ -12,7 +11,6 @@ import {
   bigint,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { chatThreads } from "../schema/chat-thread";
 import type {
@@ -83,18 +81,7 @@ export function agentRunColumns() {
     modelRuntimeModel: varchar("model_runtime_model", { length: 255 }),
     /** Immutable usage identity; independent of the mutable selected projection. */
     modelUsageProvider: text("model_usage_provider"),
-    /** Inclusive execution-time category boundary; NULL for personal subscriptions. */
-    modelLongContextMinTotalInputTokens: integer(
-      "model_long_context_min_total_input_tokens",
-    ),
     builtInModelKeyId: uuid("built_in_model_key_id"),
-    reasoningEffort: varchar("reasoning_effort", {
-      length: 20,
-    }).$type<ReasoningEffort>(),
-    /** Historical runs can still hold the retired `ultrafast` tier. */
-    codexServiceTier: varchar("codex_service_tier", {
-      length: 20,
-    }).$type<CodexServiceTier | "ultrafast">(),
     /** Built-in image model default snapshotted for this run. */
     selectedImageModel: varchar("selected_image_model", { length: 255 }),
     chatThreadId: uuid("chat_thread_id").references(

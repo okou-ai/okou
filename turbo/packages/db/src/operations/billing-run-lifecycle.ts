@@ -1,10 +1,8 @@
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { agentRuns } from "../runtime/agent-run";
-import {
-  billingRunAttribution,
-  type BillingRunTerminalStatus,
-} from "../schema/billing-run-attribution";
+import type { BillingRunTerminalStatus } from "../types";
+import { billingRunAttribution } from "../runtime/billing-run-attribution";
 
 export function billingRunLifecycleValues(
   status: string,
