@@ -20,10 +20,13 @@ import {
 
 export interface VoiceLevelSample {
   readonly id: number;
+  /** Loudness from 0 (silence) to 1 (full waveform height). */
   readonly level: number;
 }
 
-const VOICE_LEVEL_SAMPLE_COUNT = 40;
+// Enough samples for the waveform to fill the widest recording tray, so the
+// strip never starts partway across.
+const VOICE_LEVEL_SAMPLE_COUNT = 120;
 const INITIAL_VOICE_LEVEL_SAMPLES: readonly VoiceLevelSample[] = Array.from(
   { length: VOICE_LEVEL_SAMPLE_COUNT },
   (_, id) => {
@@ -40,6 +43,8 @@ interface VoiceDraftCapture {
 interface VoiceDraftAcquisition {
   readonly signal: AbortSignal;
   readonly capture: VoiceDraftCapture | null;
+  /** The capture was handed to finish; it is stopping, not starting. */
+  readonly finishing?: true;
 }
 
 function createCaptureCompletionCommand(
@@ -58,13 +63,29 @@ function createCaptureCompletionCommand(
   );
 }
 
-export function createVoiceDraftCaptureSignals() {
-  const samples$ = state<readonly VoiceLevelSample[]>([]);
-  const acquisition$ = state<VoiceDraftAcquisition | null>(null);
-  const resetAcquisition$ = resetSignal();
+function createAcquisitionReads(
+  acquisition$: State<VoiceDraftAcquisition | null>,
+) {
   const capture$ = computed((get) => {
     return get(acquisition$)?.capture ?? null;
   });
+  // The microphone is being opened: permission, device and audio graph.
+  const starting$ = computed((get) => {
+    const acquisition = get(acquisition$);
+    return (
+      acquisition !== null &&
+      acquisition.capture === null &&
+      !acquisition.finishing
+    );
+  });
+  return { capture$, starting$ };
+}
+
+export function createVoiceDraftCaptureSignals() {
+  const samples$ = state(INITIAL_VOICE_LEVEL_SAMPLES);
+  const acquisition$ = state<VoiceDraftAcquisition | null>(null);
+  const resetAcquisition$ = resetSignal();
+  const reads = createAcquisitionReads(acquisition$);
   const voiceLevelSamples$ = computed((get) => {
     return get(samples$);
   });
@@ -172,7 +193,7 @@ export function createVoiceDraftCaptureSignals() {
     const capture = acquisition.capture;
     // Taking the resource makes repeated Stop events harmless, without another
     // boolean or Promise atom mirroring the command's execution.
-    set(acquisition$, { ...acquisition, capture: null });
+    set(acquisition$, { ...acquisition, capture: null, finishing: true });
     // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
     await withCleanup(
       (async () => {
@@ -193,5 +214,5 @@ export function createVoiceDraftCaptureSignals() {
     return true;
   });
 
-  return { capture$, voiceLevelSamples$, start$, finish$, cancel$ };
+  return { ...reads, voiceLevelSamples$, start$, finish$, cancel$ };
 }

@@ -137,11 +137,16 @@
   --color-artifact-video: #ad775f;
   --color-artifact-image: #638b80;
 
-  /* Mic button — the starting spinner. Its keyframes animate `transform`, so
-     the consumer sets `transform` rather than the individual `rotate`
-     property, which would compose with the animation instead of being
-     replaced by it. */
-  --animate-mic-starting-spin: mic-starting-spin 0.7s linear infinite;
+  /* Live voice waveform. Each level sample moves the strip one 5px bar pitch
+     (a 2px bar and a 3px gap). The re-laid-out strip starts that pitch to the
+     right and glides back over one 100ms sample interval, so the shift reads
+     as continuous motion. The two glide entries are identical: alternating
+     them restarts the animation on every sample. The newest bar grows out of
+     the 3px baseline pill instead of appearing at full height. */
+  --animate-voice-level-glide: voice-level-glide 100ms linear both;
+  --animate-voice-level-glide-alt: voice-level-glide-alt 100ms linear both;
+  --animate-voice-level-bar-in: voice-level-bar-in 120ms
+    cubic-bezier(0.33, 1, 0.68, 1);
 
   /* Reasoning-effort bar. The top step reveals a warm aurora behind the plain
      track. Every length here is a fixed pixel value on purpose: the browser
@@ -2027,12 +2032,22 @@ details > summary {
   }
 }
 
-@keyframes mic-starting-spin {
+@keyframes voice-level-glide {
   from {
-    transform: rotate(0deg) translateZ(0);
+    transform: translateX(5px);
   }
-  to {
-    transform: rotate(360deg) translateZ(0);
+}
+
+@keyframes voice-level-glide-alt {
+  from {
+    transform: translateX(5px);
+  }
+}
+
+/* Only the start is declared: the bar grows to its own inline height. */
+@keyframes voice-level-bar-in {
+  from {
+    height: 3px;
   }
 }
 

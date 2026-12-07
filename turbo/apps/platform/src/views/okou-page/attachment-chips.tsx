@@ -1504,6 +1504,11 @@ export function AttachmentLightbox() {
   return <ArtifactPreviewDialog preview={preview} />;
 }
 
+// The 14px remove badge on a composer draft chip. Its `before` layer widens
+// the hit area to 24px without growing the visible badge.
+export const ATTACHMENT_REMOVE_BADGE_CLASS =
+  "absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted transition-colors before:absolute before:-inset-[5px] hover:bg-destructive hover:text-destructive-foreground";
+
 // ---------------------------------------------------------------------------
 // FileAttachmentChip — compact chip shown inside sent message bubbles
 // ---------------------------------------------------------------------------
@@ -2144,7 +2149,7 @@ function AttachmentChip({
       <IconTooltipButton
         type="button"
         onClick={onRemove}
-        className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted hover:bg-destructive hover:text-destructive-foreground transition-colors"
+        className={ATTACHMENT_REMOVE_BADGE_CLASS}
         aria-label={
           uploading
             ? t(
@@ -2185,7 +2190,8 @@ export function AttachmentChips({
   onRemove: (attachment: ChatAttachment) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2 px-4 pt-3 empty:hidden">
+    // 16px on top as well as at the start, matching the card corner.
+    <div className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden">
       {attachments.map((a) => {
         return (
           <AttachmentChip
