@@ -171,7 +171,7 @@ describe("createApp", () => {
   });
 
   describe("web client compatibility", () => {
-    it("app-factory-034 force-upgrades App 0.1098.0 before route matching", async () => {
+    it("app-factory-034 force-upgrades App 0.1224.3 before route matching", async () => {
       const request = setupRawAppRequest({
         context,
         routes: vncConnectionsRoutes,
@@ -179,7 +179,7 @@ describe("createApp", () => {
 
       const response = await request("/api/vnc/connections", {
         method: "GET",
-        headers: { "x-client-type": "App", "x-client-version": "0.1098.0" },
+        headers: { "x-client-type": "App", "x-client-version": "0.1224.3" },
       });
 
       expect(response.status).toBe(426);
@@ -187,9 +187,9 @@ describe("createApp", () => {
       expect(response.body).toStrictEqual({ error: "Client update required" });
     });
 
-    it("app-factory-039 allows the canonical web client floor 0.1211.0", async () => {
+    it("app-factory-039 allows the canonical web client floor 0.1225.0", async () => {
       await expect(
-        checkHealth({ "x-client-type": "App", "x-client-version": "0.1211.0" }),
+        checkHealth({ "x-client-type": "App", "x-client-version": "0.1225.0" }),
       ).resolves.toMatchObject({ status: 200 });
     });
 
