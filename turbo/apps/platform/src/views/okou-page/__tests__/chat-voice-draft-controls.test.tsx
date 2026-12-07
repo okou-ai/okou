@@ -24,6 +24,7 @@ import {
   queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import {
@@ -65,7 +66,7 @@ vi.hoisted(() => {
   window.location.href = "https://app.okou.ai/";
 });
 
-test("chat-capability-voice-draft-loading-001 the first real PCM buffer enables Stop and neither buffer is lost", async () => {
+test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Stop and neither buffer is lost", async () => {
   const connected = context.mocks.deferred<(data: Float32Array) => void>();
   const uploaded = context.mocks.deferred<ArrayBuffer>();
   context.mocks.browser.voiceInput({
@@ -99,28 +100,25 @@ test("chat-capability-voice-draft-loading-001 the first real PCM buffer enables 
     return expect(connected.settled()).toBeTruthy();
   });
   const emit = await connected.promise;
+  // The tray and its baseline strip appear while the microphone opens.
   await expect(
-    findAction("button", "Starting voice input"),
-  ).resolves.toBeDisabled();
-  expect(queryAction("button", "Stop recording")).toBeNull();
-  expect(document.querySelector("[data-voice-level-waveform]")).toBeNull();
+    screen.findByText("Opening microphone..."),
+  ).resolves.toBeInTheDocument();
+  await expect(findAction("button", "Stop recording")).resolves.toBeDisabled();
+  expect(document.querySelector("[data-voice-level-waveform]")).toBeVisible();
   act(() => {
     return emit(new Float32Array(0));
   });
-  await expect(
-    findAction("button", "Starting voice input"),
-  ).resolves.toBeDisabled();
-  expect(queryAction("button", "Stop recording")).toBeNull();
-  expect(document.querySelector("[data-voice-level-waveform]")).toBeNull();
+  await expect(findAction("button", "Stop recording")).resolves.toBeDisabled();
+  expect(screen.getByText("Opening microphone...")).toBeInTheDocument();
+  const strip = document.querySelector("[data-voice-level-waveform]");
   act(() => {
     return emit(new Float32Array(4096).fill(0.25));
   });
-  const stop = await findAction("button", "Stop recording");
-  await waitFor(() => {
-    return expect(
-      document.querySelector("[data-voice-level-waveform]"),
-    ).toBeVisible();
-  });
+  const stop = await findEnabledControl("Stop recording");
+  expect(screen.queryByText("Opening microphone...")).toBeNull();
+  // Recording continues the strip the tray opened with.
+  expect(document.querySelector("[data-voice-level-waveform]")).toBe(strip);
   act(() => {
     return emit(new Float32Array(4096).fill(-0.25));
   });
@@ -255,6 +253,44 @@ test("Keep genuine transcription failures actionable", async () => {
       }),
     );
   });
+});
+
+test("Discarding mid-recording stops the microphone and keeps no voice draft", async () => {
+  const microphone: {
+    captures: number;
+    emit?: (samples: Float32Array) => void;
+  } = { captures: 0 };
+  context.mocks.browser.voiceInput({
+    rms: 0.2,
+    onPcmCapture(emit) {
+      microphone.captures += 1;
+      microphone.emit = emit;
+    },
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  await waitFor(() => {
+    expect(microphone.captures).toBe(1);
+  });
+  act(() => {
+    microphone.emit?.(new Float32Array(4096).fill(0.25));
+  });
+
+  click(await findEnabledControl("Discard recording"));
+
+  // Nothing is left to restore: the next start records afresh instead of
+  // reopening the discarded audio.
+  click(await findEnabledControl("Voice input"));
+  await waitFor(() => {
+    expect(microphone.captures).toBe(2);
+  });
+  expect(screen.queryByText("Your recording is saved.")).toBeNull();
+  act(() => {
+    microphone.emit?.(new Float32Array(4096).fill(0.25));
+  });
+  await expect(
+    findEnabledControl("Stop recording"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("chat-capability-voice-polish-001 polishes the earlier speech without the recording's silent final second", async () => {
@@ -464,8 +500,8 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
   await screen.findByText("Ready for the recording.");
   await screen.findByRole("textbox", { name: "Message" });
   click(await findEnabledButton("Voice input"));
-  const voiceButton = await findEnabledButton("Voice");
-  const textButton = await findEnabledButton("Text");
+  const voiceButton = await findEnabledButton("Attach audio");
+  const textButton = await findEnabledButton("Transcribe");
   expect(voiceButton).not.toHaveAttribute("aria-keyshortcuts");
   expect(textButton).toHaveAttribute(
     "aria-keyshortcuts",
@@ -524,7 +560,7 @@ test("voice-draft-audio-015 sends the recorded worklet samples as a playable voi
   expect(dictationRequests).toHaveLength(0);
 });
 
-test("voice-draft-audio-016 Text button and shortcut transcribe to text while Voice uploads without a secondary label", async () => {
+test("voice-draft-audio-016 Transcribe and the shortcut transcribe to text while Attach audio uploads with one status in the tray", async () => {
   const uploadReady = context.mocks.deferred<void>();
   const uploadRequests: string[] = [];
   createChatCapabilityHelpers(context).installCapabilityChat({
@@ -594,7 +630,7 @@ test("voice-draft-audio-016 Text button and shortcut transcribe to text while Vo
 
   // Default shortcut finishes recording as Text, not Voice.
   click(await findEnabledButton("Voice input"));
-  await findEnabledButton("Text");
+  await findEnabledButton("Transcribe");
   fireEvent.keyDown(document, {
     key: "E",
     code: "KeyE",
@@ -606,13 +642,21 @@ test("voice-draft-audio-016 Text button and shortcut transcribe to text while Vo
   });
   expect(uploadRequests).toHaveLength(0);
 
-  // Voice button uploads and inserts into composer with only the uploading status text.
+  // Attach audio uploads and inserts into the composer; the tray reports the
+  // upload in place of its actions.
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Voice"));
+  click(await findEnabledButton("Attach audio"));
   const uploadingLabel = await screen.findByText("Uploading recording…");
-  expect(
-    uploadingLabel.closest("[data-composer-voice-tray]"),
-  ).toHaveTextContent(/^Uploading recording…$/u);
+  const tray = uploadingLabel.closest<HTMLElement>(
+    "[data-composer-voice-tray]",
+  );
+  if (!tray) {
+    throw new Error("Missing voice tray");
+  }
+  expect(within(tray).getAllByRole("status")).toStrictEqual([uploadingLabel]);
+  // The actions step aside for the status, out of reach until it finishes.
+  expect(queryAction("button", "Transcribe", tray)).toBeNull();
+  expect(queryAction("button", "Attach audio", tray)).toBeNull();
   uploadReady.resolve();
   const card = editor.closest<HTMLElement>('[data-slot="chat-composer-card"]');
   if (!card) {
@@ -627,7 +671,35 @@ test("voice-draft-audio-016 Text button and shortcut transcribe to text while Vo
   expect(uploadRequests).toHaveLength(1);
 });
 
-test("voice-draft-audio-017 keeps Text enabled on the recovery tray after a Voice upload failure", async () => {
+test("A voice message shows the time left in its last minute", async () => {
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("Ready for a long voice message."),
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: ["composerVoiceMessages"],
+    });
+  });
+  // The recording starts at the page clock's reading.
+  const recordingStart = 1_800_000_000_000;
+  mockNow(recordingStart, context.signal);
+
+  await setupPage({ context, path: RUN_PATH });
+  await screen.findByText("Ready for a long voice message.");
+  click(await findEnabledButton("Voice input"));
+  await findEnabledButton("Transcribe");
+  expect(screen.queryByText(/ left$/u)).toBeNull();
+  // The tray's timer then reads the browser clock 13 minutes 10 seconds in:
+  // less than a minute short of the voice message limit.
+  vi.spyOn(Date, "now").mockReturnValue(recordingStart + 790_000);
+
+  await expect(
+    screen.findByText(/^0:\d{2} left$/u),
+  ).resolves.toBeInTheDocument();
+});
+
+test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after an Attach audio upload failure", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for upload recovery."),
   });
@@ -675,12 +747,12 @@ test("voice-draft-audio-017 keeps Text enabled on the recovery tray after a Voic
   const editor = await screen.findByRole("textbox", { name: "Message" });
 
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Voice"));
+  click(await findEnabledButton("Attach audio"));
 
   await expect(
     screen.findByText("Your recording is saved."),
   ).resolves.toBeInTheDocument();
-  const textButton = await findEnabledButton("Text");
+  const textButton = await findEnabledButton("Transcribe");
   click(textButton);
 
   await waitFor(() => {
@@ -837,11 +909,11 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
   }
 
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Voice"));
+  click(await findEnabledButton("Attach audio"));
   await findNamedButton("Play voice message", card);
 
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Voice"));
+  click(await findEnabledButton("Attach audio"));
   await waitFor(() => {
     const play = queryAllByRoleFast("button", card).filter((button) => {
       return button.getAttribute("aria-label") === "Play voice message";

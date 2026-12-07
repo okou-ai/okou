@@ -239,7 +239,8 @@ test("An empty microphone frame leaves recording in startup until the first samp
   act(() => {
     return emit(new Float32Array(0));
   });
-  expect(queryButton("Stop recording")).toBeNull();
+  // The tray is already open, but Stop waits for real audio.
+  expect(queryButton("Stop recording")).toBeDisabled();
   act(() => {
     return emit(Float32Array.of(0.25));
   });

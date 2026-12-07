@@ -7618,11 +7618,21 @@ function resolvePagedUserMessageRendering({
         userMessageAttachments ?? [],
       )
     : [];
+  // A voice recording has no text or file to copy, so a voice-only message
+  // offers no Copy that would write an empty clipboard.
+  const canCopy =
+    copyText.trim().length > 0 ||
+    clipboardAttachments.length > 0 ||
+    (canonicalUserMessage?.parts.some((part) => {
+      return part.type !== "voice";
+    }) ??
+      false);
 
   return {
     canonicalUserMessage,
     clipboardAttachments,
     copyText,
+    canCopy,
   };
 }
 
@@ -7673,7 +7683,7 @@ function PagedUserMessage({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const { canonicalUserMessage, clipboardAttachments, copyText } =
+  const { canonicalUserMessage, clipboardAttachments, copyText, canCopy } =
     resolvePagedUserMessageRendering({
       renderDocument,
     });
@@ -7704,10 +7714,6 @@ function PagedUserMessage({
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
   const allAttachments = userMessageRenderAttachments(renderDocument);
-  const canCopy =
-    canonicalUserMessage !== undefined ||
-    copyText.trim().length > 0 ||
-    clipboardAttachments.length > 0;
 
   const handleCopy = () => {
     return copyEvent(

@@ -122,17 +122,15 @@ function rms(samples: Float32Array<ArrayBufferLike>): number {
   return Math.sqrt(sum / samples.length);
 }
 
+// Loudness at which a level sample reaches the waveform's full height.
+const VOICE_LEVEL_FULL_SCALE_RMS = 0.12;
+
+/** A continuous 0-1 level, so neighbouring waveform bars do not step. */
 function voiceActivityLevel(value: number): number {
   if (value < VOICE_ACTIVITY_RMS_THRESHOLD) {
     return 0;
   }
-  if (value < 0.055) {
-    return 1;
-  }
-  if (value < 0.095) {
-    return 2;
-  }
-  return 3;
+  return Math.min(1, value / VOICE_LEVEL_FULL_SCALE_RMS);
 }
 
 async function closeAudioContextQuietly(

@@ -1226,11 +1226,6 @@ value such as `bg-[rgb(255_255_255_/_0.18)]` or
 `bg-[linear-gradient(to_top,#bdf9ff,#ffffff)]` when a specific value is part of
 the design.
 
-The mic starting spinner sets `[transform:rotate(0deg)_translateZ(0)]` for the
-same reason the running indicator does: its keyframes animate `transform`, and
-Tailwind's `rotate-*` utility sets the individual `rotate` property, which would
-compose with the animation rather than be replaced by it.
-
 ### Ancestor state without the hover media query
 
 Tailwind wraps `hover:` and `group-hover:` in `@media (hover: hover)`, so a
