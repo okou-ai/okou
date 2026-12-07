@@ -12,7 +12,6 @@ interface OverlayScrollAreaProps {
   readonly scrollSignals: SidebarChatThreadScrollSignals;
   readonly style?: CSSProperties;
   readonly "data-testid"?: string;
-  readonly tabIndex?: number;
 }
 
 /** Sidebar scroll state with shadcn's Base UI scrollbar styling. */
@@ -25,7 +24,6 @@ export function OverlayScrollArea({
   scrollSignals,
   style,
   "data-testid": dataTestId,
-  tabIndex,
 }: OverlayScrollAreaProps) {
   const setScrollMetrics = useSet(scrollSignals.setScrollMetrics$);
   const setViewportRef = useSet(scrollSignals.setScrollViewport$);
@@ -45,7 +43,9 @@ export function OverlayScrollArea({
         className={cn("h-full", viewportClassName)}
         style={style}
         onScroll={handleScroll}
-        tabIndex={tabIndex ?? -1}
+        // Every row is a link or button, so keyboard users move and scroll
+        // through the rows; the list itself never takes focus.
+        focusable={false}
         role={ariaLabel ? "region" : undefined}
         aria-label={ariaLabel}
         data-testid={dataTestId}

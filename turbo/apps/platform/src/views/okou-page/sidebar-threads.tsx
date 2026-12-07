@@ -110,10 +110,7 @@ import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sideb
 import { HoverScrollTitle } from "./hover-scroll-title.tsx";
 import { ForYouChatListRow, OkouChatListRow } from "./sidebar-okou-row.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
-import {
-  currentChatThreadId$,
-  hasCurrentChatThread$,
-} from "../../signals/chat-thread-list.ts";
+import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
 import {
   activeChatThreadFilter$,
   chatThreadFilter$,
@@ -1632,7 +1629,6 @@ function ChatThreadsViewport({
 }) {
   const { t } = useTranslation();
   const isScrolled = useGet(scrollSignals.isScrolled$);
-  const hasCurrentChatThread = useGet(hasCurrentChatThread$);
   const [moving, move] = useLoadableSet(moveDraggedProjectThread$);
   const signal = useGet(rootSignal$);
   const drop = useProjectThreadDropTarget({
@@ -1649,18 +1645,16 @@ function ChatThreadsViewport({
       <OverlayScrollArea
         scrollSignals={scrollSignals}
         className="min-h-0 flex-1"
-        // Keep the viewport's previous shadow precedence when it receives focus.
         viewportClassName={
           isScrolled
-            ? "[box-shadow:0_-1px_0_0_hsl(var(--border)/0.4)]!"
-            : "[box-shadow:none]!"
+            ? "[box-shadow:0_-1px_0_0_hsl(var(--border)/0.4)]"
+            : undefined
         }
         contentClassName={contentClassName}
         aria-label={t(($) => {
           return $.chat.sidebar.chatThreads;
         })}
         data-testid="sidebar-scroll-area"
-        tabIndex={hasCurrentChatThread ? 0 : undefined}
       >
         {children}
       </OverlayScrollArea>

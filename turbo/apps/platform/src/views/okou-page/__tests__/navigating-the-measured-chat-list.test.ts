@@ -5,6 +5,7 @@ import {
   chatThreadPinContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import {
   click,
@@ -176,25 +177,27 @@ async function stableHeight(rows: number, height = 36) {
     return expect(list()).toHaveStyle({ height: rows * height + "px" });
   });
 }
-test("sidebar-virtualization-001 Opening a conversation adds keyboard focus to its viewport and starting a new chat removes it", async () => {
+test("sidebar-virtualization-001 A press on the list's empty space leaves it unfocused with a conversation open and after starting a new chat", async () => {
   await openHistory({ count: 32 });
   await shown("History 1");
-  expect(viewport()).not.toHaveAttribute("tabindex", "0");
   click(row("History 1"));
   await current("History 1");
-  expect(viewport()).toHaveAttribute("tabindex", "0");
+  const user = userEvent.setup({ delay: null });
+  await user.click(viewport());
+  expect(viewport()).not.toHaveFocus();
   click(await findFastControl("link", /^New chat/));
   await waitFor(() => {
-    return expect(viewport()).not.toHaveAttribute("tabindex", "0");
+    return expect(location.pathname).toBe("/");
   });
+  await user.click(viewport());
+  expect(viewport()).not.toHaveFocus();
 });
-test("sidebar-virtualization-002 Adjacent-chat navigation scrolls the focused viewport back from History 17 to History 2", async () => {
+test("sidebar-virtualization-002 Adjacent-chat navigation scrolls the list back from History 17 to History 2", async () => {
   await openHistory({ count: 32, open: true });
   await current("History 1");
-  viewport().focus();
   scrollTo(16 * 36);
   await shown("History 17");
-  fireEvent.keyDown(viewport(), {
+  fireEvent.keyDown(document, {
     key: "ArrowDown",
     code: "ArrowDown",
     ctrlKey: true,
@@ -204,7 +207,6 @@ test("sidebar-virtualization-002 Adjacent-chat navigation scrolls the focused vi
   await waitFor(() => {
     return expect(viewport().scrollTop).toBe(36);
   });
-  expect(viewport()).toHaveAttribute("tabindex", "0");
 });
 test("sidebar-chat-history-001 Scrolling the overflow reveals Archived context and moves Release plan out of the chat list", async () => {
   await openHistory({ count: 32, overflow: true });
