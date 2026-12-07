@@ -41,9 +41,9 @@ export const desktopShellSessionSchema = object({
   closeReason: string().nullable(),
   oldestCursor: number().int().nonnegative(),
   endCursor: number().int().nonnegative(),
-  // Installed Desktop builds with the removed idle timeout still send this.
-  // The Desktop contract gate keeps it declared until the Desktop floor
-  // excludes those builds; remove it then (#54807).
+  // Desktop builds with the removed idle timeout sent this. The Desktop
+  // contract gate rejects dropping it while production still requires it;
+  // remove it once production publishes it as optional (#54807).
   idleRemainingSeconds: number().nonnegative().optional(),
   cols: number().int().positive(),
   rows: number().int().positive(),
