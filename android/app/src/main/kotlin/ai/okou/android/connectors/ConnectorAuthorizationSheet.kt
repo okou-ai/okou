@@ -119,10 +119,7 @@ internal fun ConnectorRenameSheet(
         animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = action?.busy != true,
-        feedback =
-            readFeedback?.let {
-                SettingsSheetFeedback(it, SettingsSheetFeedbackPlacement.OutsidePanel)
-            },
+        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(R.string.settings_cancel),
@@ -304,10 +301,7 @@ internal fun ConnectorAuthorizationSheet(
         animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = canDismiss,
-        feedback =
-            readFeedback?.let {
-                SettingsSheetFeedback(it, SettingsSheetFeedbackPlacement.OutsidePanel)
-            },
+        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
         actions = {
             Column(
                 Modifier.padding(top = OkouFormLayout.ActionGap)
