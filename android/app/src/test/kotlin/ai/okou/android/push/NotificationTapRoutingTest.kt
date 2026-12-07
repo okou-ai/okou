@@ -17,6 +17,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.awaitClerkWorkspaceSelection
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
@@ -40,6 +41,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -320,6 +322,11 @@ class NotificationTapRoutingTest {
     @Test
     fun warmTapFromSettingsSwitchesWorkspaceDuringFastPathAndResolvesNewlyCreatedThread() {
         val auth = app.authentication as TestAuthentication
+        val sdkWorkspace = MutableStateFlow<String?>("org-a")
+        auth.selectAction = { expected, workspaceId ->
+            sdkWorkspace.value = workspaceId
+            awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
+        }
         auth.state.value =
             testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
                 .copy(
@@ -373,6 +380,12 @@ class NotificationTapRoutingTest {
                 ),
             )
 
+            waitUntilIdle { sdkWorkspace.value == "org-b" }
+            // The SDK switched before the app's combined authentication flow published it.
+            assertNotNull(app.notificationTaps.pending.value)
+            val previous = auth.state.value
+            auth.state.value =
+                previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
             waitUntilIdle {
                 compose
                     .onAllNodes(hasText("Fresh reply in B", substring = true))
