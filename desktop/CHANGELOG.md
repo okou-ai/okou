@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.0](https://github.com/okou-ai/okou/compare/desktop-v0.59.0...desktop-v0.60.0) (2026-12-07)
+
+
+### Features
+
+* add workspace folder browser in composer popover ([#54850](https://github.com/okou-ai/okou/issues/54850)) ([3865511](https://github.com/okou-ai/okou/commit/3865511bdb6664e4f1e8242034688098b2f5a1b7))
+
 ## [0.59.0](https://github.com/okou-ai/okou/compare/desktop-v0.58.6...desktop-v0.59.0) (2026-12-07)
 
 

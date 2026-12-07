@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.119.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.2...guest-agent-v0.119.0) (2026-12-07)
+
+
+### Features
+
+* persist antigravity plan_type and align framework telemetry, dns pre-warm, and cli help ([#54828](https://github.com/okou-ai/okou/issues/54828)) ([c3c0d07](https://github.com/okou-ai/okou/commit/c3c0d07a27ba866fec3b5359de2c7e94974bbd58))
+
 ## [0.118.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.118.1...guest-agent-v0.118.2) (2026-12-07)
 
 

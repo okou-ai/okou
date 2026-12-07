@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.921.0](https://github.com/okou-ai/okou/compare/core-v8.920.0...core-v8.921.0) (2026-12-07)
+
+
+### Features
+
+* support mcp form elicitation via url-backed chat cards and standalone pages ([#54798](https://github.com/okou-ai/okou/issues/54798)) ([11f534f](https://github.com/okou-ai/okou/commit/11f534fce8f0982b61805f40881248028ff4d2a4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.0
+
 ## [8.920.0](https://github.com/okou-ai/okou/compare/core-v8.919.0...core-v8.920.0) (2026-12-07)
 
 
