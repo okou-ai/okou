@@ -21,6 +21,11 @@ import {
   connectorReconnectReasonSchema,
   connectorResponseConnectionStatusSchema,
 } from "./connector-schemas";
+import {
+  mcpElicitationConsumedSchema,
+  mcpElicitationConsumeSchema,
+  mcpElicitationCreateSchema,
+} from "./mcp-elicitation-schemas";
 
 const c = initContract();
 
@@ -108,6 +113,38 @@ export const mcpConnectorsContract = c.router({
       502: apiErrorSchema,
     },
     summary: "Reauthorize MCP OAuth scopes for the current Agent Run",
+  },
+  createElicitation: {
+    method: "POST",
+    path: "/api/mcp-connectors/elicitations",
+    headers: authHeadersSchema,
+    body: mcpElicitationCreateSchema,
+    responses: {
+      201: object({ requestId: uuid() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Save an MCP form continuation for the current Chat",
+  },
+  consumeElicitation: {
+    method: "POST",
+    path: "/api/mcp-connectors/elicitations/consume",
+    headers: authHeadersSchema,
+    body: mcpElicitationConsumeSchema,
+    responses: {
+      200: mcpElicitationConsumedSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Consume an MCP form continuation once in the current Chat",
   },
 });
 

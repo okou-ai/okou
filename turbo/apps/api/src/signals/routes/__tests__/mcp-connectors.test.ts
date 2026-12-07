@@ -7,6 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -15,6 +16,7 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -33,6 +35,7 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { logsRoutes } from "../logs";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -423,6 +426,143 @@ function manualMcpBody(args: {
       : { storageVersion: args.storageVersion }),
   };
 }
+
+describe("MCP form continuations", () => {
+  it(
+    "resumes in the owning Chat after the first Run ends and consumes the form once",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const envSetup = prepareMcpRunEnv();
+      const { actor } = envSetup;
+      const endpoint = "https://continuation-mcp.example.test/mcp";
+      const connector = await connectors.createCustomConnector(
+        actor,
+        manualMcpBody({ displayName: "Continuation MCP", endpoint }),
+      );
+      const account = await connectors.setCustomConnectorValues(
+        actor,
+        connector.id,
+        [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
+        { intent: "add", displayName: "Original account" },
+      );
+      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
+        featureSwitchesContract,
+      );
+      await accept(
+        flags.update({
+          headers: signInRunActor(actor),
+          body: { switches: { [FeatureSwitchKey.McpFormElicitation]: true } },
+        }),
+        [200],
+      );
+
+      const first = await envSetup.startRun();
+      const requestId = randomUUID();
+      const binding = {
+        connectorTarget: { kind: "custom", customConnectorId: connector.id },
+        endpoint,
+        connectionId: account.connectionId,
+        protocolEra: "modern",
+        toolName: "search",
+      } as const;
+      const invocation = {
+        ...binding,
+        arguments: { query: "search terms" },
+        requestKey: "approval_choice",
+        requestState: "opaque-provider-state",
+        message: "Allow the search?",
+        requestedSchema: {
+          type: "object" as const,
+          properties: { approved: { type: "boolean" as const } },
+          required: ["approved"],
+        },
+      };
+      const expiringRequestId = randomUUID();
+      await Promise.all(
+        [requestId, expiringRequestId].map((id) => {
+          return accept(
+            mcpApi.createElicitation({
+              headers: bearerHeaders(first.okouToken),
+              body: { requestId: id, invocation },
+            }),
+            [201],
+          );
+        }),
+      );
+      await envSetup.cancelAndAcknowledge(first);
+
+      const body = {
+        requestId,
+        binding,
+        answer: { action: "accept", content: { approved: true } },
+      } as const;
+      const other = await envSetup.startRun();
+      await accept(
+        mcpApi.consumeElicitation({
+          headers: bearerHeaders(other.okouToken),
+          body,
+        }),
+        [404],
+      );
+      await envSetup.cancelAndAcknowledge(other);
+
+      const second = await envSetup.startRun({ threadId: first.threadId });
+      const headers = bearerHeaders(second.okouToken);
+      await accept(
+        mcpApi.consumeElicitation({
+          headers,
+          body: {
+            ...body,
+            binding: { ...binding, connectionId: randomUUID() },
+          },
+        }),
+        [404],
+      );
+      await accept(
+        mcpApi.consumeElicitation({
+          headers,
+          body: { ...body, binding: { ...binding, protocolEra: "legacy" } },
+        }),
+        [409],
+      );
+      await accept(
+        mcpApi.consumeElicitation({
+          headers,
+          body: { ...body, answer: { action: "accept", content: {} } },
+        }),
+        [400],
+      );
+      const results = await Promise.all([
+        mcpApi.consumeElicitation({ headers, body }),
+        mcpApi.consumeElicitation({ headers, body }),
+      ]);
+      expect(
+        results
+          .map((response) => {
+            return response.status;
+          })
+          .sort(),
+      ).toStrictEqual([200, 404]);
+      expect(
+        results.find((response) => {
+          return response.status === 200;
+        })?.body,
+      ).toStrictEqual({
+        invocation,
+        answer: body.answer,
+      });
+
+      mockNow(now() + 60 * 60 * 1000);
+      await accept(
+        mcpApi.consumeElicitation({
+          headers,
+          body: { ...body, requestId: expiringRequestId },
+        }),
+        [404],
+      ).finally(clearMockNow);
+    },
+  );
+});
 
 describe("GET /api/mcp-connectors", () => {
   it("mcp-connectors-004 requires an agent token to read connectors", async () => {

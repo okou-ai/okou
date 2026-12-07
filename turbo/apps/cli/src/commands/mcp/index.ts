@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 
 import chalk from "chalk";
 import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
-import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type McpConnector,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
+import { mcpElicitationConsumeSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -18,10 +21,7 @@ import {
   mcpElicitationPayloadSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
-  validateElicitationContent,
-  formatElicitationFieldIssue,
   type McpElicitationRequestedSchema,
-  type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { Command, Option } from "commander";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
@@ -38,13 +38,9 @@ import {
   callMcpTool,
   listMcpTools,
   McpCallFailure,
-  type McpElicitationReplay,
   type McpPendingFormElicitation,
+  type McpToolInput,
 } from "./client";
-import {
-  loadPendingMcpElicitation,
-  savePendingMcpElicitation,
-} from "./elicitation-store";
 import {
   DEFAULT_TIMEOUT_SECONDS,
   parseMcpTimeoutSeconds,
@@ -195,16 +191,13 @@ async function resolveCallReplayOrInput(
   connector: McpConnector,
   toolName: string,
   options: CallOptions,
-): Promise<{
-  readonly input: JSONObject;
-  readonly replay?: McpElicitationReplay;
-}> {
+): Promise<McpToolInput> {
   const hasAnyElicitationOption =
     options.elicitationId !== undefined ||
     options.elicitationAction !== undefined ||
     options.elicitationContent !== undefined;
   if (!hasAnyElicitationOption) {
-    return { input: await resolveMcpToolInput(options) };
+    return resolveMcpToolInput(options);
   }
 
   if (options.elicitationId === undefined) {
@@ -233,73 +226,67 @@ async function resolveCallReplayOrInput(
     );
   }
 
-  const record = await loadPendingMcpElicitation(options.elicitationId);
-  if (record.threadId !== resolveCurrentChatThreadId()) {
-    throw new Error("Pending elicitation belongs to a different chat thread");
-  }
-  if (!isDeepStrictEqual(record.connectorTarget, connector.target)) {
-    throw new Error(
-      `Pending elicitation "${record.requestId}" belongs to a different MCP connector`,
-    );
-  }
-  if (record.connectionId !== connector.connectionId) {
-    throw new Error(
-      "Pending elicitation belongs to a different connector account",
-    );
-  }
-  if (record.endpoint !== connector.endpoint) {
-    throw new Error(
-      "The MCP connector endpoint changed since this elicitation was issued",
-    );
-  }
-  if (record.toolName !== toolName) {
-    throw new Error(
-      `Pending elicitation "${record.requestId}" belongs to tool "${record.toolName}", not "${toolName}"`,
-    );
-  }
-
-  let response: McpElicitationResult;
-  if (parsedAction.data === "accept") {
-    const rawContent =
-      options.elicitationContent !== undefined
-        ? parseJsonObjectArg(
-            options.elicitationContent,
-            "--elicitation-content",
-          )
-        : {};
-    const validated = validateElicitationContent(
-      record.requestedSchema,
-      rawContent,
-    );
-    if (!validated.valid) {
-      const detail =
-        validated.formError ??
-        Object.entries(validated.fieldIssues)
-          .map(([key, issue]) => {
-            return `${key}: ${formatElicitationFieldIssue(issue)}`;
-          })
-          .join("; ");
-      throw new Error(`Invalid --elicitation-content: ${detail}`);
+  resolveCurrentChatThreadId();
+  const requestId = CHAT_THREAD_ID_SCHEMA.parse(options.elicitationId.trim());
+  const action = parsedAction.data;
+  const answer = mcpElicitationConsumeSchema.shape.answer.parse(
+    action === "accept"
+      ? {
+          action,
+          content:
+            options.elicitationContent !== undefined
+              ? parseJsonObjectArg(
+                  options.elicitationContent,
+                  "--elicitation-content",
+                )
+              : {},
+        }
+      : { action },
+  );
+  const api = initClient(mcpConnectorsContract, await getClientConfig());
+  return async (protocolEra, signal) => {
+    const result = await api.consumeElicitation({
+      body: {
+        requestId,
+        binding: {
+          connectionId: connector.connectionId,
+          connectorTarget: connector.target,
+          endpoint: connector.endpoint,
+          toolName,
+          protocolEra,
+        },
+        answer,
+      },
+      fetchOptions: { signal },
+    });
+    if (result.status !== 200) {
+      const error = apiErrorSchema.safeParse(result.body);
+      throw new McpCallFailure(
+        "client",
+        result.status === 404
+          ? "elicitation_unavailable"
+          : "elicitation_consume_failed",
+        error.success
+          ? error.data.error.message
+          : "Unable to consume the pending MCP form",
+        false,
+      );
     }
-    response = { action: "accept", content: validated.content };
-  } else {
-    response = { action: parsedAction.data };
-  }
-
-  return {
-    input: record.arguments,
-    replay: {
-      requestId: record.requestId,
-      protocolEra: record.protocolEra,
-      requestKey: record.requestKey,
-      ...(record.requestState !== undefined
-        ? { requestState: record.requestState }
-        : {}),
-      expectedMessage: record.message,
-      expectedTitle: record.title,
-      expectedSchema: record.requestedSchema,
-      response,
-    },
+    const { invocation, answer: response } = result.body;
+    return {
+      input: invocation.arguments,
+      replay: {
+        protocolEra: invocation.protocolEra,
+        requestKey: invocation.requestKey,
+        ...(invocation.requestState !== undefined
+          ? { requestState: invocation.requestState }
+          : {}),
+        expectedMessage: invocation.message,
+        expectedTitle: invocation.title,
+        expectedSchema: invocation.requestedSchema,
+        response,
+      },
+    };
   };
 }
 
@@ -343,24 +330,24 @@ async function emitPendingElicitation(args: {
     },
   });
 
-  await savePendingMcpElicitation({
-    version: 1,
-    requestId,
-    threadId,
-    connectionId: args.connector.connectionId,
-    endpoint: args.connector.endpoint,
-    connectorTarget: args.connector.target,
-    toolName: args.toolName,
-    arguments: args.input,
-    protocolEra: args.elicitation.protocolEra,
-    requestKey: args.elicitation.requestKey,
-    ...(args.elicitation.requestState !== undefined
-      ? { requestState: args.elicitation.requestState }
-      : {}),
-    message: args.elicitation.message,
-    title: args.elicitation.title,
-    requestedSchema: normalizedSchema,
+  const api = initClient(mcpConnectorsContract, await getClientConfig());
+  const saved = await api.createElicitation({
+    body: {
+      requestId,
+      invocation: {
+        ...args.elicitation,
+        requestedSchema: normalizedSchema,
+        connectionId: args.connector.connectionId,
+        endpoint: args.connector.endpoint,
+        connectorTarget: args.connector.target,
+        toolName: args.toolName,
+        arguments: args.input,
+      },
+    },
   });
+  if (saved.status !== 201) {
+    handleError(saved, "Unable to save the pending MCP form");
+  }
 
   const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
   const nextStep =
@@ -581,25 +568,18 @@ const callCommand = new Command()
             options,
           );
           clientFailureCode = "command_failed";
-          if (execution.replay) {
-            await requireFormElicitationEnabled();
-          }
           const result = await callMcpTool(
             connector,
             toolName,
-            execution.input,
+            execution,
             options.timeout,
-            execution.replay,
           );
           printCleanupWarning(result.cleanupWarning);
           if (result.value.kind === "elicitation_required") {
-            if (!execution.replay) {
-              await requireFormElicitationEnabled();
-            }
             await emitPendingElicitation({
               connector,
               toolName,
-              input: execution.input,
+              input: result.value.input,
               elicitation: result.value.elicitation,
               jsonOutput: Boolean(options.json),
             });
@@ -746,7 +726,7 @@ Notes:
   - Runner remains execution authority; authorization changes may require a new Run
   - Runner applies endpoint policy and injects connector credentials
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope
-  - When a tool requests MCP form elicitation, okou mcp call outputs an action URL and saves local state for --elicitation-id replay
+  - When a tool requests MCP form elicitation, okou mcp call outputs an action URL and saves server-side state for --elicitation-id replay
   - Tool errors preserve the raw MCP result and exit nonzero; Okou structured details are used when present
   - Tool calls are never automatically retried`,
   );

@@ -66,6 +66,7 @@ import * as builtinConnectorExternalCodeSessionSchema from "./schema/connector-e
 import * as modelProviderAuthSessionSchema from "./schema/model-provider-auth-session";
 import * as builtinConnectorOauthDeviceAuthorizationSessionSchema from "./schema/connector-oauth-device-authorization-session";
 import * as connectorOauthStateSchema from "./schema/connector-oauth-state";
+import * as mcpElicitationSchema from "./schema/mcp-elicitation";
 import * as usageEventSchema from "./runtime/usage-event";
 import * as xResourceUsageSchema from "./schema/x-resource-usage";
 import * as usageEventHourlyRollupSchema from "./schema/usage-event-hourly-rollup";
@@ -264,6 +265,7 @@ export const schema = {
   ...modelProviderAuthSessionSchema,
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
   ...connectorOauthStateSchema,
+  ...mcpElicitationSchema,
   ...billingRunAttributionSchema,
   billingAttributionBackfill,
   ...dataRouterRequestSchema,

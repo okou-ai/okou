@@ -34,10 +34,9 @@ import {
 import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import {
-  consumePendingMcpElicitation,
   elicitationRequestKeySchema,
   elicitationRequestStateSchema,
-} from "./elicitation-store";
+} from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 
 declare const __CLI_VERSION__: string;
 
@@ -89,8 +88,7 @@ export interface McpPendingFormElicitation {
   readonly requestedSchema: McpElicitationRequestedSchema;
 }
 
-export interface McpElicitationReplay {
-  readonly requestId: string;
+interface McpElicitationReplay {
   readonly protocolEra: "modern" | "legacy";
   readonly requestKey: string;
   readonly requestState?: string;
@@ -105,6 +103,7 @@ export type McpToolCallOutcome =
   | {
       readonly kind: "elicitation_required";
       readonly elicitation: McpPendingFormElicitation;
+      readonly input: JSONObject;
     };
 
 function extractOptionalMetaTitle(
@@ -789,6 +788,7 @@ async function callModernMcpTool(
     return {
       kind: "elicitation_required",
       elicitation: extractPendingModernElicitation(maybeInputRequired),
+      input,
     };
   }
   validateCompletedToolOutput(tool.name, outputValidator, callResult);
@@ -866,18 +866,27 @@ async function callLegacyMcpTool(
       throw formError;
     }
     if (pending) {
-      return { kind: "elicitation_required", elicitation: pending };
+      return { kind: "elicitation_required", elicitation: pending, input };
     }
   }
   return { kind: "completed", result };
 }
 
+export type McpToolInput =
+  | JSONObject
+  | ((
+      protocolEra: McpPendingFormElicitation["protocolEra"],
+      signal: AbortSignal,
+    ) => Promise<{
+      readonly input: JSONObject;
+      readonly replay: McpElicitationReplay;
+    }>);
+
 export async function callMcpTool(
   connector: McpConnector,
   toolName: string,
-  input: JSONObject,
+  toolInput: McpToolInput,
   timeoutSeconds: number,
-  elicitationReplay?: McpElicitationReplay,
 ): Promise<McpOperationResult<McpToolCallOutcome>> {
   return runMcpOperation(
     connector,
@@ -895,29 +904,26 @@ export async function callMcpTool(
       }
 
       const actualEra = client.getProtocolEra();
-      if (
-        elicitationReplay !== undefined &&
-        elicitationReplay.protocolEra !== actualEra
-      ) {
+      if (!actualEra) {
         throw new McpCallFailure(
           "protocol",
-          "elicitation_protocol_mismatch",
-          `Pending elicitation requires MCP "${elicitationReplay.protocolEra}" protocol, but the server negotiated "${actualEra}"`,
+          "invalid_protocol",
+          "MCP protocol was not negotiated",
           false,
         );
       }
-
-      if (elicitationReplay) {
-        try {
-          await consumePendingMcpElicitation(elicitationReplay.requestId);
-        } catch {
-          throw new McpCommandError(
-            "elicitation_unavailable",
-            "Cannot claim this pending MCP elicitation. It may have already been used.",
-          );
-        }
-      }
-      const args = { client, tool, input, deadlineAt, elicitationReplay };
+      const resolved =
+        typeof toolInput === "function"
+          ? await toolInput(actualEra, deadlineSignal)
+          : { input: toolInput, replay: undefined };
+      deadlineSignal.throwIfAborted();
+      const args = {
+        client,
+        tool,
+        input: resolved.input,
+        deadlineAt,
+        elicitationReplay: resolved.replay,
+      };
       return actualEra === "modern"
         ? callModernMcpTool(args, deadlineSignal)
         : callLegacyMcpTool(args, deadlineSignal);
