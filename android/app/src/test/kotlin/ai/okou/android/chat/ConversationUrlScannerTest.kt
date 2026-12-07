@@ -19,6 +19,15 @@ class ConversationUrlScannerTest {
     private val requestId = "44444444-4444-4444-8444-444444444444"
     private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
+    private fun markdownNodes(source: String): List<Node> {
+        fun descend(parent: Node): Sequence<Node> =
+            sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
+        return descend(parseConversationMarkdownWithLinks(source)).toList()
+    }
+
+    private fun bareLinks(source: String): List<BareConversationLink> =
+        markdownNodes(source).filterIsInstance<BareConversationLink>()
+
     @Test
     fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
         val destination = "https://example.com/a*b*c?name=_value_&page=2"
@@ -37,10 +46,7 @@ class ConversationUrlScannerTest {
             [ref]: https://example.org/reference
             """
                 .trimIndent()
-        val document = parseConversationMarkdownWithLinks(source)
-        fun descend(parent: Node): Sequence<Node> =
-            sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
-        val nodes = descend(document).toList()
+        val nodes = markdownNodes(source)
         val bareLinks = nodes.filterIsInstance<BareConversationLink>()
         assertEquals(List(3) { destination }, bareLinks.map { it.destination })
         assertEquals(
@@ -55,27 +61,49 @@ class ConversationUrlScannerTest {
     @Test
     fun streamingTableLinkRecognizesAClosingSpaceAfterAnEscapedPipe() {
         val source = "| Link |\n| --- |\n| A \\| B https://example.com/file"
-        fun bareLink(markdown: String): BareConversationLink {
-            val document = parseConversationMarkdownWithLinks(markdown)
-            val cell = document.firstChild.lastChild.firstChild.firstChild
-            return cell.lastChild as BareConversationLink
-        }
-        assertFalse(bareLink(source).terminated)
-        assertTrue(bareLink("$source ").terminated)
+        assertFalse(bareLinks(source).single().terminated)
+        assertTrue(bareLinks("$source ").single().terminated)
+
+        val adjacent = "$source。https://example.org/next"
+        assertEquals(listOf(false, false), bareLinks(adjacent).map { it.terminated })
+        assertEquals(listOf(false, true), bareLinks("$adjacent ").map { it.terminated })
     }
 
     @Test
     fun adjacentWrappedUrlsKeepInternalBracketsAndIndependentBoundaries() {
         val url = "https://[2001:db8::1]/report.md?filter=items[0]"
-        val inputs = listOf("[$url]", "{$url}", "【$url】", "「$url」")
+        val inputs = listOf("[$url]", "{$url}", "【$url】", "「$url」", "[**$url**]")
         val source = inputs.joinToString("").repeat(32)
-        val document = parseConversationMarkdownWithLinks(source)
-        val destinations =
-            generateSequence(document.firstChild.firstChild) { it.next }
-                .filterIsInstance<BareConversationLink>()
-                .toList()
-        assertEquals(List(128) { url }, destinations.map { it.destination })
+        val destinations = bareLinks(source)
+        assertEquals(List(160) { url }, destinations.map { it.destination })
         assertTrue(destinations.all { it.terminated })
+    }
+
+    @Test
+    fun incompleteInlineHtmlKeepsQuotedValuesLiteralAcrossSoftBreaks() {
+        val visible = "https://example.com/visible"
+        val source =
+            """
+            Example <a title="https://example.com/title >
+            /artifacts/inside.png" href='/artifacts/second.png'
+            After $visible
+            """
+                .trimIndent()
+        assertEquals(listOf(visible), bareLinks(source).map { it.destination })
+        assertEquals(
+            listOf(visible),
+            bareLinks("Compare <10, then $visible").map { it.destination },
+        )
+        assertEquals(
+            listOf(visible),
+            bareLinks("Write `<a title=\"https://example.com/example` before $visible").map {
+                it.destination
+            },
+        )
+        assertEquals(
+            listOf(visible),
+            bareLinks("Write \\<a title=\"text before $visible").map { it.destination },
+        )
     }
 
     @Test
@@ -113,66 +141,46 @@ class ConversationUrlScannerTest {
 
     @Test
     fun bareUrlBoundariesAcceptUnicodeDelimitersAndRejectEmbeddedPrefixes() {
-        fun hasBoundary(source: String, index: Int) = BareUrlSource(source).hasTokenBoundary(index)
-
-        val cjk = "链接：https://a.okou.io/abc1234567.png。"
-        assertTrue(hasBoundary(cjk, cjk.indexOf("https://")))
-
-        val keycap = "1\uFE0F\u20E3https://a.okou.io/abc1234567.png"
-        assertTrue(hasBoundary(keycap, keycap.indexOf("https://")))
-
-        val flag =
-            "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7Fhttps://a.okou.io/abc1234567.png"
-        assertTrue(hasBoundary(flag, flag.indexOf("https://")))
-
-        val quote = "「/artifacts/abc1234567.png」"
-        assertTrue(hasBoundary(quote, quote.indexOf("/artifacts/")))
-
-        val angleAutolink = "<https://a.okou.io/abc1234567.png>"
-        assertTrue(hasBoundary(angleAutolink, angleAutolink.indexOf("https://")))
-
-        val afterCodeComparison =
-            "```kotlin\nif (a <b) return\n```\n\nhttps://a.okou.io/abc1234567.png"
-        assertTrue(
-            hasBoundary(afterCodeComparison, afterCodeComparison.indexOf("https://")),
-        )
-
-        val afterEarlierParagraphLt =
-            "Latency (<p90)\n\n/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
-        assertTrue(
-            hasBoundary(
-                afterEarlierParagraphLt,
-                afterEarlierParagraphLt.indexOf("/connectors/"),
-            ),
-        )
-
-        for (proseLt in
+        val url = "https://a.okou.io/abc1234567.png"
+        val flag = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7F"
+        for (source in
             listOf(
-                "For <p90: https://a.okou.io/abc1234567.png",
-                "When a <b and https://a.okou.io/abc1234567.png",
-                "When a <b then \"https://a.okou.io/abc1234567.png\"",
+                "链接：$url。",
+                "1\uFE0F\u20E3$url",
+                "❤️$url",
+                "$flag$url",
+                "```kotlin\nif (a <b) return\n```\n\n$url",
+                "For <p90: $url",
+                "When a <b and $url",
+                "When a <b then \"$url\"",
             )) {
-            assertTrue(proseLt, hasBoundary(proseLt, proseLt.indexOf("https://")))
+            assertEquals(source, listOf(url), bareLinks(source).map { it.destination })
         }
+        assertEquals(url, markdownNodes("<$url>").filterIsInstance<Link>().single().destination)
+        assertEquals(
+            "/artifacts/abc1234567.png",
+            bareLinks("「/artifacts/abc1234567.png」").single().destination,
+        )
+        val permission = "/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
+        assertEquals(permission, bareLinks("Latency (<p90)\n\n$permission").single().destination)
 
         for (embedded in
             listOf(
-                "prefixhttps://a.okou.io/abc1234567.png",
+                "prefix$url",
                 "foo/artifacts/abc1234567.png",
-                "url=https://a.okou.io/abc1234567.png",
-                "foo_https://a.okou.io/abc1234567.png",
-                "<a href=\"https://a.okou.io/abc1234567.png\"",
+                "url=$url",
+                "foo_$url",
+                "e\u0301$url",
+                "<a href=\"$url\"",
                 "<iframe title=\"a>b\" src='/artifacts/abc1234567.png'",
             )) {
-            val idx =
-                embedded.indexOf("https://").takeIf { it >= 0 } ?: embedded.indexOf("/artifacts/")
-            assertFalse(embedded, hasBoundary(embedded, idx))
+            assertTrue(embedded, bareLinks(embedded).isEmpty())
         }
     }
 
     @Test
     fun bareUrlDestinationsStripProsePunctuationWhilePreservingWalletSignatures() {
-        fun destination(value: String) = BareUrlSource(value).tokens().single().destination()
+        fun destination(value: String) = bareLinks(value).single().destination
 
         assertEquals(
             "https://a.okou.io/abc1234567.png",
@@ -222,7 +230,7 @@ class ConversationUrlScannerTest {
         val wrapped = "[$first]{$second}Next"
         assertEquals(
             listOf(first, second),
-            BareUrlSource(wrapped).tokens().map { it.destination() }.toList(),
+            bareLinks(wrapped).map { it.destination },
         )
     }
 
@@ -258,12 +266,12 @@ class ConversationUrlScannerTest {
         }
         assertEquals(
             listOf("/ssh/authorize/$requestId", "/vnc/authorize/$requestId"),
-            BareUrlSource("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId")
-                .tokens()
-                .map { it.raw }
-                .toList(),
+            bareLinks("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId").map {
+                it.destination
+            },
         )
-        assertTrue(BareUrlSource("Path /banking/access-denied").tokens().none())
+        assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
+        assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
     }
 
     @Test

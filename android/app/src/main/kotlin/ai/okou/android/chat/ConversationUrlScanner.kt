@@ -31,7 +31,7 @@ internal object TrustedPlatformUrls {
     private val serviceTargets = listOf("api", "www", "app", "platform")
     private val previewDomains = listOf("vm6.ai", "vm7.ai")
 
-    private val trustedRelativePrefixes =
+    val relativePrefixes =
         listOf(
             "/chats/",
             "/connectors/",
@@ -155,8 +155,8 @@ internal object TrustedPlatformUrls {
         if (value.any { it.isWhitespace() || it == '\\' }) return false
         val pathOnly = value.substringBefore('#').substringBefore('?')
         if (pathOnly.split('/').any { it == ".." }) return false
-        if (pathOnly == "/banking/access") return true
-        return trustedRelativePrefixes.any { value.startsWith(it) }
+        if (pathOnly == BankingAccessPath) return true
+        return relativePrefixes.any { value.startsWith(it) }
     }
 
     fun parseTrustedPlatformUrl(
@@ -192,7 +192,6 @@ internal object TrustedPlatformUrls {
 
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
 private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
-private const val BareUrlCharacter = "[^\\s\\p{Z}\\u001C-\\u001F$BareUrlExcludedDelimiters]"
 
 internal fun isBareUrlCharacter(value: Char): Boolean =
     value != '\u0000' &&
@@ -221,15 +220,11 @@ internal class BareUrlBrackets {
     }
 }
 
-private val bareUrlStartRegex =
-    Regex(
-        "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)(?=$BareUrlCharacter)|/banking/access\\?|(/banking/access)(?![A-Za-z0-9_/-])",
-    )
-
-private val urlHintRegex =
-    Regex(
-        "[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use|subscriptions|mail/drafts|browser/(?:actions|authorize)|(?:ssh|vnc)/authorize|banking/access)|$escapedChatUploadedFilePath\\?|/\\?settings=billing&billingView=",
-    )
+private val relativeUrlHints =
+    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
+        Regex.escape(it)
+    }
+private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|$relativeUrlHints")
 
 private val artifactHintRegex =
     Regex(
@@ -243,7 +238,7 @@ private const val TrailingMarkdownMarks = "*_~`"
 internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
     codePoint == '*'.code ||
         codePoint == '_'.code ||
-        codePoint == 0xE007F ||
+        codePoint in 0xE0061..0xE007F ||
         isUrlGraphemeModifier(codePoint)
 
 private fun isUrlGraphemeModifier(codePoint: Int): Boolean =
@@ -276,101 +271,59 @@ internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.cont
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
 
-internal class BareUrlSource(val text: String) {
-    val htmlAttributes = text.indexOf('<').takeIf { it >= 0 }?.let { HtmlAttributeCursor(text, it) }
-
-    inner class Token(val start: Int, val end: Int, private val pairedBracketEnd: Int) {
-        val raw: String
-            get() = text.substring(start, end)
-
-        fun destination(): String {
-            var sentenceEnd = end
-            while (
-                sentenceEnd > pairedBracketEnd &&
-                    text[sentenceEnd - 1] in TrailingSentencePunctuation
-            ) {
-                sentenceEnd--
-            }
-            var trimmedEnd = sentenceEnd
-            while (
-                trimmedEnd > pairedBracketEnd &&
-                    (text[trimmedEnd - 1] in TrailingMarkdownMarks ||
-                        text[trimmedEnd - 1] in TrailingSentencePunctuation)
-            ) {
-                trimmedEnd--
-            }
-            val original = raw
-            if (trimmedEnd == end || isMailDraftBatchUrl(original)) return original
-            if (trimmedEnd < sentenceEnd) {
-                val walletCandidate = text.substring(start, sentenceEnd)
-                if (isWalletActionUrl(walletCandidate)) return walletCandidate
-            }
-            return text.substring(start, trimmedEnd)
-        }
+internal fun trimBareUrlDestination(raw: String): String {
+    if (raw.last() !in TrailingSentencePunctuation && raw.last() !in TrailingMarkdownMarks) {
+        return raw
     }
-
-    fun tokens(from: Int = 0, limit: Int = text.length): Sequence<Token> = sequence {
-        val prefixes = bareUrlStartRegex.toPattern().matcher(text).region(from, limit)
-        while (prefixes.find()) {
-            val start = prefixes.start()
-            val prefixEnd = prefixes.end()
-            // The banking access path is also a complete URL without a query.
-            val token =
-                if (prefixes.start(1) >= 0) Token(start, prefixEnd, start)
-                else readToken(start, prefixEnd, limit)
-            yield(token)
-            prefixes.region(token.end, limit)
-        }
+    // The scanner stops at any unmatched closing bracket.
+    val pairedBracketEnd = raw.indexOfLast { it == ']' || it == '}' } + 1
+    var sentenceEnd = raw.length
+    while (sentenceEnd > pairedBracketEnd && raw[sentenceEnd - 1] in TrailingSentencePunctuation) {
+        sentenceEnd--
     }
-
-    fun tokenAtStart(): Token? {
-        val prefix = bareUrlStartRegex.toPattern().matcher(text)
-        if (!prefix.lookingAt()) return null
-        return if (prefix.start(1) >= 0) Token(0, prefix.end(), 0)
-        else readToken(0, prefix.end(), text.length)
+    var trimmedEnd = sentenceEnd
+    while (
+        trimmedEnd > pairedBracketEnd &&
+            (raw[trimmedEnd - 1] in TrailingMarkdownMarks ||
+                raw[trimmedEnd - 1] in TrailingSentencePunctuation)
+    ) {
+        trimmedEnd--
     }
-
-    private fun readToken(start: Int, prefixEnd: Int, limit: Int): Token {
-        val brackets = BareUrlBrackets()
-        var pairedEnd = start
-        var end = prefixEnd
-        while (end < limit) {
-            val ch = text[end]
-            if (!isBareUrlCharacter(ch) || !brackets.accept(ch)) break
-            if (ch == ']' || ch == '}') pairedEnd = end + 1
-            end++
-        }
-        return Token(start, end, pairedEnd)
+    if (trimmedEnd == raw.length || isMailDraftBatchUrl(raw)) return raw
+    if (trimmedEnd < sentenceEnd) {
+        val walletCandidate = raw.substring(0, sentenceEnd)
+        if (isWalletActionUrl(walletCandidate)) return walletCandidate
     }
+    return raw.substring(0, trimmedEnd)
+}
 
-    fun hasTokenBoundary(index: Int, checkHtml: Boolean = true): Boolean {
-        if (index <= 0) return true
-        if (checkHtml && htmlAttributes?.contains(index) == true) return false
-        if (endsWithEmojiKeycapOrFlag(text, index)) return true
-        var cursor = index
-        var baseCodePoint = -1
-        while (cursor > 0) {
-            val cp = Character.codePointBefore(text, cursor)
-            cursor -= Character.charCount(cp)
-            if (isUrlGraphemeModifier(cp)) continue
-            baseCodePoint = cp
-            break
-        }
-        if (baseCodePoint < 0) return true
-        if (Character.isWhitespace(baseCodePoint) || Character.isSpaceChar(baseCodePoint))
-            return true
-        if (baseCodePoint < 128 && baseCodePoint.toChar() in EmbeddingDelimiters) return false
-        return when (Character.getType(baseCodePoint).toByte()) {
-            Character.DASH_PUNCTUATION,
-            Character.END_PUNCTUATION,
-            Character.FINAL_QUOTE_PUNCTUATION,
-            Character.INITIAL_QUOTE_PUNCTUATION,
-            Character.OTHER_PUNCTUATION,
-            Character.START_PUNCTUATION,
-            Character.MATH_SYMBOL,
-            Character.OTHER_SYMBOL -> true
-            else -> false
-        }
+internal fun hasBareUrlBoundary(prefix: String): Boolean {
+    if (endsWithEmojiKeycapOrFlag(prefix, prefix.length)) return true
+    var cursor = prefix.length
+    while (cursor > 0) {
+        val codePoint = Character.codePointBefore(prefix, cursor)
+        cursor -= Character.charCount(codePoint)
+        if (isUrlGraphemeModifier(codePoint)) continue
+        return isBareUrlBoundary(codePoint)
+    }
+    return true
+}
+
+internal fun isBareUrlBoundary(codePoint: Int): Boolean {
+    if (codePoint <= 0 || Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) {
+        return true
+    }
+    if (codePoint < 128 && codePoint.toChar() in EmbeddingDelimiters) return false
+    return when (Character.getType(codePoint).toByte()) {
+        Character.DASH_PUNCTUATION,
+        Character.END_PUNCTUATION,
+        Character.FINAL_QUOTE_PUNCTUATION,
+        Character.INITIAL_QUOTE_PUNCTUATION,
+        Character.OTHER_PUNCTUATION,
+        Character.START_PUNCTUATION,
+        Character.MATH_SYMBOL,
+        Character.OTHER_SYMBOL -> true
+        else -> false
     }
 }
 
@@ -404,82 +357,16 @@ private fun endsWithEmojiKeycapOrFlag(source: String, end: Int): Boolean {
     return false
 }
 
-/** CommonMark keeps an unfinished HTML tag in prose until its closing bracket arrives. */
-internal class HtmlAttributeCursor(private val text: String, private val firstAngle: Int) {
-    private enum class State {
-        Text,
-        Tag,
-        AfterEquals,
-        SingleQuoted,
-        DoubleQuoted,
-    }
+internal fun isImmediateStreamingUrlBoundary(character: Char): Boolean =
+    character.isWhitespace() || character in streamingUrlClosingWrappers
 
-    private var position = firstAngle
-    private var state = State.Text
-
-    fun contains(end: Int): Boolean {
-        if (end <= firstAngle) return false
-        if (end < position) {
-            position = firstAngle
-            state = State.Text
-        }
-        advanceTo(end)
-        return state == State.SingleQuoted || state == State.DoubleQuoted
-    }
-
-    private fun advanceTo(end: Int) {
-        while (position < end) {
-            val ch = text[position++]
-            when {
-                state == State.SingleQuoted -> if (ch == '\'') state = State.Tag
-                state == State.DoubleQuoted -> if (ch == '"') state = State.Tag
-                ch == '<' -> {
-                    val nameEnd = htmlOpenTagNameEnd(text, position - 1)
-                    state = if (nameEnd < 0) State.Text else State.Tag
-                    if (nameEnd >= 0) position = minOf(nameEnd, end)
-                }
-                state != State.Text -> {
-                    state =
-                        when {
-                            ch == '>' -> State.Text
-                            ch == '=' -> State.AfterEquals
-                            ch == '\'' && state == State.AfterEquals -> State.SingleQuoted
-                            ch == '"' && state == State.AfterEquals -> State.DoubleQuoted
-                            ch.isWhitespace() -> state
-                            else -> State.Tag
-                        }
-                }
-            }
-        }
-    }
-}
-
-private fun htmlOpenTagNameEnd(source: String, ltIndex: Int): Int {
-    var cursor = ltIndex + 1
-    if (cursor >= source.length || !source[cursor].isAsciiLetter()) return -1
-    var escapeStart = ltIndex
-    while (escapeStart > 0 && source[escapeStart - 1] == '\\') escapeStart--
-    if ((ltIndex - escapeStart) % 2 != 0) return -1
-    cursor++
-    while (cursor < source.length) {
-        val ch = source[cursor]
-        if (ch.isAsciiLetter() || ch in '0'..'9' || ch == '-') {
-            cursor++
-        } else {
-            break
-        }
-    }
-    return if (cursor < source.length && source[cursor] in " \t\r\n") cursor else -1
-}
-
-private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
+internal fun isStreamingUrlPunctuation(character: Char): Boolean = character in ".,，。；;:：!！?？"
 
 internal fun hasStreamingUrlBoundary(source: String, end: Int): Boolean {
     if (end >= source.length) return false
-    val first = source[end]
-    if (first.isWhitespace() || first in streamingUrlClosingWrappers) return true
+    if (isImmediateStreamingUrlBoundary(source[end])) return true
     var cursor = end
-    while (cursor < source.length && source[cursor] in ".,，。；;:：!！?？") {
+    while (cursor < source.length && isStreamingUrlPunctuation(source[cursor])) {
         cursor++
     }
     return cursor > end && cursor < source.length && source[cursor].isWhitespace()
@@ -558,7 +445,7 @@ private val strictJson = Json { ignoreUnknownKeys = false }
 
 private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
-private const val BankingAccessPath = "/banking/access"
+internal const val BankingAccessPath = "/banking/access"
 private const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
