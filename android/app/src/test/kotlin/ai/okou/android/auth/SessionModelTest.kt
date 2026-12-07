@@ -106,14 +106,16 @@ abstract class SessionModelTestFixture {
 
         var verifyOrganization = suspend { testOrganization(identity.workspaceId) }
         var loadPreferences = suspend { testPreferences() }
+        var readInstructions: suspend () -> PersonalInstructions = {
+            error("Instructions are not enabled in this fixture")
+        }
         var update: suspend () -> Unit = {}
 
         override suspend fun organization() = verifyOrganization()
 
         override suspend fun preferences() = loadPreferences()
 
-        override suspend fun personalInstructions(): PersonalInstructions =
-            error("Instructions are not enabled in this fixture")
+        override suspend fun personalInstructions(): PersonalInstructions = readInstructions()
 
         override suspend fun updatePersonalInstructions(
             content: String,

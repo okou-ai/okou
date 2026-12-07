@@ -77,6 +77,9 @@ internal class ConnectorApiFixture(
     @Volatile var failPermissionReads = false
     @Volatile var denyPermissionReads = false
     @Volatile var denyPolicyReads = false
+    @Volatile var rejectPolicyReadStatus: Int? = null
+    @Volatile var rejectOverviewStatus: Int? = null
+    @Volatile var unauthenticated = false
     @Volatile var policyReadReplyGate: CountDownLatch? = null
     val policyReadReplyStarted = CountDownLatch(1)
     @Volatile var policyWriteReplyGate: CountDownLatch? = null
@@ -90,6 +93,7 @@ internal class ConnectorApiFixture(
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     @Volatile var accountsReplyGate: CountDownLatch? = null
+    @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
     @Volatile var failChatOverview = false
     val chatConnectorReads = CopyOnWriteArrayList<Pair<String, String?>>()
@@ -297,6 +301,8 @@ internal class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (url.encodedPath == "/api/connector-accounts/connections")
+                        onAccountListReply?.invoke()
                     if (url.encodedPath == "/api/connector-account-access") {
                         val gate = overviewReplyGate
                         overviewReplyStarted?.countDown()
@@ -352,7 +358,7 @@ internal class ConnectorApiFixture(
                 {
                     if (rejectConnection)
                         throw ApiFailure.Network(ConnectException("Fixture connection refused"))
-                    "connector-test"
+                    if (unauthenticated) null else "connector-test"
                 },
             )
         service = ConnectorService(api)
@@ -432,6 +438,9 @@ internal class ConnectorApiFixture(
         return when {
             path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/connector-account-access" -> {
+                rejectOverviewStatus?.let {
+                    return rejected(it)
+                }
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
                 json(
                     JsonArray(
@@ -577,7 +586,10 @@ internal class ConnectorApiFixture(
                     },
                 )
             }
-            path == "/api/connector-account-access/policies" ->
+            path == "/api/connector-account-access/policies" -> {
+                rejectPolicyReadStatus?.let {
+                    return rejected(it)
+                }
                 if (denyPolicyReads || url.queryParameter("kind") != "builtin") rejected(403)
                 else
                     json(
@@ -585,6 +597,7 @@ internal class ConnectorApiFixture(
                             accounts.filterValues { it.slug == querySlug }.keys.map(::policy),
                         ),
                     )
+            }
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "policy" -> {
                 val id = parts[2]
                 val account = accounts[id] ?: return rejected(404)

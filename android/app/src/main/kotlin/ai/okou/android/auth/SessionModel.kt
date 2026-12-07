@@ -389,9 +389,32 @@ class SessionModel(
                 it.checkingWorkspace && observed?.session == snapshot.session
             }
         val previousSession = observed?.session
+        val previousIdentity = mutable.value.ready?.identity ?: mutable.value.opening?.identity
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
-        if (previousSession != null && !session.sameSignIn(previousSession)) {
-            incomingShares?.clear()
+        if (previousSession != null) {
+            val sessionEnded =
+                !session.sameSignIn(previousSession) ||
+                    snapshot.failed ||
+                    (!snapshot.complete && session?.choosingWorkspace != true)
+            if (sessionEnded) {
+                if (!session.sameSignIn(previousSession)) incomingShares?.clear()
+                instructionsDrafts.forgetSession(
+                    apiOrigin,
+                    previousSession.userId,
+                    previousSession.sessionId,
+                )
+            } else if (
+                previousSession.workspaceId != null &&
+                    (!snapshot.complete ||
+                        session?.active != true ||
+                        session.workspaceId != previousSession.workspaceId)
+            ) {
+                previousSession.workspaceIdentity()?.let(instructionsDrafts::forgetWorkspace)
+            } else if (observed?.membershipAccess != snapshot.membershipAccess) {
+                (previousIdentity ?: previousSession.workspaceIdentity())?.let(
+                    instructionsDrafts::forgetWorkspace,
+                )
+            }
         }
         observed = snapshot
         retire()
@@ -526,6 +549,7 @@ class SessionModel(
                                 } ?: return@launch
                             requireCurrent(ticket, snapshot)
                             if (verified.membership != knownAccess) {
+                                instructionsDrafts.forgetConfirmed(preparedIdentity)
                                 retire()
                                 prepare(snapshot, verifiedAccess = verified)
                                 return@launch
@@ -560,7 +584,10 @@ class SessionModel(
                 }
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
-                    initialIdentity?.let(composerJournal::discardFirstInputs)
+                    initialIdentity?.let {
+                        composerJournal.discardFirstInputs(it)
+                        instructionsDrafts.forgetWorkspace(it)
+                    }
                     entrySelection = null
                     val entryFeedback =
                         mutable.value.entryFailure?.takeIf {
@@ -877,7 +904,10 @@ class SessionModel(
             requireCurrent(ticket, snapshot)
             membershipsComplete = true
             if (memberships.none { it.id == session.workspaceId }) {
-                session.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+                session.workspaceIdentity()?.let {
+                    composerJournal.discardFirstInputs(it)
+                    instructionsDrafts.forgetWorkspace(it)
+                }
                 retire()
                 publishSessionState(
                     SessionUiState(generation, SessionStage.ChooseWorkspace, memberships),
@@ -1148,7 +1178,10 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
-        snapshot.session?.workspaceIdentity()?.let(composerJournal::discardFirstInputs)
+        snapshot.session?.workspaceIdentity()?.let {
+            composerJournal.discardFirstInputs(it)
+            instructionsDrafts.forgetWorkspace(it)
+        }
         if (stage == SessionStage.AccessRemoved) incomingShares?.clear()
         retire()
         publishSessionState(SessionUiState(generation, stage))
