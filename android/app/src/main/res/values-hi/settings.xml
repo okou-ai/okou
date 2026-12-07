@@ -117,6 +117,11 @@
     <string name="settings_timezone_save_rejected">समय क्षेत्र सेव नहीं हो सका। पिछला समय क्षेत्र बहाल कर दिया गया है।</string>
     <string name="settings_timezone_schedule_update_failed">समय क्षेत्र सेव हो गया। सुबह के सारांश का समय अपडेट नहीं हो सका।</string>
     <string name="settings_model_catalog_refresh_failed">उपलब्ध मॉडल रीफ़्रेश नहीं हो सके। पिछली लोड की गई सूची दिखाई जा रही है।</string>
+    <string name="settings_notifications">सूचनाएं</string>
+    <string name="settings_notifications_on">चालू</string>
+    <string name="settings_notifications_off">बंद</string>
+    <string name="settings_notifications_unavailable">उपलब्ध नहीं</string>
+    <string name="settings_notifications_unavailable_detail">पुश सूचनाओं के लिए Google Play सेवाएँ ज़रूरी हैं।</string>
     <string name="settings_developer_options">डेवलपर विकल्प</string>
     <string name="settings_developer_build_commit">बिल्ड कमिट</string>
 </resources>

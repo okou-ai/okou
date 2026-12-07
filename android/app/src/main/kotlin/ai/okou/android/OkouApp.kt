@@ -63,6 +63,7 @@ import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.SearchWorkflowIntro
+import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchModel
@@ -87,6 +88,8 @@ import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.push.NotificationDestination
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactsDestination
@@ -103,6 +106,7 @@ import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberChatConnectorVisit
@@ -169,6 +173,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -198,12 +203,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
+
+private data class NotificationRouteOrigin(
+    val navigation: WorkspaceNavigation,
+    val workflowMode: WorkflowsMode,
+    val connectorsOpen: Boolean,
+    val chatConnectorVisit: ChatConnectorVisit?,
+    val workflowConnectorVisit: WorkflowConnectorVisit?,
+    val findVisit: Any?,
+    val codeVisit: Any?,
+)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -242,6 +258,9 @@ internal fun OkouApp(
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
+    pendingNotification: NotificationDestination? = null,
+    notificationTaps: NotificationTapInbox? = null,
+    dismissHostOverlays: () -> Unit = {},
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -551,6 +570,15 @@ internal fun OkouApp(
         if (!showListNavigationFeedback) listNavigationErrors.clear()
     }
     val scope = rememberCoroutineScope()
+    val inboxPendingNotification =
+        notificationTaps?.pending?.collectAsStateWithLifecycle()?.value ?: pendingNotification
+    val hasPendingNotification = inboxPendingNotification != null
+    val latestInboxPendingNotification by rememberUpdatedState(inboxPendingNotification)
+    fun cancelNotificationRouting() {
+        (latestInboxPendingNotification ?: notificationTaps?.pending?.value)?.let {
+            notificationTaps?.clearIfId(it.id)
+        }
+    }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
     val browserUnavailable = stringResource(R.string.conversation_link_no_browser)
@@ -571,6 +599,7 @@ internal fun OkouApp(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     fun openChatArtifact(link: String, focusKey: String?, visit: ArtifactPreviewVisit? = null) {
+        cancelNotificationRouting()
         focus.clearFocus()
         keyboard?.hide()
         chatArtifacts?.showArtifactVisit(visit)
@@ -694,6 +723,7 @@ internal fun OkouApp(
     }
 
     fun closeSearch() {
+        cancelNotificationRouting()
         searchWorkflowId = null
         releaseSearchFocus()
         restoreSearchFocus = true
@@ -702,6 +732,7 @@ internal fun OkouApp(
     }
 
     fun closeCodeReader() {
+        cancelNotificationRouting()
         codeReading.close()
         if (listWidth == null && searchActive) {
             releaseSearchFocus()
@@ -710,6 +741,7 @@ internal fun OkouApp(
     }
 
     fun openSearch() {
+        cancelNotificationRouting()
         closeResources()
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
         restoreSearchFocus = searchEntryFocused
@@ -731,6 +763,7 @@ internal fun OkouApp(
         sourceRow: String? = null,
         triggerSource: ConversationLinkSource? = null,
     ) {
+        cancelNotificationRouting()
         restoreWorkflowFocus = id == null && workflowEntryFocused
         searchWorkflowId = null
         if (artifactSource != null) closeArtifacts(restoreFocus = false)
@@ -797,6 +830,7 @@ internal fun OkouApp(
     }
 
     fun openArtifacts(searchResultId: String? = null, visit: ArtifactPreviewVisit? = null) {
+        cancelNotificationRouting()
         if (searchResultId == null) leaveWorkflowChat()
         closeResources()
         focus.clearFocus()
@@ -864,6 +898,7 @@ internal fun OkouApp(
         searchMessageAnchor: SearchMessageAnchor? = null,
         keepAttachmentVisit: Boolean = false,
     ) {
+        cancelNotificationRouting()
         if (!fromLink) clearConversationLinks()
         if (!keepAttachmentVisit) closeResources(preservePage = fromLink)
         if (artifactSource != null && !fromLink) closeArtifacts(restoreFocus = false)
@@ -901,6 +936,7 @@ internal fun OkouApp(
         fromSearch: Boolean = false,
         fromLink: Boolean = false,
         keepAttachmentVisit: Boolean = false,
+        refreshIfSame: Boolean = false,
     ) {
         val activeChats = listOwner ?: return
         val pending = composer?.uiState?.value?.pendingNewChat(chat.id).takeIf { chats != null }
@@ -915,7 +951,7 @@ internal fun OkouApp(
             keepAttachmentVisit = keepAttachmentVisit,
         )
         if (chats != null && pending == null) composer?.acknowledge(chat.id)
-        activeChats.history.open(chat)
+        activeChats.history.open(chat, refreshIfSame = refreshIfSame)
     }
 
     fun returnFromLink() {
@@ -1099,6 +1135,7 @@ internal fun OkouApp(
 
     fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
         val activeComposer = composer ?: return
+        cancelNotificationRouting()
         leaveWorkflowChat()
         clearConversationLinks()
         closeResources()
@@ -1131,11 +1168,8 @@ internal fun OkouApp(
                 journal.entries[ComposerTarget().key]?.pending == null
             }
         }
-    LaunchedEffect(incomingShare?.id, composer, shareReady) {
-        val share = incomingShare ?: return@LaunchedEffect
-        val activeComposer = composer ?: return@LaunchedEffect
-        if (!shareReady) return@LaunchedEffect
-        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+    fun dismissOverlaysForDeepLink() {
+        dismissHostOverlays()
         if (workflowRoute.mode != WorkflowsMode.Closed) {
             restoreWorkflowFocus = false
             closeWorkflows(restoreSource = false)
@@ -1174,14 +1208,11 @@ internal fun OkouApp(
         restoreConnectorFocus = false
         focus.clearFocus()
         keyboard?.hide()
-        activeComposer.showDraftImages(null)
-        activeComposer.receiveShare(consumed.text, consumed.uris)
-        conversations.open(ComposerTarget().key)
+        composer?.showDraftImages(null)
         shareEpoch++
         shareOverlayDismiss++
         navigation =
             navigation.copy(
-                target = WorkspaceTarget.NewChat(null),
                 settings = null,
                 settingsReturnDirectly = false,
                 search = SearchRoute.Closed,
@@ -1194,6 +1225,69 @@ internal fun OkouApp(
             )
     }
 
+    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+        val share = incomingShare ?: return@LaunchedEffect
+        val activeComposer = composer ?: return@LaunchedEffect
+        if (!shareReady) return@LaunchedEffect
+        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+        cancelNotificationRouting()
+        dismissOverlaysForDeepLink()
+        activeComposer.receiveShare(consumed.text, consumed.uris)
+        conversations.open(ComposerTarget().key)
+        navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
+    }
+
+    fun currentNotificationRouteOrigin() =
+        NotificationRouteOrigin(
+            navigation = navigation,
+            workflowMode = workflowRoute.mode,
+            connectorsOpen = connectorsOpen,
+            chatConnectorVisit = chatConnectorVisit,
+            workflowConnectorVisit = workflowConnectorVisit,
+            findVisit = findHost.visit,
+            codeVisit = codeReading.visit,
+        )
+
+    LaunchedEffect(pendingNotification?.id, chats) {
+        val targetNotification = pendingNotification ?: return@LaunchedEffect
+        val activeChats = chats ?: return@LaunchedEffect
+        dismissOverlaysForDeepLink()
+        val origin = currentNotificationRouteOrigin()
+        val resolved = coroutineScope {
+            val watchNavigation = launch {
+                snapshotFlow { currentNotificationRouteOrigin() }.first { it != origin }
+                notificationTaps?.clearIfId(targetNotification.id)
+            }
+            try {
+                activeChats.resolveThread(targetNotification.threadId)
+            } finally {
+                watchNavigation.cancel()
+            }
+        }
+        // Keep the tap in the process inbox across recreation until its owner can finish routing.
+        if (currentNotificationRouteOrigin() != origin) {
+            notificationTaps?.clearIfId(targetNotification.id)
+            return@LaunchedEffect
+        }
+        val consumed = notificationTaps?.consume(targetNotification.id) ?: return@LaunchedEffect
+        when (resolved) {
+            is ThreadResolution.Found -> {
+                openChat(resolved.chat, refreshIfSame = true)
+                linkPosition =
+                    ConversationLinkPosition(
+                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
+                    )
+            }
+            ThreadResolution.Missing,
+            ThreadResolution.ReadFailed -> {
+                navigation = navigation.copy(target = WorkspaceTarget.List)
+                if (resolved == ThreadResolution.Missing) {
+                    listNavigationErrors.add(FeedbackReceipt(missingChat))
+                }
+            }
+        }
+    }
+
     fun workflowDraft(
         prefix: String,
         workflowId: String? = null,
@@ -1202,6 +1296,7 @@ internal fun OkouApp(
     ) {
         val activeComposer = composer ?: return
         if (!workspaceReady || handoffPending) return
+        cancelNotificationRouting()
         val useOriginTab =
             workflowRoute.tab.takeIf { draftReturn?.action == WorkflowDraftAction.Use }
         handoffPending = true
@@ -1293,7 +1388,9 @@ internal fun OkouApp(
         showArtifacts,
         showWorkflows,
         linkedFrom,
+        hasPendingNotification,
     ) {
+        if (hasPendingNotification) return@LaunchedEffect
         if (target is WorkspaceTarget.Chat && !showArtifacts && !showWorkflows) {
             val pending = pendingNewChat
             if (artifactSource != null) {
@@ -1344,6 +1441,7 @@ internal fun OkouApp(
     }
 
     fun manageChatConnectors(origin: ComposerTarget, account: ConnectorAccountTarget?) {
+        cancelNotificationRouting()
         if (wideWelcome) navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         chatConnectorVisit = ChatConnectorVisit(origin.key, account?.slug, account?.connectionId)
     }
@@ -1381,6 +1479,7 @@ internal fun OkouApp(
     LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
             if (incomingShare != null && shareReady) return@LaunchedEffect
+            if (hasPendingNotification) return@LaunchedEffect
             val draftTarget = ComposerTarget(projectId = newChat.projectId)
             val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
             if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {
@@ -1411,6 +1510,7 @@ internal fun OkouApp(
     }
 
     fun back() {
+        cancelNotificationRouting()
         val find = findVisit
         if (settings == null && find != null) {
             if (find.target == null) closeFind(returnToActions = true)
@@ -1674,7 +1774,8 @@ internal fun OkouApp(
         if (selectedDestination != null) selectedDestination?.projectId else unsentRouteProjectId
     fun recoverUnsentProjectNewChat(deletedId: String) {
         if (
-            !composerJournalReady ||
+            hasPendingNotification ||
+                !composerJournalReady ||
                 newTarget == null ||
                 provisionalId != null ||
                 newTargetDestinationUnavailable ||
@@ -1883,6 +1984,7 @@ internal fun OkouApp(
                 searchArtifactIsVideo = navigation.artifacts?.searchResultIsVideo == true,
                 startupRecovery = startupRecovery.takeIf { chats == null },
                 onSource = { source ->
+                    cancelNotificationRouting()
                     leaveWorkflowChat()
                     clearConversationLinks()
                     closeFind()
@@ -1984,6 +2086,9 @@ internal fun OkouApp(
     LaunchedEffect(conversationMissing) {
         if (conversationMissing) queueOpenState?.value = false
     }
+    LaunchedEffect(shareOverlayDismiss) {
+        if (shareOverlayDismiss > 0) queueOpenState?.value = false
+    }
     LaunchedEffect(queueOpen, queueCount) {
         if (!queueOpen && restoreQueueTrigger?.value == true) {
             restoreQueueTrigger.value = false
@@ -2082,6 +2187,7 @@ internal fun OkouApp(
                         ?.takeIf { chatArtifacts != null }
                         ?.let { id ->
                             { restore ->
+                                cancelNotificationRouting()
                                 restoreConversationActionsFocus = restore
                                 focus.clearFocus()
                                 keyboard?.hide()
@@ -2092,6 +2198,7 @@ internal fun OkouApp(
                 onFind =
                     actionableThread?.let { selected ->
                         { restoreFocus ->
+                            cancelNotificationRouting()
                             val find = findVisit
                             if (find != null) {
                                 focus.clearFocus()
@@ -2117,6 +2224,7 @@ internal fun OkouApp(
                             }
                         }
                     },
+                dismissToken = shareOverlayDismiss,
             )
             LaunchedEffect(Unit) {
                 if (restoreConversationActionsFocus && actionableThread != null) {
@@ -2138,6 +2246,7 @@ internal fun OkouApp(
                         update = updateToolbarAction.takeIf { showList },
                         settingsFocus = settingsFocus,
                         openSettings = { restore ->
+                            cancelNotificationRouting()
                             restoreSettingsFocus = restore
                             restoreModelAccountsFailureId = null
                             focus.clearFocus()
@@ -2186,6 +2295,7 @@ internal fun OkouApp(
                     connectorFocus = connectorEntryFocus,
                     onConnectorFocusChanged = { connectorEntryFocused = it },
                     openConnectors = {
+                        cancelNotificationRouting()
                         restoreConnectorFocus = connectorEntryFocused
                         focus.clearFocus()
                         keyboard?.hide()
@@ -2413,6 +2523,7 @@ internal fun OkouApp(
                                     onConfirmProjectDelete = { id -> confirmingProjectDelete = id },
                                     onNewChat = { startNewChat(it) },
                                     onOpenForYou = {
+                                        cancelNotificationRouting()
                                         leaveWorkflowChat()
                                         clearConversationLinks()
                                         closeResources()
@@ -2846,8 +2957,7 @@ internal fun OkouApp(
                                             appBarHeight = appBarHeight,
                                             sendProjects =
                                                 list.projects.takeIf { newTarget != null },
-                                            dismissOverlaysToken =
-                                                if (newTarget != null) shareOverlayDismiss else 0,
+                                            dismissOverlaysToken = shareOverlayDismiss,
                                             editorKey = Unit,
                                         )
                                     }

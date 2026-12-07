@@ -101,9 +101,17 @@ configuration changes. Switching account/workspace or signing out retires that o
 Authentication and canonical preferences/member-memory bootstrap use production
 by default; see [native authentication](AUTHENTICATION.md)
 for public staging overrides, provider setup and verification boundaries.
-Session-bound FCM push registrations live in a separate DataStore under
-`noBackupFilesDir`. Store publication remains later delivery. Debug uses
-`ai.okou.android.debug`; the application namespace is `ai.okou.android`.
+Session-bound FCM push registrations and the one-time Android 13+ notification
+permission prompt flag live in a separate DataStore under `noBackupFilesDir`.
+Notification taps route through an in-memory `NotificationTapInbox` gated on the
+authenticated session and verified workspace membership, open the target chat
+and run anchor, and return to the workspace list on Back. Active status-bar
+notifications reconcile against `/api/android-notifications/reconcile` on
+foreground resume, local read/mute/archive/delete confirmations, and debounced
+Ably updates, and clear locally on sign-out or account switch. `Settings -> This
+device -> Notifications` surfaces `On`, `Off`, or `Unavailable` across all 12
+locales without bespoke error banners. Store publication remains later delivery.
+Debug uses `ai.okou.android.debug`; the application namespace is `ai.okou.android`.
 
 Confirmed chat and Project navigation follows Web's snapshot/event-log model using an
 application-owned Room/SQLite database under `noBackupFilesDir/chat-list`, excluded

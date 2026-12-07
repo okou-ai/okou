@@ -19,6 +19,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -427,6 +428,14 @@ internal fun ChatListUiState.canMarkAllRead(): Boolean {
     }
 }
 
+internal sealed interface ThreadResolution {
+    data class Found(val chat: ConfirmedChat) : ThreadResolution
+
+    data object Missing : ThreadResolution
+
+    data object ReadFailed : ThreadResolution
+}
+
 /** Workspace-retained HTTP observations; no row collector owns synchronization or durable state. */
 class ChatListModel(
     private val service: ChatListService,
@@ -441,6 +450,7 @@ class ChatListModel(
     initialFilter: ChatListFilter = ChatListFilter.Inbox,
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
+    private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -492,7 +502,10 @@ class ChatListModel(
             onFailure = onFailure,
             dispatcher = dispatcher,
             wallMillis = wallMillis,
-            syncChatsAfterDelete = { awaitListRead { true } },
+            syncChatsAfterDelete = {
+                onNotificationsMayBeRead?.invoke(0L)
+                awaitListRead { true }
+            },
             hasConfirmedProjectChildren = { id ->
                 mutable.value.source != ChatListSource.Network ||
                     projection.confirmedRows.byRecency.any {
@@ -532,7 +545,7 @@ class ChatListModel(
 
     private class ListConfirmation(
         val needsRead: () -> Boolean,
-        val done: CompletableDeferred<Unit>,
+        val done: CompletableDeferred<Boolean>,
     )
 
     private class ReadConfirmation(
@@ -632,6 +645,11 @@ class ChatListModel(
                         immediate = changes.resync || changes.readCursor,
                         verifyReadCursors = changes.resync || changes.readCursor,
                     )
+                if (changes.resync || changes.list || changes.indicators || changes.readCursor) {
+                    onNotificationsMayBeRead?.invoke(
+                        AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS,
+                    )
+                }
                 if (changes.resync) {
                     history.invalidate()
                     history.invalidateDetail()
@@ -760,6 +778,7 @@ class ChatListModel(
             try {
                 requireCurrent()
                 service.markAllRead()
+                onNotificationsMayBeRead?.invoke(0L)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -857,6 +876,9 @@ class ChatListModel(
                 false
             }
         requireCurrent()
+        if (received && intent.action == ChatRowAction.MarkRead) {
+            onNotificationsMayBeRead?.invoke(0L)
+        }
         // A write awaiting confirmation can leave an earlier projection visible until readback.
         val projectedIntent = mutable.value.readIntents[threadId]
         val unconfirmedInverse =
@@ -1325,6 +1347,15 @@ class ChatListModel(
                             }
                         }
                     }
+                    if (
+                        failure == null &&
+                            !rolledBack &&
+                            (action == ChatRowAction.Mute ||
+                                action == ChatRowAction.Archive ||
+                                action == ChatRowAction.Delete)
+                    ) {
+                        onNotificationsMayBeRead?.invoke(0L)
+                    }
                     failure == null
                 }
                 requireCurrent()
@@ -1567,6 +1598,7 @@ class ChatListModel(
                 val unreadAt = saved.unreadAt.acknowledgeUnread(threadId, watermark)
                 state.copy(cachedUnread = saved.copy(unreadAt = unreadAt))
             } else state
+        onNotificationsMayBeRead?.invoke(0L)
         return true
     }
 
@@ -1928,6 +1960,23 @@ class ChatListModel(
 
     fun refreshList() = requestListRead()
 
+    internal suspend fun resolveThread(threadId: String): ThreadResolution {
+        fun findThread(): ConfirmedChat? =
+            mutable.value.threads.firstOrNull { it.id == threadId && it.hidden != true }
+
+        requireCurrent()
+        findThread()?.let {
+            return ThreadResolution.Found(it)
+        }
+        val request = currentCoroutineContext()
+        val readSucceeded = awaitListRead { request.isActive && findThread() == null }
+        requireCurrent()
+        findThread()?.let {
+            return ThreadResolution.Found(it)
+        }
+        return if (readSucceeded) ThreadResolution.Missing else ThreadResolution.ReadFailed
+    }
+
     internal suspend fun resolveSearchChats(chatIds: Set<String>): Set<String> {
         fun missingChats() =
             chatIds.toMutableSet().apply {
@@ -1960,12 +2009,12 @@ class ChatListModel(
         listReadRequests.trySend(Unit)
     }
 
-    private suspend fun awaitListRead(needsRead: () -> Boolean) {
-        val completion = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+    private suspend fun awaitListRead(needsRead: () -> Boolean): Boolean {
+        val completion = CompletableDeferred<Boolean>(currentCoroutineContext()[Job])
         val batch = listReadBatch()
         batch.confirmations.add(ListConfirmation(needsRead, completion))
         listReadRequests.trySend(Unit)
-        completion.await()
+        return completion.await()
     }
 
     private suspend fun readPendingListBatch() {
@@ -1975,7 +2024,7 @@ class ChatListModel(
             batch?.confirmations.orEmpty().filter { confirmation ->
                 if (confirmation.needsRead()) true
                 else {
-                    confirmation.done.complete(Unit)
+                    confirmation.done.complete(false)
                     false
                 }
             }
@@ -2038,14 +2087,14 @@ class ChatListModel(
         listRebaseJob?.cancel()
         readyListRebase = null
         try {
-            readList(batch)
-            pending.forEach { it.done.complete(Unit) }
+            val succeeded = readList(batch)
+            pending.forEach { it.done.complete(succeeded) }
         } finally {
             pending.forEach { it.done.cancel() }
         }
     }
 
-    private suspend fun readList(batch: ListReadBatch) {
+    private suspend fun readList(batch: ListReadBatch): Boolean {
         restoreJob?.join()
         requireCurrent()
         // Explicit readbacks can outlive the visit that started them.
@@ -2084,6 +2133,7 @@ class ChatListModel(
             ) {
                 startListRebase(result.checkpoint)
             }
+            return true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -2126,6 +2176,7 @@ class ChatListModel(
                     )
                 }
             }
+            return false
         }
     }
 

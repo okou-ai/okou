@@ -19,8 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -177,14 +179,12 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         requireSession(expected)
         Clerk.auth.setActive(expected.sessionId, workspaceId).required()
         currentCoroutineContext().ensureActive()
-        val current = Clerk.session
-        if (
-            current?.id != expected.sessionId ||
-                current.user?.id != expected.userId ||
-                current.lastActiveOrganizationId != workspaceId
-        ) {
-            throw ApiFailure.Unauthenticated()
-        }
+        val sdkWorkspace =
+            Clerk.sessionFlow.map { session ->
+                matchingSessionIdentity(expected.userId, expected.sessionId, session)
+                    ?.lastActiveOrganizationId
+            }
+        awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, state)
     }
 
     override suspend fun token(expected: NativeSession): String =
@@ -223,6 +223,26 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         }
         result.required()
     }
+}
+
+internal suspend fun awaitClerkWorkspaceSelection(
+    expected: NativeSession,
+    workspaceId: String,
+    selectedWorkspace: Flow<String?>,
+    state: StateFlow<AuthenticationState>,
+) {
+    // setActive can finish before the combined app state publishes the active, completed workspace.
+    selectedWorkspace
+        .combine(state) { selected, snapshot ->
+            if (selected != workspaceId || snapshot.failed) throw ApiFailure.Unauthenticated()
+            val published = snapshot.session
+            snapshot.complete &&
+                published?.active == true &&
+                published.sessionId == expected.sessionId &&
+                published.userId == expected.userId &&
+                published.workspaceId == workspaceId
+        }
+        .first { it }
 }
 
 internal fun OrganizationMembership.toWorkspaceMembership(): WorkspaceMembership =

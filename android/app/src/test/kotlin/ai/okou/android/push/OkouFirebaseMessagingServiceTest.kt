@@ -1,11 +1,11 @@
 package ai.okou.android.push
 
 import ai.okou.android.R
+import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
-import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.testAuthenticationState
@@ -117,7 +117,7 @@ class PushManifestAndChannelTest {
     }
 
     @Test
-    fun notificationPostingRespectsRuntimePermissionAndSystemToggle() {
+    fun notificationPostingRespectsRuntimePermissionAndSystemToggle() = runTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val shadowApp = shadowOf(app)
         val notificationManager = app.getSystemService(NotificationManager::class.java)
@@ -127,18 +127,31 @@ class PushManifestAndChannelTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shadowApp.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
             assertFalse(PushNotificationRenderer.canPostNotifications(app))
-            assertFalse(PushNotificationRenderer.showRunNotification(app, payload))
+            assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
             shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         shadowNm.setNotificationsEnabled(false)
         assertFalse(PushNotificationRenderer.canPostNotifications(app))
-        assertFalse(PushNotificationRenderer.showRunNotification(app, payload))
+        assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
 
         shadowNm.setNotificationsEnabled(true)
         assertTrue(PushNotificationRenderer.canPostNotifications(app))
-        assertTrue(PushNotificationRenderer.showRunNotification(app, payload))
+        assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload))
         assertEquals(1, shadowNm.allNotifications.size)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel =
+                checkNotNull(
+                    notificationManager.getNotificationChannel(
+                        PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
+                    ),
+                )
+            channel.importance = NotificationManager.IMPORTANCE_NONE
+            notificationManager.createNotificationChannel(channel)
+            assertFalse(PushNotificationRenderer.canPostNotifications(app))
+            assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
+        }
     }
 }
 
@@ -169,7 +182,6 @@ class OkouFirebaseMessagingServiceTest {
         val postedMatching =
             OkouFirebaseMessagingService.handleRunNotification(
                 app,
-                app,
                 samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-1"),
             )
         job.join()
@@ -179,7 +191,6 @@ class OkouFirebaseMessagingServiceTest {
         // Mismatched userId must be dropped.
         val postedWrongUser =
             OkouFirebaseMessagingService.handleRunNotification(
-                app,
                 app,
                 samplePayload(userId = "user-b", workspaceId = "org-a", runId = "run-2"),
             )
@@ -191,7 +202,6 @@ class OkouFirebaseMessagingServiceTest {
         val postedSignedOut =
             OkouFirebaseMessagingService.handleRunNotification(
                 app,
-                app,
                 samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-3"),
             )
         assertFalse(postedSignedOut)
@@ -201,7 +211,6 @@ class OkouFirebaseMessagingServiceTest {
         auth.state.value = AuthenticationState(initialized = false)
         assertFalse(
             OkouFirebaseMessagingService.handleRunNotification(
-                app,
                 app,
                 samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-4"),
                 authReadyTimeoutMillis = 20L,
@@ -216,7 +225,6 @@ class OkouFirebaseMessagingServiceTest {
             )
         assertFalse(
             OkouFirebaseMessagingService.handleRunNotification(
-                app,
                 app,
                 samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-5"),
             ),
@@ -239,7 +247,6 @@ class OkouFirebaseMessagingServiceTest {
             }
             assertTrue(
                 OkouFirebaseMessagingService.handleRunNotification(
-                    app,
                     app,
                     samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-6"),
                 ),
@@ -266,7 +273,6 @@ class OkouFirebaseMessagingServiceTest {
             assertFalse(
                 OkouFirebaseMessagingService.handleRunNotification(
                     app,
-                    app,
                     samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-same"),
                 ),
             )
@@ -275,7 +281,6 @@ class OkouFirebaseMessagingServiceTest {
             // Foreground + different workspace -> posted.
             assertTrue(
                 OkouFirebaseMessagingService.handleRunNotification(
-                    app,
                     app,
                     samplePayload(userId = "user-a", workspaceId = "org-b", runId = "run-other"),
                 ),
@@ -286,7 +291,6 @@ class OkouFirebaseMessagingServiceTest {
             app.pushForeground.setForeground(owner, false)
             assertTrue(
                 OkouFirebaseMessagingService.handleRunNotification(
-                    app,
                     app,
                     samplePayload(userId = "user-a", workspaceId = "org-a", runId = "run-bg"),
                 ),
@@ -320,7 +324,7 @@ class OkouFirebaseMessagingServiceTest {
         assertEquals(2, shadowNm.allNotifications.size)
         val first =
             shadowNm.getNotification(
-                "run-1:completed",
+                notificationTag("user-a", "run-1:completed"),
                 PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
             )
         assertNotNull(first)
@@ -346,7 +350,7 @@ class OkouFirebaseMessagingServiceTest {
         )
         assertNotNull(
             shadowNm.getNotification(
-                "run-2:completed",
+                notificationTag("user-a", "run-2:completed"),
                 PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
             ),
         )
@@ -369,7 +373,6 @@ class OkouFirebaseMessagingServiceTest {
         val posted =
             OkouFirebaseMessagingService.handleRunNotification(
                 app,
-                app,
                 samplePayload(userId = "user-a", workspaceId = "org-a", threadId = "thread-warm"),
                 prefetchTimeoutMillis = 200L,
             )
@@ -384,7 +387,6 @@ class OkouFirebaseMessagingServiceTest {
         }
         val postedWithHangingWarm =
             OkouFirebaseMessagingService.handleRunNotification(
-                app,
                 app,
                 samplePayload(
                     userId = "user-a",
@@ -417,18 +419,13 @@ class OkouFirebaseMessagingServiceTest {
                     authentication = app.authentication,
                     store = AndroidPushStore.create(ioScope, { "install-rot" }) { storeFile },
                     service =
-                        object : AndroidPushService {
+                        object : TestAndroidPushService() {
                             override suspend fun register(
                                 session: NativeSession,
                                 request: RegisterAndroidPushRequest,
                             ) {
                                 uploaded += request
                             }
-
-                            override suspend fun unregister(
-                                session: NativeSession,
-                                request: UnregisterAndroidPushRequest,
-                            ) = Unit
                         },
                     tokenProvider = { PushTokenResult.Available("initial") },
                     apiOrigin = "https://api.okou.ai",

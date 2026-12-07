@@ -178,10 +178,15 @@ class ConversationHistoryModel(
         if (!current(ticket)) throw CancellationException("Conversation owner retired")
     }
 
-    fun open(thread: ConfirmedChat) {
+    fun open(thread: ConfirmedChat, refreshIfSame: Boolean = false) {
         if (retired || !authorized()) return
         if (mutable.value.thread?.id == thread.id) {
             publish(mutable.value.copy(thread = thread))
+            if (refreshIfSame) {
+                val hadInFlightRead = job?.isActive == true
+                refresh()
+                if (hadInFlightRead) refreshAfterSend(thread.id)
+            }
             return
         }
         generation++

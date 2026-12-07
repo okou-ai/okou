@@ -54,12 +54,19 @@ internal fun ConversationToolbarActions(
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
+    dismissToken: Int = 0,
 ) {
     val actions = thread?.let { state.rowActions(it) }.orEmpty()
     if (actions.isEmpty() && openResources == null && onFind == null) return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
         var delete by remember { mutableStateOf(false) }
+        LaunchedEffect(dismissToken) {
+            if (dismissToken > 0) {
+                menu = false
+                delete = false
+            }
+        }
         val focus = actionsFocus ?: remember { FocusRequester() }
         if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
         var keyboardFocused by remember { mutableStateOf(false) }

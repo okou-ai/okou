@@ -23,6 +23,7 @@ import ai.okou.android.entryTopPadding
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
@@ -104,9 +105,12 @@ internal fun SessionRoot(
     openWorkspaceSetup: () -> Unit,
     account: NativeAccount? = null,
     appUpdates: @Composable (() -> Unit)? = null,
+    notifications: @Composable (() -> Unit)? = null,
     updateToolbarAction: UpdateToolbarAction? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
+    notificationTaps: NotificationTapInbox? = null,
+    dismissHostOverlays: () -> Unit = {},
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
@@ -199,6 +203,7 @@ internal fun SessionRoot(
                                 account?.takeIf { it.userId == identity.userId },
                                 signOut,
                                 appUpdates,
+                                notifications,
                                 snackbar,
                                 { feedbackInOverlay = it },
                             )
@@ -236,8 +241,23 @@ internal fun SessionRoot(
                             incomingShare.takeUnless {
                                 startupRecovery != null || workspaceSwitch?.failed == false
                             },
-                        consumeIncomingShare = { id ->
-                            consumeIncomingShare(id)?.also { avatarDismissToken++ }
+                        consumeIncomingShare = consumeIncomingShare,
+                        pendingNotification =
+                            notificationTaps
+                                ?.pending
+                                ?.collectAsStateWithLifecycle()
+                                ?.value
+                                ?.takeIf {
+                                    it.userId == identity.userId &&
+                                        it.workspaceId == identity.workspaceId
+                                }
+                                ?.takeUnless {
+                                    startupRecovery != null || workspaceSwitch?.failed == false
+                                },
+                        notificationTaps = notificationTaps,
+                        dismissHostOverlays = {
+                            avatarDismissToken++
+                            dismissHostOverlays()
                         },
                     )
                 }
@@ -338,6 +358,7 @@ private fun WorkspaceSettingsContent(
     account: NativeAccount?,
     signOut: () -> Unit,
     appUpdates: @Composable (() -> Unit)?,
+    notifications: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
@@ -461,6 +482,7 @@ private fun WorkspaceSettingsContent(
             val preferences = preferenceModel?.uiState?.collectAsStateWithLifecycle()?.value
             SettingsScreen(
                 appUpdates = appUpdates,
+                notifications = notifications,
                 workspacePreferences = {
                     MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
                     if (state.stage == SessionStage.Unavailable && !state.working) {

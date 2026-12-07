@@ -213,6 +213,22 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun notificationResolutionUsesTheCatchUpResultWhenTheListIsHidden() = runTest {
+        val service = Service()
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            runCurrent()
+            model.listVisibilityChanged(false)
+            service.listRead = { throw ApiFailure.Http(503, null, null, 60) }
+            assertEquals(ThreadResolution.ReadFailed, model.resolveThread(CHAT_IN_PROJECT))
+            assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
+
+            service.listRead = { page(emptyList()) }
+            assertEquals(ThreadResolution.Missing, model.resolveThread(CHAT_IN_PROJECT))
+        }
+    }
+
+    @Test
     fun explicitCatchUpCanReadWhileTheAutomaticListScopeIsClosed() = runTest {
         val service = Service()
         withCatchUpModel(service) { model ->
