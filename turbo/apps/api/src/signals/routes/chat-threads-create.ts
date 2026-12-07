@@ -1,4 +1,5 @@
 import { personalProjectAccess$ } from "./projects";
+import { workspaceDesktopConnectionExists$ } from "./chat-threads-workspace";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { clerk$ } from "../external/clerk";
 import { db$ } from "../external/db";
@@ -292,6 +293,7 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       selectedModel: pin.selectedModel,
       modelSettings: effort.modelSettings,
       cloudBrowserEnabled: defaults.cloudBrowserEnabled,
+      workspace: body.data.workspace,
       codexServiceTier,
       committedThread: await get(committedClientThread$),
       initialRemoteAccessOverrides,
@@ -335,6 +337,20 @@ const createWithProject$ = command(
     ) {
       return notFound("Project not found");
     }
+    if (
+      body.data.workspace !== undefined &&
+      !(await set(
+        workspaceDesktopConnectionExists$,
+        {
+          orgId: auth.orgId,
+          userId: auth.userId,
+          connectionId: body.data.workspace.connectionId,
+        },
+        signal,
+      ))
+    ) {
+      return notFound("Desktop connection not found");
+    }
 
     const result = await settle(set(createInner$, signal), signal);
     if (result.ok) {
@@ -342,6 +358,14 @@ const createWithProject$ = command(
     }
     if (isForeignKeyViolation(result.error, "chat_threads_project_owner_fk")) {
       return notFound("Project not found");
+    }
+    if (
+      isForeignKeyViolation(
+        result.error,
+        "chat_threads_workspace_connection_id_computer_use_hosts_id_fk",
+      )
+    ) {
+      return notFound("Desktop connection not found");
     }
     throw result.error;
   },

@@ -11,6 +11,7 @@ import {
 } from "@okouai/db/schema/member-memory";
 import { phoneUseDevices, phoneUseGrants } from "@okouai/db/schema/phone-use";
 import { projects } from "@okouai/db/schema/project";
+import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { systemStoragePresignedUrlCache } from "@okouai/db/runtime/system-storage-presigned-url-cache";
 import { computed } from "ccstate";
 import {
@@ -347,6 +348,42 @@ function computerUseHostGrantJoin(needed?: SQL) {
   );
 }
 
+const workspaceHost = alias(computerUseHosts, "workspace_host");
+const workspaceDevice = alias(remoteDevices, "workspace_device");
+
+const threadWorkspaceHostColumns = Object.freeze({
+  connectionId: workspaceHost.id,
+  status: workspaceHost.status,
+  lastSeenAt: workspaceHost.lastSeenAt,
+});
+
+const threadWorkspaceDeviceColumns = Object.freeze({
+  deviceId: workspaceDevice.id,
+  computerName: workspaceDevice.displayName,
+  accessAllowed: workspaceDevice.accessAllowed,
+  accessExpiresAt: workspaceDevice.accessExpiresAt,
+});
+
+function threadWorkspaceHostJoin(needed?: SQL) {
+  return and(
+    needed,
+    isNotNull(chatThreads.workspacePath),
+    eq(workspaceHost.id, chatThreads.workspaceConnectionId),
+    eq(workspaceHost.orgId, chatThreads.orgId),
+    eq(workspaceHost.userId, chatThreads.userId),
+    isNull(workspaceHost.revokedAt),
+  );
+}
+
+function threadWorkspaceDeviceJoin(needed?: SQL) {
+  return and(
+    needed,
+    eq(workspaceDevice.id, workspaceHost.remoteDeviceId),
+    eq(workspaceDevice.orgId, workspaceHost.orgId),
+    eq(workspaceDevice.userId, workspaceHost.userId),
+  );
+}
+
 const currentProjectColumns = Object.freeze({
   id: projects.id,
   name: projects.name,
@@ -448,6 +485,9 @@ function preparationSnapshotQuery(
       thread: pickedThreadColumns,
       titled: threadTitled,
       computerUseHostGrant: computerUseHostGrantColumns,
+      threadWorkspaceHost: threadWorkspaceHostColumns,
+      threadWorkspaceDevice: threadWorkspaceDeviceColumns,
+      threadWorkspacePath: chatThreads.workspacePath,
       phoneUseGrant: {
         deviceId: phoneGrant.deviceId,
         grantId: phoneGrant.grantId,
@@ -477,6 +517,8 @@ function preparationSnapshotQuery(
       ),
     )
     .leftJoin(computerUseHosts, computerUseHostGrantJoin(hasCapacity))
+    .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
+    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin(hasCapacity))
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(projects, pickedProjectJoin(head, hasCapacity, requestInput))
     .leftJoin(
@@ -536,6 +578,16 @@ function materializePreparationSnapshot(
       isPlatformTaskThread: row.isPlatformTaskThread,
       captureNetworkBodies: row.captureNetworkBodies,
       computerUseHostGrant: row.computerUseHostGrant,
+      threadWorkspace:
+        row.threadWorkspaceHost &&
+        row.threadWorkspaceDevice &&
+        row.threadWorkspacePath !== null
+          ? {
+              ...row.threadWorkspaceHost,
+              ...row.threadWorkspaceDevice,
+              path: row.threadWorkspacePath,
+            }
+          : null,
       phoneUseGrant: row.phoneUseGrant,
       ...pickedProjectFacts(
         thread.projectId,
@@ -563,6 +615,13 @@ export const enqueuedChatPreparationSchema = object({
   computerUseHostGrant: contextProjectionSchema(
     computerUseHostGrantColumns,
   ).nullable(),
+  threadWorkspaceHost: contextProjectionSchema(
+    threadWorkspaceHostColumns,
+  ).nullable(),
+  threadWorkspaceDevice: contextProjectionSchema(
+    threadWorkspaceDeviceColumns,
+  ).nullable(),
+  threadWorkspacePath: string().nullable(),
   phoneUseGrant: object({ deviceId: uuid(), grantId: uuid() }).nullable(),
   currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
   memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
@@ -611,6 +670,11 @@ export function enqueuedChatPreparationSql(
         })},
         'computerUseHostGrant', CASE WHEN ${isNotNull(computerUseHosts.id)} THEN
           ${contextJsonProjection(computerUseHostGrantColumns)} END,
+        'threadWorkspaceHost', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
+          ${contextJsonProjection(threadWorkspaceHostColumns)} END,
+        'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceDevice.id)} THEN
+          ${contextJsonProjection(threadWorkspaceDeviceColumns)} END,
+        'threadWorkspacePath', ${chatThreads.workspacePath},
         'phoneUseGrant', CASE WHEN ${isNotNull(phoneGrant.grantId)} THEN
           jsonb_build_object('deviceId', ${phoneGrant.deviceId}, 'grantId', ${phoneGrant.grantId}) END,
         'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
@@ -624,6 +688,8 @@ export function enqueuedChatPreparationSql(
     })
     .from(chatThreads)
     .leftJoin(computerUseHosts, computerUseHostGrantJoin())
+    .leftJoin(workspaceHost, threadWorkspaceHostJoin())
+    .leftJoin(workspaceDevice, threadWorkspaceDeviceJoin())
     .leftJoinLateral(phoneGrant, sql`true`)
     .leftJoin(
       projects,

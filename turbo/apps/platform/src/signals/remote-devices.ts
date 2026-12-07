@@ -201,7 +201,14 @@ export const mountRemoteDeviceDirectory$ = onRef(
 export const remoteDeviceDirectory$ = computed(async (get) => {
   const session = get(authenticatedSessionKey$);
   get(revision$);
-  if (!session || !(await get(remoteDevicesEnabled$))) {
+  if (!session) {
+    return [];
+  }
+  const features = await get(featureSwitches$);
+  if (
+    !features[FeatureSwitchKey.RemoteDevices] &&
+    !features[FeatureSwitchKey.ThreadWorkspace]
+  ) {
     return [];
   }
   const { body } = await accept(

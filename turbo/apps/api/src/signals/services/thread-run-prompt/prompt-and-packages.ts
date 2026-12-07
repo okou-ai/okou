@@ -23,6 +23,7 @@ import { createAgentPrompt } from "./agent";
 import { createAgentPhoneThreadPrompt } from "./agentphone";
 import { createAutomationThreadPrompt } from "./automation";
 import { createComputerUsePrompt } from "./computer-use";
+import { createThreadWorkspacePrompt } from "./thread-workspace";
 import { createDiscordThreadPrompt } from "./discord";
 import { createFeishuThreadPrompt } from "./feishu";
 import { createRotatedPrompt } from "./rotated";
@@ -318,11 +319,10 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompts = createDeviceUsePrompts(
+  const deviceUsePrompt$ = createDeviceUsePrompt(
     pickedEvent$,
     featureSwitches$,
   );
-  const { computerUsePrompt$, phoneUsePrompt$ } = deviceUsePrompts;
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
@@ -340,8 +340,7 @@ export function createPromptAndPackageSignals(
       templates,
       agent,
       user,
-      computerUse,
-      phoneUse,
+      deviceUse,
       connectors,
       runtime,
       suggestions,
@@ -353,8 +352,7 @@ export function createPromptAndPackageSignals(
       get(templates$),
       get(agentPrompt$),
       get(userPrompt$),
-      get(computerUsePrompt$),
-      get(phoneUsePrompt$),
+      get(deviceUsePrompt$),
       get(connectors$),
       get(runtimePrompt$),
       get(suggestionsPrompt$),
@@ -375,8 +373,7 @@ export function createPromptAndPackageSignals(
       ...(continuation ? [continuation] : []),
       ...(templates ? [templates] : []),
       user,
-      computerUse,
-      phoneUse,
+      deviceUse,
       connectors,
       runtime.prompt,
       suggestions,
@@ -405,14 +402,21 @@ export function createPromptAndPackageSignals(
   };
 }
 
-function createDeviceUsePrompts(
+function createDeviceUsePrompt(
   event$: Parameters<typeof createComputerUsePrompt>[0],
   features$: Parameters<typeof createComputerUsePrompt>[1],
 ) {
-  return {
-    computerUsePrompt$: createComputerUsePrompt(event$, features$),
-    phoneUsePrompt$: createPhoneUsePrompt(event$, features$),
-  };
+  const computerUsePrompt$ = createComputerUsePrompt(event$, features$);
+  const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$, features$);
+  const phoneUsePrompt$ = createPhoneUsePrompt(event$, features$);
+  return computed(async (get) => {
+    const parts = await Promise.all([
+      get(computerUsePrompt$),
+      get(threadWorkspacePrompt$),
+      get(phoneUsePrompt$),
+    ]);
+    return mergeRunPrompt(parts);
+  });
 }
 
 function createCloudBrowserEnabled(

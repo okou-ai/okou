@@ -1,0 +1,4 @@
+ALTER TABLE "chat_threads" ADD COLUMN "workspace_connection_id" uuid;--> statement-breakpoint
+ALTER TABLE "chat_threads" ADD COLUMN "workspace_path" text;--> statement-breakpoint
+ALTER TABLE "chat_threads" ADD CONSTRAINT "chat_threads_workspace_connection_id_computer_use_hosts_id_fk" FOREIGN KEY ("workspace_connection_id") REFERENCES "public"."computer_use_hosts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "chat_threads_user_workspace_idx" ON "chat_threads" USING btree ("user_id","org_id","updated_at" DESC NULLS LAST) WHERE "chat_threads"."workspace_connection_id" IS NOT NULL AND "chat_threads"."workspace_path" IS NOT NULL;

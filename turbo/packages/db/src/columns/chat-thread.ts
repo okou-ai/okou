@@ -70,6 +70,18 @@ export function chatThreadColumns() {
       .default(false)
       .notNull(),
     /**
+     * Desktop connection (`computer_use_hosts.id`) and local folder path
+     * recording where this thread's work lives. Location only; grants no device
+     * access authorization.
+     */
+    workspaceConnectionId: uuid("workspace_connection_id").references(
+      () => {
+        return computerUseHosts.id;
+      },
+      { onDelete: "set null" },
+    ),
+    workspacePath: text("workspace_path"),
+    /**
      * Timestamp at which the user pinned this thread to the top of the sidebar.
      * NULL means unpinned. Pinned threads sort above unpinned; pinOrder controls
      * their manual order when stable navigation is enabled.

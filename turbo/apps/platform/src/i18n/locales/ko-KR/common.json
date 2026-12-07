@@ -3585,6 +3585,24 @@
     "workflows": {
       "named": "워크플로 {{title}}",
       "open": "워크플로 {{title}} 열기"
+    },
+    "workspace": {
+      "back": "뒤로",
+      "changeFolder": "폴더 변경…",
+      "chooseComputer": "컴퓨터 선택",
+      "confirm": "완료",
+      "connectComputer": "컴퓨터 연결",
+      "enterPath": "경로 입력",
+      "label": "작업 공간",
+      "needsAccess": "기기 접근 권한 필요",
+      "noComputers": "연결된 데스크톱 컴퓨터가 없습니다",
+      "offline": "오프라인",
+      "pathLabel": "폴더 경로",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "최근 사용",
+      "remove": "작업 공간 제거",
+      "selectedLabel": "작업 공간: {{name}}",
+      "switchComputer": "컴퓨터 전환…"
     }
   },
   "cloudflareAccess": {

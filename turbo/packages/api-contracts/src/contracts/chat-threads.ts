@@ -412,10 +412,22 @@ const chatThreadMetadataSchema = object({
 });
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
+export const chatThreadWorkspaceSchema = object({
+  connectionId: uuid(),
+  path: string()
+    .trim()
+    .min(1)
+    .max(1024)
+    .refine((value) => {
+      return !/[\0\r\n]/.test(value);
+    }, "Workspace path must not contain control characters"),
+}).strict();
+
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
   clientThreadId: uuid().optional(),
   eventId: chatThreadEventIdSchema.optional(),
+  workspace: chatThreadWorkspaceSchema.optional(),
   initialRemoteAccessOverrides: array(initialRemoteAccessOverrideSchema)
     .superRefine((overrides, ctx) => {
       const seen = new Set<string>();
@@ -1075,6 +1087,61 @@ export const chatThreadComputerUseHostContract = c.router({
   },
 });
 
+/**
+ * Read, update, or list recent Desktop folder workspaces for chat threads.
+ * A thread workspace records folder location only and grants no device access.
+ */
+export const chatThreadWorkspaceContract = c.router({
+  recent: {
+    method: "GET",
+    path: "/api/chat-threads/recent-workspaces",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        workspaces: array(chatThreadWorkspaceSchema),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "List recent Desktop folder workspaces for the caller",
+  },
+  get: {
+    method: "GET",
+    path: "/api/chat-threads/:id/workspace",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    responses: {
+      200: object({
+        workspace: chatThreadWorkspaceSchema.nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Get a chat thread's Desktop folder workspace",
+  },
+  update: {
+    method: "PUT",
+    path: "/api/chat-threads/:id/workspace",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      workspace: chatThreadWorkspaceSchema.nullable(),
+    }).strict(),
+    responses: {
+      200: object({
+        workspace: chatThreadWorkspaceSchema.nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Set or remove a chat thread's Desktop folder workspace",
+  },
+});
+
 /** Canonical ChatEvent write contract. */
 /**
  * Single chat message in a search result.
@@ -1265,6 +1332,8 @@ export type ChatThreadConnectorSelectionContract =
   typeof chatThreadConnectorSelectionContract;
 export type ChatThreadComputerUseHostContract =
   typeof chatThreadComputerUseHostContract;
+export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
+export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
 export type ChatThreadEventsContract = typeof chatThreadEventsContract;
 export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;
 export type ChatSearchContract = typeof chatSearchContract;

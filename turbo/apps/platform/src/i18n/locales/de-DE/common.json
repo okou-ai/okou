@@ -3604,6 +3604,24 @@
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Workflow öffnen {{title}}"
+    },
+    "workspace": {
+      "back": "Zurück",
+      "changeFolder": "Ordner ändern…",
+      "chooseComputer": "Computer wählen",
+      "confirm": "Fertig",
+      "connectComputer": "Computer verbinden",
+      "enterPath": "Pfad eingeben",
+      "label": "Arbeitsbereich",
+      "needsAccess": "Gerätezugriff erforderlich",
+      "noComputers": "Keine Desktop-Computer verbunden",
+      "offline": "Offline",
+      "pathLabel": "Ordnerpfad",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "Zuletzt verwendet",
+      "remove": "Arbeitsbereich entfernen",
+      "selectedLabel": "Arbeitsbereich: {{name}}",
+      "switchComputer": "Computer wechseln…"
     }
   },
   "cloudflareAccess": {

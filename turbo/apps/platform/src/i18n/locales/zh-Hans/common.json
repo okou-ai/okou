@@ -3585,6 +3585,24 @@
     "workflows": {
       "named": "工作流 {{title}}",
       "open": "打开工作流 {{title}}"
+    },
+    "workspace": {
+      "back": "返回",
+      "changeFolder": "更换文件夹…",
+      "chooseComputer": "选择电脑",
+      "confirm": "确定",
+      "connectComputer": "连接新电脑",
+      "enterPath": "输入路径",
+      "label": "工作区",
+      "needsAccess": "需要设备访问权限",
+      "noComputers": "暂未连接桌面电脑",
+      "offline": "离线",
+      "pathLabel": "文件夹路径",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "最近使用",
+      "remove": "移除工作区",
+      "selectedLabel": "工作区：{{name}}",
+      "switchComputer": "切换电脑…"
     }
   },
   "cloudflareAccess": {

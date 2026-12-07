@@ -46,6 +46,7 @@ import {
   ComposerProjectControl,
   useComposerProjectMenuItem,
 } from "../projects/composer-project.tsx";
+import { ComposerWorkspaceControl } from "./composer-workspace.tsx";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
@@ -4228,6 +4229,7 @@ function ComposerIdleControls({
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         <ComposerProjectControl signals={signals} />
+        <ComposerWorkspaceControl signals={signals} />
         <ComposerTaskControls
           signals={signals}
           showImageModel={showImageModel}

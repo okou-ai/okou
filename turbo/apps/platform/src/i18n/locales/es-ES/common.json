@@ -3658,6 +3658,24 @@
     "workflows": {
       "named": "Flujo de trabajo {{title}}",
       "open": "Abrir flujo de trabajo {{title}}"
+    },
+    "workspace": {
+      "back": "Atrás",
+      "changeFolder": "Cambiar carpeta…",
+      "chooseComputer": "Elegir ordenador",
+      "confirm": "Listo",
+      "connectComputer": "Conectar un ordenador",
+      "enterPath": "Introducir ruta",
+      "label": "Espacio de trabajo",
+      "needsAccess": "Requiere acceso al dispositivo",
+      "noComputers": "No hay ordenadores de escritorio conectados",
+      "offline": "Sin conexión",
+      "pathLabel": "Ruta de la carpeta",
+      "pathPlaceholder": "~/Downloads/project",
+      "recent": "Recientes",
+      "remove": "Quitar espacio de trabajo",
+      "selectedLabel": "Espacio de trabajo: {{name}}",
+      "switchComputer": "Cambiar ordenador…"
     }
   },
   "cloudflareAccess": {

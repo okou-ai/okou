@@ -10,6 +10,7 @@ export interface SystemPromptVariables {
   readonly continuationContext?: string;
   readonly generationTemplatePrompt?: string;
   readonly computerUseContext?: string;
+  readonly threadWorkspaceContext?: string;
   readonly phoneUseContext?: string;
   readonly suggestionFeedback?: string;
   readonly connectors?: string;
@@ -80,6 +81,7 @@ export function renderRunPrompts(part: RunPrompt): RenderedRunPrompts {
       variables.continuationContext,
       variables.generationTemplatePrompt,
       variables.computerUseContext,
+      variables.threadWorkspaceContext,
       variables.phoneUseContext,
       variables.suggestionFeedback,
       variables.connectors,
