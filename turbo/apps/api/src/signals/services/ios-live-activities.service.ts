@@ -27,7 +27,10 @@ import { writeDb$ } from "../external/db";
 import { waitUntil } from "../context/wait-until";
 import { bestEffort, settle } from "../utils";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { isActiveNativePushSession$ } from "./native-push-session.service";
+import {
+  isActiveNativePushSession$,
+  isClerkSessionCheckUnavailable,
+} from "./native-push-session.service";
 
 const log = logger("api:live-activity");
 
@@ -401,6 +404,27 @@ const claimPush$ = command(
   },
 );
 
+const releaseClaimedPush$ = command(
+  async (
+    { set },
+    activity: Pick<LiveActivity, "installationId" | "activityId">,
+    push: Pick<LivePush, "digest">,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    await set(writeDb$)
+      .update(iosLiveActivities)
+      .set({ contentDigest: null, endedAt: null })
+      .where(
+        and(
+          eq(iosLiveActivities.installationId, activity.installationId),
+          eq(iosLiveActivities.activityId, activity.activityId),
+          eq(iosLiveActivities.contentDigest, push.digest),
+        ),
+      );
+    signal.throwIfAborted();
+  },
+);
+
 /**
  * Applies the provider's answer: a retired token ends the activity, and any
  * other failure releases the content for the next trigger to resend.
@@ -440,17 +464,7 @@ const settlePush$ = command(
       return false;
     }
     log.warn("Live Activity update failed", outcome);
-    await set(writeDb$)
-      .update(iosLiveActivities)
-      .set({ contentDigest: null, endedAt: null })
-      .where(
-        and(
-          eq(iosLiveActivities.installationId, activity.installationId),
-          eq(iosLiveActivities.activityId, activity.activityId),
-          eq(iosLiveActivities.contentDigest, push.digest),
-        ),
-      );
-    signal.throwIfAborted();
+    await set(releaseClaimedPush$, activity, push, signal);
     return false;
   },
 );
@@ -478,8 +492,8 @@ const pushLiveActivity$ = command(
     ) {
       return false;
     }
-    if (
-      !(await set(
+    const activeSession = await settle(
+      set(
         isActiveNativePushSession$,
         {
           userId: activity.userId,
@@ -487,8 +501,24 @@ const pushLiveActivity$ = command(
           orgId: activity.orgId,
         },
         signal,
-      ))
-    ) {
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      await set(releaseClaimedPush$, activity, push, signal);
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          "Skipping Live Activity push while Clerk session verification is unavailable",
+          {
+            activityId: activity.activityId,
+            error: activeSession.error,
+          },
+        );
+        return false;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
       await set(endLiveActivity$, activity, signal);
       return false;
     }

@@ -26,6 +26,7 @@ import { matchedRoutes, routePath } from "hono/route";
 import { compareAppVersions } from "./lib/app-version";
 import { corsMiddleware } from "./lib/cors";
 import { env } from "./lib/env";
+import { providerUnavailable } from "./lib/error";
 import {
   iosMinimumSupportedVersion,
   iosUpgradeRequired,
@@ -57,6 +58,7 @@ import {
   getDatasetName,
   ingestToAxiom,
 } from "./signals/external/axiom";
+import { clerkReadUnavailable } from "./signals/external/clerk";
 import type { RouteEntry } from "./signals/route-entry";
 import { configureChatRunFinishedEventDispatcher$ } from "./signals/services/chat-run-finished-event-registration.service";
 import {
@@ -653,6 +655,26 @@ function unhandledRequestErrorLogFields(
 function handleError(error: unknown, context: Context): Response {
   if (isAbortError(error)) {
     return context.json({ error: "Internal server error" }, 500);
+  }
+
+  const unavailable = clerkReadUnavailable(error);
+  if (unavailable) {
+    const route = requestRouteTemplate(context);
+    L.error("Clerk read unavailable during request", {
+      type: "provider_unavailable",
+      provider: "clerk",
+      provider_status: unavailable.providerStatus,
+      failure_class: unavailable.failureClass,
+      method: context.req.method,
+      ...(route ? { route } : {}),
+      ...clientHeaderLogFields(context),
+    });
+    const response = providerUnavailable(
+      "Authentication provider is temporarily unavailable",
+    );
+    return context.json(response.body, response.status, {
+      "Cache-Control": "no-store",
+    });
   }
 
   captureError(error);
