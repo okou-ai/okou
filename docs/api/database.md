@@ -212,12 +212,9 @@ adding indexes:
 
 - **Prefer simple single-table indexed lookups in Drizzle.** When an operation
   needs data from a few related tables, two or three small indexed Drizzle
-  queries executed sequentially are usually easier to reason about, plan
-  reliably, and maintain than a multi-table `LEFT JOIN`, correlated subquery,
-  read-aggregation CTE, or handwritten raw SQL—complex read aggregations shift
-  CPU and planner pressure onto PostgreSQL instead of making the underlying
-  queries fast. Keep single-statement atomic SQL (including gated write CTEs)
-  where an invariant requires atomicity (see
+  queries are usually easier to reason about, plan reliably, and maintain than
+  a multi-table `LEFT JOIN`, correlated subquery, or handwritten raw SQL. Keep
+  single-statement atomic SQL where an invariant requires atomicity (see
   [Choose the Smallest Atomic Operation](#choose-the-smallest-atomic-operation)).
 - **Bound scans on append-only tables.** Tables such as `chat_events` grow
   continuously and retain historical rows with `run_id IS NULL` or unrevoked
@@ -233,13 +230,13 @@ adding indexes:
 
 ### Respect Serverless Connection Pools
 
-The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`, `max`
-bounded by `DB_POOL_MAX` defaulting to `10`, with `DB_POOL_IDLE_TIMEOUT_MS`
-defaulting to `5000` and `attachDatabasePool` in `turbo/apps/api/src/lib/db.ts`;
+The Node/Vercel API uses a small per-instance `pg` pool (`min: 1`,
+`DB_POOL_MAX = 10`, `DB_POOL_IDLE_TIMEOUT_MS = 5000`, and `attachDatabasePool`
+in `turbo/apps/api/src/lib/db.ts` and `turbo/apps/api/src/lib/env-schema.ts`;
 Cloudflare Workers uses a per-request Hyperdrive pool with `min: 0` and
-`max: Math.min(4, DB_POOL_MAX)`). A cold instance starts with zero connections,
-and a warm instance retains one idle connection across idle gaps while evicting
-burst connections above `min` before Fluid Compute suspends it.
+`max: 4` in `turbo/apps/api/src/worker.ts`). A cold instance starts with zero
+connections, and a warm instance retains one idle connection across idle gaps
+while evicting burst connections above `min` before Fluid Compute suspends it.
 
 - **Do not raise pool `min` or `max` to optimize latency.** Connections at or
   below `min` bypass `idleTimeoutMillis` and stay open across Fluid Compute
@@ -263,12 +260,11 @@ burst connections above `min` before Fluid Compute suspends it.
   `Promise.allSettled` inside a minute cron: simultaneous queries exhaust
   `DB_POOL_MAX`, trigger cold connection storms, and inflate pool acquisition
   wait times.
-- **Pre-fetch shared inputs in one batch** (for example `WHERE id IN (...)`)
-  before fan-out work such as external provider calls when multiple items need
-  the same lookup rows, rather than issuing `N` concurrent database lookups.
 - **Do not mask real infrastructure failures with outer `try/catch` wrappers.**
   Let individual handlers settle expected external I/O retries, and allow
   database or ownership errors to surface immediately.
+- **Pre-fetch shared inputs in one batch** before fan-out work when multiple
+  items need the same lookup rows, rather than issuing N concurrent lookups.
 
 ### Verify Performance Hypotheses Against Reality
 
