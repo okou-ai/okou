@@ -10,6 +10,7 @@ pub(crate) mod home_drive_mount;
 pub(crate) mod memory_snapshot;
 pub(crate) mod process_termination;
 pub(crate) mod run_activity_snapshot;
+mod run_context;
 pub(crate) mod write_file;
 
 use crate::{ExecCapturedOutput, ProtocolError};
