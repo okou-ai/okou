@@ -300,10 +300,10 @@ internal constructor(
                 { OKOU_DEBUG_FEATURE_SWITCH in service.featureSwitches().enabled },
                 { mutable.value.debugOptions },
                 canContinue = ::canReadDebug,
-                onConfirmed = { debugRefreshedForVisit = true },
             ) { data ->
                 mutable.update { it.copy(debugOptions = data) }
             }
+            if (visible != null) debugRefreshedForVisit = true
         }
     }
 

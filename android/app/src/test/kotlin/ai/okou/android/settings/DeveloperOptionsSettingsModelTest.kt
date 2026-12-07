@@ -150,9 +150,11 @@ class DeveloperOptionsSettingsModelTest {
                 val cache = WorkspaceSettingsCache.create(backgroundScope) { cacheFile }
 
                 var failureStatus: Int? = null
+                var attempts = 0
                 val service =
                     object : WorkspaceSession by api.service {
                         override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                            attempts += 1
                             failureStatus?.let { throw ApiFailure.Http(it, null, null, null) }
                             return api.service.featureSwitches()
                         }
@@ -167,11 +169,15 @@ class DeveloperOptionsSettingsModelTest {
 
                 first.visible(null)
                 failureStatus = 500
-                first.visible(SettingsDestination.Overview)
+                first.visible(SettingsDestination.DeveloperOptions)
                 val failed = first.uiState.first { it.debugOptions.unavailable }
                 assertEquals(true, failed.debugOptions.value)
                 assertFalse(failed.debugOptions.initialFailure)
                 assertNull(failed.debugOptions.refreshFailure)
+                val attemptsAfterFailure = attempts
+                first.visible(SettingsDestination.Overview)
+                runCurrent()
+                assertEquals(attemptsAfterFailure, attempts)
 
                 first.visible(null)
                 failureStatus = 403

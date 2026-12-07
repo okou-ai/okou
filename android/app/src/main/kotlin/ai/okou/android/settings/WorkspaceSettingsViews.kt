@@ -25,6 +25,7 @@ import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updates.updateFocusOutline
+import android.content.Context
 import android.icu.util.Calendar
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -279,6 +281,14 @@ private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/comm
 internal fun githubCommitUrl(commitSha: String): String =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build().toString()
 
+private fun openExternalUri(browser: UriHandler, context: Context, url: String) {
+    try {
+        browser.openUri(url)
+    } catch (_: IllegalArgumentException) {
+        Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
+    }
+}
+
 @Composable
 internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA) {
     val browser = LocalUriHandler.current
@@ -291,18 +301,7 @@ internal fun DeveloperOptionsPage(commitSha: String = BuildConfig.GIT_COMMIT_SHA
             supportingTextStyle =
                 MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             trailingIcon = R.drawable.ic_open_in_new,
-            onClick = {
-                try {
-                    browser.openUri(githubCommitUrl(commitSha))
-                } catch (_: IllegalArgumentException) {
-                    Toast.makeText(
-                            context,
-                            R.string.artifact_browser_unavailable,
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
-                }
-            },
+            onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
         )
     }
 }
@@ -317,11 +316,7 @@ internal fun settingsWebClick(section: String): () -> Unit {
                 .newBuilder()
                 .addQueryParameter("settings", section)
                 .build()
-        try {
-            browser.openUri(url.toString())
-        } catch (_: IllegalArgumentException) {
-            Toast.makeText(context, R.string.artifact_browser_unavailable, Toast.LENGTH_LONG).show()
-        }
+        openExternalUri(browser, context, url.toString())
     }
 }
 
