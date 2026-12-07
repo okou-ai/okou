@@ -1095,13 +1095,14 @@ body {
   }
 }
 
-/* Composer reference: mark the chip a Fork just placed, then settle back to
-   the chip's own state-layer fill and hairline. Colour only, so the line and
+/* Composer reference: mark the chip a Fork just placed with the reference's
+   own selected border and a fading glow, then settle back to its resting
+   hairline. The state-layer fill is never replaced by a primary fill (see
+   Inline references in docs/app/styles.md). Colour only, so the line and
    caret never move. */
 @keyframes okou-reference-landed {
   from {
-    border-color: hsl(var(--primary) / 0.6);
-    background-color: hsl(var(--primary) / 0.12);
+    border-color: hsl(var(--primary));
     box-shadow: 0 0 0 3px hsl(var(--primary) / 0.16);
   }
   to {
