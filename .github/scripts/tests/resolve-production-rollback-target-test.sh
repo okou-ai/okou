@@ -2026,7 +2026,7 @@ queue_rejection "Rollback target predates direct Custom Connector Skill publicat
   MOCK_CONNECTOR_SKILL_VIEW_VALID=0
 queue_rejection "Rollback target predates the column-independent Connector account API" '^(curl|ssh) ' '' '' \
   MOCK_MEMBER_CONNECTOR_POLICY_VALID=0
-queue_rejection "Rollback API target predates optional storage mountPath completion reads" '^(curl|ssh) ' '' '' \
+queue_rejection "Rollback API target predates mountPath-free storage output completion requests" '^(curl|ssh) ' '' '' \
   MOCK_OPTIONAL_STORAGE_MOUNT_PATH_VALID=0
 
 wait_rejections
