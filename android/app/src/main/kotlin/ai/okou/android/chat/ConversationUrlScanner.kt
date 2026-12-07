@@ -208,7 +208,7 @@ private val artifactHintRegex =
     )
 
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
-private const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
+internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
 private const val TrailingMarkdownMarks = "*_~`"
 
 internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)

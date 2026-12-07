@@ -120,6 +120,20 @@ class MessageArtifactResolutionTest {
             assertEquals(url, info.resolvedAccess?.url?.toString())
             assertEquals("image/png", info.resolvedAccess?.type)
             assertNotNull(info.resolvedAccess?.save)
+
+            val inlinePublishedSource = checkNotNull(inlineImageSource(url))
+            val inlinePublishedInfo = api.service.artifacts.info(inlinePublishedSource)
+            assertEquals("j0cekeay38.png", inlinePublishedInfo.item.title)
+            assertEquals("image/png", inlinePublishedInfo.resolvedAccess?.type)
+            assertEquals(false, inlinePublishedInfo.resolvedAccess?.previewOnly)
+            assertNotNull(inlinePublishedInfo.resolvedAccess?.save)
+
+            val thirdPartyExternalInfo =
+                api.service.artifacts.info(
+                    "${ExternalImagePreviewPrefix}https://cdn.example.test/photo.png",
+                )
+            assertEquals(true, thirdPartyExternalInfo.resolvedAccess?.previewOnly)
+            assertNull(thirdPartyExternalInfo.resolvedAccess?.save)
             assertTrue(seenPaths.isEmpty())
         }
     }

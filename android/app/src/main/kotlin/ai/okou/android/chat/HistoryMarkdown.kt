@@ -1796,6 +1796,41 @@ private fun renderHistoryMarkdownNode(
                     ((this is Emphasis || this is StrongEmphasis) &&
                         children().all { it.isPlainInlineRun() })
 
+            private fun canContinueBareUrlIntoSibling(
+                rawSource: String,
+                runStart: Int,
+                runEnd: Int,
+                probe: Node,
+                probeRange: IntRange,
+            ): Boolean {
+                val probeSlice = rawSource.substring(probeRange.first, probeRange.last + 1)
+                if (probe is MarkdownText) {
+                    return '\n' !in probeSlice && '\r' !in probeSlice
+                }
+                if (
+                    runEnd <= runStart ||
+                        rawSource[runEnd - 1].isWhitespace() ||
+                        probeSlice.any { it.isWhitespace() }
+                ) {
+                    return false
+                }
+                val prevChar = rawSource[runEnd - 1]
+                val nextChar = rawSource.getOrNull(probeRange.last + 1)
+                val atTokenTail =
+                    nextChar == null ||
+                        nextChar.isWhitespace() ||
+                        nextChar in TrailingSentencePunctuation
+                if (
+                    rawSource[probeRange.first] == '*' &&
+                        atTokenTail &&
+                        (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit()) &&
+                        "/mail/drafts/batch" !in rawSource.substring(runStart, runEnd)
+                ) {
+                    return false
+                }
+                return true
+            }
+
             private fun Node.outerEmphasisStart(): Int? {
                 var current: Node = this
                 while (
@@ -1835,7 +1870,15 @@ private fun renderHistoryMarkdownNode(
                     while (probe != null && probe.isPlainInlineRun()) {
                         val probeRange = probe.spanRange() ?: break
                         if (probeRange.first != runEnd) break
-                        if ('\n' in rawSource.substring(probeRange.first, probeRange.last + 1))
+                        if (
+                            !canContinueBareUrlIntoSibling(
+                                rawSource,
+                                firstRange.first,
+                                runEnd,
+                                probe,
+                                probeRange,
+                            )
+                        )
                             break
                         siblings.add(probe to probeRange)
                         runEnd = probeRange.last + 1
@@ -2212,6 +2255,14 @@ private fun renderHistoryMarkdownNode(
                     val description = node.imageDescription()
                     val source = inlineImageSource(node.destination)
                     if (replyCopy != null) {
+                        if (artifact != null && !artifact.mayRenderInlineMedia) {
+                            append(description.ifBlank { artifact.defaultTitle })
+                            replyCopy.target(node.destination, outer ?: node.destination)?.let {
+                                append(" [$it]")
+                            }
+                            copiedImages++
+                            return
+                        }
                         val name = source?.let { replyCopy.authorizedNames[it] }
                         append(description.ifBlank { name ?: replyCopy.imageLabel })
                         if (source != null && name != null) {

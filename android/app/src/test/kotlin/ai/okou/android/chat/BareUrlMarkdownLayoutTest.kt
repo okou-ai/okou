@@ -4,7 +4,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -283,30 +287,95 @@ class BareUrlMarkdownLayoutTest {
     }
 
     @Test
-    fun bareUrlContainingEmphasisMarkersInQueryStaysUnbroken() {
+    fun bareUrlContainingEmphasisMarkersInQueryStaysUnbrokenWhileAdjacentProseEmphasisPreservesFormatting() {
         val crossMemberWithStars =
             "https://app.okou.ai/connectors/permissions?connectorSlug=github&permission=read&orgId=other_org&userId=user_1&callbackPrompt=*hi*_now"
+        val dunderUrl = "https://github.com/org/repo/blob/main/pkg/__init__.py"
+        val batchStarTitle =
+            "https://app.okou.ai/mail/drafts/batch?ids=11111111-1111-4111-8111-111111111111&title=Very*Hot*"
+        val inlineOpened = mutableListOf<ConversationLink>()
+        val cardOpened = mutableListOf<String>()
+        val source =
+            """
+            Check $crossMemberWithStars please.
+
+            See https://a.okou.io/j0cekeay38.png.**Important note** and https://a.okou.io/bbbbbbbbbb.png.**Summary** and https://a.okou.io/cccccccccc.png**Tag**
+
+            Code link: $dunderUrl
+
+            Batch link: $batchStarTitle
+            """
+                .trimIndent()
         compose.setContent {
             OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = "Check $crossMemberWithStars please.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "emphasis-url",
-                    artifactTurnKey = "emphasis-url",
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    actionContext = actionContext,
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    HistoryMarkdown(
+                        source = source,
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts =
+                            ChatArtifactActions(
+                                open = { link, _ -> cardOpened += link },
+                                restoreKey = null,
+                                restored = {},
+                            ),
+                        messageId = "emphasis-url",
+                        artifactTurnKey = "emphasis-url",
+                        links =
+                            ConversationLinkActions(
+                                open = { link, _ -> inlineOpened += link },
+                                restoreKey = null,
+                                restored = {},
+                            ),
+                        actionContext = actionContext,
+                    )
+                }
             }
         }
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(1)
         compose.onNodeWithText("Check", substring = true).assertIsDisplayed()
         compose.onNodeWithText("please.", substring = true).assertIsDisplayed()
+        compose
+            .onNode(hasText("j0cekeay38.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        compose
+            .onNode(hasText("bbbbbbbbbb.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        compose
+            .onNode(hasText("cccccccccc.png") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        assertEquals(
+            listOf(
+                "https://a.okou.io/j0cekeay38.png",
+                "https://a.okou.io/bbbbbbbbbb.png",
+                "https://a.okou.io/cccccccccc.png",
+            ),
+            cardOpened,
+        )
+        compose
+            .onNodeWithText(".Important note and", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose
+            .onNodeWithText(".Summary and", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Tag").performScrollTo().assertIsDisplayed()
+        compose.onAllNodes(hasText("**", substring = true)).assertCountEquals(0)
+        compose
+            .onNodeWithText(dunderUrl, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        compose
+            .onNodeWithText(batchStarTitle, substring = true)
+            .performScrollTo()
+            .performFirstLinkClick()
+        assertEquals(
+            listOf(dunderUrl, batchStarTitle),
+            inlineOpened.map { (it as ConversationLink.Web).url.toString() },
+        )
     }
 
     @Test
@@ -546,6 +615,26 @@ class BareUrlMarkdownLayoutTest {
         assertEquals(
             "Cover [https://cdn.vm0.io/artifacts/user_reader/id/report.pdf]",
             linkedLegacyCopy,
+        )
+
+        val copiedWelcomeCard =
+            conversationMarkdownForCopy(
+                "![sproutpop-launch-deck](https://welcome-sproutpop-20261125.okou.app)",
+                "Image",
+            )
+        assertEquals(
+            "sproutpop-launch-deck [https://welcome-sproutpop-20261125.okou.app/]",
+            copiedWelcomeCard,
+        )
+
+        val copiedBlankAltNonMedia =
+            conversationMarkdownForCopy(
+                "![](/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf)\n\n![](/api/web/file-url?file_id=file-9&filename=report.pdf)",
+                "Image",
+            )
+        assertEquals(
+            "01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.pdf\n\nreport.pdf",
+            copiedBlankAltNonMedia,
         )
     }
 

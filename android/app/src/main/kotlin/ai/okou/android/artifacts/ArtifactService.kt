@@ -429,38 +429,7 @@ internal constructor(
                         resolvedAccess = access,
                     )
                 }
-                is MessageArtifact.PublishedFile -> {
-                    val resolvedType =
-                        artifactFileType(
-                                artifact.contentType ?: "application/octet-stream",
-                                artifact.filename.fileExtension(),
-                            )
-                            .ifEmpty { "application/octet-stream" }
-                    val access =
-                        ArtifactAccess(
-                            artifact.url,
-                            resolvedType,
-                            artifact.filename,
-                            save =
-                                ArtifactSave(
-                                    artifact.canonicalLink,
-                                    artifact.filename,
-                                    resolvedType,
-                                ),
-                            version = imageVersion("url", artifact.url),
-                        )
-                    ArtifactInfo(
-                        ArtifactItem(id, artifact.filename, artifact.kind, null),
-                        null,
-                        ArtifactResource.File(
-                            artifact.url.toString(),
-                            artifact.filename,
-                            resolvedType,
-                            null,
-                        ),
-                        resolvedAccess = access,
-                    )
-                }
+                is MessageArtifact.PublishedFile -> publishedFileInfo(id, artifact)
                 is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
                 is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
             }
@@ -668,8 +637,9 @@ internal constructor(
                 return null
             }
             val bitmap =
-                images.bitmap(url, null, width, onCached) ?: throw ApiFailure.IncompatibleResponse()
-            onAuthorized(InlineImageGrant(source, info.item.title))
+                images.bitmap(url, info.resolvedAccess.version, width, onCached)
+                    ?: throw ApiFailure.IncompatibleResponse()
+            onAuthorized(InlineImageGrant(source, info.item.title, info.resolvedAccess.version))
             return bitmap
         }
         val image = authorizeInlineImage(source)
@@ -754,10 +724,48 @@ internal constructor(
         }
     }
 
+    private fun publishedFileInfo(
+        id: String,
+        artifact: MessageArtifact.PublishedFile,
+    ): ArtifactInfo {
+        val resolvedType =
+            artifactFileType(
+                    artifact.contentType ?: "application/octet-stream",
+                    artifact.filename.fileExtension(),
+                )
+                .ifEmpty { "application/octet-stream" }
+        val access =
+            ArtifactAccess(
+                artifact.url,
+                resolvedType,
+                artifact.filename,
+                save =
+                    ArtifactSave(
+                        artifact.canonicalLink,
+                        artifact.filename,
+                        resolvedType,
+                    ),
+                version = imageVersion("url", artifact.url),
+            )
+        return ArtifactInfo(
+            ArtifactItem(id, artifact.filename, artifact.kind, null),
+            null,
+            ArtifactResource.File(
+                artifact.url.toString(),
+                artifact.filename,
+                resolvedType,
+                null,
+            ),
+            resolvedAccess = access,
+        )
+    }
+
     private fun externalImageInfo(id: String): ArtifactInfo {
-        val url =
-            artifactHttpsUrl(id.removePrefix(ExternalImagePreviewPrefix))
-                ?: throw ApiFailure.IncompatibleResponse()
+        val raw = id.removePrefix(ExternalImagePreviewPrefix)
+        (parseArtifact(raw) as? MessageArtifact.PublishedFile)?.let {
+            return publishedFileInfo(id, it)
+        }
+        val url = artifactHttpsUrl(raw) ?: throw ApiFailure.IncompatibleResponse()
         val filename = url.pathSegments.last().ifBlank { url.host }
         val videoType = externalVideoMimeType(url)
         val kind = if (videoType != null) ArtifactKind.Video else ArtifactKind.Image
