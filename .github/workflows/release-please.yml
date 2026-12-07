@@ -1409,8 +1409,15 @@ jobs:
                   text: "*Host Worker* ❌ Deploy failed\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   deploy-pipe-worker-production:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.pipe_worker_release_created == 'true' }}
+    needs: [release-please, promote-api-production, promote-runner-production]
+    if: >-
+      always() && !cancelled() &&
+      needs.release-please.result == 'success' &&
+      needs.release-please.outputs.pipe_worker_release_created == 'true' &&
+      needs.promote-api-production.result == 'success' &&
+      (needs.promote-runner-production.result == 'success' ||
+       (needs.release-please.outputs.runner_rs_release_created != 'true' &&
+        needs.promote-runner-production.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -1450,15 +1457,11 @@ jobs:
 
       - name: Deploy Pipe Worker to Cloudflare
         shell: bash
-        working-directory: turbo
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          : "${CLOUDFLARE_API_TOKEN:?CF_API_WORKER_DEPLOY_API_TOKEN secret is required}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?CF_ACCOUNT_ID variable is required}"
-          pnpm --filter @okouai/pipe-worker run deploy:production
+          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+        run: bash .github/scripts/deploy-pipe-worker.sh production
 
       - name: Verify Pipe Worker health
         shell: bash

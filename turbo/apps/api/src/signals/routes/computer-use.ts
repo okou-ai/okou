@@ -23,6 +23,7 @@ import {
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import { createComputerUseResultSubscription } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
+import { createPipeGrant } from "../services/pipe-grant";
 import { remoteDeviceMode$ } from "../services/remote-device-access";
 
 const computerUseHostNotAuthorized = Object.freeze({
@@ -473,6 +474,20 @@ const computerUseHostListAuthOptions = {
   requiredCapability: "computer-use:write",
 } as const;
 
+const pipeCreateBody$ = bodyResultOf(desktopShellContract.createPipe);
+const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const parsed = await get(pipeCreateBody$);
+  signal.throwIfAborted();
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  return {
+    status: 200 as const,
+    body: createPipeGrant(),
+  };
+});
+
 export const computerUseRoutes: readonly RouteEntry[] = [
   ...computerUseSessionHostRoutes,
   {
@@ -483,6 +498,17 @@ export const computerUseRoutes: readonly RouteEntry[] = [
         requiredCapability: "computer-use:shell:write",
       },
       shellCreateInner$,
+    ),
+  },
+  {
+    route: desktopShellContract.createPipe,
+    handler: authRoute(
+      {
+        ...computerUseAuthOptions,
+        accept: ["agent"],
+        requiredCapability: "computer-use:shell:write",
+      },
+      pipeCreateInner$,
     ),
   },
   {

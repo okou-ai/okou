@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
+import type { DesktopShellPipeGrant } from "@okouai/api-contracts/contracts/desktop-shell";
 import {
   PipeConnection,
   type PipeConnectionOptions,
@@ -14,10 +14,15 @@ export function pipeRelayUrl(): string {
   return process.env.OKOU_PIPE_RELAY_URL ?? DEFAULT_PIPE_RELAY_URL;
 }
 
-/** A fresh 256-bit pipe ID; it is the only secret protecting the pipe. */
-export function createPipeUrl(relayUrl = pipeRelayUrl()): string {
-  const pipeId = randomBytes(32).toString("base64url");
-  return new URL(`/v1/pipes/${pipeId}`, relayUrl).toString();
+/** Builds an authenticated relay WebSocket URL from an API-issued pipe grant. */
+export function buildSignedPipeUrl(
+  grant: DesktopShellPipeGrant,
+  relayUrl = pipeRelayUrl(),
+): string {
+  const url = new URL(`/v1/pipes/${grant.pipeId}`, relayUrl);
+  url.searchParams.set("exp", String(grant.exp));
+  url.searchParams.set("sig", grant.sig);
+  return url.toString();
 }
 
 /** Starts the host end of `pipeUrl` on the target computer. */
@@ -27,10 +32,10 @@ export type WakeHost = (pipeUrl: string) => Promise<void>;
  * Opens a client pipe, wakes the host, and waits until both ends are paired.
  */
 export async function connectPipe(
+  pipeUrl: string,
   wakeHost: WakeHost,
-  options: PipeConnectionOptions & { readonly pipeUrl?: string } = {},
+  options: PipeConnectionOptions = {},
 ): Promise<PipeConnection> {
-  const pipeUrl = options.pipeUrl ?? createPipeUrl();
   const connection = await PipeConnection.open(pipeUrl, "client", options);
   try {
     await wakeHost(pipeUrl);

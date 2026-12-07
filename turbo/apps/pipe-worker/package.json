@@ -6,7 +6,6 @@
   "scripts": {
     "build": "wrangler deploy --env test --dry-run --outdir dist",
     "check-types": "tsc --noEmit",
-    "deploy:production": "wrangler deploy --env production",
     "lint": "oxlint && eslint . --max-warnings 0",
     "test": "vitest run"
   },

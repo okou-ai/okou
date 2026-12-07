@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+
+bash -n "${repo_root}/.github/scripts/deploy-pipe-worker.sh"
+
+python3 - \
+  "${repo_root}/.github/workflows/release-please.yml" \
+  "${repo_root}/.github/scripts/deploy-pipe-worker.sh" << 'PY'
+from hashlib import sha256
+import hmac
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+
+def hkdf_sha256(ikm: bytes, info: bytes, length: int = 32) -> bytes:
+    prk = hmac.new(b"\x00" * 32, ikm, sha256).digest()
+    okm = hmac.new(prk, info + b"\x01", sha256).digest()
+    return okm[:length]
+
+
+release_path, script_path = sys.argv[1], sys.argv[2]
+release = yaml.safe_load(Path(release_path).read_text())
+job = release["jobs"]["deploy-pipe-worker-production"]
+
+assert job["needs"] == [
+    "release-please",
+    "promote-api-production",
+    "promote-runner-production",
+], job["needs"]
+assert job["environment"] == "production"
+assert "continue-on-error" not in job
+
+condition = str(job["if"])
+for fragment in (
+    "always() && !cancelled()",
+    "needs.release-please.result == 'success'",
+    "needs.release-please.outputs.pipe_worker_release_created == 'true'",
+    "needs.promote-api-production.result == 'success'",
+    "needs.promote-runner-production.result == 'success'",
+    "needs.release-please.outputs.runner_rs_release_created != 'true'",
+    "needs.promote-runner-production.result == 'skipped'",
+):
+    assert fragment in condition, fragment
+
+steps = job["steps"]
+deploy_step = next(
+    step for step in steps if step.get("name") == "Deploy Pipe Worker to Cloudflare"
+)
+health_step = next(
+    step for step in steps if step.get("name") == "Verify Pipe Worker health"
+)
+assert steps.index(deploy_step) < steps.index(health_step)
+assert deploy_step["run"] == "bash .github/scripts/deploy-pipe-worker.sh production"
+assert deploy_step["env"] == {
+    "CLOUDFLARE_API_TOKEN": "${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}",
+    "CLOUDFLARE_ACCOUNT_ID": "${{ vars.CF_ACCOUNT_ID }}",
+    "SECRETS_ENCRYPTION_KEY": "${{ secrets.SECRETS_ENCRYPTION_KEY }}",
+}
+assert "https://pipe.okou.site/healthz" in health_step["run"]
+
+master_hex = "0123456789abcdef" * 4
+expected_secret = hkdf_sha256(
+    bytes.fromhex(master_hex), b"okou-pipe-signing-v1", 32
+).hex()
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    fake_bin = root / "bin"
+    fake_bin.mkdir()
+    capture_file = root / "capture.json"
+    pnpm = fake_bin / "pnpm"
+    pnpm.write_text(
+        """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+
+args = sys.argv[1:]
+secrets_index = args.index("--secrets-file")
+secrets_path = Path(args[secrets_index + 1])
+mode = stat.S_IMODE(secrets_path.stat().st_mode)
+Path(os.environ["CAPTURE_FILE"]).write_text(
+    json.dumps(
+        {
+            "args": args,
+            "cwd": os.getcwd(),
+            "master_in_env": "SECRETS_ENCRYPTION_KEY" in os.environ,
+            "secrets_path": str(secrets_path),
+            "secrets_mode": oct(mode),
+            "secrets": json.loads(secrets_path.read_text()),
+        }
+    )
+)
+"""
+    )
+    pnpm.chmod(0o755)
+
+    base_env = {
+        **os.environ,
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "CAPTURE_FILE": str(capture_file),
+        "CLOUDFLARE_API_TOKEN": "cf-token",
+        "CLOUDFLARE_ACCOUNT_ID": "cf-account",
+        "SECRETS_ENCRYPTION_KEY": master_hex,
+    }
+    subprocess.run(["bash", script_path, "production"], env=base_env, check=True)
+    captured = json.loads(capture_file.read_text())
+    assert captured["args"][:6] == [
+        "--filter",
+        "@okouai/pipe-worker",
+        "exec",
+        "wrangler",
+        "deploy",
+        "--env",
+    ], captured["args"]
+    assert captured["args"][6] == "production"
+    assert captured["args"][7] == "--secrets-file"
+    assert captured["master_in_env"] is False
+    assert captured["secrets_mode"] == "0o600", captured["secrets_mode"]
+    assert captured["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
+    assert not Path(captured["secrets_path"]).exists()
+
+    bad_env = subprocess.run(
+        ["bash", script_path, "staging"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+    )
+    assert bad_env.returncode == 2
+
+    bad_key = subprocess.run(
+        ["bash", script_path, "production"],
+        env={**base_env, "SECRETS_ENCRYPTION_KEY": "not-hex"},
+        capture_output=True,
+        text=True,
+    )
+    assert bad_key.returncode != 0
+    assert "64 hexadecimal characters" in bad_key.stderr
+
+assert stat.S_IMODE(Path(script_path).stat().st_mode) & 0o111 != 0
+print("deploy pipe Worker workflow tests passed")
+PY

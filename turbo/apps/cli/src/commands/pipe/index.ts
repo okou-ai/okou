@@ -1,7 +1,12 @@
 import type { Server } from "node:net";
 import { Command, InvalidArgumentError } from "commander";
+import { createDesktopShellPipeGrant } from "../../lib/api/domains/computer-use";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { connectPipe, serveForward } from "../../lib/pipe/client";
+import {
+  buildSignedPipeUrl,
+  connectPipe,
+  serveForward,
+} from "../../lib/pipe/client";
 import { runPipeHost } from "../../lib/pipe/host";
 import { addRemoteConnectionOption } from "../remote-connection-option";
 import { wakeDesktopHost } from "./wake";
@@ -68,11 +73,15 @@ Notes:
           options: ConnectionOptions & { readonly remotePort?: number },
         ) => {
           const remotePort = options.remotePort ?? port;
+          const pipeUrl = buildSignedPipeUrl(
+            await createDesktopShellPipeGrant(),
+          );
           const connection = await connectPipe(
-            (pipeUrl) => {
+            pipeUrl,
+            (targetUrl) => {
               return wakeDesktopHost(
                 options.connectionId,
-                pipeUrl,
+                targetUrl,
                 commandOptions.hostScript,
               );
             },
