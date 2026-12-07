@@ -60,6 +60,7 @@ private enum MailDraftBatchConfirmation {
 
 private struct MailDraftBatchCard: View {
   private enum Filter: Hashable { case all, draft, sent }
+  private static let pageSize = 20
 
   let store: MailDraftBatchStore
   let loadsState: Bool
@@ -67,7 +68,9 @@ private struct MailDraftBatchCard: View {
   @LoadableValue private var working: Loadable<Bool>
   @LoadableValue private var activation: Loadable<[Int]>
   @State private var showsDetails = false
+  @State private var reviewReady = false
   @State private var filter = Filter.all
+  @State private var pageIndex = 0
   @State private var selected = Set<String>()
   @State private var selectionInitialized = false
   @State private var expanded = Set<String>()
@@ -89,7 +92,7 @@ private struct MailDraftBatchCard: View {
     let sent = items.filter { $0.draft?.status == .sent }.count
     return String(localized: "\(sent) sent · \(readyIDs.count) ready")
   }
-  private var visible: [MailDraftBatchStore.Item] {
+  private var filtered: [MailDraftBatchStore.Item] {
     items.filter { item in
       switch filter {
       case .all: true
@@ -98,11 +101,12 @@ private struct MailDraftBatchCard: View {
       }
     }
   }
-  private var visibleReadyIDs: Set<String> { Set(visible.filter(\.isReady).map(\.id)) }
-  private var visibleIDs: Set<String> { Set(visible.map(\.id)) }
+  private var filteredReadyIDs: Set<String> { Set(filtered.filter(\.isReady).map(\.id)) }
+  private var filteredIDs: Set<String> { Set(filtered.map(\.id)) }
 
   var body: some View {
     Button {
+      reviewReady = false
       showsDetails = true
     } label: {
       ChatCardSummary(
@@ -114,36 +118,59 @@ private struct MailDraftBatchCard: View {
     .task(id: loadsState ? activation.data ?? [] : []) {
       if loadsState {
         await store.load()
-        guard !Task.isCancelled else { return }
-        initializeSelection()
       }
     }
     .sheet(isPresented: $showsDetails) {
+      let rows = filtered
+      let lastPage = max(0, (rows.count - 1) / Self.pageSize)
+      let page = min(pageIndex, lastPage)
+      let start = page * Self.pageSize
+      let end = min(start + Self.pageSize, rows.count)
       OkouApprovalSheet(title: store.action.title, detents: [.large]) {
         controls
-        ForEach(visible) { item in
+        ForEach(rows[start..<end]) { item in
           if let card = store.cards.first(where: { $0.id == item.id }) {
             MailDraftBatchRow(
               store: store, card: card, item: item,
               selected: selection(item), expanded: expansion(item.id),
               confirmation: $confirmation,
-              commandsDisabled: isWorking || confirmation != nil)
+              commandsDisabled: !reviewReady || isWorking || confirmation != nil)
           }
         }
       } footer: {
+        if lastPage > 0 {
+          HStack {
+            Button("Previous page", okouSymbol: "chevron-left") { pageIndex = page - 1 }
+              .disabled(page == 0)
+            Text(
+              verbatim: "\((start + 1).formatted())–\(end.formatted()) / \(rows.count.formatted())"
+            )
+            .font(.okou(.footnote))
+            .foregroundStyle(OkouColor.mutedForeground)
+            .monospacedDigit()
+            Button("Next page", okouSymbol: "chevron-right") { pageIndex = page + 1 }
+              .disabled(page == lastPage)
+          }
+          .labelStyle(.iconOnly)
+          .buttonStyle(.borderless)
+          .controlSize(.large)
+        }
         Button {
           confirmation = .send(selectedIDs)
         } label: {
-          ChatSettingsActionLabel(title: sendTitle, isBusy: isWorking)
+          ChatSettingsActionLabel(
+            title: reviewReady ? sendTitle : "Send", isBusy: !reviewReady || isWorking)
         }
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
-        .disabled(isWorking || selectedIDs.isEmpty || confirmation != nil)
+        .disabled(!reviewReady || isWorking || selectedIDs.isEmpty || confirmation != nil)
       }
       .task {
         await store.refresh()
         guard !Task.isCancelled else { return }
         initializeSelection()
+        reviewReady = true
       }
+      .onChange(of: filter) { pageIndex = 0 }
       .onDisappear { store.cancelSending() }
       .confirmationDialog(
         confirmationTitle,
@@ -195,27 +222,28 @@ private struct MailDraftBatchCard: View {
       Toggle(
         "Select all ready",
         isOn: Binding(
-          get: { !visibleReadyIDs.isEmpty && visibleReadyIDs.isSubset(of: selected) },
+          get: { !filteredReadyIDs.isEmpty && filteredReadyIDs.isSubset(of: selected) },
           set: { value in
             if value {
-              selected.formUnion(visibleReadyIDs)
+              selected.formUnion(filteredReadyIDs)
             } else {
-              selected.subtract(visibleReadyIDs)
+              selected.subtract(filteredReadyIDs)
             }
           })
       )
-      .disabled(isWorking || visibleReadyIDs.isEmpty || confirmation != nil)
+      .disabled(
+        !reviewReady || isWorking || filteredReadyIDs.isEmpty || confirmation != nil)
       Button(
-        expanded.isSuperset(of: visibleIDs)
+        expanded.isSuperset(of: filteredIDs)
           ? String(localized: "Collapse all") : String(localized: "Expand all")
       ) {
-        if expanded.isSuperset(of: visibleIDs) {
-          expanded.subtract(visibleIDs)
+        if expanded.isSuperset(of: filteredIDs) {
+          expanded.subtract(filteredIDs)
         } else {
-          expanded.formUnion(visibleIDs)
+          expanded.formUnion(filteredIDs)
         }
       }
-      .disabled(visibleIDs.isEmpty)
+      .disabled(filteredIDs.isEmpty)
     }
   }
 

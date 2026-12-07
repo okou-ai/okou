@@ -14512,6 +14512,43 @@
         }
       }
     },
+    "Next page": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Nächste Seite" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Página siguiente" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Page suivante" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "अगला पृष्ठ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Halaman berikutnya" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Pagina successiva" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "次のページ" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "다음 페이지" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Próxima página" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "下一页" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "下一頁" }
+        }
+      }
+    },
     "No": {
       "localizations": {
         "de": {
@@ -17386,6 +17423,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "上一張圖片" }
+        }
+      }
+    },
+    "Previous page": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Vorherige Seite" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Página anterior" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Page précédente" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पिछला पृष्ठ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Halaman sebelumnya" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Pagina precedente" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "前のページ" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이전 페이지" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Página anterior" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "上一页" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "上一頁" }
         }
       }
     },

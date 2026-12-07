@@ -18,6 +18,7 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ExternalLink,
   Loader2,
@@ -28,9 +29,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type {
-  MailDraftBatchRow,
-  MailDraftBatchSignals,
+import {
+  MAIL_DRAFT_BATCH_PAGE_SIZE,
+  type MailDraftBatchRow,
+  type MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import type { ThreadMailFilter } from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -97,7 +99,7 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
   const filter = useGet(signals.filter$);
   const setFilter = useSet(signals.setFilter$);
   const rows = useLastLoadable(signals.rows$);
-  const values = rows.state === "hasData" ? rows.data : [];
+  const values = rows.state === "hasData" ? rows.data : undefined;
   const filters: readonly { value: ThreadMailFilter; label: string }[] = [
     {
       value: "all",
@@ -143,11 +145,11 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
           >
             {label}
             <span className="text-xs text-muted-foreground">
-              {
-                values.filter((row) => {
-                  return value === "all" || row.status === value;
-                }).length
-              }
+              {value === "all"
+                ? signals.mailDraftIds.length
+                : (values?.filter((row) => {
+                    return row.status === value;
+                  }).length ?? "–")}
             </span>
           </Toggle>
         );
@@ -228,7 +230,9 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
 
 function MailDraftBatchRows({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const rows = useLastLoadable(signals.filtered$);
+  const page = useLastLoadable(signals.page$);
+  const setPage = useSet(signals.setPage$);
+  const data = page.state === "hasData" ? page.data : null;
   const allRows = useLastLoadable(signals.rows$);
   const filter = useGet(signals.filter$);
   const noDraftsLeft =
@@ -238,39 +242,86 @@ function MailDraftBatchRows({ signals }: BatchProps) {
       return row.status === "sent" || row.status === "deleted";
     });
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-      {rows.state === "loading" ? (
-        <div aria-busy="true" className="space-y-3 py-4">
-          {signals.mailDraftIds.map((id) => {
-            return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
-          })}
+    <>
+      <div
+        key={`${filter}-${data?.index ?? 0}`}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
+      >
+        {page.state === "loading" ? (
+          <div aria-busy="true" className="space-y-3 py-4">
+            {signals.mailDraftIds
+              .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
+              .map((id) => {
+                return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
+              })}
+          </div>
+        ) : page.state === "hasError" ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.chat.mail.manager.loadError;
+            })}
+          </p>
+        ) : page.data.rows.length === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            {t(($) => {
+              return noDraftsLeft
+                ? $.chat.mail.batch.noDrafts
+                : $.chat.mail.manager.noMatches;
+            })}
+          </p>
+        ) : (
+          page.data.rows.map((row) => {
+            return (
+              <MailDraftBatchEmail
+                key={row.mailDraftId}
+                row={row}
+                signals={signals}
+              />
+            );
+          })
+        )}
+      </div>
+      {data && data.total > MAIL_DRAFT_BATCH_PAGE_SIZE ? (
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/60 px-4 py-1">
+          <span
+            aria-live="polite"
+            className="text-xs tabular-nums text-muted-foreground"
+          >
+            {data.start + 1}–{data.start + data.rows.length} / {data.total}
+          </span>
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-sm"
+            showTooltip
+            aria-label={t(($) => {
+              return $.chat.taskChips.shelf.previousPage;
+            })}
+            disabled={data.index === 0}
+            onClick={() => {
+              setPage(data.index - 1);
+            }}
+          >
+            <ChevronLeft size={16} />
+          </Button>
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-sm"
+            showTooltip
+            aria-label={t(($) => {
+              return $.chat.taskChips.shelf.nextPage;
+            })}
+            disabled={data.start + data.rows.length === data.total}
+            onClick={() => {
+              setPage(data.index + 1);
+            }}
+          >
+            <ChevronRight size={16} />
+          </Button>
         </div>
-      ) : rows.state === "hasError" ? (
-        <p className="py-4 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.manager.loadError;
-          })}
-        </p>
-      ) : rows.data.length === 0 ? (
-        <p className="py-4 text-sm text-muted-foreground">
-          {t(($) => {
-            return noDraftsLeft
-              ? $.chat.mail.batch.noDrafts
-              : $.chat.mail.manager.noMatches;
-          })}
-        </p>
-      ) : (
-        rows.data.map((row) => {
-          return (
-            <MailDraftBatchEmail
-              key={row.mailDraftId}
-              row={row}
-              signals={signals}
-            />
-          );
-        })
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }
 
@@ -703,7 +754,7 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
   const pending = useGet(signals.pending$);
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
-  const count = selected.state === "hasData" ? selected.data.length : 0;
+  const count = selected.state === "hasData" ? selected.data.length : null;
   if (
     rows.state === "hasData" &&
     rows.data.every((row) => {
@@ -715,23 +766,27 @@ function MailDraftBatchFooter({ signals }: BatchProps) {
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
       <span className="mr-auto text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.manager.selected;
-          },
-          { quantity: count },
+        {count === null ? (
+          <Skeleton className="h-4 w-16" />
+        ) : (
+          t(
+            ($) => {
+              return $.chat.mail.manager.selected;
+            },
+            { quantity: count },
+          )
         )}
       </span>
       <Button
         type="button"
         size="sm"
-        disabled={pending !== null || count === 0}
+        disabled={pending !== null || !count}
         onClick={() => {
           detach(prepare("send", signal), Reason.DomCallback);
         }}
       >
         <Send size={15} />
-        {count === 0
+        {!count
           ? t(($) => {
               return $.chat.actions.send;
             })

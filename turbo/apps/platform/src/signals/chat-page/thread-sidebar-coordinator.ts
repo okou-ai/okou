@@ -39,7 +39,7 @@ import {
 import {
   THREAD_MAIL_SEARCH_PARAMS,
   threadMailLocation$,
-  threadMailParams,
+  threadMailRoute,
   type ThreadMailDestination,
 } from "./thread-mail-location.ts";
 
@@ -309,12 +309,16 @@ const navigatePreparedThreadMail$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const params = threadMailParams(
+    const { params, hash } = threadMailRoute(
       get(searchParams$),
+      get(hash$),
       thread.threadId,
       destination,
     );
-    if (params.toString() === get(searchParams$).toString()) {
+    if (
+      params.toString() === get(searchParams$).toString() &&
+      hash === get(hash$)
+    ) {
       return;
     }
     for (const pane of [get(currentLeftThread$), get(currentRightThread$)]) {
@@ -328,7 +332,7 @@ const navigatePreparedThreadMail$ = command(
     if (destination.view === "detail") {
       set(thread.mail.prepareDraft$, destination.mailDraftId, signal);
     }
-    set(updateSearchParams$, params, {}, get(hash$));
+    set(updateSearchParams$, params, {}, hash);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,

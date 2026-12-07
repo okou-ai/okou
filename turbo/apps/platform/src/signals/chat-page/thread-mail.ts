@@ -22,7 +22,7 @@ import type { MailDraftCardSignalsRegistry } from "./mail-draft.ts";
 import {
   closeThreadMailLocation$,
   threadMailLocation$,
-  threadMailParams,
+  threadMailRoute,
 } from "./thread-mail-location.ts";
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
@@ -69,8 +69,9 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
   filtered$: MailSource<Row>,
   pending$: State<MailConfirmation<Row> | null>,
   result$: State<MailResult | null>,
+  initialSelection: ReadonlySet<string> = new Set(),
 ) {
-  const selected$ = state<ReadonlySet<string>>(new Set());
+  const selected$ = state(initialSelection);
   const filteredDrafts$ = computed(async (get) => {
     return (await get(filtered$)).filter((mail) => {
       return isReadyMail(mail);
@@ -278,26 +279,36 @@ function createMailLocationSignals(threadId: string) {
     return filter === "draft" || filter === "sent" ? filter : "all";
   });
   const setQuery$ = command(({ get, set }, query: string) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
-      view: "list",
-    });
+    const { params, hash } = threadMailRoute(
+      get(searchParams$),
+      get(hash$),
+      threadId,
+      {
+        view: "list",
+      },
+    );
     if (query) {
       params.set("mailQuery", query);
     } else {
       params.delete("mailQuery");
     }
-    set(replaceSearchParams$, params, {}, get(hash$));
+    set(replaceSearchParams$, params, {}, hash);
   });
   const setFilter$ = command(({ get, set }, filter: ThreadMailFilter) => {
-    const params = threadMailParams(get(searchParams$), threadId, {
-      view: "list",
-    });
+    const { params, hash } = threadMailRoute(
+      get(searchParams$),
+      get(hash$),
+      threadId,
+      {
+        view: "list",
+      },
+    );
     if (filter === "all") {
       params.delete("mailFilter");
     } else {
       params.set("mailFilter", filter);
     }
-    set(replaceSearchParams$, params, {}, get(hash$));
+    set(replaceSearchParams$, params, {}, hash);
   });
   const close$ = command(({ get, set }) => {
     // A delayed popup dismissal must not close the detail that replaced it.

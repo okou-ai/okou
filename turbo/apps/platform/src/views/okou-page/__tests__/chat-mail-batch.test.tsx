@@ -666,6 +666,48 @@ test("A punctuated bare batch URL preserves following prose while a standalone c
   expect(mailbox.sends).toStrictEqual([]);
 });
 
+test("A 90-draft chat link opens one paginated batch with 88 ready emails across five pages", async () => {
+  const ids = Array.from({ length: 90 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [id, batchGmailDraft(i + 1, i < 2 ? { to: [] } : {})] as const;
+    }),
+  );
+  const hash = `#mailBatchIds=90,${ids.join(",")}`;
+  const url = `https://app.okou.ai/mail/drafts/batch?title=Outreach${hash}`;
+  installCapabilityChat({
+    events: completedConversation(url),
+  });
+  await setupPage({
+    context,
+    path: `${RUN_PATH}#inbox`,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  await within(card).findByText("90 emails");
+  const panel = await openBatch(card);
+  await findBatchSendButton(panel, "Send 88 emails");
+  expect(location.search).not.toContain(ids[0]);
+  expect(location.hash).toBe(`#inbox${hash}`);
+  for (const range of ["21–40", "41–60", "61–80", "81–90"]) {
+    click(await findMailButton("Next page", panel));
+    await within(panel).findByText(`${range} / 90`);
+  }
+  expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(10);
+  selectMail(panel, 90);
+  click(await findBatchSendButton(panel, "Send 87 emails"));
+  const dialog = await sendConfirmation(87);
+  click(await findMailButton("Cancel", dialog));
+  await closeBatch(panel);
+  expect(location.hash).toBe("#inbox");
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("Untrusted or malformed batch links remain ordinary links without partially rendering a batch", async () => {
   const ids = [batchMailId(1), batchMailId(2)];
   installBatchMailApi(context, [[ids[0]!, batchGmailDraft(1)]]);
@@ -678,14 +720,7 @@ test("Untrusted or malformed batch links remain ordinary links without partially
     ["Credential URL", `https://viewer@app.okou.ai${batchMailPath(ids)}`],
     ["Mixed-invalid batch", batchMailUrl([ids[0]!, "not-a-uuid"])],
     ["Repeated query", `${batchMailUrl(ids)}&ids=${ids[0]}`],
-    [
-      "Too many entries",
-      batchMailUrl(
-        Array.from({ length: 21 }, () => {
-          return ids[0]!;
-        }),
-      ),
-    ],
+    ["Ambiguous batch", `${batchMailUrl(ids)}#mailBatchIds=1,${ids[0]}`],
   ] as const;
   installCapabilityChat({
     events: completedConversation(

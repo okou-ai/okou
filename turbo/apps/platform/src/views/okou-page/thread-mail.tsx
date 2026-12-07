@@ -30,7 +30,7 @@ import {
   openThreadMailList$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import {
-  threadMailParams,
+  threadMailRoute,
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
 import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
@@ -59,10 +59,15 @@ export function ThreadMailLink({
 }) {
   const pathname = useGet(pathname$);
   const searchParams = useGet(searchParams$);
-  const hash = useGet(hash$);
+  const currentHash = useGet(hash$);
   const signal = useGet(pageSignal$);
   const navigate = useSet(navigateThreadMail$);
-  const params = threadMailParams(searchParams, thread.threadId, destination);
+  const { params, hash } = threadMailRoute(
+    searchParams,
+    currentHash,
+    thread.threadId,
+    destination,
+  );
   return (
     <a
       {...props}

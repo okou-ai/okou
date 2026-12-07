@@ -6,6 +6,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
+import pLimit, { type LimitFunction } from "p-limit";
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailAttachment,
@@ -30,6 +31,8 @@ import {
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+
+const MAX_CONCURRENT_DRAFT_READS = 8;
 
 export interface MailDraftDescriptor {
   readonly mailDraftId: string;
@@ -250,6 +253,7 @@ interface MailDraftResourceSignals extends Pick<
 
 function createMailDraftResourceSignals(
   descriptor: MailDraftDescriptor,
+  limitReads: LimitFunction,
 ): MailDraftResourceSignals {
   const draftOverride$ = state<MailDraft | null | undefined>(undefined);
   const attempt$ = state<MailDraftAttempt>("idle");
@@ -261,12 +265,13 @@ function createMailDraftResourceSignals(
     if (override !== undefined) {
       return override;
     }
-    const response = await accept(
-      get(apiClient$)(mailContract).getDraft({
-        params: { mailDraftId: descriptor.mailDraftId },
-      }),
-      [200, 404],
-    );
+    const client = get(apiClient$)(mailContract);
+    const response = await limitReads(() => {
+      return accept(
+        client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
+        [200, 404],
+      );
+    });
     return response.status === 200 ? response.body.mailDraft : null;
   });
   const sidebarDraft$ = draft$;
@@ -504,8 +509,9 @@ function createMailDraftMutationSignals(
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
+  limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS),
 ): MailDraftSignals {
-  const resources = createMailDraftResourceSignals(descriptor);
+  const resources = createMailDraftResourceSignals(descriptor, limitReads);
   const mutations = createMailDraftMutationSignals(descriptor, resources);
   const attachmentPreviews = createAttachmentPreviews(
     descriptor,
@@ -528,12 +534,14 @@ export function createMailDraftSignals(
 export function createMailDraftCardSignalsRegistry(
   threadId?: string,
 ): MailDraftCardSignalsRegistry {
+  // All cards in a review share a mailbox read budget, including off-page drafts.
+  const limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS);
   return createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
     (descriptor) => {
-      return createMailDraftSignals(descriptor, threadId);
+      return createMailDraftSignals(descriptor, threadId, limitReads);
     },
     (signals) => {
       return signals.subscribeChanges$;
