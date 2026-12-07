@@ -287,8 +287,7 @@ internal fun PersonalInstructionsSettings(
                 val keyboardVisible = WindowInsets.isImeVisible
                 SideEffect {
                     if (
-                        editorFocused &&
-                            discard == null &&
+                        discard == null &&
                             restoreDiscard == null &&
                             lifecycle.currentState == Lifecycle.State.RESUMED
                     ) {
@@ -305,13 +304,16 @@ internal fun PersonalInstructionsSettings(
                 }
                 LaunchedEffect(editing, restoreDiscard) {
                     val previous = restoreDiscard ?: return@LaunchedEffect
-                    if (focus.requestFocus()) {
-                        previous.selection?.let(editing.field::restoreFormSelection)
-                        if (previous.keyboardVisible) keyboard?.show() else keyboard?.hide()
+                    try {
+                        if (focus.requestFocus()) {
+                            previous.selection?.let(editing.field::restoreFormSelection)
+                            if (previous.keyboardVisible) keyboard?.show() else keyboard?.hide()
+                        }
+                        editorScroll.scrollTo(previous.editorScroll)
+                        panelScroll.scrollTo(previous.panelScroll)
+                    } finally {
+                        if (restoreDiscard === previous) restoreDiscard = null
                     }
-                    editorScroll.scrollTo(previous.editorScroll)
-                    panelScroll.scrollTo(previous.panelScroll)
-                    restoreDiscard = null
                 }
                 val colors = MaterialTheme.colorScheme
                 val message = fieldError ?: requestFeedback

@@ -382,7 +382,7 @@ private fun ArtifactLinkPanel(
                 ArtifactLinkNote(stringResource(R.string.artifact_link_who_can_view))
                 SettingsChoiceFocus(
                     rememberSettingsChoiceFocus(),
-                    initialKey = (state.draft ?: confirmed.audience).name,
+                    initialKey = state.draft?.name,
                     isAvailable = { key -> ArtifactAudience.entries.any { it.name == key } },
                     revealOnOpen = true,
                 ) { position ->
