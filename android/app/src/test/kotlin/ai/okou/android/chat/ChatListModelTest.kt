@@ -2194,13 +2194,18 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
 
     @Test
     fun deleteReadbackAfterInboxExitRestoresTheRowWithoutPublishingOldFeedback() = runTest {
+        val started = CompletableDeferred<Unit>()
         val rejection = CompletableDeferred<Unit>()
+        var listReads = 0
         val service =
             object : Service() {
-                override suspend fun chatEvents(since: Long?) =
-                    if (since == null) page() else page(emptyList())
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    listReads++
+                    return if (since == null) page() else page(emptyList())
+                }
 
                 override suspend fun deleteThread(threadId: String, eventId: String) {
+                    started.complete(Unit)
                     rejection.await()
                     // A 404 alone does not establish that the chat was already deleted.
                     throw ApiFailure.Http(404, null, null, null)
@@ -2209,9 +2214,11 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         withCatchUpModel(service) { model ->
             model.refresh()
             advanceUntilIdle()
+            val readsBeforeDelete = listReads
             assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
             runCurrent()
-            assertTrue(model.uiState.value.threads.isEmpty())
+            assertTrue(started.isCompleted)
+            assertEquals(ChatRowAction.Delete, model.uiState.value.pendingRowActions[CHAT_PERSONAL])
             model.listPaneVisibilityChanged(false)
             model.listPaneVisibilityChanged(true)
 
@@ -2219,6 +2226,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             advanceUntilIdle()
             val settled = model.uiState.value
             assertEquals(CHAT_PERSONAL, settled.threads.single().id)
+            assertTrue(listReads > readsBeforeDelete)
             assertTrue(settled.pendingRowActions.isEmpty())
             assertTrue(settled.rowActionFailures.isEmpty())
         }

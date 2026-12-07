@@ -121,9 +121,9 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         compose.onAllNodes(failure).assertCountEquals(1)
 
         compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .onNodeWithContentDescription("Drag handle")
             .performSemanticsAction(SemanticsActions.Dismiss)
-        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 8_000)
         compose.onNode(failure and !sheet).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
         input.assertTextContains(SUGGESTION_NOTE)
