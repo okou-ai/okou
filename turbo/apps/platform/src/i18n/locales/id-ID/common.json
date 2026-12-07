@@ -2552,6 +2552,7 @@
         "documentPlaceholder": "Apa yang ingin Anda sertakan dalam dokumen?",
         "imagePlaceholder": "Jelaskan gambar yang ingin Anda buat…",
         "presentationPlaceholder": "Apa topik presentasi Anda?",
+        "reportPrompt": "Jelaskan topik, audiens, dan sumber untuk laporan Anda.",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
@@ -3288,6 +3289,7 @@
         "document": "Dokumen",
         "image": "Gambar",
         "presentation": "Slide",
+        "report": "Laporan",
         "visualization": "Visualisasi",
         "website": "Situs web",
         "workflow": "Alur kerja"

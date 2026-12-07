@@ -2552,6 +2552,7 @@
         "documentPlaceholder": "문서에 어떤 내용을 포함하고 싶으신가요?",
         "imagePlaceholder": "만들고 싶은 이미지를 설명하세요…",
         "presentationPlaceholder": "프레젠테이션의 주제는 무엇인가요?",
+        "reportPrompt": "보고서의 주제, 대상 독자, 참고 자료를 알려 주세요.",
         "slideCount": "슬라이드 수",
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
@@ -3288,6 +3289,7 @@
         "document": "문서",
         "image": "이미지",
         "presentation": "슬라이드",
+        "report": "보고서",
         "visualization": "시각화",
         "website": "웹사이트",
         "workflow": "워크플로"

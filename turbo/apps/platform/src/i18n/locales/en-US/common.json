@@ -2558,6 +2558,7 @@
         "documentPlaceholder": "What would you like to include in your document?",
         "imagePlaceholder": "Describe the image you want to create…",
         "presentationPlaceholder": "What is your presentation about?",
+        "reportPrompt": "Describe the topic, audience, and sources for your report.",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
@@ -3307,6 +3308,7 @@
         "document": "Document",
         "image": "Image",
         "presentation": "Presentation",
+        "report": "Report",
         "visualization": "Chart",
         "website": "Website",
         "workflow": "Workflow"

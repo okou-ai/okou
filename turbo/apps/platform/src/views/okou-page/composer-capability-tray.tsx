@@ -54,9 +54,9 @@ import {
   railItemEnterDelay,
 } from "./composer-rail.tsx";
 import {
-  CREATE_TASKS,
   WORKFLOW_KINDS,
   useComposerCapabilities,
+  useCreateTabs,
 } from "./composer-capabilities.ts";
 
 import {
@@ -191,6 +191,7 @@ function CapabilityTabs({
   readonly selected: ComposerTask;
 }) {
   const { t } = useTranslation();
+  const tabs = useCreateTabs();
   const copy = t(
     ($) => {
       return $.chat.capabilityHome;
@@ -244,7 +245,7 @@ function CapabilityTabs({
         detach(openTask(task, pageSignal), Reason.DomCallback);
       }}
     >
-      {CREATE_TASKS.map(({ task }) => {
+      {tabs.map(({ task }) => {
         return (
           <SegmentControlItem
             key={task}
@@ -362,6 +363,12 @@ export function CapabilityTray({
             kind={selected}
             headerAction={closeButton}
           />
+        ) : selected === "report" ? (
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return $.chat.composer.create.reportPrompt;
+            })}
+          </p>
         ) : (
           <CapabilityTrayBody
             key={
