@@ -64,7 +64,7 @@ public actor CommandExecutor {
   }
 
   public func requestPermission(screenRecording: Bool) async -> JSONValue {
-    permissionsProvider.request(screenRecording: screenRecording)
+    await permissionsProvider.request(screenRecording: screenRecording)
   }
 
   public func execute(

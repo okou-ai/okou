@@ -54,6 +54,7 @@ final class DesktopModel: ObservableObject {
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
   @Published var showDiagnostics = false
+  private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
   let preferences: Preferences
   let executor: CommandExecutor
@@ -370,9 +371,15 @@ final class DesktopModel: ObservableObject {
     if online && !permissionsReady { await host.stop() }
   }
   func requestPermission(screenRecording: Bool) {
+    let key = screenRecording ? "screenRecording" : "accessibility"
+    let alreadyPrompted = !promptedPermissions.insert(key).inserted
     perform {
       self.permissions = await self.executor.requestPermission(screenRecording: screenRecording)
       await self.refreshPermissions()
+      let granted = self.permissions[key].bool == true
+      if !granted && alreadyPrompted {
+        self.openPermissionSettings(screenRecording ? "ScreenCapture" : "Accessibility")
+      }
       if self.ready && !self.online { Task { await self.startHostIfSupported() } }
     }
   }

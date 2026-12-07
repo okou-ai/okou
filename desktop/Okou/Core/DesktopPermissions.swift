@@ -1,6 +1,7 @@
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 
 /// Reads and prompts for macOS Accessibility and Screen Recording permissions in-process.
 public struct DesktopPermissions: Sendable {
@@ -23,7 +24,7 @@ public struct DesktopPermissions: Sendable {
 
   private let read: @Sendable () -> Snapshot
   private let promptAccessibility: @Sendable () -> Void
-  private let promptScreenRecording: @Sendable () -> Void
+  private let promptScreenRecording: @Sendable () async -> Void
 
   public init() {
     self.init(
@@ -37,14 +38,20 @@ public struct DesktopPermissions: Sendable {
         _ = AXIsProcessTrustedWithOptions(options)
       },
       promptScreenRecording: {
+        // On macOS 15+, CGRequestScreenCaptureAccess() alone returns denied without
+        // prompting or registering the app in Privacy & Security -> Screen Recording.
+        // Querying SCShareableContent triggers the native Screen Recording prompt and
+        // registers the app in System Settings.
         _ = CGRequestScreenCaptureAccess()
+        _ = try? await SCShareableContent.excludingDesktopWindows(
+          false, onScreenWindowsOnly: true)
       })
   }
 
   init(
     read: @escaping @Sendable () -> Snapshot,
     promptAccessibility: @escaping @Sendable () -> Void = {},
-    promptScreenRecording: @escaping @Sendable () -> Void = {}
+    promptScreenRecording: @escaping @Sendable () async -> Void = {}
   ) {
     self.read = read
     self.promptAccessibility = promptAccessibility
@@ -55,9 +62,9 @@ public struct DesktopPermissions: Sendable {
     read().json
   }
 
-  public func request(screenRecording: Bool) -> JSONValue {
+  public func request(screenRecording: Bool) async -> JSONValue {
     if screenRecording {
-      promptScreenRecording()
+      await promptScreenRecording()
     } else {
       promptAccessibility()
     }
