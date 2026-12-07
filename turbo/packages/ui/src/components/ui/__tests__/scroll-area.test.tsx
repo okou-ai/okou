@@ -56,6 +56,36 @@ describe("ScrollArea.Viewport", () => {
     expect(viewport).toHaveClass("outline-none", ...FOCUS_OUTLINE_CLASSES);
   });
 
+  it("omits Base UI's tabIndex and the outline when the viewport is not focusable", async () => {
+    render(
+      <ScrollArea.Root>
+        <ScrollArea.Viewport data-testid="viewport" focusable={false}>
+          <ScrollArea.Content>
+            <a href="#first">First row</a>
+          </ScrollArea.Content>
+        </ScrollArea.Viewport>
+        <ScrollBar />
+      </ScrollArea.Root>,
+    );
+    await flushMicrotasks();
+
+    const viewport = screen.getByTestId("viewport");
+    Object.defineProperties(viewport, {
+      clientHeight: { configurable: true, value: 100 },
+      scrollHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 200 },
+      scrollWidth: { configurable: true, value: 200 },
+    });
+    fireEvent.scroll(viewport);
+    await flushMicrotasks();
+
+    expect(viewport).not.toHaveAttribute("tabindex");
+    expect(viewport).toHaveClass("outline-none");
+    for (const className of FOCUS_OUTLINE_CLASSES) {
+      expect(viewport).not.toHaveClass(className);
+    }
+  });
+
   it("matches Base UI overflow tabbability when tabIndex is omitted", async () => {
     render(
       <>

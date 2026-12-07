@@ -800,7 +800,19 @@ scrollers (`tabIndex={-1}`, such as the chat transcript and `PageScrollArea`)
 keep `outline-none` so clicking inside the pane and pressing a keyboard
 shortcut does not flash a viewport-wide ring. Suspend a tabbable viewport's
 edge mask while that viewport matches `:focus-visible` so its outline can paint
-in full. The vertical track is 10px wide with 1px padding, a transparent left
+in full.
+
+Decide whether the viewport is a focus target before deciding its outline;
+never change `tabIndex` only to hide or show the ring. Any `tabindex`,
+including `-1`, lets a pointer press on empty space focus the viewport, so
+`-1` keeps focus there without an indicator. A viewport whose content is only
+text, such as a Markdown table or code block, keeps Base UI's tab stop and
+outline. A viewport that code focuses keeps `tabIndex={-1}`. A viewport whose
+items are all links or buttons, such as the chat list, passes
+`focusable={false}`: it has no `tabindex`, keyboard users move and scroll
+through its items, and a pointer press on its empty space leaves it unfocused.
+
+The vertical track is 10px wide with 1px padding, a transparent left
 border, and a flexible rounded `bg-border` thumb. Base UI hides it when content
 does not overflow.
 
