@@ -10,7 +10,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -212,8 +211,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         )
         compose.onNodeWithContentDescription("Send").performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
-        hint.assertIsNotEnabled().assertHasNoClickAction().performTouchInput { click() }
-        compose.onNodeWithText("Send to").assertDoesNotExist()
+        hint.assertDoesNotExist()
         assertEquals(
             "Interviews",
             (app.fixture.inputs.values.single()["destination"] as JsonObject)
@@ -352,8 +350,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             val projectId = created.getValue("projectId").jsonPrimitive.content
             val eventId = created.getValue("clientEventId").jsonPrimitive.content
             assertEquals(2, sends.get())
-            assertDestination("Interviews")
-            hint.assertIsNotEnabled()
+            hint.assertDoesNotExist()
+            input.assertContentDescriptionEquals("Message")
+            compose.onNodeWithText("Interviews").assertDoesNotExist()
             send.assertIsNotEnabled()
             messageDelivery(eventId, "Sending…").assertIsDisplayed()
             input.assertIsEnabled().performTextReplacement("Newer draft")
@@ -385,6 +384,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasText("New conversation"), 10_000)
             input.assertTextContains("Newer draft")
             send.assertIsEnabled()
+            hint.assertDoesNotExist()
+            compose.onNodeWithText("Interviews").assertIsDisplayed()
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
@@ -518,7 +519,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending,
             )
         messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
-        assertDestination("Research")
+        hint.assertDoesNotExist()
+        input.assertContentDescriptionEquals("Message")
+        compose.onNodeWithText("Research").assertIsDisplayed()
 
         val next = "Draft while waiting for confirmation"
         val selection = TextRange(3, 9)

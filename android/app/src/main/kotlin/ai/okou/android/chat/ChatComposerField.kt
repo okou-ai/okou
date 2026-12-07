@@ -212,7 +212,7 @@ internal fun ChatComposerField(
     val destination =
         sendDestination
             ?: sendProjects
-                ?.takeIf { entry.createdThreadId == null }
+                ?.takeIf { entry.pending?.firstInput == null && entry.createdThreadId == null }
                 ?.let { projects ->
                     val projectId = selectedDestination.projectId
                     val name =

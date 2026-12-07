@@ -5,7 +5,9 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -60,6 +62,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val newer = "Edited while sending"
         val input = compose.onNodeWithTag("message_input")
         val send = compose.onNodeWithContentDescription("Send")
+        val destination = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
         val message = app.getString(R.string.composer_first_send_rejected)
         val inFeedback = hasText(message) and hasAnyAncestor(hasTestTag("conversation_feedback"))
         val notice = compose.onNode(inFeedback)
@@ -71,6 +74,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
         messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
         messageText(pending.eventId, prompt).assertIsDisplayed()
+        destination.assertDoesNotExist()
+        input.assertContentDescriptionEquals("Message")
         input.performTextInput(newer)
         app.sendGate.countDown()
 
@@ -82,7 +87,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         send.assertIsEnabled()
         val card = compose.onNodeWithTag("chat_input_card")
         val cardBounds = card.getUnclippedBoundsInRoot()
-        val destination = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        destination.assertHasClickAction()
         assertTrue(
             notice.getUnclippedBoundsInRoot().bottom < destination.getUnclippedBoundsInRoot().top,
         )

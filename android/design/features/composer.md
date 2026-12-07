@@ -167,22 +167,32 @@ Name confirmation updates the draft metadata. Cancelling restores the
 previous target. Keep text, attachments, and cursor or selection
 on every change. Restore focus and the previous keyboard state.
 
-Freeze the target on Send. Keep the chip and chevron visible with the default
-disabled selected appearance while confirming the attempt. Existing Project or
-outside uses normal first send. The pending-Project operation covers Project, chat
-and first message as one submission. Publish the new Project and its
-chat together after confirming receipt. From that point the chat bar
-shows its Project. Fade out the overlay in place for 150ms with exit
-acceleration. At reduced motion dismiss immediately. Keep input and
-reading position stable throughout.
+Freeze the target on Send and immediately dismiss the chip for that draft.
+Keep the selected `SecondaryContainer` appearance throughout the exit. The
+exiting chip and its chevron are decorative. Remove the picker action and its
+accessibility semantics. The editor stops announcing the destination. Use
+the shared [motion](../shared/components.md#motion) 200ms accelerating exit
+`(0.3, 0, 1, 1)`.
+In the draw layer, fade from 100% to 0%, tuck down from 0 to 8dp, and scale
+from 1 to 0.94 around the chip's bottom-start corner, mirrored in RTL. Keep
+the input and transcript layout independent of the overlay's motion.
+
+An existing Project or Outside Projects uses the normal first send. A pending
+Project covers the Project, chat, and first message in one submission. Publish
+the new Project and chat together after confirming receipt. At that point the
+chat bar shows its Project. Keep the chip hidden through the chat handoff.
 
 On an unknown result, use [first-send confirmation](#first-send-confirmation)
 for the original Project, chat, and message as one submission. Keep the
 original target locked and show only confirmed membership in Inbox. On
-definitive rejection keep the restored destination visible in `Send to` and
-re-enable the selector. If the selected Project is unavailable, keep Send
-disabled until the user selects a destination again, including after the
-failure Snackbar disappears.
+definitive rejection, restore the destination picker below the Snackbar with
+the existing 8dp gap. Reverse the draw-layer motion from its current value
+over 200ms with decelerating entry `(0, 0, 0, 1)`. The restored picker is
+interactive. At zero animation scale, switch immediately for exit and
+re-entry. Show the chip immediately when opening a new draft or the For You
+direction editor. If the selected Project is unavailable, keep Send disabled
+until the user selects a destination again, including after the failure
+Snackbar disappears.
 
 ## Chat Options and references
 
@@ -440,11 +450,11 @@ original submission while it is pending. Keep newer draft edits.
 Confirmation establishes acceptance, and subsequent chat state reports
 delivery and run completion.
 
-Keep the destination label visible and its selection locked until the attempt
-settles. Use the same bubble and progress indicator for all first-send
-destinations. When acceptance remains unknown and the original IDs are no
-longer safe to resend, continue checking those IDs with the shared backoff
-for the lifetime of the active attempt.
+Keep the destination selection locked and the originating chip dismissed until
+the attempt settles. Use the same bubble and progress indicator for all
+first-send destinations. When acceptance remains unknown and the original IDs
+are no longer safe to resend, continue checking those IDs with the shared
+backoff for the lifetime of the active attempt.
 
 On definitive rejection, return to the new-chat editor and restore the
 submitted draft, attachments, and destination. Keep edits made
@@ -511,17 +521,21 @@ position throughout.
 - Open outside Project, existing Project, and pending-name destinations.
   Verify the label starts the chip for Outside Projects. For an existing
   Project or pending name, verify the plain folder or folder with a plus
-  appears before the label. Check the trailing down chevron for all three
-  destinations, including while the first send is pending and after rejection.
-  Check one-line clipped label, focus, IME and no content displacement,
-  including the post-send fade. Lose the first-send receipt and verify
-  automatic retries retain the original input and destination. Accept a
-  late receipt and verify one result per submission, including one Project,
-  one chat and one first message for a new Project. Keep newer edits.
-  Verify rejection preserves the pending name, attachments and newer edits.
+  appears before the label. Check the one-line clipped label and trailing
+  chevron. Send with each destination, checking that the chip keeps its
+  selected colors, fades and tucks down over 200ms, and immediately stops
+  taking input or being announced. Check its bottom-start pivot in LTR and
+  RTL. Verify the overlay does not displace the input or transcript as the
+  IME moves. At zero animation scale, verify the chip disappears immediately
+  on Send and returns immediately on rejection. Lose the first-send receipt
+  and verify retries retain the original input and destination with the chip
+  hidden. Accept a late receipt and verify one result per submission, including
+  one Project, one chat, and one first message for a new Project. Keep newer
+  edits, focus and selection at the chat handoff.
 - Check the selected destination chip in light and dark, including a long
   name at large text size in a short window. Verify the full accessible name
-  and default disabled appearance during send.
+  before Send and after rejection. Opening a new draft or the read-only
+  For You editor shows its chip immediately.
 - Hold an existing-chat write and each first-send destination through a slow
   response, unknown result, status check and backoff. Verify one original
   bubble and one `Sending…` indicator with the same geometry and semantics
@@ -530,12 +544,14 @@ position throughout.
   existing chat, verify the same slot shows the error icon and the bubble
   announces `Not sent`. Check the destination while confirmation is pending.
 - Reject a first send outside Projects, to an existing Project and with a
-  pending Project. Verify the restored editor shows one shared Snackbar above
-  `Send to` without moving the input. Reject a retry while that notice is
-  visible. When it expires, verify the new failure appears once. Leave the
-  originating pane and verify its notice disappears. Settle another rejection
-  off-pane and verify the draft is restored without displaying the notice on
-  the other pane or on return.
+  pending Project. Verify `Send to` eases back in below one shared Snackbar
+  without moving the input. Reject during the exit and verify that the motion
+  reverses from the current frame. Check that the restored name,
+  attachments, newer edits, and destination picker are available. Reject a
+  retry while that notice is visible. When it expires, verify the new failure
+  appears once. Leave the originating pane and verify its notice disappears.
+  Settle another rejection off-pane and verify the draft is restored without
+  displaying the notice on the other pane or on return.
 - Reject a first send because its Project is unavailable. Verify the
   unavailable-Project Snackbar and the retained destination. Let it expire,
   verify Send is still disabled, and select a destination to re-enable Send.
