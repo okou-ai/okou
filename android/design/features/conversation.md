@@ -571,6 +571,11 @@ delimiters (such as `链接：https://…`) while keeping URLs embedded in
 identifiers, paths, or query syntax literal, and trim trailing prose
 punctuation without stripping Link Wallet `_` signature characters.
 
+Identify bare URLs during inline Markdown parsing. Keep path, query, and
+fragment characters within the link when they form part of its destination.
+Use a space or an explicit Markdown link to disambiguate emphasis immediately
+after a URL. Validate action destinations consistently across prose and tables.
+
 While an assistant reply is actively streaming, hold a bare URL at the stream
 tail as plain text until terminating whitespace (including Unicode spaces), a
 closing wrapper such as `)`, `）`, `]`, `}`, `>`, `】`, or `」`, or prose punctuation

@@ -194,6 +194,12 @@ private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_
 private const val BareUrlExcludedDelimiters = "<>\"'()（）【】《》「」『』“”‘’，。；：！？、"
 private const val BareUrlCharacter = "[^\\s\\p{Z}\\u001C-\\u001F$BareUrlExcludedDelimiters]"
 
+internal fun isBareUrlCharacter(value: Char): Boolean =
+    value != '\u0000' &&
+        value != '`' &&
+        !value.isWhitespace() &&
+        value !in BareUrlExcludedDelimiters
+
 private val bareUrlStartRegex =
     Regex(
         "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)(?=$BareUrlCharacter)|/banking/access\\?|(/banking/access)(?![A-Za-z0-9_/-])",
@@ -281,15 +287,21 @@ internal class BareUrlSource(val text: String) {
         }
     }
 
+    fun tokenAtStart(): Token? {
+        val prefix = bareUrlStartRegex.toPattern().matcher(text)
+        if (!prefix.lookingAt()) return null
+        return if (prefix.start(1) >= 0) Token(0, prefix.end(), 0)
+        else readToken(0, prefix.end(), text.length)
+    }
+
     private fun readToken(start: Int, prefixEnd: Int, limit: Int): Token {
-        val wrapper = text.getOrNull(start - 1)
         var squareDepth = 0
         var braceDepth = 0
         var pairedEnd = start
         var end = prefixEnd
         while (end < limit) {
             val ch = text[end]
-            if (ch.isWhitespace() || ch in BareUrlExcludedDelimiters) break
+            if (!isBareUrlCharacter(ch)) break
             when (ch) {
                 '[' -> squareDepth++
                 '{' -> braceDepth++
@@ -297,21 +309,21 @@ internal class BareUrlSource(val text: String) {
                     if (squareDepth > 0) {
                         squareDepth--
                         pairedEnd = end + 1
-                    } else if (wrapper == '[') break
+                    } else break
                 '}' ->
                     if (braceDepth > 0) {
                         braceDepth--
                         pairedEnd = end + 1
-                    } else if (wrapper == '{') break
+                    } else break
             }
             end++
         }
         return Token(start, end, pairedEnd)
     }
 
-    fun hasTokenBoundary(index: Int): Boolean {
+    fun hasTokenBoundary(index: Int, checkHtml: Boolean = true): Boolean {
         if (index <= 0) return true
-        if (htmlAttributes?.contains(index) == true) return false
+        if (checkHtml && htmlAttributes?.contains(index) == true) return false
         if (endsWithEmojiKeycapOrFlag(text, index)) return true
         var cursor = index
         var baseCodePoint = -1
@@ -390,37 +402,26 @@ internal class HtmlAttributeCursor(private val text: String, private val firstAn
         DoubleQuoted,
     }
 
-    private var scopeStart = 0
     private var position = firstAngle
     private var state = State.Text
 
-    fun startAt(start: Int) {
-        scopeStart = start
-        position = maxOf(start, firstAngle)
-        state = State.Text
-    }
-
-    fun skipMarkup(range: IntRange?) {
-        if (range == null || range.last < firstAngle) return
-        advanceTo(range.first)
-        val end = range.last + 1
-        if (state == State.Text) position = end else advanceTo(end, allowNewTag = false)
-    }
-
     fun contains(end: Int): Boolean {
         if (end <= firstAngle) return false
-        if (end < position) startAt(scopeStart)
+        if (end < position) {
+            position = firstAngle
+            state = State.Text
+        }
         advanceTo(end)
         return state == State.SingleQuoted || state == State.DoubleQuoted
     }
 
-    private fun advanceTo(end: Int, allowNewTag: Boolean = true) {
+    private fun advanceTo(end: Int) {
         while (position < end) {
             val ch = text[position++]
             when {
                 state == State.SingleQuoted -> if (ch == '\'') state = State.Tag
                 state == State.DoubleQuoted -> if (ch == '"') state = State.Tag
-                ch == '<' && allowNewTag -> {
+                ch == '<' -> {
                     val nameEnd = htmlOpenTagNameEnd(text, position - 1)
                     state = if (nameEnd < 0) State.Text else State.Tag
                     if (nameEnd >= 0) position = minOf(nameEnd, end)

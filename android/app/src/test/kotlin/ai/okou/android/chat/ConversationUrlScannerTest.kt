@@ -1,5 +1,8 @@
 package ai.okou.android.chat
 
+import org.commonmark.node.Link
+import org.commonmark.node.Node
+import org.commonmark.node.StrongEmphasis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,6 +18,51 @@ class ConversationUrlScannerTest {
     private val accountId = "33333333-3333-4333-8333-333333333333"
     private val requestId = "44444444-4444-4444-8444-444444444444"
     private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
+
+    @Test
+    fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
+        val destination = "https://example.com/a*b*c?name=_value_&page=2"
+        val source =
+            """
+            $destination **after**
+
+            [Read $destination][ref]
+
+            `$destination`
+
+            | Link |
+            | --- |
+            | escaped \| pipe $destination |
+
+            [ref]: https://example.org/reference
+            """
+                .trimIndent()
+        val document = parseConversationMarkdownWithLinks(source)
+        fun descend(parent: Node): Sequence<Node> =
+            sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
+        val nodes = descend(document).toList()
+        val bareLinks = nodes.filterIsInstance<BareConversationLink>()
+        assertEquals(List(3) { destination }, bareLinks.map { it.destination })
+        assertEquals(
+            "https://example.org/reference",
+            nodes.filterIsInstance<Link>().single().destination,
+        )
+        assertEquals(1, nodes.filterIsInstance<StrongEmphasis>().size)
+        val span = bareLinks.first().sourceSpans.single()
+        assertEquals(destination, source.substring(span.inputIndex, span.inputIndex + span.length))
+    }
+
+    @Test
+    fun streamingTableLinkRecognizesAClosingSpaceAfterAnEscapedPipe() {
+        val source = "| Link |\n| --- |\n| A \\| B https://example.com/file"
+        fun bareLink(markdown: String): BareConversationLink {
+            val document = parseConversationMarkdownWithLinks(markdown)
+            val cell = document.firstChild.lastChild.firstChild.firstChild
+            return cell.lastChild as BareConversationLink
+        }
+        assertFalse(bareLink(source).terminated)
+        assertTrue(bareLink("$source ").terminated)
+    }
 
     @Test
     fun trustedPlatformOriginsMatchConfiguredVariantsAndPreviewHosts() {

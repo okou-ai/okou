@@ -11,7 +11,6 @@ import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.artifactHttpsUrl
-import ai.okou.android.artifacts.hasFileExtension
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.label
@@ -82,7 +81,6 @@ import okhttp3.HttpUrl
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TablesExtension
-import org.commonmark.internal.util.Escaping
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
@@ -1161,7 +1159,7 @@ internal fun workspaceSearchMarkdownExcerpt(
     source: String,
     ranges: List<IntRange>,
 ): SearchMessageExcerpt {
-    val document = workspaceSearchMarkdownParser.parse(source)
+    val document = parseSearchMarkdown(source)
     val orderedRanges = ranges.sortedBy { it.last }
     val first = orderedRanges.firstOrNull()
     val initial = first?.let { document.searchExcerptAt(source, orderedRanges, it) }
@@ -1212,7 +1210,7 @@ internal fun HistoryMessage.workspaceSearchTarget(
     }
     if (prefix < 0 || range.last >= source.length - prefix) return ConversationFindTarget(id, null)
     val sourceMatch = (prefix + range.first)..(prefix + range.last)
-    val document = workspaceSearchMarkdownParser.parse(source)
+    val document = parseSearchMarkdown(source)
     val (path, block) =
         document.workspaceSearchReadingBlock(sourceMatch) ?: return ConversationFindTarget(id, null)
     if (block is LinkReferenceDefinition) return ConversationFindTarget(id, null)
@@ -1262,6 +1260,18 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 
 private val artifactMarkdownParser = Parser.builder().build()
 
+internal fun parseConversationMarkdownWithLinks(source: String): Node =
+    Parser.builder()
+        .extensions(historyMarkdownExtensions)
+        .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+        .customInlineContentParserFactory(ConversationMarkdownLinks(source))
+        .build()
+        .parse(source)
+
+private fun parseSearchMarkdown(source: String): Node =
+    if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
+    else workspaceSearchMarkdownParser.parse(source)
+
 private fun historyMarkdownBlocks(
     source: String,
     artifactCards: Boolean,
@@ -1277,16 +1287,15 @@ private fun historyMarkdownBlocks(
             mayContainUrlCandidate(source)
     val document =
         when {
-            needsInlineSpans -> workspaceSearchMarkdownParser
-            fenced -> codeMarkdownParser
-            else -> historyMarkdownParser
-        }.parse(source)
+            needsInlineSpans -> parseConversationMarkdownWithLinks(source)
+            fenced -> codeMarkdownParser.parse(source)
+            else -> historyMarkdownParser.parse(source)
+        }
     val endings = if (fenced) lazy { source.markdownLineEndings() } else null
     val hasImageSyntax = inlineImages && "![" in source
     val seenArtifacts =
         if (!artifactCards) null
         else if (hasImageSyntax) document.inlineImageArtifacts().toMutableSet() else mutableSetOf()
-    val inlineSource = if (needsInlineSpans) BareUrlSource(source) else null
     return document
         .children()
         .map {
@@ -1295,7 +1304,6 @@ private fun historyMarkdownBlocks(
                 interactiveLinks,
                 hasImageSyntax,
                 endings,
-                inlineSource,
                 requireUrlTerminator,
                 actionContext,
             )
@@ -1311,7 +1319,6 @@ private fun Node.historyMarkdownBlock(
     interactiveLinks: Boolean,
     inlineImages: Boolean,
     lineEndings: Lazy<List<String>>?,
-    source: BareUrlSource?,
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
 ): HistoryMarkdownBlock {
@@ -1330,7 +1337,6 @@ private fun Node.historyMarkdownBlock(
                             interactiveLinks,
                             inlineImages,
                             lineEndings,
-                            source,
                             requireUrlTerminator,
                             actionContext,
                         )
@@ -1347,7 +1353,6 @@ private fun Node.historyMarkdownBlock(
                     interactiveLinks,
                     inlineImages,
                     seenArtifacts = seenArtifacts,
-                    source = source,
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                 ),
@@ -1368,7 +1373,6 @@ private fun Node.historyMarkdownBlock(
                                         interactiveLinks,
                                         inlineImages,
                                         lineEndings,
-                                        source,
                                         requireUrlTerminator,
                                         actionContext,
                                     )
@@ -1388,7 +1392,6 @@ private fun Node.historyMarkdownBlock(
                     seenArtifacts = seenArtifacts,
                     interactiveLinks = interactiveLinks,
                     images = images,
-                    source = source,
                     requireUrlTerminator = requireUrlTerminator,
                     actionContext = actionContext,
                     actions = actions,
@@ -1512,7 +1515,6 @@ private fun historyMarkdownRows(
     inlineImages: Boolean = false,
     replyCopy: ReplyCopy? = null,
     seenArtifacts: MutableSet<String>? = null,
-    source: BareUrlSource? = null,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
 ): List<List<HistoryMarkdownCell>> =
@@ -1531,7 +1533,6 @@ private fun historyMarkdownRows(
                                 interactiveLinks = interactiveLinks,
                                 images = images,
                                 replyCopy = replyCopy,
-                                source = source,
                                 requireUrlTerminator = requireUrlTerminator,
                                 actionContext = actionContext,
                                 inTable = true,
@@ -1644,7 +1645,8 @@ internal fun conversationMarkdownForCopy(
     val copy = ReplyCopy(imageLabel, authorizedImages)
     val text =
         renderHistoryMarkdownNode(
-                historyMarkdownParser.parse(source),
+                if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
+                else historyMarkdownParser.parse(source),
                 replyCopy = copy,
             )
             .text
@@ -1760,7 +1762,6 @@ private fun renderHistoryMarkdownNode(
     directImagesOnly: Boolean = false,
     replyCopy: ReplyCopy? = null,
     imageArtifactCardsOnly: Boolean = false,
-    source: BareUrlSource? = null,
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     actions: MutableList<MarkdownAction>? = null,
@@ -1768,277 +1769,43 @@ private fun renderHistoryMarkdownNode(
     paragraphBreak: (Paragraph) -> String = { if (it.parent is ListItem) "\n" else "\n\n" },
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
-    val bareUrlsEnabled =
-        replyCopy == null &&
-            source != null &&
-            (seenArtifacts != null || interactiveLinks || actionContext != null)
     node.accept(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
             private var copiedImages = 0
             private var linkDepth = 0
-            private var activeCellEscapes: List<Int> = emptyList()
 
-            private fun Node.spanRange(): IntRange? {
-                val spans = sourceSpans
-                if (spans.isEmpty()) return null
-                val escapes = if (this is TableCell) emptyList() else activeCellEscapes
-                val first = escapes.originalMarkdownIndex(spans.first().inputIndex)
-                val last =
-                    escapes.originalMarkdownIndex(
-                        spans.last().let { it.inputIndex + it.length },
-                    )
-                if (first < 0 || last < first || source == null || last > source.text.length)
-                    return null
-                return first until last
-            }
-
-            private fun Node.isPlainInlineRun(): Boolean =
-                this is MarkdownText ||
-                    ((this is Emphasis || this is StrongEmphasis) &&
-                        children().all { it.isPlainInlineRun() })
-
-            private fun canContinueBareUrlIntoSibling(
-                source: BareUrlSource,
-                runStart: Int,
-                runEnd: Int,
-                probe: Node,
-                probeRange: IntRange,
-            ): Boolean {
-                val rawSource = source.text
-                val probeSlice = rawSource.substring(probeRange.first, probeRange.last + 1)
-                if (probe is MarkdownText) {
-                    return '\n' !in probeSlice && '\r' !in probeSlice
-                }
-                if (
-                    runEnd <= runStart ||
-                        rawSource[runEnd - 1].isWhitespace() ||
-                        probeSlice.any { it.isWhitespace() }
-                ) {
-                    return false
-                }
-                val lineEnd =
-                    rawSource.indexOfAny(charArrayOf('\n', '\r'), runStart).let {
-                        if (it < 0) rawSource.length else it
-                    }
-                val candidate =
-                    source
-                        .tokens(runStart, lineEnd)
-                        .lastOrNull { it.start < runEnd }
-                        ?.takeIf { it.end > probeRange.last } ?: return false
-                val pendingUrl = rawSource.substring(candidate.start, runEnd)
-                val extendedUrl = rawSource.substring(candidate.start, candidate.end)
-                val probeStart = rawSource[probeRange.first]
-                if (
-                    isMailDraftBatchUrl(extendedUrl) ||
-                        (probeStart == '_' &&
-                            isWalletActionUrl(
-                                pendingUrl.trimEnd { it in TrailingSentencePunctuation },
-                            ))
-                ) {
-                    return true
-                }
-                if (
-                    (pendingUrl.startsWith("https://", ignoreCase = true) ||
-                        pendingUrl.startsWith("http://", ignoreCase = true)) &&
-                        pendingUrl.substringAfter("://").none { it in "/?#" }
-                ) {
-                    return false
-                }
-                val prevChar = rawSource[runEnd - 1]
-                if (
-                    (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit()) &&
-                        probeSlice.any { it.code >= 128 }
-                ) {
-                    return false
-                }
-                val afterProbe = rawSource.substring(probeRange.last + 1, candidate.end)
-                if (
-                    afterProbe.any { it in "/?&=#" } ||
-                        (probeStart == '_' &&
-                            afterProbe.startsWith('.') &&
-                            (probeSlice + afterProbe).hasFileExtension())
-                ) {
-                    return true
-                }
-                if (prevChar in TrailingSentencePunctuation) {
-                    return probeStart == '_' && pendingUrl.endsWith("/.")
-                }
-                if (probeStart == '*' && prevChar.isLetterOrDigit()) {
-                    if (probe is StrongEmphasis) return false
-                    return '?' in pendingUrl || '#' in pendingUrl || !pendingUrl.hasFileExtension()
-                }
-                return true
-            }
-
-            private fun Node.outerEmphasisStart(): Int? {
-                var current: Node = this
-                while (
-                    current.previous == null &&
-                        (current.parent is Emphasis || current.parent is StrongEmphasis)
-                ) {
-                    current = current.parent
-                }
-                return current.spanRange()?.first
-            }
-
-            private fun visitInlineContainer(parent: Node, closedEmphasis: Boolean) {
-                if (source == null || !bareUrlsEnabled || linkDepth > 0) {
-                    visitChildren(parent)
+            private fun visitBareLink(node: BareConversationLink) {
+                val destination = node.destination
+                val pending =
+                    requireUrlTerminator &&
+                        !node.terminated &&
+                        generateSequence(node.parent) { it.parent }
+                            .none {
+                                it is Emphasis || it is StrongEmphasis
+                            }
+                if (linkDepth > 0 || pending) {
+                    append(destination)
                     return
                 }
-                val rawSource = source.text
-                if (!closedEmphasis) source.htmlAttributes?.startAt(parent.spanRange()?.first ?: 0)
-                val parentStart = if (closedEmphasis) parent.outerEmphasisStart() else null
-                var child = parent.firstChild
-                while (child != null) {
-                    if (child !is MarkdownText) {
-                        child.accept(this)
-                        // Emphasis can split one prose run. Code, links, images and raw HTML
-                        // cannot introduce a tag into the surrounding prose.
-                        if (child !is Emphasis && child !is StrongEmphasis) {
-                            source.htmlAttributes?.skipMarkup(child.spanRange())
-                        }
-                        child = child.next
-                        continue
+                val start = length
+                val action = classifyConversationActionUrl(destination, actionContext)
+                if (action != null) {
+                    append(destination)
+                    actions?.add(MarkdownAction(start, length, action))
+                    return
+                }
+                if (!inTable && seenArtifacts != null) {
+                    val artifact = parseMessageArtifact(destination)
+                    if (artifact != null && seenArtifacts.add(artifact.identityKey)) {
+                        append(artifact.defaultTitle)
+                        addStringAnnotation("artifact", artifact.previewLink, start, length)
+                        return
                     }
-                    val firstRange = child.spanRange()
-                    if (firstRange == null) {
-                        builder.append(child.literal)
-                        child = child.next
-                        continue
-                    }
-                    // Look ahead across contiguous plain/emphasis siblings on the same line so a
-                    // bare URL containing `*` or `_` in query parameters stays unbroken.
-                    var runEnd = firstRange.last + 1
-                    val siblings = mutableListOf<Pair<Node, IntRange>>(child to firstRange)
-                    var probe = child.next
-                    while (probe != null && probe.isPlainInlineRun()) {
-                        val probeRange = probe.spanRange() ?: break
-                        if (probeRange.first != runEnd) break
-                        if (
-                            !canContinueBareUrlIntoSibling(
-                                source,
-                                firstRange.first,
-                                runEnd,
-                                probe,
-                                probeRange,
-                            )
-                        )
-                            break
-                        siblings.add(probe to probeRange)
-                        runEnd = probeRange.last + 1
-                        probe = probe.next
-                    }
-                    var textCursor = firstRange.first
-                    var consumedIndex = 0
-                    var emittedAny = false
-                    for (token in source.tokens(firstRange.first, runEnd)) {
-                        val absStart = token.start
-                        if (absStart < textCursor) continue
-                        // Stop once we pass the current sibling so following Emphasis nodes keep
-                        // their own styling when no URL crossed into them.
-                        if (absStart >= siblings[consumedIndex].second.last + 1) break
-                        val boundaryIndex =
-                            if (
-                                closedEmphasis &&
-                                    absStart == firstRange.first &&
-                                    child.previous == null &&
-                                    parentStart != null
-                            ) {
-                                parentStart
-                            } else {
-                                absStart
-                            }
-                        if (!source.hasTokenBoundary(boundaryIndex)) continue
-                        if (
-                            requireUrlTerminator &&
-                                !closedEmphasis &&
-                                !hasStreamingUrlBoundary(rawSource, token.end)
-                        ) {
-                            continue
-                        }
-                        val candidate = token.destination()
-                        if (candidate.isEmpty()) continue
-                        val absTrimmedEnd = absStart + candidate.length
-                        val action = classifyConversationActionUrl(candidate, actionContext)
-                        val artifact =
-                            if (action == null && !inTable && seenArtifacts != null) {
-                                parseMessageArtifact(candidate)
-                            } else null
-                        val link =
-                            if (action == null && artifact == null && interactiveLinks) {
-                                conversationLink(candidate)
-                            } else null
-                        if (action == null && artifact == null && link == null) continue
-                        if (textCursor < absStart) {
-                            builder.append(
-                                decodeMarkdownProseSlice(rawSource.substring(textCursor, absStart)),
-                            )
-                        }
-                        val start = builder.length
-                        when {
-                            action != null -> {
-                                builder.append(candidate)
-                                actions?.add(MarkdownAction(start, builder.length, action))
-                            }
-                            artifact != null -> {
-                                if (seenArtifacts!!.add(artifact.identityKey)) {
-                                    builder.append(artifact.defaultTitle)
-                                    builder.addStringAnnotation(
-                                        "artifact",
-                                        artifact.previewLink,
-                                        start,
-                                        builder.length,
-                                    )
-                                } else if (
-                                    interactiveLinks && conversationLink(candidate) != null
-                                ) {
-                                    builder.append(candidate)
-                                    builder.addStringAnnotation(
-                                        ConversationLinkAnnotation,
-                                        candidate,
-                                        start,
-                                        builder.length,
-                                    )
-                                } else {
-                                    builder.append(candidate)
-                                }
-                            }
-                            else -> {
-                                builder.append(candidate)
-                                builder.addStringAnnotation(
-                                    ConversationLinkAnnotation,
-                                    candidate,
-                                    start,
-                                    builder.length,
-                                )
-                            }
-                        }
-                        emittedAny = true
-                        textCursor = absTrimmedEnd
-                        while (
-                            consumedIndex + 1 < siblings.size &&
-                                siblings[consumedIndex].second.last + 1 < absTrimmedEnd
-                        ) {
-                            consumedIndex++
-                        }
-                    }
-                    if (!emittedAny) {
-                        builder.append(child.literal)
-                        child = child.next
-                    } else {
-                        val lastRange = siblings[consumedIndex].second
-                        val lastEndExclusive = lastRange.last + 1
-                        if (textCursor < lastEndExclusive) {
-                            builder.append(
-                                decodeMarkdownProseSlice(
-                                    rawSource.substring(textCursor, lastEndExclusive),
-                                ),
-                            )
-                        }
-                        child = siblings[consumedIndex].first.next
-                    }
+                }
+                append(destination)
+                if (interactiveLinks && conversationLink(destination) != null) {
+                    addStringAnnotation(ConversationLinkAnnotation, destination, start, length)
                 }
             }
 
@@ -2049,7 +1816,6 @@ private fun renderHistoryMarkdownNode(
                             node,
                             interactiveLinks,
                             replyCopy = replyCopy,
-                            source = source,
                             requireUrlTerminator = requireUrlTerminator,
                             actionContext = actionContext,
                         )
@@ -2068,17 +1834,7 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: org.commonmark.node.CustomNode) {
-                if (node is TableCell) {
-                    val previousEscapes = activeCellEscapes
-                    activeCellEscapes =
-                        if (source != null && bareUrlsEnabled) node.tablePipeEscapes(source.text)
-                        else emptyList()
-                    try {
-                        visitInlineContainer(node, closedEmphasis = false)
-                    } finally {
-                        activeCellEscapes = previousEscapes
-                    }
-                } else visitChildren(node)
+                if (node is BareConversationLink) visitBareLink(node) else visitChildren(node)
             }
 
             override fun visit(node: MarkdownText) {
@@ -2086,7 +1842,7 @@ private fun renderHistoryMarkdownNode(
             }
 
             override fun visit(node: Paragraph) {
-                visitInlineContainer(node, closedEmphasis = false)
+                visitChildren(node)
                 append(paragraphBreak(node))
             }
 
@@ -2100,13 +1856,13 @@ private fun renderHistoryMarkdownNode(
 
             override fun visit(node: StrongEmphasis) {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                visitInlineContainer(node, closedEmphasis = true)
+                visitChildren(node)
                 pop()
             }
 
             override fun visit(node: Emphasis) {
                 pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                visitInlineContainer(node, closedEmphasis = true)
+                visitChildren(node)
                 pop()
             }
 
@@ -2145,7 +1901,7 @@ private fun renderHistoryMarkdownNode(
                         },
                     )
                 }
-                visitInlineContainer(node, closedEmphasis = false)
+                visitChildren(node)
                 if (styleHeadings) pop()
                 append("\n\n")
             }
@@ -2159,28 +1915,20 @@ private fun renderHistoryMarkdownNode(
                         node.firstChild === node.lastChild &&
                         (node.firstChild as? MarkdownText)?.literal == node.destination
                 val action = classifyConversationActionUrl(node.destination, actionContext)
-                if (
-                    action == null &&
-                        literalOnlyDestination &&
-                        replyCopy == null &&
-                        seenArtifacts != null
-                ) {
-                    val artifact =
+                val artifact =
+                    if (action == null && seenArtifacts != null) {
                         parseMessageArtifact(node.destination)?.takeIf {
                             !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
                         }
-                    if (artifact != null) {
-                        if (seenArtifacts.add(artifact.identityKey)) {
-                            append(artifact.defaultTitle)
-                            addStringAnnotation(
-                                "artifact",
-                                artifact.previewLink,
-                                start,
-                                length,
-                            )
-                            return
-                        }
-                    }
+                    } else null
+                if (
+                    literalOnlyDestination &&
+                        artifact != null &&
+                        seenArtifacts?.add(artifact.identityKey) == true
+                ) {
+                    append(artifact.defaultTitle)
+                    addStringAnnotation("artifact", artifact.previewLink, start, length)
+                    return
                 }
                 linkDepth++
                 try {
@@ -2227,12 +1975,6 @@ private fun renderHistoryMarkdownNode(
                     )
                     return
                 }
-                val artifact =
-                    if (seenArtifacts != null)
-                        parseMessageArtifact(node.destination)?.takeIf {
-                            !imageArtifactCardsOnly || it.kind == ArtifactKind.Image
-                        }
-                    else null
                 if (artifact != null) {
                     if (length == start) append(artifact.defaultTitle)
                     if (seenArtifacts?.add(artifact.identityKey) == true) {
@@ -2372,13 +2114,10 @@ private fun renderHistoryMarkdownNode(
     )
 }
 
-private fun decodeMarkdownProseSlice(raw: String): String =
-    if ('\\' !in raw && '&' !in raw) raw
-    else Escaping.unescapeString(raw).replace('\u0000', '\uFFFD')
-
 private fun Node.imageDescription(): String =
     when (this) {
         is MarkdownText -> literal
+        is BareConversationLink -> destination
         is Code -> literal
         is SoftLineBreak,
         is HardLineBreak -> " "
