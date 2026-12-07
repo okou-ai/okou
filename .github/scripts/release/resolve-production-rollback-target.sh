@@ -1060,7 +1060,7 @@ if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" "$TARGET_COM
 fi
 
 # #54730 removed the last reader of run_model_catalog.pi_route_class, and
-# migration 1695 drops the column. Earlier APIs still select it, so they would
+# migration 1696 drops the column. Earlier APIs still select it, so they would
 # fail against the contracted schema.
 if ! pi_route_class_reader_retired_commit=$(git show "origin/main:${PI_ROUTE_CLASS_READER_RETIRED_PATH}"); then
   fail "Cannot read the Pi route class reader retirement rollback floor from main."
