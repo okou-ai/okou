@@ -131,20 +131,19 @@ def _flush_delivery_work(*, trigger: Literal["runner", "shutdown"]) -> None:
     usage.flush_usage_events(trigger=trigger)
 
 
-def drain_delivery_work_after_executor_shutdown() -> None:
-    """Join delivery callbacks; their retained work now delivers synchronously."""
-    usage.drain_usage_events_after_executor_shutdown()
-
-
-def drain_and_close() -> None:
-    """Close admission and join actual work before handing off to final shutdown.
+def shutdown() -> None:
+    """Close admission, join accepted delivery work, and drain retained usage.
 
     The Runner's outer process-stop deadline remains the bound for kernel/network
     stalls. Releasing this owner at a caller deadline could race executor teardown.
     """
     global _closed
 
-    with _condition:
-        _closed = True
-        _condition.wait_for(lambda: not _active)
-    _flush_delivery_work(trigger="shutdown")
+    try:
+        with _condition:
+            _closed = True
+            _condition.wait_for(lambda: not _active)
+        _flush_delivery_work(trigger="shutdown")
+    finally:
+        usage.webhook.shutdown_delivery_executor(wait=True)
+        usage.drain_usage_events_after_executor_shutdown()
