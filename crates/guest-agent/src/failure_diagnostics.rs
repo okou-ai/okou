@@ -841,6 +841,7 @@ struct CliFailureMessage {
     message: String,
     source: FailureDetailSource,
     failure_reason: Option<FailureReason>,
+    stderr_disk_full: bool,
 }
 
 impl CliFailureMessage {
@@ -858,7 +859,7 @@ impl CliFailureMessage {
                 !is_upstream_http_error_message(&self.message)
                     && is_explicit_disk_full_message(&self.message)
             }
-            FailureDetailSource::Stderr => is_explicit_disk_full_message(&self.message),
+            FailureDetailSource::Stderr => self.stderr_disk_full,
         }
     }
 }
@@ -933,6 +934,7 @@ fn cli_failure_message(
             message: message.to_string(),
             source,
             failure_reason,
+            stderr_disk_full: false,
         };
     }
 
@@ -942,6 +944,7 @@ fn cli_failure_message(
             message: format!("Agent exited with code {code}"),
             source: FailureDetailSource::FallbackExitCode,
             failure_reason: stdout_failure_reason,
+            stderr_disk_full: false,
         };
     }
 
@@ -967,8 +970,15 @@ fn cli_failure_message(
         log_warn!(LOG_TAG, "CLI stderr: {line}");
         message_lines.push(line.into_owned());
     }
+    let message = message_lines.join(" ");
     CliFailureMessage {
-        message: message_lines.join(" "),
+        // A provider response can quote tokens from input, including in a
+        // multi-line response body or alongside unrelated teardown messages.
+        stderr_disk_full: is_explicit_disk_full_message(&message)
+            && !message_lines
+                .iter()
+                .any(|line| is_upstream_http_error_message(line)),
+        message,
         source: FailureDetailSource::Stderr,
         failure_reason: stdout_failure_reason,
     }

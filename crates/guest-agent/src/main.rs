@@ -430,6 +430,7 @@ async fn execute(
             event_delivery = cli_result.event_delivery.clone();
             let cli_exit_code = cli_result.exit_code;
             if let Some(control_error) = cli_result.control_error.as_ref() {
+                probe_disk = cli_control_failure_warrants_disk_probe(control_error);
                 let msg = control_error.to_string();
                 let diagnostic = failure_diagnostics::cli_control_failure_for_config(
                     config,
@@ -655,6 +656,15 @@ fn event_delivery_failure_message(diagnostic: &EventDeliveryDiagnostic) -> Strin
             "Event delivery did not complete before the global drain deadline after acknowledged sequence {last_acknowledged}"
         ),
     }
+}
+
+fn cli_control_failure_warrants_disk_probe(error: &AgentError) -> bool {
+    // A CLI stream can fail before its child exits. Reaping it leaves a control
+    // diagnostic, but the original typed failure still describes what happened.
+    matches!(
+        error,
+        AgentError::Io(_) | AgentError::NativeCliFailure { .. }
+    ) && error.warrants_disk_probe()
 }
 
 fn preserves_successful_post_result_cleanup(

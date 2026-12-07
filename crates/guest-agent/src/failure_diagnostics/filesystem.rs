@@ -37,7 +37,7 @@ fn resolve_disk_full_failure_reason(
         || exit_code == 0
         || diagnostic.failure_reason.is_some()
         || diagnostic.heartbeat.is_some()
-        || is_guest_control_termination(diagnostic)
+        || has_unrelated_termination(diagnostic)
     {
         return None;
     }
@@ -52,12 +52,19 @@ fn resolve_disk_full_failure_reason(
     }
 }
 
-fn is_guest_control_termination(diagnostic: &FailureDiagnostic) -> bool {
+fn has_unrelated_termination(diagnostic: &FailureDiagnostic) -> bool {
     diagnostic
         .cli_termination
         .as_ref()
         .is_some_and(|termination| {
-            !matches!(termination.reason, CliTerminationReason::PostResultReap)
+            // The Guest may be reaping in response to the CLI failure that
+            // made the caller request a probe.
+            !matches!(
+                termination.reason,
+                CliTerminationReason::PostResultReap
+                    | CliTerminationReason::InitialPromptStdin
+                    | CliTerminationReason::StdoutIngestion
+            )
         })
 }
 

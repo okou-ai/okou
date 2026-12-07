@@ -1,157 +1,30 @@
-//! A settled Pi steer closes stdin and preserves post-result cleanup when the
-//! execution deadline reaps a child that remains alive after stdin EOF.
+//! Real Pi pipe and execution-deadline outcomes with a steer in flight.
 
 use guest_agent_tests as common;
 
-use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::{
-    CliExecutionControls, JsonlResultStatus, execute_cli_with_controls_for_config_started_at,
+    CliExecutionControls, CliExecutionResult, JsonlResultStatus,
+    execute_cli_with_controls_for_config_started_at,
 };
+use guest_agent::env::{GuestConfig, GuestConfigRaw};
+use guest_agent::error::AgentError;
+use guest_agent::http::HttpClient;
+use guest_agent::paths::GuestPaths;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use tokio_util::sync::CancellationToken;
 
-const RUN_ID: &str = "00000000-0000-4000-8000-000000000146";
+type TestError = Box<dyn std::error::Error>;
+
 const SESSION_ID: &str = "11111111-1111-4111-8111-111111111146";
 const EVENT_ID: &str = "22222222-2222-4222-8222-222222222146";
+const EXECUTION_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[tokio::test]
-async fn pi_settled_steer_preserves_cleanup_at_execution_deadline()
--> Result<(), Box<dyn std::error::Error>> {
-    let tmp = tempfile::tempdir()?;
-    common::ensure_canonical_workspace_for_test()?;
-
-    // 1. Before pausing Tokio's clock, verify that if the Pi child crashes after
-    //    reading a steered prompt without acknowledging it, closing the stdout
-    //    loop drops the response channel immediately (without waiting for the 5s
-    //    sink-quiescence timeout), avoids declaring the steer accepted, and
-    //    flags the lost transport for disk probing.
-    let steer_read_path = tmp.path().join("pi-steer-read");
-    let crash_okou = tmp.path().join("okou-crash-steer");
-    std::fs::write(
-        &crash_okou,
-        r#"#!/bin/sh
-set -eu
-IFS= read -r state_command
-case "$state_command" in
-  *'"type":"get_state"'*) ;;
-  *) exit 21 ;;
-esac
-printf '%s\n' "{\"id\":\"${OKOU_RUN_ID}:pi:get-state\",\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"11111111-1111-4111-8111-111111111146\",\"sessionFile\":\"/home/user/.pi/agent/sessions/--home-user-workspace--/session.jsonl\"}}"
-IFS= read -r prompt_command
-case "$prompt_command" in
-  *'"type":"prompt"'*) ;;
-  *) exit 22 ;;
-esac
-printf '%s\n' "{\"id\":\"${OKOU_RUN_ID}:pi:initial-prompt\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true}"
-IFS= read -r steer_command
-case "$steer_command" in
-  *'"type":"steer"'*)
-    printf '%s\n' 'steer-read' > "$PI_STEER_READ_PATH"
-    exit 2
-    ;;
-  *) exit 23 ;;
-esac
-"#,
-    )?;
-    std::fs::set_permissions(&crash_okou, std::fs::Permissions::from_mode(0o700))?;
-
-    let crash_server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let crash_run_id = "00000000-0000-4000-8000-000000000147";
-    let crash_runtime_dir =
-        guest_contracts::runtime_paths::run_dir_for_home(tmp.path(), crash_run_id)?;
-    unsafe {
-        common::clear_guest_agent_bootstrap_env_for_test();
-        std::env::set_var(guest_contracts::env::CLI_AGENT_TYPE_ENV, "pi");
-        std::env::set_var(guest_contracts::env::RUN_ID_ENV, crash_run_id);
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_API_URL_ENV,
-            &crash_server.base_url,
-        );
-        std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
-            "00000000-0000-4000-8000-000000000abc",
-        );
-        std::env::set_var("HOME", tmp.path());
-        std::env::set_var("OKOU_TEST_PI_CLI_PATH", &crash_okou);
-        common::set_run_payload_file_env_for_test(
-            &crash_runtime_dir,
-            &guest_contracts::env::RunPayload {
-                prompt: "crash during steered Pi turn".to_string(),
-                pi_launch_config: r#"{"schemaVersion":2}"#.to_string(),
-                pi_model_config: "{}".to_string(),
-                pi_session_id: SESSION_ID.to_string(),
-                ..guest_contracts::env::RunPayload::default()
-            },
-        )?;
-        common::set_user_env_file_env_for_test(
-            &crash_runtime_dir,
-            &HashMap::from([(
-                "PI_STEER_READ_PATH".to_string(),
-                steer_read_path.to_string_lossy().into_owned(),
-            )]),
-        )?;
-    }
-    let crash_runtime = common::guest_runtime_from_process_env()?;
-    let _crash_run_files = common::RunFilesGuard::new_for_paths(&crash_runtime.paths);
-    let crash_input = ActiveInputRuntime::new(
-        &crash_runtime.config.run_id,
-        &crash_runtime.config.prompt,
-        crash_runtime.http.clone(),
-    );
-    let crash_controller = crash_input.controller();
-    let crash_payload =
-        guest_contracts::active_input::encode_active_input(EVENT_ID, "steer before crash")?;
-    assert_eq!(
-        crash_controller.handle_control_payload(&crash_payload),
-        ActiveInputControlOutcome::Accepted
-    );
-    let crash_err = tokio::time::timeout(
-        Duration::from_secs(3),
-        execute_cli_with_controls_for_config_started_at(
-            common::spawn_dummy_heartbeat(),
-            crash_runtime.http.clone(),
-            CliExecutionControls::new(crash_input.into_writer(), CancellationToken::new(), None),
-            &crash_runtime.config,
-            &crash_runtime.paths,
-            Instant::now(),
-        ),
-    )
-    .await
-    .expect("Pi steer disconnect must settle immediately without hitting 5s quiescence timeout")
-    .expect_err("unacknowledged steer after child exit must fail execution");
-    assert_eq!(std::fs::read_to_string(&steer_read_path)?, "steer-read\n");
-    assert!(
-        crash_err
-            .to_string()
-            .contains("Pi RPC stdout closed before the command was acknowledged"),
-        "{crash_err}"
-    );
-    assert!(crash_err.warrants_disk_probe(), "{crash_err}");
-    let crash_declaration_path =
-        format!("/api/runners/runs/{crash_run_id}/steerable-inputs/{EVENT_ID}/steered");
-    assert_eq!(
-        crash_server
-            .requests()?
-            .iter()
-            .filter(|request| request.path == crash_declaration_path)
-            .count(),
-        0
-    );
-
-    // 2. Settled steer closes stdin and preserves post-result cleanup at the
-    //    execution deadline.
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let child_pid_path = tmp.path().join("pi-child.pid");
-    let eof_path = tmp.path().join("pi-stdin-eof");
-    let okou = tmp.path().join("okou");
-    std::fs::write(
-        &okou,
-        r#"#!/bin/sh
+const PI_PEER: &str = r#"#!/bin/sh
 set -eu
 printf '%s\n' "$$" > "$PI_CHILD_PID_PATH"
 IFS= read -r state_command
@@ -171,103 +44,177 @@ case "$steer_command" in
   *'"id":"22222222-2222-4222-8222-222222222146"'*'"type":"steer"'*) ;;
   *) exit 23 ;;
 esac
+printf '%s\n' 'steer-read' > "$PI_CHECKPOINT_PATH"
+case "$PI_STEER_OUTCOME" in
+  disconnect) exit 2 ;;
+  timeout) exec sleep 60 ;;
+  settled) ;;
+  *) exit 24 ;;
+esac
 printf '%s\n' '{"id":"22222222-2222-4222-8222-222222222146","type":"response","command":"steer","success":true}' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"completed steer"}],"stopReason":"stop","usage":{}}}' '{"type":"agent_settled"}'
 if IFS= read -r unexpected; then
-  exit 24
+  exit 25
 fi
-printf '%s\n' 'stdin-eof' > "$PI_STDIN_EOF_PATH"
+printf '%s\n' 'stdin-eof' >> "$PI_CHECKPOINT_PATH"
 exec sleep 60
-"#,
-    )?;
-    std::fs::set_permissions(&okou, std::fs::Permissions::from_mode(0o700))?;
+"#;
 
-    let runtime_dir = guest_contracts::runtime_paths::run_dir_for_home(tmp.path(), RUN_ID)?;
-    unsafe {
-        common::clear_guest_agent_bootstrap_env_for_test();
-        std::env::set_var(guest_contracts::env::CLI_AGENT_TYPE_ENV, "pi");
-        std::env::set_var(guest_contracts::env::RUN_ID_ENV, RUN_ID);
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_API_URL_ENV,
-            &server.base_url,
-        );
-        std::env::set_var(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token");
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
-            "00000000-0000-4000-8000-000000000abc",
-        );
-        std::env::set_var("HOME", tmp.path());
-        std::env::set_var("OKOU_TEST_PI_CLI_PATH", &okou);
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_AGENT_EXECUTION_TIMEOUT_SECS_ENV,
-            "5",
-        );
-        std::env::set_var(
-            guest_contracts::env::CANONICAL_POST_RESULT_SIGTERM_GRACE_SECS_ENV,
-            "60",
-        );
-        common::set_run_payload_file_env_for_test(
-            &runtime_dir,
+struct SteerFixture {
+    _home: tempfile::TempDir,
+    config: GuestConfig,
+    paths: GuestPaths,
+    http: HttpClient,
+    server: common::RecordingServer,
+    checkpoint_path: PathBuf,
+    child_pid_path: PathBuf,
+}
+
+impl SteerFixture {
+    async fn new(run_id: &str, outcome: &str) -> Result<Self, TestError> {
+        common::ensure_canonical_workspace_for_test()?;
+        let home = tempfile::tempdir()?;
+        let okou = home.path().join("okou");
+        std::fs::write(&okou, PI_PEER)?;
+        std::fs::set_permissions(&okou, std::fs::Permissions::from_mode(0o700))?;
+        let checkpoint_path = home.path().join("pi-checkpoints");
+        let child_pid_path = home.path().join("pi-child.pid");
+        let paths = GuestPaths::from_home(home.path(), run_id)?;
+        let payload_path = common::write_run_payload_file_for_test(
+            paths.runtime_dir(),
             &guest_contracts::env::RunPayload {
-                prompt: "complete a steered Pi turn".to_string(),
-                pi_launch_config: r#"{"schemaVersion":2}"#.to_string(),
-                pi_model_config: "{}".to_string(),
-                pi_session_id: SESSION_ID.to_string(),
-                ..guest_contracts::env::RunPayload::default()
+                prompt: "begin a Pi turn".into(),
+                pi_launch_config: r#"{"schemaVersion":2}"#.into(),
+                pi_model_config: "{}".into(),
+                pi_session_id: SESSION_ID.into(),
+                ..Default::default()
             },
         )?;
-        common::set_user_env_file_env_for_test(
-            &runtime_dir,
-            &HashMap::from([
-                (
-                    "PI_CHILD_PID_PATH".to_string(),
-                    child_pid_path.to_string_lossy().into_owned(),
-                ),
-                (
-                    "PI_STDIN_EOF_PATH".to_string(),
-                    eof_path.to_string_lossy().into_owned(),
-                ),
-            ]),
-        )?;
+        let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+        let mut config = GuestConfig::from_raw(GuestConfigRaw {
+            run_id: run_id.into(),
+            api_url: server.base_url.clone(),
+            api_token: "test-token".into(),
+            sandbox_id: "00000000-0000-4000-8000-000000000abc".into(),
+            cli_agent_type: "pi".into(),
+            test_pi_cli_path: Some(okou.to_string_lossy().into_owned()),
+            home: Some(home.path().to_string_lossy().into_owned()),
+            guest_runtime_dir: Some(paths.runtime_dir().into()),
+            run_payload_file: payload_path.to_string_lossy().into_owned(),
+            agent_execution_timeout_secs: EXECUTION_TIMEOUT.as_secs().to_string(),
+            post_result_sigterm_grace_secs: "60".into(),
+            ..Default::default()
+        })?;
+        config.user_env.extend([
+            ("PI_STEER_OUTCOME".into(), outcome.into()),
+            (
+                "PI_CHECKPOINT_PATH".into(),
+                checkpoint_path.to_string_lossy().into_owned(),
+            ),
+            (
+                "PI_CHILD_PID_PATH".into(),
+                child_pid_path.to_string_lossy().into_owned(),
+            ),
+        ]);
+        let http = HttpClient::for_config(&config)?;
+        Ok(Self {
+            _home: home,
+            config,
+            paths,
+            http,
+            server,
+            checkpoint_path,
+            child_pid_path,
+        })
     }
-    let runtime = common::guest_runtime_from_process_env()?;
-    let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let active_input = ActiveInputRuntime::new(
-        &runtime.config.run_id,
-        &runtime.config.prompt,
-        runtime.http.clone(),
-    );
-    let controller = active_input.controller();
-    let payload = guest_contracts::active_input::encode_active_input(EVENT_ID, "finish this turn")?;
+
+    fn execute(
+        &self,
+    ) -> Result<impl Future<Output = Result<CliExecutionResult, AgentError>>, TestError> {
+        let input =
+            ActiveInputRuntime::new(&self.config.run_id, &self.config.prompt, self.http.clone());
+        let payload =
+            guest_contracts::active_input::encode_active_input(EVENT_ID, "finish this turn")?;
+        assert_eq!(
+            input.controller().handle_control_payload(&payload),
+            ActiveInputControlOutcome::Accepted
+        );
+        Ok(execute_cli_with_controls_for_config_started_at(
+            common::spawn_dummy_heartbeat(),
+            self.http.clone(),
+            CliExecutionControls::new(input.into_writer(), CancellationToken::new(), None),
+            &self.config,
+            &self.paths,
+            Instant::now(),
+        ))
+    }
+
+    async fn execute_at_deadline(&self, after: &str) -> Result<CliExecutionResult, TestError> {
+        let checkpoints = [common::VirtualTimeCheckpoint::new(
+            self.checkpoint_path
+                .to_str()
+                .ok_or("non-UTF-8 checkpoint path")?,
+            after,
+            EXECUTION_TIMEOUT,
+        )];
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            common::execute_with_virtual_time_checkpoints(self.execute()?, &checkpoints),
+        )
+        .await??;
+        Ok(result?)
+    }
+
+    fn assert_reaped(&self) -> Result<(), TestError> {
+        let pid = std::fs::read_to_string(&self.child_pid_path)?
+            .trim()
+            .parse::<u32>()?;
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "Pi child must be reaped before execution returns"
+        );
+        Ok(())
+    }
+
+    fn steered_declarations(&self) -> Result<usize, TestError> {
+        let path = format!(
+            "/api/runners/runs/{}/steerable-inputs/{EVENT_ID}/steered",
+            self.config.run_id
+        );
+        Ok(self
+            .server
+            .requests()?
+            .iter()
+            .filter(|request| request.path == path)
+            .count())
+    }
+}
+
+#[tokio::test]
+async fn pi_disconnect_settles_an_unacknowledged_steer() -> Result<(), TestError> {
+    let fixture = SteerFixture::new("00000000-0000-4000-8000-000000000147", "disconnect").await?;
+    let error = tokio::time::timeout(Duration::from_secs(3), fixture.execute()?)
+        .await
+        .expect("Pi must settle before the 5s sink-quiescence timeout")
+        .expect_err("unacknowledged steer after child exit must fail execution");
     assert_eq!(
-        controller.handle_control_payload(&payload),
-        ActiveInputControlOutcome::Accepted
+        std::fs::read_to_string(&fixture.checkpoint_path)?,
+        "steer-read\n"
     );
-
-    let execution = execute_cli_with_controls_for_config_started_at(
-        common::spawn_dummy_heartbeat(),
-        runtime.http.clone(),
-        CliExecutionControls::new(active_input.into_writer(), CancellationToken::new(), None),
-        &runtime.config,
-        &runtime.paths,
-        Instant::now(),
+    assert!(
+        error
+            .to_string()
+            .contains("Pi RPC stdout closed before the command was acknowledged"),
+        "{error}"
     );
-    // Observed stdin EOF proves result-time closure before advancing to the
-    // execution deadline. The child's real process is then reaped by cleanup.
-    let checkpoints = [common::VirtualTimeCheckpoint::new(
-        eof_path.to_str().ok_or("non-UTF-8 EOF path")?,
-        "stdin-eof",
-        runtime
-            .config
-            .agent_execution_timeout
-            .ok_or("missing execution deadline")?,
-    )];
-    let result = tokio::time::timeout(
-        Duration::from_secs(10),
-        common::execute_with_virtual_time_checkpoints(execution, &checkpoints),
-    )
-    .await
-    .expect("settled Pi child should be reaped within its cleanup bound")??;
+    assert!(error.warrants_disk_probe(), "{error}");
+    assert_eq!(fixture.steered_declarations()?, 0);
+    Ok(())
+}
 
+#[tokio::test]
+async fn pi_settled_steer_preserves_cleanup_at_execution_deadline() -> Result<(), TestError> {
+    let fixture = SteerFixture::new("00000000-0000-4000-8000-000000000146", "settled").await?;
+    let result = fixture.execute_at_deadline("stdin-eof").await?;
     assert!(
         result.control_error.is_none(),
         "completed execution must retain its result: {:?}",
@@ -289,62 +236,33 @@ exec sleep 60
         .ok_or("missing post-result termination")?;
     assert_eq!(termination.reason, CliTerminationReason::PostResultReap);
     assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
-    let child_pid = std::fs::read_to_string(&child_pid_path)?
-        .trim()
-        .parse::<u32>()?;
-    assert!(
-        !std::path::Path::new(&format!("/proc/{child_pid}")).exists(),
-        "the Pi child must be reaped before execution returns"
-    );
-    let declaration_path =
-        format!("/api/runners/runs/{RUN_ID}/steerable-inputs/{EVENT_ID}/steered");
-    assert_eq!(
-        server
-            .requests()?
-            .iter()
-            .filter(|request| request.path == declaration_path)
-            .count(),
-        1
-    );
+    fixture.assert_reaped()?;
+    assert_eq!(fixture.steered_declarations()?, 1);
+    Ok(())
+}
 
-    // 3. When an execution timeout terminates a Pi child with pending active
-    //    input, Guest's ExecutionTimeout control outcome must win over the
-    //    resulting pipe/channel close on the stdin writer.
-    let timeout_input = ActiveInputRuntime::new(
-        &crash_runtime.config.run_id,
-        &crash_runtime.config.prompt,
-        crash_runtime.http.clone(),
-    );
-    assert_eq!(
-        timeout_input
-            .controller()
-            .handle_control_payload(&crash_payload),
-        ActiveInputControlOutcome::Accepted
-    );
-    let timeout_result = execute_cli_with_controls_for_config_started_at(
-        common::spawn_dummy_heartbeat(),
-        runtime.http.clone(),
-        CliExecutionControls::new(timeout_input.into_writer(), CancellationToken::new(), None),
-        &runtime.config,
-        &runtime.paths,
-        Instant::now(),
-    )
-    .await?;
-    assert_eq!(
-        timeout_result
-            .cli_termination
-            .map(|termination| termination.reason),
-        Some(CliTerminationReason::ExecutionTimeout)
-    );
-    let timeout_error = timeout_result
+#[tokio::test]
+async fn pi_execution_timeout_wins_over_pipe_close_during_steer() -> Result<(), TestError> {
+    let fixture = SteerFixture::new("00000000-0000-4000-8000-000000000148", "timeout").await?;
+    // The peer has read the steer and is blocked before sending any response.
+    // Reaping the child closes the response channel while the writer waits.
+    let result = fixture.execute_at_deadline("steer-read").await?;
+    let termination = result
+        .cli_termination
+        .ok_or("missing timeout termination")?;
+    assert_eq!(termination.reason, CliTerminationReason::ExecutionTimeout);
+    assert_eq!(termination.signal_sent, Some(CliTerminationSignal::Sigterm));
+    let error = result
         .control_error
         .ok_or("missing timeout control error")?;
     assert!(
-        timeout_error
+        error
             .to_string()
             .contains("Agent execution timed out after 5 seconds"),
-        "{timeout_error}"
+        "{error}"
     );
-    assert!(!timeout_error.warrants_disk_probe());
+    assert!(!error.warrants_disk_probe());
+    fixture.assert_reaped()?;
+    assert_eq!(fixture.steered_declarations()?, 0);
     Ok(())
 }

@@ -133,6 +133,7 @@ fn selected_failure_message(
         message: message.to_string(),
         source,
         failure_reason,
+        stderr_disk_full: false,
     }
 }
 
@@ -2667,8 +2668,6 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             true,
             false,
         ),
-        (Stderr, "write failed: ENOSPC", false, true, true),
-        (Stderr, "network error", true, false, false),
         (ClaudeResult, "database or disk is full", false, true, true),
         (ClaudeResult, "write failed:\\nENOSPC", false, false, true),
         (
@@ -2722,6 +2721,7 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             message: message.into(),
             source,
             failure_reason: None,
+            stderr_disk_full: false,
         };
         assert_eq!(
             failure.warrants_disk_probe(private_signal, terminated),
@@ -2801,6 +2801,35 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
         ),
     );
     assert!(local_other.probe_disk);
+}
+
+#[test]
+fn stderr_disk_evidence_excludes_upstream_http_responses() {
+    let _system_log_state_guard = crate::lock_system_log_test_state();
+    for (lines, expected) in [
+        (&["write failed: ENOSPC"][..], true),
+        (&["network error"][..], false),
+        (
+            &[
+                "retry failed",
+                "API Error: 400",
+                "  Invalid parameter: SQLITE_FULL",
+            ][..],
+            false,
+        ),
+    ] {
+        let stderr = lines
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect::<Vec<_>>();
+        let failure = cli_failure_message(1, &stderr, None);
+        assert_eq!(failure.source, FailureDetailSource::Stderr);
+        assert_eq!(
+            failure.warrants_disk_probe(true, true),
+            expected,
+            "{lines:?}"
+        );
+    }
 }
 
 #[test]

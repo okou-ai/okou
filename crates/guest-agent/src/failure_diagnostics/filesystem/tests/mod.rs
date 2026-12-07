@@ -57,6 +57,28 @@ fn eligible_failures_use_precise_independent_filesystem_evidence() {
 }
 
 #[test]
+fn cli_pipe_failure_remains_eligible_when_guest_reaps_the_child() {
+    for reason in [
+        CliTerminationReason::InitialPromptStdin,
+        CliTerminationReason::StdoutIngestion,
+    ] {
+        let diagnostic = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(reason));
+        let full_home = observation(0, 100);
+        assert_eq!(
+            resolve_disk_full_failure_reason(1, true, &diagnostic, || (None, Some(full_home))),
+            Some(FailureReason::GuestHomeFilesystemFull),
+            "{reason:?}"
+        );
+        assert_eq!(
+            resolve_disk_full_failure_reason(1, false, &diagnostic, || panic!(
+                "cleanup without a qualifying CLI failure must not probe: {reason:?}"
+            )),
+            None,
+        );
+    }
+}
+
+#[test]
 fn explicit_disk_full_message_matches_whole_error_tokens() {
     for positive in [
         "ENOSPC",
@@ -115,9 +137,7 @@ fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
         CliTerminationReason::StuckToolWatchdog,
         CliTerminationReason::HeartbeatError,
         CliTerminationReason::HeartbeatPanic,
-        CliTerminationReason::InitialPromptStdin,
         CliTerminationReason::EventDelivery,
-        CliTerminationReason::StdoutIngestion,
     ] {
         let diagnostic = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(reason));
         assert_eq!(

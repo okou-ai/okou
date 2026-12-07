@@ -232,6 +232,20 @@ async fn assert_full_home_completions() -> TestResult {
             expected_reason: Some("unknown"),
         },
         FullHomeCase {
+            label: "claude-stderr-http-400-echoing-disk-keyword",
+            framework: env::Framework::ClaudeCode,
+            exit_code: 1,
+            detail_source: FailureDetailSource::Stderr,
+            failure_message: Some(
+                r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
+            ),
+            explicit_disk_full_signal: false,
+            codex_failure: None,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
             label: "codex-remote-compaction-echoing-disk-keyword",
             framework: env::Framework::Codex,
             exit_code: 1,
@@ -313,10 +327,16 @@ async fn assert_full_home_completions() -> TestResult {
         let cli_result = cli::CliExecutionResult {
             exit_code: case.exit_code,
             cli_observed_exit: None,
-            stderr_lines: if case.framework == env::Framework::Pi {
-                vec![r#"{"type":"pi_preparation_timing","phase":"model_runtime","durationMs":1,"outcome":"success"}"#.into()]
-            } else {
-                Vec::new()
+            stderr_lines: match case.detail_source {
+                FailureDetailSource::Stderr => case
+                    .failure_message
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                _ if case.framework == env::Framework::Pi => {
+                    vec![r#"{"type":"pi_preparation_timing","phase":"model_runtime","durationMs":1,"outcome":"success"}"#.into()]
+                }
+                _ => Vec::new(),
             },
             last_event_sequence: Some(23),
             event_delivery: None,
@@ -325,6 +345,7 @@ async fn assert_full_home_completions() -> TestResult {
             post_result_cleanup_jsonl_result: None,
             failure_diagnostic: case
                 .failure_message
+                .filter(|_| case.detail_source != FailureDetailSource::Stderr)
                 .map(|message| cli::CliFailureDiagnostic {
                     message: message.into(),
                     source: case.detail_source,
@@ -469,26 +490,56 @@ async fn assert_full_home_completions() -> TestResult {
         assert_eq!(request["failureReason"], expected_reason, "{message}");
     }
 
-    // Shared Claude/Pi pipe and disconnect execution errors after session
-    // capture corroborate the exhausted home mount, while non-pipe/non-storage
-    // OS errors stay unknown.
-    for (framework, error, expected_reason) in [
+    // Corroborate CLI pipe failures whether the child had already exited or
+    // Guest still had to reap it. Unrelated cleanup cannot borrow disk evidence.
+    use guest_agent::error::CliDiskProbe;
+    for (framework, error, termination, expected_reason) in [
         (
             env::Framework::ClaudeCode,
             AgentError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
+            None,
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::ClaudeCode,
+            AgentError::Io(io::Error::from(io::ErrorKind::BrokenPipe)),
+            Some(CliTerminationReason::InitialPromptStdin),
             "guest_home_filesystem_full",
         ),
         (
             env::Framework::Pi,
             AgentError::NativeCliFailure {
                 message: "Pi RPC stdout closed before the command was acknowledged".into(),
-                disk_probe: guest_agent::error::CliDiskProbe::Always,
+                disk_probe: CliDiskProbe::Always,
             },
+            None,
             "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message: "[PI_HANDOFF_BOUNDARY_MISSING] Pi RPC stdout closed before RPC startup"
+                    .into(),
+                disk_probe: CliDiskProbe::Always,
+            },
+            Some(CliTerminationReason::StdoutIngestion),
+            "guest_home_filesystem_full",
+        ),
+        (
+            env::Framework::Pi,
+            AgentError::NativeCliFailure {
+                message:
+                    "[PI_HANDOFF_BOUNDARY_INVALID] Pi RPC stdout was not JSON before RPC startup"
+                        .into(),
+                disk_probe: CliDiskProbe::IfStderrExplicit,
+            },
+            Some(CliTerminationReason::StdoutIngestion),
+            "unknown",
         ),
         (
             env::Framework::ClaudeCode,
             AgentError::Io(io::Error::from(io::ErrorKind::NotFound)),
+            None,
             "unknown",
         ),
     ] {
@@ -496,8 +547,14 @@ async fn assert_full_home_completions() -> TestResult {
         execution_config.framework = framework;
         execution_config.cli_agent_type = framework.agent_type().to_string();
         let message = error.to_string();
-        let diagnostic =
+        let mut diagnostic =
             failure_diagnostics::cli_execution_error_for_config(&execution_config, &error);
+        let probe_disk = if let Some(reason) = termination {
+            diagnostic = diagnostic.with_cli_termination(CliTerminationDiagnostic::new(reason));
+            cli_control_failure_warrants_disk_probe(&error)
+        } else {
+            error.warrants_disk_probe()
+        };
         let request = record_first_completion(
             server,
             &guest_paths,
@@ -506,7 +563,7 @@ async fn assert_full_home_completions() -> TestResult {
             CompletionState {
                 last_event_sequence: Some(23),
                 failure_message: Some(&message),
-                probe_disk: error.warrants_disk_probe(),
+                probe_disk,
                 failure_diagnostic: Some(diagnostic),
                 session_metadata: Some(match framework {
                     env::Framework::Pi => &metadata,
