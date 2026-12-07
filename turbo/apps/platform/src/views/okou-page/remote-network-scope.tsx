@@ -114,7 +114,7 @@ export function RemoteNetworkScopeField({
           return (
             <label
               key={value}
-              className="flex cursor-default items-start gap-3 rounded-lg border border-[hsl(var(--gray-400))] p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
+              className="flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
             >
               <Radio
                 value={value}
@@ -123,7 +123,7 @@ export function RemoteNetworkScopeField({
                   (value === "organization" && !isAdmin) ||
                   (value === "personal" && hasConnectorDependencies)
                 }
-                className="mt-0.5 shrink-0 border-[hsl(var(--gray-400))]"
+                className="mt-0.5 shrink-0 border-control-border"
               />
               <span className="grid gap-1 text-sm">
                 <strong className="font-medium">

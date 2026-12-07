@@ -51,7 +51,7 @@ export function RemoteRadioOptions<Value extends string>({
             <Radio
               value={option.value}
               disabled={option.disabled}
-              className="border-[hsl(var(--gray-400))]"
+              className="border-control-border"
             />
             <span>{option.label}</span>
           </label>

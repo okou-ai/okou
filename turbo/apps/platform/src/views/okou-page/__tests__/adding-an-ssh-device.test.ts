@@ -166,9 +166,7 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
   await fill(user, "design-user");
   const password = await field(/^Password/i);
   expect(password).toBeRequired();
-  const passwordMode = await screen.findByRole("radio", {
-    name: "Account password",
-  });
+  const passwordMode = await findFastControl("radio", "Account password");
   passwordMode.focus();
   const keys = userEvent.setup({ delay: null });
   await keys.keyboard("{ArrowRight}");
@@ -188,7 +186,7 @@ test("remote-control-guided-setup-051 Keyboard switching SSH login methods retai
 test("remote-control-guided-setup-052 SSH key help names local and cloud key locations without filling the private key", async () => {
   mockRemoteInventory(context);
   await open();
-  click(await screen.findByRole("radio", { name: "SSH key" }));
+  click(await findFastControl("radio", "SSH key"));
   const key = await screen.findByLabelText("Private key", {
     selector: "textarea",
   });
@@ -232,9 +230,10 @@ test("remote-control-guided-setup-068 An unknown SSH save outcome locks the name
   expect(message).toHaveTextContent("Save failed.");
   expect(name).toBeDisabled();
   for (const option of ["SSH key", "Account password"]) {
-    await expect(
-      screen.findByRole("radio", { name: option }),
-    ).resolves.toHaveAttribute("aria-disabled", "true");
+    await expect(findFastControl("radio", option)).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   }
 });
 test("remote-control-guided-setup-039 A direct SSH device keeps its name, password and username through help and saves on the default port", async () => {
