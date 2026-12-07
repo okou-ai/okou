@@ -255,8 +255,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       expect(prompt).toContain(
         "- Folder: ~/Downloads/V60_Smooth90_ClearOpening",
       );
-      expect(prompt).toContain("- Desktop: online, last seen ");
-      expect(prompt).toContain("Device access: not allowed right now");
+      expect(prompt).not.toContain("State when this run started");
       expect(prompt).toContain(
         `okou pipe forward <port> --connection-id ${host.hostId}`,
       );

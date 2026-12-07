@@ -28,10 +28,6 @@ export interface ThreadWorkspaceFacts {
   readonly deviceId: string;
   readonly computerName: string;
   readonly path: string;
-  readonly status: string;
-  readonly lastSeenAt: Date;
-  readonly accessAllowed: boolean;
-  readonly accessExpiresAt: Date | null;
 }
 
 /** Preparation facts only: neither a connector grant nor commit-time authority. */

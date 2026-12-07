@@ -1,54 +1,9 @@
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { computed, type Computed } from "ccstate";
-import { nowDate } from "../../../lib/time";
 import type { ThreadWorkspaceFacts } from "../chat-run-preparation-facts";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 
-const HOST_ONLINE_WINDOW_MS = 90 * 1000;
-
-function formatAccessState(workspace: ThreadWorkspaceFacts, at: Date): string {
-  const allowed =
-    workspace.accessAllowed &&
-    (workspace.accessExpiresAt === null ||
-      workspace.accessExpiresAt.getTime() > at.getTime());
-  if (allowed) {
-    if (workspace.accessExpiresAt !== null) {
-      return `- Device access: allowed until ${workspace.accessExpiresAt.toISOString()}. After that, commands to this computer return 404 until the user approves again; \`okou remote request-access ${workspace.deviceId} --reason <why>\` produces the approval link. An approval lasts one hour and covers all of the user's chats.`;
-    }
-    return `- Device access: allowed.`;
-  }
-  const expiredNote =
-    workspace.accessExpiresAt !== null
-      ? ` (the last approval expired at ${workspace.accessExpiresAt.toISOString()})`
-      : "";
-  return `- Device access: not allowed right now${expiredNote}. Commands to this computer return 404 until the user approves; \`okou remote request-access ${workspace.deviceId} --reason <why>\` produces the approval link. An approval lasts one hour and covers all of the user's chats.`;
-}
-
-function formatDesktopState(workspace: ThreadWorkspaceFacts, at: Date): string {
-  const online =
-    workspace.status === "online" &&
-    at.getTime() - workspace.lastSeenAt.getTime() <= HOST_ONLINE_WINDOW_MS;
-  if (online) {
-    return `- Desktop: online, last seen ${workspace.lastSeenAt.toISOString()}.`;
-  }
-  return `- Desktop: offline, last seen ${workspace.lastSeenAt.toISOString()}. Commands to this computer fail until Desktop reconnects; this run has not seen the folder's current contents.`;
-}
-
-function renderThreadWorkspaceContext(args: {
-  readonly workspace: ThreadWorkspaceFacts;
-  readonly shellEnabled: boolean;
-  readonly startedAt: Date;
-}): string {
-  const { workspace, shellEnabled, startedAt } = args;
-  const online =
-    workspace.status === "online" &&
-    startedAt.getTime() - workspace.lastSeenAt.getTime() <=
-      HOST_ONLINE_WINDOW_MS;
+function renderThreadWorkspaceContext(workspace: ThreadWorkspaceFacts): string {
   const lines = [
     "# Thread workspace",
     "",
@@ -56,11 +11,6 @@ function renderThreadWorkspaceContext(args: {
     "",
     `- Computer: ${workspace.computerName} (Desktop connection ${workspace.connectionId}, device ${workspace.deviceId})`,
     `- Folder: ${workspace.path}`,
-    "",
-    `State when this run started (${startedAt.toISOString()}):`,
-    formatDesktopState(workspace, startedAt),
-    formatAccessState(workspace, startedAt),
-    ...(online && shellEnabled ? ["- Desktop Shell: available."] : []),
     "",
     "How the two machines relate:",
     "- This run executes in a cloud sandbox with its own file system. The folder is not copied into it, and nothing syncs in either direction on its own.",
@@ -76,10 +26,9 @@ function renderThreadWorkspaceContext(args: {
 
 export function createThreadWorkspacePrompt(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
-  features$: Computed<Promise<FeatureSwitchContext>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [event, features] = await Promise.all([get(event$), get(features$)]);
+    const event = await get(event$);
     const automation =
       event?.contextType === "automation" || event?.contextType === "proactive";
     const workspace = event?.preparation.threadWorkspace;
@@ -89,17 +38,9 @@ export function createThreadWorkspacePrompt(
         userPromptVariables: {},
       };
     }
-    const shellEnabled = isFeatureEnabled(
-      FeatureSwitchKey.DesktopShell,
-      features,
-    );
     return {
       systemPromptVariables: {
-        threadWorkspaceContext: renderThreadWorkspaceContext({
-          workspace,
-          shellEnabled,
-          startedAt: nowDate(),
-        }),
+        threadWorkspaceContext: renderThreadWorkspaceContext(workspace),
       },
       userPromptVariables: {},
     };

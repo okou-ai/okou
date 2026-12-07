@@ -353,15 +353,11 @@ const workspaceDevice = alias(remoteDevices, "workspace_device");
 
 const threadWorkspaceHostColumns = Object.freeze({
   connectionId: workspaceHost.id,
-  status: workspaceHost.status,
-  lastSeenAt: workspaceHost.lastSeenAt,
 });
 
 const threadWorkspaceDeviceColumns = Object.freeze({
   deviceId: workspaceDevice.id,
   computerName: workspaceDevice.displayName,
-  accessAllowed: workspaceDevice.accessAllowed,
-  accessExpiresAt: workspaceDevice.accessExpiresAt,
 });
 
 function threadWorkspaceHostJoin(needed?: SQL) {

@@ -407,7 +407,7 @@ function createDeviceUsePrompt(
   features$: Parameters<typeof createComputerUsePrompt>[1],
 ) {
   const computerUsePrompt$ = createComputerUsePrompt(event$, features$);
-  const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$, features$);
+  const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$);
   const phoneUsePrompt$ = createPhoneUsePrompt(event$, features$);
   return computed(async (get) => {
     const parts = await Promise.all([
