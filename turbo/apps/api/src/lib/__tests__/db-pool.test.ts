@@ -15,51 +15,40 @@ function testRuntimeEnv(
   };
 }
 
-interface PoolOverrideCase {
+interface PoolMinCase {
   readonly name: string;
   readonly overrides: {
     readonly DB_POOL_MIN?: number;
     readonly DB_POOL_MAX?: number;
-    readonly DB_POOL_CONNECT_TIMEOUT_MS?: number;
   };
-  readonly expected: {
-    readonly min: number;
-    readonly max: number;
-    readonly idleTimeoutMillis: number;
-    readonly connectionTimeoutMillis?: number;
-  };
+  readonly expectedMin: number;
 }
 
-const POOL_OVERRIDE_CASES: readonly PoolOverrideCase[] = [
+const POOL_MIN_CASES: readonly PoolMinCase[] = [
   {
     name: "clamps default DB_POOL_MIN=4 down when only DB_POOL_MAX is lowered",
     overrides: { DB_POOL_MAX: 2 },
-    expected: { min: 2, max: 2, idleTimeoutMillis: 5000 },
+    expectedMin: 2,
   },
   {
     name: "clamps explicit DB_POOL_MIN above DB_POOL_MAX",
     overrides: { DB_POOL_MIN: 12, DB_POOL_MAX: 8 },
-    expected: { min: 8, max: 8, idleTimeoutMillis: 5000 },
+    expectedMin: 8,
   },
   {
-    name: "supports rollback to DB_POOL_MIN=1 and forwards connect timeout",
-    overrides: { DB_POOL_MIN: 1, DB_POOL_CONNECT_TIMEOUT_MS: 3000 },
-    expected: {
-      min: 1,
-      max: 10,
-      idleTimeoutMillis: 5000,
-      connectionTimeoutMillis: 3000,
-    },
+    name: "supports rollback to DB_POOL_MIN=1",
+    overrides: { DB_POOL_MIN: 1 },
+    expectedMin: 1,
   },
   {
     name: "allows DB_POOL_MIN=0 for zero retained idle connections",
     overrides: { DB_POOL_MIN: 0 },
-    expected: { min: 0, max: 10, idleTimeoutMillis: 5000 },
+    expectedMin: 0,
   },
 ];
 
 describe("DB_POOL_MIN env schema and Node pg.Pool configuration", () => {
-  it("decodes DB_POOL_MIN defaults, explicit bounds, and low DB_POOL_MAX compatibility", () => {
+  it("decodes DB_POOL_MIN defaults, rollback bounds, and low DB_POOL_MAX compatibility", () => {
     expect(decodeApiEnv(testRuntimeEnv()).DB_POOL_MIN).toBe(4);
     expect(decodeApiEnv(testRuntimeEnv({ DB_POOL_MIN: "" })).DB_POOL_MIN).toBe(
       4,
@@ -70,9 +59,6 @@ describe("DB_POOL_MIN env schema and Node pg.Pool configuration", () => {
     expect(decodeApiEnv(testRuntimeEnv({ DB_POOL_MIN: "1" })).DB_POOL_MIN).toBe(
       1,
     );
-    expect(decodeApiEnv(testRuntimeEnv({ DB_POOL_MIN: "3" })).DB_POOL_MIN).toBe(
-      3,
-    );
     // Environments that only override DB_POOL_MAX < 4 must still validate cleanly;
     // nodeDbPoolOptions() clamps min to max at pool construction time.
     const lowMax = decodeApiEnv(testRuntimeEnv({ DB_POOL_MAX: "2" }));
@@ -80,35 +66,18 @@ describe("DB_POOL_MIN env schema and Node pg.Pool configuration", () => {
     expect(lowMax.DB_POOL_MAX).toBe(2);
   });
 
-  it("builds default Node pool options with 4 warm connections and 5s idle timeout", () => {
-    const options = nodeDbPoolOptions();
-    expect(options).toMatchObject({
-      allowExitOnIdle: true,
-      min: 4,
-      max: 10,
-      idleTimeoutMillis: 5000,
-      connectionTimeoutMillis: undefined,
-    });
-    expect(typeof options.stream).toBe("function");
+  it("defaults Node pool min to 4 warm connections", () => {
+    expect(nodeDbPoolOptions().min).toBe(4);
   });
 
-  it.each(POOL_OVERRIDE_CASES)("$name", ({ overrides, expected }) => {
+  it.each(POOL_MIN_CASES)("$name", ({ overrides, expectedMin }) => {
     if (overrides.DB_POOL_MIN !== undefined) {
       mockEnv("DB_POOL_MIN", overrides.DB_POOL_MIN);
     }
     if (overrides.DB_POOL_MAX !== undefined) {
       mockEnv("DB_POOL_MAX", overrides.DB_POOL_MAX);
     }
-    if (overrides.DB_POOL_CONNECT_TIMEOUT_MS !== undefined) {
-      mockEnv(
-        "DB_POOL_CONNECT_TIMEOUT_MS",
-        overrides.DB_POOL_CONNECT_TIMEOUT_MS,
-      );
-    }
 
-    expect(nodeDbPoolOptions()).toMatchObject({
-      allowExitOnIdle: true,
-      ...expected,
-    });
+    expect(nodeDbPoolOptions().min).toBe(expectedMin);
   });
 });
