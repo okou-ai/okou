@@ -168,7 +168,9 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertNotNull(model.state.value.connections)
             assertNotNull(model.state.value.detail)
 
-            // 401 on rules read evicts catalog, rules, connections, and detail snapshots.
+            // 401 on rules read evicts catalog, rules, connections, and detail snapshots, even
+            // while workspace search keeps searchingCatalog active.
+            model.searchVisibilityChanged(true)
             service.rulesRead = { throw ApiFailure.Http(401, null, null, null) }
             model.select(null)
             model.foregroundChanged(false)
@@ -176,6 +178,10 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             runCurrent()
             assertEquals(1, failures.size)
             assertEquals(401, (failures.single() as? ApiFailure.Http)?.status)
+            assertNull(model.state.value.catalog)
+            assertNull(model.state.value.rules)
+            assertNull(model.state.value.connections)
+            assertNull(model.state.value.detail)
 
             val heldCatalog = CompletableDeferred<List<WorkflowSummary>>()
             val heldRules = CompletableDeferred<List<WorkspaceWorkflowAutomationsItem>>()
@@ -190,13 +196,28 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.visibilityChanged(true)
             runCurrent()
             assertNull(model.state.value.catalog)
+            assertNotNull(model.state.value.catalogStartedAt)
             assertNull(model.state.value.rules)
             assertNull(model.state.value.connections)
             model.select(service.summary.id, WorkflowTab.Automations)
             runCurrent()
             assertNull(model.state.value.detail)
 
-            heldCatalog.complete(listOf(service.summary))
+            // 401 during an active catalog read clears catalogStartedAt even when onFailure flips
+            // authorized to false.
+            heldCatalog.completeExceptionally(ApiFailure.Http(401, null, null, null))
+            runCurrent()
+            assertNull(model.state.value.catalogStartedAt)
+            assertEquals(2, failures.size)
+
+            val reloadedCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            service.catalogRead = { reloadedCatalog.await() }
+            model.searchVisibilityChanged(false)
+            model.visibilityChanged(false)
+            isAuthorized = true
+            model.visibilityChanged(true)
+            runCurrent()
+            reloadedCatalog.complete(listOf(service.summary))
             heldRules.complete(
                 listOf(
                     WorkspaceWorkflowAutomationsItem(workflow = service.summary, automation = rule),
@@ -223,7 +244,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.select(null)
             heldSave.completeExceptionally(ApiFailure.Unauthenticated())
             runCurrent()
-            assertEquals(2, failures.size)
+            assertEquals(3, failures.size)
             assertTrue(failures.last() is ApiFailure.Unauthenticated)
 
             val nextCatalog = CompletableDeferred<List<WorkflowSummary>>()

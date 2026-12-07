@@ -323,6 +323,19 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
             model.setOpen(false)
             picker.openOverview()
+            fixture.denyPolicyReads = true
+            picker.showAccounts("slack", opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details["slack"]?.policies?.failure == ConnectorReadFailure.Unavailable
+                }
+            }
+            assertTrue(
+                model.uiState.value.accountsFor("slack").all { account -> account.policy == null },
+            )
+            assertNull(model.uiState.value.accounts.confirmedAt)
+            fixture.denyPolicyReads = false
+
             fixture.denyAccountReads = true
             picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
             withTimeout(10.seconds) {

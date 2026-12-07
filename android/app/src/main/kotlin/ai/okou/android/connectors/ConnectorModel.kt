@@ -162,6 +162,7 @@ class ConnectorModel(
             snapshotClock,
             onOverviewAccessLost = ::evictOverviewAccounts,
             onServiceAccountsAccessLost = ::evictServiceAccounts,
+            onServicePoliciesAccessLost = ::evictServicePolicies,
             onPolicySaved = { slug, id, saved ->
                 replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = saved) }
                 if (canLoad()) {
@@ -1367,6 +1368,44 @@ class ConnectorModel(
                 accounts = if (state.slug == slug) denied else state.accounts,
                 cachedAccounts = if (state.slug == slug) null else state.cachedAccounts,
                 connected = state.connected.copy(data = state.connected.data?.minus(slug)),
+            )
+        }
+    }
+
+    private fun evictServicePolicies(slug: String) {
+        fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
+            if (it.policy == null) it else it.copy(policy = null)
+        }
+
+        recentServices.getFresh(slug)?.let { cached ->
+            putRecentService(slug, cached.copy(accounts = ConnectorRead()))
+        }
+        mutableState.update { state ->
+            val overview = state.connected.data
+            val connectedService = overview?.get(slug)
+            val updatedOverview =
+                if (overview == null || connectedService == null) overview
+                else
+                    overview +
+                        (slug to
+                            connectedService.copy(
+                                accounts = clearPolicies(connectedService.accounts),
+                            ))
+            state.copy(
+                connected = state.connected.copy(data = updatedOverview),
+                accounts =
+                    if (state.slug == slug)
+                        state.accounts.copy(
+                            data = state.accounts.data?.let(::clearPolicies),
+                            confirmedAt = null,
+                        )
+                    else state.accounts,
+                cachedAccounts =
+                    if (state.slug == slug)
+                        state.cachedAccounts?.let {
+                            it.copy(data = it.data?.let(::clearPolicies), confirmedAt = null)
+                        }
+                    else state.cachedAccounts,
             )
         }
     }

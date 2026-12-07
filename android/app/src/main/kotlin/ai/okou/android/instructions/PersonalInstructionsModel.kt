@@ -14,7 +14,7 @@ class PersonalInstructionsModel(
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
 ) : ViewModel() {
-    private val connection = Connection(service, viewModelScope, authorized, onFailure)
+    private val connection = Connection(identity, service, viewModelScope, authorized, onFailure)
     private val editor = store.attach(identity, connection)
     val uiState = editor.uiState
     internal val refreshFailureAnnouncement = ReadFailureAnnouncement()

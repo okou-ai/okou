@@ -103,10 +103,12 @@ class PersonalInstructionsDraftStore(
         confirmed.retainEntries { key, snapshot ->
             snapshot.takeUnless { key.workspaceKey == workspaceKey }
         }
+        editors[workspaceKey]?.evictConfirmed()
     }
 
     internal fun clearConfirmed() {
         confirmed.clear()
+        editors.values.forEach { it.evictConfirmed() }
     }
 
     // Presentation controllers attach on Main. Only attached identities retain a shared editor.

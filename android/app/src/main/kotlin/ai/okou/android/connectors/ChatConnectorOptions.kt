@@ -108,6 +108,7 @@ internal class ChatConnectorOptions(
     private val wallClock: Clock = Clock.System,
     private val onOverviewAccessLost: () -> Unit = {},
     private val onServiceAccountsAccessLost: (String) -> Unit = {},
+    private val onServicePoliciesAccessLost: (String) -> Unit = {},
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
     private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
@@ -415,6 +416,9 @@ internal class ChatConnectorOptions(
                     else read.copy(data = values.filterKeys(ids.toSet()::contains))
                 it.copy(policies = policies)
             }
+        }
+        if (read.failure == ConnectorReadFailure.Unavailable) {
+            onServicePoliciesAccessLost(slug)
         }
     }
 

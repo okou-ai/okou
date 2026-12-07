@@ -268,13 +268,16 @@ internal constructor(
     }
 
     private fun loadCatalog() {
+        var startedMark: TimeMark? = null
         refreshRange(
             catalogRead,
             started = {
+                val mark = markContentReadStart(readClock)
+                startedMark = mark
                 val current = mutable.value
                 mutable.value =
                     current.copy(
-                        catalogStartedAt = markContentReadStart(readClock),
+                        catalogStartedAt = mark,
                         catalogFailure =
                             current.catalogFailure.whileReading(current.catalog != null),
                     )
@@ -284,6 +287,11 @@ internal constructor(
             denied = ::clearAccess,
             failure = {
                 mutable.value = mutable.value.copy(catalogStartedAt = null, catalogFailure = it)
+            },
+            finished = {
+                if (startedMark != null && mutable.value.catalogStartedAt === startedMark) {
+                    mutable.value = mutable.value.copy(catalogStartedAt = null)
+                }
             },
         )
     }
@@ -329,34 +337,40 @@ internal constructor(
         receive: (T, Map<String, WorkflowDirectoryUpdate?>) -> Unit,
         denied: () -> Unit,
         failure: (WorkflowReadFailure) -> Unit,
+        finished: () -> Unit = {},
     ) {
         if (range.job?.isActive == true) return
         range.job = viewModelScope.launch {
             started()
-            retryReads(failure) {
-                val attempt = WorkflowRangeAttempt(++readSequence)
-                range.pending = attempt
-                val result =
-                    try {
-                        read(fetch)
-                    } finally {
-                        if (range.pending === attempt) range.pending = null
-                    }
-                if (!authorized()) return@retryReads null
-                val error = result.exceptionOrNull()
-                when {
-                    error.denied() -> {
-                        range.receipt = null
-                        denied()
-                        null
-                    }
-                    error != null -> error
-                    else -> {
-                        range.receipt = TimedMemorySnapshot(attempt.sequence, readClock.markNow())
-                        receive(result.getOrThrow(), attempt.updates)
-                        null
+            try {
+                retryReads(failure) {
+                    val attempt = WorkflowRangeAttempt(++readSequence)
+                    range.pending = attempt
+                    val result =
+                        try {
+                            read(fetch)
+                        } finally {
+                            if (range.pending === attempt) range.pending = null
+                        }
+                    if (!authorized()) return@retryReads null
+                    val error = result.exceptionOrNull()
+                    when {
+                        error.denied() -> {
+                            range.receipt = null
+                            denied()
+                            null
+                        }
+                        error != null -> error
+                        else -> {
+                            range.receipt =
+                                TimedMemorySnapshot(attempt.sequence, readClock.markNow())
+                            receive(result.getOrThrow(), attempt.updates)
+                            null
+                        }
                     }
                 }
+            } finally {
+                if (isActive) finished()
             }
         }
     }
@@ -873,6 +887,19 @@ internal constructor(
             rulesRead.receipt = null
             connectionsRead.receipt = null
             details.clear()
+            mutable.value =
+                mutable.value.copy(
+                    catalog = null,
+                    catalogStartedAt = null,
+                    rules = null,
+                    connections = null,
+                    detail = null,
+                    detailReadStart = null,
+                    catalogFailure = null,
+                    rulesFailure = null,
+                    connectionsFailure = null,
+                    detailFailure = null,
+                )
         }
         if (
             error is ApiFailure.Unauthenticated ||

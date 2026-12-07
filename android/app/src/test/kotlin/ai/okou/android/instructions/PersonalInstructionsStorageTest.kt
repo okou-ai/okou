@@ -157,47 +157,71 @@ class PersonalInstructionsStorageTest {
             }
         var active = true
         val owners = ViewModelStore()
-        fun createModel(key: String) =
+        fun createModel(key: String, modelIdentity: WorkspaceIdentity = identity) =
             ViewModelProvider(
                 owners,
                 viewModelFactory {
                     initializer {
-                        PersonalInstructionsModel(service, store, identity, { active }) {
+                        PersonalInstructionsModel(service, store, modelIdentity, { active }) {
                             active = false
                             owners.clear()
                         }
                     }
                 },
             )[key, PersonalInstructionsModel::class.java]
+        val secondaryStore = ViewModelStore()
         try {
             val first = createModel("first")
+            val secondary =
+                ViewModelProvider(
+                    secondaryStore,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                        }
+                    },
+                )["secondary", PersonalInstructionsModel::class.java]
             first.open()
+            secondary.open()
             runCurrent()
             assertEquals(base, store.freshConfirmed(identity))
+            assertEquals(base, secondary.uiState.value.saved)
             assertNull(store.freshConfirmed(identity.copy(sessionId = "other-session")))
 
-            // 401 on read evicts the cached snapshot even when onFailure synchronously retires.
+            // 401 on read evicts the cached snapshot and shared owner state even when onFailure
+            // synchronously retires the active controller while a sibling window stays attached.
             readBehavior = { throw ApiFailure.Http(401, null, null, null) }
             first.refresh()
             runCurrent()
             assertFalse(active)
             assertNull(store.freshConfirmed(identity))
+            assertNull(secondary.uiState.value.saved)
+            assertNull(secondary.uiState.value.refreshFailure)
+            assertEquals(InstructionsPhase.Failed, secondary.uiState.value.phase)
 
-            // Unauthenticated on save also evicts the cached snapshot before session retirement.
+            // Re-attaching with a new sessionId while a sibling controller kept the shared owner
+            // alive records confirmed snapshots under the active controller's identity.
             active = true
             readBehavior = { base }
-            val second = createModel("second")
+            val reauthenticatedIdentity = identity.copy(sessionId = "session-b")
+            val second = createModel("second", reauthenticatedIdentity)
+            secondaryStore.clear()
             second.open()
             runCurrent()
-            assertEquals(base, store.freshConfirmed(identity))
+            assertEquals(base, store.freshConfirmed(reauthenticatedIdentity))
+            assertNull(store.freshConfirmed(identity))
 
+            // Unauthenticated on save evicts the cached snapshot and clears the durable attempted
+            // journal before session retirement.
             writeBehavior = { _, _ -> throw ApiFailure.Unauthenticated() }
             second.edit("Updated instructions")
             second.save()
             runCurrent()
             assertFalse(active)
-            assertNull(store.freshConfirmed(identity))
+            assertNull(store.freshConfirmed(reauthenticatedIdentity))
+            assertNull(store.load(reauthenticatedIdentity).draft)
         } finally {
+            secondaryStore.clear()
             owners.clear()
             runCurrent()
             store.close()
