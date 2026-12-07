@@ -98,17 +98,30 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         }
     }
 
+    private fun matchingSessionIdentity(
+        userId: String,
+        sessionId: String,
+        session: Session?,
+    ): Session? = session?.takeIf { it.id == sessionId && it.user?.id == userId }
+
     private fun matchingSession(expected: NativeSession, session: Session?): Session? =
-        session?.takeIf {
-            it.id == expected.sessionId &&
-                it.user?.id == expected.userId &&
-                it.lastActiveOrganizationId == expected.workspaceId
+        matchingSessionIdentity(expected.userId, expected.sessionId, session)?.takeIf {
+            it.lastActiveOrganizationId == expected.workspaceId
         }
 
     private fun requireSession(
         expected: NativeSession,
         session: Session? = Clerk.session,
     ): Session = matchingSession(expected, session) ?: throw ApiFailure.Unauthenticated()
+
+    private fun requireActiveSessionIdentity(
+        userId: String,
+        sessionId: String,
+        session: Session? = Clerk.session,
+    ): Session =
+        matchingSessionIdentity(userId, sessionId, session)?.takeIf {
+            it.status == Session.SessionStatus.ACTIVE
+        } ?: throw ApiFailure.Unauthenticated()
 
     override suspend fun refresh(expected: NativeSession): MembershipAccess? {
         requireSession(expected)
@@ -168,20 +181,29 @@ class ClerkAuthentication(private val context: Context) : Authentication {
         }
     }
 
-    override suspend fun token(expected: NativeSession): String = token(expected, null)
+    override suspend fun token(expected: NativeSession): String =
+        fetchToken(null) { requireSession(expected) }
 
     override suspend fun renewToken(expected: NativeSession): String =
-        token(expected, GetTokenOptions(skipCache = true))
+        fetchToken(GetTokenOptions(skipCache = true)) { requireSession(expected) }
 
-    private suspend fun token(expected: NativeSession, options: GetTokenOptions?): String {
-        requireSession(expected)
+    override suspend fun sessionToken(userId: String, sessionId: String): String =
+        fetchToken(null) { requireActiveSessionIdentity(userId, sessionId) }
+
+    override suspend fun renewSessionToken(userId: String, sessionId: String): String =
+        fetchToken(GetTokenOptions(skipCache = true)) {
+            requireActiveSessionIdentity(userId, sessionId)
+        }
+
+    private suspend fun fetchToken(options: GetTokenOptions?, verify: () -> Unit): String {
+        verify()
         if (Clerk.activeSession == null || !Clerk.isAuthFlowComplete)
             throw ApiFailure.Unauthenticated()
         // Clerk reuses a valid cached token and owns refresh/deduplication. No forced mint per API
         // call.
         val token = Clerk.auth.getToken(options).required()
         currentCoroutineContext().ensureActive()
-        requireSession(expected)
+        verify()
         return token
     }
 

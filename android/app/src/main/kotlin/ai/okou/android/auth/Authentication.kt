@@ -56,5 +56,28 @@ interface Authentication {
 
     suspend fun renewToken(expected: NativeSession): String? = token(expected)
 
+    /**
+     * Resolve a session-scoped credential for `(userId, sessionId)` independent of workspace
+     * switches.
+     */
+    suspend fun sessionToken(userId: String, sessionId: String): String? {
+        val current = matchingActiveSession(userId, sessionId) ?: return null
+        return token(current)
+    }
+
+    suspend fun renewSessionToken(userId: String, sessionId: String): String? {
+        val current = matchingActiveSession(userId, sessionId) ?: return null
+        return renewToken(current)
+    }
+
     suspend fun signOut()
 }
+
+private fun Authentication.matchingActiveSession(
+    userId: String,
+    sessionId: String,
+): NativeSession? =
+    state.value
+        .takeIf { it.initialized && !it.failed && it.complete }
+        ?.session
+        ?.takeIf { it.userId == userId && it.sessionId == sessionId && it.active }

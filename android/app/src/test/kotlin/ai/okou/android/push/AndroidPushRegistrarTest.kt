@@ -347,17 +347,18 @@ class AndroidPushRegistrarTest {
             assertEquals("/api/android-push-registrations", third.path)
             assertTrue(third.body.readUtf8().contains(""""revision":2"""))
 
-            // Concurrent workspace switch during Clerk token fetch retries against the rebound
-            // workspace for the same (userId, sessionId) without dropping the registration.
+            // Session-scoped token acquisition resolves by (userId, sessionId) even when the
+            // active workspace switches before or during token minting, while rejecting a
+            // replaced session before issuing HTTP traffic.
             server.enqueue(MockResponse().setResponseCode(204))
-            var tokenCalls = 0
-            auth.tokenAction = { expected ->
-                tokenCalls++
-                if (expected.workspaceId == "org-a") {
-                    auth.state.value = testAuthenticationState("user-a", "sess-a", "org-b")
-                    throw ApiFailure.Unauthenticated()
-                }
-                "rebound-jwt"
+            var sessionTokenCalls = 0
+            auth.state.value = testAuthenticationState("user-a", "sess-a", "org-b")
+            auth.sessionTokenAction = { userId, sessionId ->
+                sessionTokenCalls++
+                assertEquals("user-a", userId)
+                assertEquals("sess-a", sessionId)
+                auth.state.value = testAuthenticationState("user-a", "sess-a", "org-c")
+                "session-jwt"
             }
             service.register(
                 session,
@@ -368,10 +369,31 @@ class AndroidPushRegistrarTest {
                     applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
                 ),
             )
-            assertEquals(2, tokenCalls)
+            assertEquals(1, sessionTokenCalls)
             val fourth = server.takeRequest()
             assertEquals("POST", fourth.method)
-            assertEquals("Bearer rebound-jwt", fourth.getHeader("Authorization"))
+            assertEquals("Bearer session-jwt", fourth.getHeader("Authorization"))
+
+            auth.sessionTokenAction = { u, s ->
+                auth.state.value.session
+                    ?.takeIf { it.userId == u && it.sessionId == s && it.active }
+                    ?.let { "unexpected-jwt" }
+            }
+            auth.state.value = testAuthenticationState("user-b", "sess-b", "org-c")
+            val rejected = runCatching {
+                service.register(
+                    session,
+                    RegisterAndroidPushRequest(
+                        installationId = "11111111-1111-4111-8111-111111111111",
+                        revision = 4L,
+                        fcmToken = "fcm-tok-3",
+                        applicationId =
+                            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                    ),
+                )
+            }
+            assertTrue(rejected.exceptionOrNull() is ApiFailure.Unauthenticated)
+            assertEquals(4, server.requestCount)
         } finally {
             service.close()
             server.shutdown()

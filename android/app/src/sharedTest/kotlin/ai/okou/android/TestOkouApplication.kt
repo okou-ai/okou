@@ -354,6 +354,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
     var tokenAction: suspend (NativeSession) -> String? = { "test-token" }
     var renewTokenAction: suspend (NativeSession) -> String? = { tokenAction(it) }
+    var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
+        super.sessionToken(userId, sessionId)
+    }
+    var renewSessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
+        super.renewSessionToken(userId, sessionId)
+    }
     var selectAction: suspend (NativeSession, String) -> Unit = { session, id ->
         state.value =
             state.value.copy(
@@ -379,6 +385,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     override suspend fun token(expected: NativeSession) = tokenAction(expected)
 
     override suspend fun renewToken(expected: NativeSession) = renewTokenAction(expected)
+
+    override suspend fun sessionToken(userId: String, sessionId: String) =
+        sessionTokenAction(userId, sessionId)
+
+    override suspend fun renewSessionToken(userId: String, sessionId: String) =
+        renewSessionTokenAction(userId, sessionId)
 
     override suspend fun selectWorkspace(expected: NativeSession, workspaceId: String) =
         selectAction(expected, workspaceId)

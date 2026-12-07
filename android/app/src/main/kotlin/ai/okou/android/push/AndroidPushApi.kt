@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
@@ -41,13 +40,16 @@ internal class CanonicalAndroidPushService(
                 object : WorkspaceTokenProvider {
                     private val renewal = Mutex()
 
-                    override suspend fun token(): String? = readSessionToken {
-                        authentication.token(it)
+                    override suspend fun token(): String? {
+                        val (userId, sessionId) = activeTarget.get() ?: return null
+                        return authentication.sessionToken(userId, sessionId)
                     }
 
                     override suspend fun renew(rejectedToken: String): String? = renewal.withLock {
                         token()?.takeIf { it != rejectedToken }
-                            ?: readSessionToken { authentication.renewToken(it) }
+                            ?: activeTarget.get()?.let { (userId, sessionId) ->
+                                authentication.renewSessionToken(userId, sessionId)
+                            }
                     }
                 },
             onUpdateRequired = onUpdateRequired,
@@ -72,30 +74,6 @@ internal class CanonicalAndroidPushService(
                 activeTarget.compareAndSet(target, null)
             }
         }
-    }
-
-    private suspend fun readSessionToken(fetch: suspend (NativeSession) -> String?): String? {
-        val current = matchingLiveSession() ?: return null
-        return try {
-            fetch(current)
-        } catch (error: ApiFailure.Unauthenticated) {
-            // ClerkAuthentication fences token reads by workspaceId; retry once if the same
-            // authenticated session merely switched workspaces while fetching a token.
-            val rebound =
-                matchingLiveSession()?.takeIf { it.workspaceId != current.workspaceId }
-                    ?: throw error
-            fetch(rebound)
-        }
-    }
-
-    private fun matchingLiveSession(): NativeSession? {
-        val (userId, sessionId) = activeTarget.get() ?: return null
-        val snapshot = authentication.state.value
-        val session = snapshot.session ?: return null
-        if (!snapshot.initialized || snapshot.failed || !snapshot.complete || !session.active) {
-            return null
-        }
-        return session.takeIf { it.userId == userId && it.sessionId == sessionId }
     }
 
     override fun close() {
