@@ -189,6 +189,23 @@ function isTerminalClose(code: number): boolean {
   return code >= 4400 && code <= 4499;
 }
 const CLOSE_RECONNECTING = 4000;
+const MAX_CLOSE_REASON_BYTES = 123;
+const UTF8_ENCODER = new TextEncoder();
+
+function truncateCloseReason(reason: string): string {
+  if (UTF8_ENCODER.encode(reason).byteLength <= MAX_CLOSE_REASON_BYTES) {
+    return reason;
+  }
+  let result = "";
+  let bytes = 0;
+  for (const char of reason) {
+    const charBytes = UTF8_ENCODER.encode(char).byteLength;
+    if (bytes + charBytes > MAX_CLOSE_REASON_BYTES) break;
+    result += char;
+    bytes += charBytes;
+  }
+  return result;
+}
 
 type RelayMessage =
   | { readonly type: "paired" }
@@ -388,7 +405,11 @@ export class PipeConnection {
       // socket once it has ended the pipe.
       socket.send(JSON.stringify({ type: "close", reason }));
       const finish = () => {
-        socket.close(1000, reason.slice(0, 120));
+        try {
+          socket.close(1000, truncateCloseReason(reason));
+        } catch {
+          // Already closing.
+        }
       };
       // The relay confirms with "closed"; don't wait for its close frame.
       socket.addEventListener("message", (event) => {

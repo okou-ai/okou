@@ -37,9 +37,10 @@ export function buildHostLaunchCommand(
     .slice(0, 16);
   const directory = '"$HOME/.okou/pipe"';
   const script = `"$HOME/.okou/pipe/host-${digest}.mjs"`;
+  const temp = `"$HOME/.okou/pipe/host-${digest}.mjs.$$"`;
   const command = [
     `mkdir -p ${directory}`,
-    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${script}`,
+    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && mv -f ${temp} ${script}`,
     `node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' "$HOME/.okou/pipe/host.log"`,
     STARTED_ECHO,
   ].join(" && ");
@@ -71,8 +72,12 @@ function decodeOutput(outputBase64: string | undefined): string {
 export async function wakeDesktopHost(
   connectionId: string | undefined,
   pipeUrl: string,
+  hostScript?: string,
 ): Promise<void> {
-  const command = buildHostLaunchCommand(await readHostScript(), pipeUrl);
+  const command = buildHostLaunchCommand(
+    hostScript ?? (await readHostScript()),
+    pipeUrl,
+  );
   const created = await createDesktopShellCommand({
     kind: "shell.cmd",
     hostId: connectionId,

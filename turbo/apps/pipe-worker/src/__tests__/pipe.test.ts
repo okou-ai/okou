@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -86,6 +87,39 @@ async function connect(id: string, role: string): Promise<Peer> {
   };
 }
 
+async function listPendingDoAlarms(root: string): Promise<number> {
+  const files: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.name.endsWith(".sqlite")) files.push(full);
+    }
+  };
+  await walk(join(root, "do"));
+  let alarms = 0;
+  for (const file of files) {
+    const db = new DatabaseSync(file);
+    try {
+      const hasMetadata = db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='_cf_METADATA'",
+        )
+        .get();
+      if (!hasMetadata) continue;
+      const statement = db.prepare(
+        "SELECT value FROM _cf_METADATA WHERE key = 2",
+      );
+      statement.setReadBigInts(true);
+      const row = statement.get();
+      if (row) alarms += 1;
+    } finally {
+      db.close();
+    }
+  }
+  return alarms;
+}
+
 describe("pipe relay", () => {
   it("pairs one client with one host and forwards binary both ways", async () => {
     const id = pipeId();
@@ -114,17 +148,111 @@ describe("pipe relay", () => {
     await client.next();
     await host.next();
 
-    client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
+    // Exceeds 123 UTF-8 bytes with multi-byte characters to verify byte-safe truncation.
+    const reason = `关闭管道:${"测试原因".repeat(15)}`;
+    client.socket.send(JSON.stringify({ type: "close", reason }));
 
     // Both sides learn from the message; the close frame follows it.
     expect(JSON.parse(String(await host.next()))).toEqual({
       type: "closed",
-      reason: "done",
+      reason,
     });
     expect(JSON.parse(String(await client.next()))).toEqual({
       type: "closed",
-      reason: "done",
+      reason,
     });
+    const clientClosed = await client.closed;
+    expect(clientClosed.code).toBe(1000);
+    expect(Buffer.byteLength(clientClosed.reason, "utf8")).toBeLessThanOrEqual(
+      123,
+    );
+  });
+
+  it("clears Durable Object alarms after explicit close and lone-peer disconnect", async () => {
+    const localDir = await mkdtemp(join(tmpdir(), "pipe-worker-alarm-"));
+    const localMiniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "pipe-relay-alarm-test",
+        scriptPath: fileURLToPath(
+          new URL("../../dist/index.js", import.meta.url).href,
+        ),
+        modules: true,
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        resourcePersistencePath: localDir,
+        durableObjects: {
+          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+        },
+      }),
+    );
+    let disposed = false;
+    try {
+      const localBaseUrl = await localMiniflare.ready;
+      const openLocal = async (id: string, role: string): Promise<Peer> => {
+        const url = new URL(`/v1/pipes/${id}?role=${role}`, localBaseUrl);
+        url.protocol = "ws:";
+        const socket = new WebSocket(url.href);
+        socket.binaryType = "arraybuffer";
+        const queue: Array<string | ArrayBuffer> = [];
+        const waiters: Array<(message: string | ArrayBuffer) => void> = [];
+        socket.addEventListener("message", (event: MessageEvent) => {
+          const data = event.data as string | ArrayBuffer;
+          const waiter = waiters.shift();
+          if (waiter) waiter(data);
+          else queue.push(data);
+        });
+        const closed = new Promise<{ code: number; reason: string }>(
+          (resolve) => {
+            socket.addEventListener("close", (event) => {
+              resolve({ code: event.code, reason: event.reason });
+            });
+          },
+        );
+        await new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => {
+            resolve();
+          });
+          socket.addEventListener("error", () => {
+            reject(new Error(`Could not connect ${role}`));
+          });
+        });
+        return {
+          socket,
+          closed,
+          next: async () => {
+            const queued = queue.shift();
+            if (queued !== undefined) return queued;
+            return new Promise((resolve) => {
+              waiters.push(resolve);
+            });
+          },
+        };
+      };
+
+      const pairedId = pipeId();
+      const client = await openLocal(pairedId, "client");
+      const host = await openLocal(pairedId, "host");
+      await client.next();
+      await host.next();
+      client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
+      await host.next();
+      await client.next();
+      await client.closed;
+
+      const loneId = pipeId();
+      const lone = await openLocal(loneId, "client");
+      lone.socket.close(1000, "cancelled");
+      await lone.closed;
+
+      // Disposing flushes SQLite WAL after the Durable Object handles both closes.
+      await localMiniflare.dispose();
+      disposed = true;
+      expect(await listPendingDoAlarms(localDir)).toBe(0);
+    } finally {
+      if (!disposed) await localMiniflare.dispose();
+      await rm(localDir, { recursive: true, force: true });
+    }
   });
 
   it("keeps the peer open while the other side reconnects and pairs again", async () => {

@@ -304,6 +304,8 @@ describe("okou pipe", () => {
 
     expect(received.equals(payload)).toBe(true);
     expect(messages).toContain("relay stopped responding; reconnecting");
+    forward.close();
+    echo.close();
   });
 
   it("closes the pipe when the relay stays unreachable", async () => {

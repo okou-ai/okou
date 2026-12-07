@@ -44,6 +44,23 @@ const PAIRED_MESSAGE = JSON.stringify({ type: "paired" });
 const CLOSE_EXPIRED = 4408;
 const CLOSE_REPLACED = 4409;
 const CLOSE_PEER_GONE = 4410;
+const MAX_CLOSE_REASON_BYTES = 123;
+const UTF8_ENCODER = new TextEncoder();
+
+function truncateCloseReason(reason: string): string {
+  if (UTF8_ENCODER.encode(reason).byteLength <= MAX_CLOSE_REASON_BYTES) {
+    return reason;
+  }
+  let result = "";
+  let bytes = 0;
+  for (const char of reason) {
+    const charBytes = UTF8_ENCODER.encode(char).byteLength;
+    if (bytes + charBytes > MAX_CLOSE_REASON_BYTES) break;
+    result += char;
+    bytes += charBytes;
+  }
+  return result;
+}
 
 /** Parses a peer's explicit close request. */
 function parseCloseRequest(message: string): string | null {
@@ -99,16 +116,27 @@ export class PipeRendezvous extends DurableObject<Env> {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [role]);
 
-    const peer = this.current(peerRole(role));
     let expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    const peer = this.current(peerRole(role));
     if (peer) {
       if (expiresAt === undefined) {
         expiresAt = Date.now() + MAX_PIPE_LIFETIME_MS;
         await this.ctx.storage.put(EXPIRES_AT_KEY, expiresAt);
       }
       await this.ctx.storage.setAlarm(expiresAt);
-      server.send(PAIRED_MESSAGE);
-      peer.send(PAIRED_MESSAGE);
+      const livePeer = this.current(peerRole(role));
+      if (livePeer) {
+        server.send(PAIRED_MESSAGE);
+        try {
+          livePeer.send(PAIRED_MESSAGE);
+        } catch {
+          // Peer closed concurrently; webSocketClose schedules reconnect grace.
+        }
+      } else {
+        await this.ctx.storage.setAlarm(
+          Math.min(expiresAt, Date.now() + PEER_RECONNECT_GRACE_MS),
+        );
+      }
     } else {
       await this.ctx.storage.setAlarm(
         expiresAt === undefined
@@ -183,6 +211,12 @@ export class PipeRendezvous extends DurableObject<Env> {
     // Ignore sockets that a reconnect already replaced.
     if (!role || this.current(role, ws)) return;
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    // After shutdown() clears storage, or when an unpaired peer leaves with no
+    // surviving peer, no open socket remains and no alarm is needed.
+    if (expiresAt === undefined && !this.current(peerRole(role), ws)) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
     await this.ctx.storage.setAlarm(
       Math.min(
         expiresAt ?? Number.POSITIVE_INFINITY,
@@ -227,7 +261,7 @@ function closeWithNotice(ws: WebSocket, code: number, reason: string): void {
 
 function closeQuietly(ws: WebSocket, code: number, reason: string): void {
   try {
-    ws.close(code, reason.slice(0, 120));
+    ws.close(code, truncateCloseReason(reason));
   } catch {
     // Already closing; nothing else owns this socket.
   }
