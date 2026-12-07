@@ -113,7 +113,6 @@ describe("computer-use shell", () => {
       expect(output).toContain("Use a Web Chat");
       expect(output).not.toContain("okou remote");
       expect(output).not.toContain("Slack");
-      expect(output).toContain("Shell Access in Desktop Developer Tools");
       expect(output).toContain("Start a new run");
     },
   );
@@ -156,36 +155,9 @@ describe("computer-use shell", () => {
         !enabled,
       );
       expect(output.includes("okou remote request-access")).toBe(enabled);
-      expect(output).toContain("Enable Desktop Shell for the workspace");
       expect(output).toContain("Start a new run");
     },
   );
-
-  it("preserves a disabled Shell response when requesting access", async () => {
-    server.use(
-      http.post(`${base}/shell/authorizations`, () => {
-        return HttpResponse.json(
-          {
-            error: { code: "FORBIDDEN", message: "Desktop Shell is disabled" },
-          },
-          { status: 403 },
-        );
-      }),
-    );
-
-    await expect(
-      createShellCommand().parseAsync([
-        "node",
-        "okou",
-        "request-access",
-        "--reason",
-        "Read the project",
-      ]),
-    ).rejects.toThrow("process.exit called");
-    expect(error.mock.calls.flat().join("\n")).toContain(
-      "403: Desktop Shell is disabled",
-    );
-  });
 
   it("requests access once and returns the trusted approval link without dispatching Shell input", async () => {
     const requests: unknown[] = [];

@@ -216,11 +216,11 @@ async function echoServer(
 }
 
 function patterned(size: number, seed = 0): Buffer {
-  const payload = Buffer.alloc(size);
-  for (let index = 0; index < payload.length; index++) {
-    payload[index] = (index + seed) % 251;
+  const period = Buffer.alloc(251);
+  for (let index = 0; index < period.length; index++) {
+    period[index] = (index + seed) % period.length;
   }
-  return payload;
+  return Buffer.alloc(size, period);
 }
 
 /** Sends `payload` through a forwarded port and collects as many bytes back. */

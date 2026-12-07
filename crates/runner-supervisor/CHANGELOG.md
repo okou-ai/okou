@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.5...runner-supervisor-v0.32.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **pi:** classify mid-stream connection drops as response_connection_lost ([#54782](https://github.com/okou-ai/okou/issues/54782)) ([7d6d8c7](https://github.com/okou-ai/okou/commit/7d6d8c79aeb9bb3df2580758443c1ad475f6f3ae)) [#54753](https://github.com/okou-ai/okou/issues/54753)
+
 ## [0.32.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.4...runner-supervisor-v0.32.5) (2026-12-07)
 
 ## [0.32.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.3...runner-supervisor-v0.32.4) (2026-12-07)

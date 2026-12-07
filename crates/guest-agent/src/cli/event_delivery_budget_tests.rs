@@ -448,3 +448,28 @@ async fn delivery_request_log_names_the_delivered_record_type() {
         );
     }
 }
+
+#[test]
+fn codex_oversized_agent_message_preserves_run_event_id() {
+    let run_event_id = "sandbox:11111111-1111-4111-8111-111111111111:0";
+    let event = json!({
+        "type": "item.completed",
+        "thread_id": "thread-1",
+        "turn_id": "turn-1",
+        "runEventId": run_event_id,
+        "item": {
+            "id": "item-1",
+            "type": "agent_message",
+            "text": "x".repeat(LIMIT)
+        }
+    });
+    let reduced = bounded_event_delivery::prepare_for_delivery(
+        event,
+        512,
+        bounded_event_delivery::Framework::Codex,
+    )
+    .expect("oversized agent_message should not error")
+    .expect("oversized agent_message should reduce within budget");
+    let reduced_event: Value = serde_json::from_slice(&reduced.serialized).unwrap();
+    assert_eq!(reduced_event["runEventId"], run_event_id);
+}

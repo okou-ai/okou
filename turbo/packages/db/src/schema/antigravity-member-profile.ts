@@ -1,7 +1,9 @@
 import { pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
-// A native Google login lives in the dedicated worker's system keyring.
-// A fresh grant ID fences queued work and late confirmations after reconnect.
+// Retired: the legacy dedicated-worker Antigravity pilot was replaced by the
+// personal OAuth device-auth flow, and no application code reads or writes this
+// table. Keep the physical table until the API releases that still query it
+// have drained; follow-up #54777 drops it with a rollback floor.
 export const antigravityMemberProfiles = pgTable(
   "antigravity_member_profiles",
   {

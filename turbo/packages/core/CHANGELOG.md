@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.917.3](https://github.com/okou-ai/okou/compare/core-v8.917.2...core-v8.917.3) (2026-12-07)
+
+
+### Refactoring
+
+* retire legacy antigravity dedicated-worker paths and ci env ([#54791](https://github.com/okou-ai/okou/issues/54791)) ([212502b](https://github.com/okou-ai/okou/commit/212502bbc38294a6df38af11afb9ed3d17d6145d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.3
+
 ## [8.917.2](https://github.com/okou-ai/okou/compare/core-v8.917.1...core-v8.917.2) (2026-12-07)
 
 

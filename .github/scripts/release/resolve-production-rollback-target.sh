@@ -172,6 +172,7 @@ readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resourc
 readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
+readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1056,6 +1057,22 @@ if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" origin/main;
 fi
 if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Pi Codex writer retirement: ${pi_codex_writer_retired_commit}."
+fi
+
+# #54730 removed the last reader of run_model_catalog.pi_route_class, and
+# migration 1696 drops the column. Earlier APIs still select it, so they would
+# fail against the contracted schema.
+if ! pi_route_class_reader_retired_commit=$(git show "origin/main:${PI_ROUTE_CLASS_READER_RETIRED_PATH}"); then
+  fail "Cannot read the Pi route class reader retirement rollback floor from main."
+fi
+if [[ ! "$pi_route_class_reader_retired_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Pi route class reader retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" origin/main; then
+  fail "Pi route class reader retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$pi_route_class_reader_retired_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Pi route class reader retirement: ${pi_route_class_reader_retired_commit}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

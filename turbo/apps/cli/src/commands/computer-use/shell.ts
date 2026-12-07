@@ -38,9 +38,7 @@ const deviceAccessHelp =
 
 async function shellCapabilityError(): Promise<Error> {
   const deviceAccess = await readRemoteDevicesEnabled();
-  const guidance = [
-    "Enable Desktop Shell for the workspace and Shell Access in Desktop Developer Tools.",
-  ];
+  const guidance: string[] = [];
   if (deviceAccess === true) {
     guidance.push(deviceAccessHelp);
   }
@@ -226,7 +224,7 @@ Sessions belong to this computer, account and workspace; later authorized runs c
 No session + a command creates one. One live session is reused; multiple require --session.
 An observation returning running is not command completion. Never replay uncertain input.
 Use the returned nextCursor to observe more output.
-Sessions and background jobs stay open until shell close, shell exit, Desktop Stop, logout or Shell Access off.
+Sessions and background jobs stay open until shell close, shell exit, Desktop Stop or logout.
 Close sessions you no longer need; a computer allows 8 live sessions.
 Expiry or revocation blocks new operations without closing PTYs.
 ${

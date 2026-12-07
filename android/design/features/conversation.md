@@ -528,7 +528,10 @@ legacy output errors as subscription failures identically to ChatGPT and Claude.
 Use the existing Continue action and keep paid usage reset limited to eligible
 Codex accounts. For credential, reconnection, or provider-quota failures on the
 latest turn, show `Open Model accounts` to open Model accounts directly and
-return straight to the conversation card and preserved draft on Back.
+return straight to the conversation card and preserved draft on Back. When
+returning to an active conversation whose latest failure card displays
+server-backed recovery details, refresh those details in place while keeping the
+displayed card and actions available during the read and on transient failure.
 
 ## Reply actions
 

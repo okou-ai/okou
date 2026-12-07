@@ -29,14 +29,10 @@ function error<T extends 400 | 403 | 404 | 409 | 410>(
 const shellFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const shellAuthorizationMode$ = computed(async (get) => {
   const context = await get(shellFeatures$);
-  if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
-    return "disabled";
-  }
   return isFeatureEnabled(FeatureSwitchKey.RemoteDevices, context)
     ? "device"
     : "legacy";
 });
-const disabled = error(403, "FORBIDDEN", "Desktop Shell is disabled");
 const unavailable = error(404, "NOT_FOUND", "Shell authorization not found");
 const deviceAccessRequired = error(
   409,
@@ -50,9 +46,6 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const mode = await get(shellAuthorizationMode$);
   signal.throwIfAborted();
-  if (mode === "disabled") {
-    return disabled;
-  }
   if (mode === "device") {
     return deviceAccessRequired;
   }
@@ -109,7 +102,7 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
   const mode = await get(shellAuthorizationMode$);
   signal.throwIfAborted();
   if (mode !== "legacy") {
-    return mode === "disabled" ? disabled : unavailable;
+    return unavailable;
   }
   const result = await set(
     readDesktopShellAuthorization$,
@@ -178,7 +171,7 @@ function actionHandler(action: "approve" | "deny" | "revoke") {
     const mode = await get(shellAuthorizationMode$);
     signal.throwIfAborted();
     if (mode !== "legacy") {
-      return mode === "disabled" ? disabled : unavailable;
+      return unavailable;
     }
     const body = await get(body$);
     signal.throwIfAborted();

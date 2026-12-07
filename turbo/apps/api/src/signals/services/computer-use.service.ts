@@ -13,10 +13,7 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { providerUnavailable } from "../../lib/error";
 import { setTimeout as delay } from "node:timers/promises";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { DesktopShellRequest } from "@okouai/api-contracts/contracts/desktop-shell";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 
 import { command, computed, type Computed } from "ccstate";
@@ -470,12 +467,6 @@ function hostSupportsCommand(params: {
     );
   }
   return params.host.supportedCapabilities.includes(params.kind);
-}
-
-function candidateShellSupport(capabilities: readonly string[]): boolean {
-  return capabilities.some((kind) => {
-    return kind.startsWith("shell.");
-  });
 }
 
 function shellPermissionId(
@@ -1727,17 +1718,6 @@ export const createComputerUseCommand$ = command(
       return { status: "no_host" };
     }
 
-    if (params.kind.startsWith("shell.")) {
-      const context = await set(
-        loadUserFeatureSwitchContext$,
-        params.orgId,
-        params.userId,
-        signal,
-      );
-      if (!isFeatureEnabled(FeatureSwitchKey.DesktopShell, context)) {
-        return { status: "host_unsupported" };
-      }
-    }
     const now = nowDate();
     const { hasHosts, onlineHosts } = await set(
       availableCommandHosts$,
@@ -2158,17 +2138,6 @@ export const claimNextComputerUseHostCommand$ = command(
       return { status: "idle" };
     }
 
-    const shellEnabled = candidateShellSupport(capabilities)
-      ? isFeatureEnabled(
-          FeatureSwitchKey.DesktopShell,
-          await set(
-            loadUserFeatureSwitchContext$,
-            host.orgId,
-            host.userId,
-            signal,
-          ),
-        )
-      : false;
     const candidateRows = await get(db$)
       .select()
       .from(computerUseCommands)
@@ -2188,13 +2157,10 @@ export const claimNextComputerUseHostCommand$ = command(
     signal.throwIfAborted();
 
     const row = candidateRows.find((candidate) => {
-      return (
-        (!candidate.kind.startsWith("shell.") || shellEnabled) &&
-        hostSupportsCommand({
-          host: { supportedCapabilities: capabilities },
-          kind: candidate.kind as ComputerUseCommandKind,
-        })
-      );
+      return hostSupportsCommand({
+        host: { supportedCapabilities: capabilities },
+        kind: candidate.kind as ComputerUseCommandKind,
+      });
     });
     if (!row) {
       return { status: "idle" };

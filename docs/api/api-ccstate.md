@@ -244,7 +244,13 @@ its completion off the path to Agent spawn.
 
 ### 8. No fallbacks, retries, or swallowed errors
 
-- Use `Promise.all` for parallel reads so that the first failure fails the step.
+- Use `Promise.all` (not `Promise.allSettled`) when joining in-memory
+  `computed` derivations or permitted parallel external reads so that the first
+  failure fails the step. Do not use `Promise.all` to fan out concurrent
+  database queries across distinct SQL-backed `computed` nodes within one
+  request; execute independent database reads sequentially or derive from a
+  single source read per
+  [serverless connection pool rules](database.md#respect-serverless-connection-pools).
 - Return business rejections explicitly as data. Do not use `try/catch` to
   continue, `?? default` for impossible states, or retry loops. See
   [Fallbacks](../fallback.md) and [Bad code smells](../bad-smell.md).

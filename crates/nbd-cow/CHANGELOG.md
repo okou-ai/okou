@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.5.39](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.38...nbd-cow-v0.5.39) (2026-12-07)
+
 ## [0.5.38](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.37...nbd-cow-v0.5.38) (2026-12-05)
 
 

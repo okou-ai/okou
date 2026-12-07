@@ -127,9 +127,7 @@ internal fun ConversationMessageRow(
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
-    failureContent: @Composable (HistoryMessage) -> Unit = {
-        AssistantFailureCard(it.failureReason)
-    },
+    failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
     val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
@@ -229,8 +227,8 @@ internal fun ConversationMessageRow(
                     Spacer(Modifier.height(4.dp))
                 }
                 when (message.status) {
-                    "run.failed" -> failureContent(message)
-                    "output.error" -> LegacyFailureCard(message)
+                    "run.failed",
+                    "output.error" -> failureContent(message)
                     else -> {
                         MessageStatus(message, alignStoppedTail && message.blocks.isEmpty())
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
@@ -1034,13 +1032,23 @@ private fun MessageStatus(message: HistoryMessage, alignTail: Boolean = false) {
 }
 
 @Composable
-private fun LegacyFailureCard(message: HistoryMessage) {
+internal fun ConversationFailureCard(
+    message: HistoryMessage,
+    content: @Composable () -> Unit = {},
+) {
+    if (message.status == "output.error") LegacyFailureCard(message, content)
+    else AssistantFailureCard(message.failureReason, content)
+}
+
+@Composable
+private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
     val copy = message.failureReason?.let(::assistantRunFailureCopy)
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
     FailureFeedbackCard(copy?.title ?: R.string.history_run_failed, description) {
         if (message.blocks.isNotEmpty()) {
             Column(Modifier.padding(top = 4.dp)) { MessageBody(message, compact = true) }
         }
+        content()
     }
 }
 

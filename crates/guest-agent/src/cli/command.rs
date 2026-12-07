@@ -58,6 +58,7 @@ fn build_claude_args(config: ClaudeArgsConfig<'_>) -> Vec<String> {
         "stream-json".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
+        "--include-partial-messages".to_string(),
         "--dangerously-skip-permissions".to_string(),
         "--replay-user-messages".to_string(),
     ];

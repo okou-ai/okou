@@ -43,12 +43,11 @@ const INCIDENT_BODY = {
 const queueTimeout =
   "We were unable to start processing your request within the 900-second timeout limit. Please try again later.";
 
-// The shared fixture keeps the label of the adapter that first produced it;
-// the provider body carries only the refusal sentence.
-const refusalMessage = cyberSafetyRefusal.errorMessage.replace(
-  /^Codex error: /,
-  "",
-);
+// The shared fixture records Auto's in-stream provider error envelope; the
+// provider body carries only the refusal sentence.
+const refusalMessage = (
+  JSON.parse(cyberSafetyRefusal.errorMessage) as { error: { message: string } }
+).error.message;
 
 const server = setupServer();
 

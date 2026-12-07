@@ -5,7 +5,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
+use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource, FailureReason};
 use guest_telemetry::{log_info, log_warn};
 use serde_json::{Map, Value, json};
 
@@ -18,9 +18,9 @@ use crate::cli::native_execution::{
     native_execution_result, run_with_execution_deadline,
 };
 use crate::cli::{
-    BestEffortAgentLog, CliEventIngestor, CliExecutionControls, CliExecutionResult,
-    CliFailureDiagnostic, CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG,
-    ParsedEventAction, child_env, cli_exit_summary_from_status, session_output, user_env_value,
+    CliEventIngestor, CliExecutionControls, CliExecutionResult, CliFailureDiagnostic,
+    CliRuntimeConfig, CliStartupTiming, HeartbeatMonitor, LOG_TAG, ParsedEventAction, child_env,
+    cli_exit_summary_from_status, session_output, user_env_value,
 };
 use crate::env::Framework;
 use crate::error::AgentError;
@@ -39,6 +39,14 @@ const ACP_EVENT_LABEL: &str = "antigravity acp session";
 /// in-flight `session/prompt` response and run `session/close` + EOF SQLite
 /// checkpointing, while staying within the Runner's 90-second supervision grace.
 const CANCEL_GRACE: Duration = Duration::from_secs(8);
+/// Bounds silence after a post-handoff recognized terminal error notice so
+/// `agy 1.5.25` runs do not hang until the execution deadline when an
+/// active-turn model error orphans the steered `session/prompt` response.
+/// Exceeds `agy`'s 5-second internal turn timers and ordinary SSE streaming
+/// pauses so quoted `"\n⚠ ..."` prose is not prematurely cancelled.
+/// Removable once all deployed sandboxes run an upstream `agy` release that
+/// settles handed-off steered prompts after active-turn executor errors.
+const ORPHANED_TERMINAL_NOTICE_GRACE: Duration = Duration::from_secs(10);
 const MAX_OPERATOR_STDERR_LINES: usize = 20;
 const MAX_OPERATOR_STDERR_LINE_BYTES: usize = 4096;
 const REDACTED_URL: &str = "[redacted-url]";
@@ -46,22 +54,18 @@ const REDACTED_URL: &str = "[redacted-url]";
 enum AcpRunEvent {
     Incoming(Result<AcpIncoming, AntigravityAcpError>),
     ActiveInput(Option<ActiveInputFrame>),
+    OrphanedTerminalNoticeTimedOut,
 }
 
 struct EventSink<'a, 'startup> {
     ingestor: &'a mut CliEventIngestor<'startup>,
-    agent_log: &'a mut BestEffortAgentLog,
     should_send_events: bool,
     event_tx: &'a EventDeliverySender,
 }
 
 impl EventSink<'_, '_> {
     async fn ingest(&mut self, event: Value) -> Result<(), AgentError> {
-        let raw_line = event.to_string();
-        let action = self
-            .ingestor
-            .begin_event(self.agent_log, &raw_line, &event, Framework::Antigravity)
-            .await;
+        let action = self.ingestor.begin_event(&event, Framework::Antigravity);
         if matches!(action, ParsedEventAction::Forward) {
             self.ingestor
                 .enqueue_event(event, self.should_send_events, self.event_tx)?;
@@ -149,7 +153,6 @@ async fn run_antigravity_acp(
     let launch = Launch::prepare(runtime)?;
     let acp_config = build_acp_config(&launch, runtime, workload_containment.cloned())?;
 
-    let mut agent_log = BestEffortAgentLog::open(runtime.agent_log_file.as_ref());
     let mut ingestor = CliEventIngestor::new_with_session_metadata(
         runtime,
         CliStartupTiming::default(),
@@ -170,7 +173,6 @@ async fn run_antigravity_acp(
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
-        agent_log: &mut agent_log,
         should_send_events,
         event_tx,
     };
@@ -272,6 +274,8 @@ async fn run_antigravity_acp(
         in_flight_prompts.push_back(initial_id);
 
         let mut active_input_open = true;
+        let mut turn_had_handoff = false;
+        let mut orphaned_notice_deadline: Option<tokio::time::Instant> = None;
 
         // 3. Event and steer loop.
         loop {
@@ -280,9 +284,39 @@ async fn run_antigravity_acp(
                 &mut active_input,
                 active_input_open,
                 heartbeat_monitor,
+                orphaned_notice_deadline,
             )
             .await?;
             match event {
+                AcpRunEvent::OrphanedTerminalNoticeTimedOut => {
+                    orphaned_notice_deadline = None;
+                    let Some(latched) = projector.latch_orphaned_terminal_notice() else {
+                        continue;
+                    };
+                    log_warn!(
+                        LOG_TAG,
+                        "Antigravity ACP steered prompt did not settle within {}s after terminal notice; cancelling orphaned session",
+                        ORPHANED_TERMINAL_NOTICE_GRACE.as_secs(),
+                    );
+                    sink.ingest_all(latched.events).await?;
+                    fail_all_pending_steered(
+                        &mut pending_steered,
+                        &mut handed_off_steered,
+                        &active_input,
+                    );
+                    active_input.close_terminal();
+                    return settle_orphaned_terminal_notice(
+                        &mut client,
+                        &session_id,
+                        &mut in_flight_prompts,
+                        &mut projector,
+                        &mut sink,
+                        heartbeat_monitor,
+                        latched.reason,
+                        latched.message,
+                    )
+                    .await;
+                }
                 AcpRunEvent::ActiveInput(Some(frame)) => {
                     if let Some(early_result) = send_steered_prompt(
                         &mut client,
@@ -300,6 +334,10 @@ async fn run_antigravity_acp(
                     {
                         return Ok(early_result);
                     }
+                    if orphaned_notice_deadline.is_some() {
+                        orphaned_notice_deadline =
+                            Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
+                    }
                 }
                 AcpRunEvent::ActiveInput(None) => {
                     active_input_open = false;
@@ -316,7 +354,11 @@ async fn run_antigravity_acp(
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
                     let projected = projector.project_notification_with_progress(&notification)?;
-                    if projected.turn_progress && !projector.has_terminal_prompt_failure() {
+                    let has_pending_notice = projector.pending_terminal_notice_failure().is_some();
+                    if projected.turn_progress
+                        && !projector.has_terminal_prompt_failure()
+                        && !projector.has_pending_notice_candidate()
+                    {
                         confirm_active_pending_steer(
                             initial_id,
                             &in_flight_prompts,
@@ -325,12 +367,22 @@ async fn run_antigravity_acp(
                             &active_input,
                         )?;
                     }
+                    if turn_had_handoff && has_pending_notice {
+                        if orphaned_notice_deadline.is_none() || projected.notice_text_appended {
+                            orphaned_notice_deadline =
+                                Some(tokio::time::Instant::now() + ORPHANED_TERMINAL_NOTICE_GRACE);
+                        }
+                    } else {
+                        orphaned_notice_deadline = None;
+                    }
                     sink.ingest_all(projected.events).await?;
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Response { id, outcome, .. })) => {
                     remove_in_flight_prompt(&mut in_flight_prompts, id);
+                    orphaned_notice_deadline = None;
                     match outcome {
                         Ok(result) => {
+                            turn_had_handoff = !in_flight_prompts.is_empty();
                             let flushed = projector.record_prompt_response(&result);
                             let failed_or_cancelled =
                                 result.get("stopReason").and_then(Value::as_str)
@@ -498,7 +550,6 @@ async fn run_antigravity_acp(
     let active_input_result = run_outcome
         .finalize_active_input_after_shutdown(&active_input_controller, shutdown_result.is_ok())
         .await;
-    agent_log.flush().await;
 
     run_outcome.finish(
         shutdown_result,
@@ -600,6 +651,65 @@ fn fail_all_pending_steered(
     for (_, frame) in pending_steered.drain() {
         active_input.mark_backend_failed(&frame);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn settle_orphaned_terminal_notice(
+    client: &mut AntigravityAcpClient,
+    session_id: &str,
+    in_flight_prompts: &mut VecDeque<i64>,
+    projector: &mut EventProjector<'_>,
+    sink: &mut EventSink<'_, '_>,
+    heartbeat_monitor: &mut HeartbeatMonitor,
+    reason: Option<FailureReason>,
+    message: &'static str,
+) -> Result<CliExecutionResult, NativeRunError> {
+    if !in_flight_prompts.is_empty() {
+        let cancel_outcome = tokio::select! {
+            biased;
+            timed = tokio::time::timeout(
+                CANCEL_GRACE,
+                cancel_active_session(
+                    client,
+                    session_id,
+                    in_flight_prompts,
+                    projector,
+                    sink,
+                ),
+            ) => timed,
+            heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
+                return Err(NativeRunError::from_heartbeat(
+                    heartbeat_result,
+                    ANTIGRAVITY_ACP_LABEL,
+                ));
+            }
+        };
+        let cancel_failed = match cancel_outcome {
+            Ok(Ok(())) => false,
+            Ok(Err(error)) => {
+                log_warn!(
+                    LOG_TAG,
+                    "Antigravity ACP orphaned-prompt cancellation failed; terminating child: {error}",
+                );
+                true
+            }
+            Err(_) => {
+                log_warn!(
+                    LOG_TAG,
+                    "Antigravity ACP orphaned-prompt cancellation timed out; terminating child"
+                );
+                true
+            }
+        };
+        if cancel_failed {
+            client
+                .terminate()
+                .await
+                .map_err(|err| NativeRunError::Execution(acp_error(err)))?;
+        }
+    }
+    let (terminal, diagnostic) = projector.finish_failure(reason, message);
+    finish_failure_result(terminal, diagnostic, sink).await
 }
 
 async fn cancel_active_session(
@@ -722,6 +832,7 @@ async fn next_acp_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     heartbeat_monitor: &mut HeartbeatMonitor,
+    orphaned_notice_deadline: Option<tokio::time::Instant>,
 ) -> Result<AcpRunEvent, NativeRunError> {
     if active_input_open && let Some(frame) = active_input.try_next_frame() {
         return Ok(AcpRunEvent::ActiveInput(Some(frame)));
@@ -731,6 +842,14 @@ async fn next_acp_run_event(
             notification,
         ))));
     }
+
+    let orphaned_notice_sleep = async {
+        match orphaned_notice_deadline {
+            Some(deadline) => tokio::time::sleep_until(deadline).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(orphaned_notice_sleep);
 
     tokio::select! {
         biased;
@@ -742,6 +861,9 @@ async fn next_acp_run_event(
         }
         heartbeat_result = wait_for_native_heartbeat(heartbeat_monitor), if heartbeat_monitor.is_some() => {
             Err(NativeRunError::from_heartbeat(heartbeat_result, ANTIGRAVITY_ACP_LABEL))
+        }
+        () = &mut orphaned_notice_sleep, if orphaned_notice_deadline.is_some() => {
+            Ok(AcpRunEvent::OrphanedTerminalNoticeTimedOut)
         }
     }
 }

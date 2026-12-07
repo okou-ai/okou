@@ -50,10 +50,8 @@ final class DesktopModel: ObservableObject {
   @Published var busy = false
   @Published var developerToolsAvailable = false
   @Published var developerToolsEnabled = false
-  @Published var shellAvailable = false
   @Published var shellEnabled = false
   @Published var shellSessionCount = 0
-  private var shellScope: String?
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
   @Published var showDiagnostics = false
@@ -78,8 +76,7 @@ final class DesktopModel: ObservableObject {
   }
   var ready: Bool {
     sessionCoordinator?.state.canAuthenticateHost == true
-      && signedIn && organization != nil && (permissionsReady || shellEnabled)
-      && !compatibility.required
+      && signedIn && organization != nil && permissionsReady && !compatibility.required
   }
   var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
   var statusLabel: String {
@@ -153,13 +150,8 @@ final class DesktopModel: ObservableObject {
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
         self.developerToolsAvailable = state.developerToolsAvailable
-        let scope = state.identity.flatMap { identity in
-          identity.organizationId.map { "shellAccess:\(identity.userId):\($0)" }
-        }
-        self.shellScope = scope
-        // Okou Debug only reveals the Developer Tools entry; it does not gate Shell capability.
-        self.shellAvailable = state.shellAvailable && state.canAuthenticateHost
-        self.shellEnabled = self.shellAvailable && scope.map(self.preferences.bool) == true
+        // Shell follows the signed-in workspace; Okou Debug only reveals Developer Tools.
+        self.shellEnabled = state.canAuthenticateHost
         self.shellPolicyRevision += 1
         let revision = self.shellPolicyRevision
         let enabled = self.shellEnabled
@@ -387,7 +379,7 @@ final class DesktopModel: ObservableObject {
     permissions = value
     await host.updatePermissions(value)
     didChange?()
-    if online && !permissionsReady && !shellEnabled { await host.stop() }
+    if online && !permissionsReady { await host.stop() }
   }
   func requestPermission(screenRecording: Bool) {
     perform {
@@ -418,19 +410,6 @@ final class DesktopModel: ObservableObject {
       string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
     {
       NSWorkspace.shared.open(url)
-    }
-  }
-  func setShellAccess(_ enabled: Bool) {
-    guard shellAvailable, let scope = shellScope else { return }
-    perform {
-      guard self.shellScope == scope, self.shellAvailable else { return }
-      try self.preferences.set(scope, .bool(enabled))
-      self.shellEnabled = enabled
-      self.shellPolicyRevision += 1
-      await self.executor.configureShell(enabled: enabled, policyRevision: self.shellPolicyRevision)
-      await self.host.refreshAdvertisement()
-      self.shellSessionCount = await self.executor.shells.count()
-      if !enabled && !self.permissionsReady { await self.host.stop() }
     }
   }
   func stopShellSessions() {

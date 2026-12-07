@@ -1,8 +1,7 @@
 //! Bounded transport representation for normalized CLI events.
 //!
-//! Source records reach the best-effort local log before this module sees
-//! the delivery copy. Official history is owned by the CLI. Normal events retain
-//! their existing serialization. Only events that cannot fit in one delivery
+//! This module sees only the delivery copy; official history is owned by the
+//! CLI. Normal events retain their existing serialization. Only events that cannot fit in one delivery
 //! request receive visibly marked content reduction.
 
 use std::collections::BTreeSet;

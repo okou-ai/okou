@@ -1588,7 +1588,9 @@ async function validatePermanentAgentRunMetadataState(
       WHERE "conrelid" = 'public.agent_runs'::regclass
         AND "conname" IN (
           'agent_runs_autonomy_budget_check',
-          'agent_runs_metadata_presence_check'
+          'agent_runs_builtin_capture_owner_check',
+          'agent_runs_metadata_presence_check',
+          'agent_runs_personal_capture_check'
         )
       ORDER BY "conname"
     `);
@@ -1598,7 +1600,9 @@ async function validatePermanentAgentRunMetadataState(
       }),
       [
         { name: "agent_runs_autonomy_budget_check", validated: true },
+        { name: "agent_runs_builtin_capture_owner_check", validated: true },
         { name: "agent_runs_metadata_presence_check", validated: true },
+        { name: "agent_runs_personal_capture_check", validated: true },
       ],
     );
     const metadataPresence = constraints.rows.find((constraint) => {
@@ -1608,7 +1612,6 @@ async function validatePermanentAgentRunMetadataState(
     const metadataColumns = [
       "trigger_source",
       "autonomy_budget",
-      "workflow_automation_id",
       "model_provider",
       "model_provider_id",
       "model_provider_credential_scope",
@@ -1633,7 +1636,7 @@ async function validatePermanentAgentRunMetadataState(
       metadataPresence.definition.includes("autonomy_budget IS NOT NULL"),
     );
 
-    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 16);
+    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 15);
     assert.equal(
       metadataPresence.definition.match(/ IS NOT NULL/gu)?.length,
       2,
@@ -1792,7 +1795,6 @@ async function validatePermanentAgentRunMetadataState(
     const metadataValues = {
       trigger_source: "'chat'",
       autonomy_budget: "1",
-      workflow_automation_id: "gen_random_uuid()",
       model_provider: "'fixture'",
       model_provider_id: "gen_random_uuid()",
       model_provider_credential_scope: "'user'",

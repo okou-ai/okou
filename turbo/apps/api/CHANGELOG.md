@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.182.3](https://github.com/okou-ai/okou/compare/api-v2.182.2...api-v2.182.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **api:** settle clerk membership reads in pending slack and teams welcomes ([#54780](https://github.com/okou-ai/okou/issues/54780)) ([c3785c0](https://github.com/okou-ai/okou/commit/c3785c0ddf16e44cb015ddb70c6dfac8c9156d38))
+
+
+### Refactoring
+
+* retire legacy antigravity dedicated-worker paths and ci env ([#54791](https://github.com/okou-ai/okou/issues/54791)) ([212502b](https://github.com/okou-ai/okou/commit/212502bbc38294a6df38af11afb9ed3d17d6145d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.3
+    * @okouai/core bumped to 8.917.3
+    * @okouai/db bumped to 2.84.5
+    * @okouai/pi-agent-runtime bumped to 1.53.3
+
 ## [2.182.2](https://github.com/okou-ai/okou/compare/api-v2.182.1...api-v2.182.2) (2026-12-07)
 
 

@@ -24,7 +24,6 @@ export enum FeatureSwitchKey {
   ProjectArchive = "projectArchive",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   ComputerUseAppStateDirectTransfer = "_computerUseAppStateDirectTransfer",
-  DesktopShell = "desktopShell",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
   DocuSignConnector = "docusignConnector",

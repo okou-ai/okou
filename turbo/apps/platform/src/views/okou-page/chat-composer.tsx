@@ -20,7 +20,11 @@ import { DocumentTemplatePreviewPage } from "./document-template-preview-page.ts
 import {
   composerVoiceMessagesEnabled$,
   type ComposerVoiceInputStatus,
+  type ComposerVoicePendingAction,
 } from "../../signals/okou-page/composer-voice-input.ts";
+import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
+import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
+import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
 import {
   startComposerSubmission,
   useComposerActions,
@@ -96,7 +100,6 @@ import {
   ArrowUp,
   AudioLines,
   Bolt,
-  Check,
   Download,
   Globe,
   Image as ImageIcon,
@@ -173,7 +176,10 @@ import {
   useSubscriptionLinkingAvailable,
 } from "./subscription-linking.tsx";
 import { LoadingSwitch } from "../components/loading-switch.tsx";
-import { AttachmentChips } from "./attachment-chips.tsx";
+import {
+  ATTACHMENT_REMOVE_BADGE_CLASS,
+  AttachmentChips,
+} from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
 import {
@@ -226,6 +232,7 @@ import {
 } from "./template-detail-layout.tsx";
 import { TiptapWorkflowComposer } from "./tiptap-workflow-composer.tsx";
 import { VoiceLevelWaveform } from "./voice-level-waveform.tsx";
+import { ShimmerText } from "./shimmer-text.tsx";
 import { WebsiteTemplatePreviewDialogSlot } from "./website-template-preview-dialog.tsx";
 
 const COMPOSER_CONTROL_FOCUS_CLASS =
@@ -2433,10 +2440,10 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
               size="icon-sm"
               iconSize="md"
               className={cn("relative shrink-0", {
-                // Background draft checks should not dim the mic on thread switches.
+                // Background draft checks should not dim the mic on thread
+                // switches. A start dims it until the recording tray takes
+                // over, which happens once the microphone begins opening.
                 "disabled:opacity-100": draftLoading && !starting,
-                "bg-[#2E9E9F] text-white hover:bg-[#279394] hover:text-white":
-                  starting,
               })}
               data-composer-voice-toggle
               onClick={handleClick}
@@ -2445,14 +2452,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
               aria-busy={starting}
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
             >
-              {starting ? (
-                <span
-                  className="block size-[17px] rounded-full border-2 border-[rgb(255_255_255_/_0.35)] border-t-[#ffffff] pointer-events-none [transform:rotate(0deg)_translateZ(0)] origin-center [backface-visibility:hidden] [will-change:transform] animate-mic-starting-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Mic size={18} />
-              )}
+              <Mic size={18} />
             </Button>
           }
         />
@@ -2471,17 +2471,47 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   );
 }
 
-function formatVoiceRecordingDuration(elapsedTime: number): string {
-  const totalSeconds = Math.floor(elapsedTime / 1000);
-  const minutes = Math.floor(totalSeconds / 60)
-    .toString()
-    .padStart(2, "0");
+/** `0:12`, `1:05`: the clock a recording reads in, without a leading zero. */
+function formatVoiceClock(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
   const seconds = (totalSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${seconds}`;
 }
 
-const VOICE_DRAFT_TRAY_CLASS =
-  "min-h-12 rounded-xl bg-neutral-50 px-3 py-2 dark:bg-neutral-900";
+function formatVoiceRecordingDuration(elapsedTime: number): string {
+  return formatVoiceClock(Math.floor(elapsedTime / 1000));
+}
+
+const VOICE_MESSAGE_MAX_DURATION_MS =
+  (MAX_VOICE_MESSAGE_SAMPLES / VOICE_DRAFT_PCM_SAMPLE_RATE) * 1000;
+/** The remaining time appears only for the last minute of a voice message. */
+const VOICE_MESSAGE_TIME_LEFT_NOTICE_MS = 60_000;
+const VOICE_MESSAGE_TIME_LEFT_WARNING_MS = 10_000;
+
+function voiceMessageTimeLeft(elapsedTime: number): ReactNode {
+  const remaining = VOICE_MESSAGE_MAX_DURATION_MS - elapsedTime;
+  if (remaining > VOICE_MESSAGE_TIME_LEFT_NOTICE_MS) {
+    return null;
+  }
+  return (
+    <span
+      className={
+        remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS
+          ? "text-destructive"
+          : "text-muted-foreground"
+      }
+    >
+      {i18n.t(
+        ($) => {
+          return $.chat.voice.timeLeft;
+        },
+        { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
+      )}
+    </span>
+  );
+}
+
+const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
 
 function VoiceDraftActionButtons({
   voiceDisabled,
@@ -2497,7 +2527,7 @@ function VoiceDraftActionButtons({
   const { t } = useTranslation();
   return (
     <TooltipProvider delay={300}>
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         <Tooltip>
           <TooltipTrigger
             render={
@@ -2531,18 +2561,15 @@ function VoiceDraftActionButtons({
                 type="button"
                 variant="default"
                 size="sm"
-                className="shrink-0 gap-1.5"
+                className="shrink-0"
                 data-composer-voice-toggle
                 aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
                 disabled={textDisabled}
                 onClick={onText}
               >
-                <Check size={14} aria-hidden="true" />
-                <span>
-                  {t(($) => {
-                    return $.chat.voice.textOption;
-                  })}
-                </span>
+                {t(($) => {
+                  return $.chat.voice.textOption;
+                })}
               </Button>
             }
           />
@@ -2590,7 +2617,10 @@ function VoiceDraftRecordedTray({
     !recordingAvailable || textActionFailed || voiceMessage !== undefined;
   return (
     <div
-      className={cn("flex w-full items-center gap-3", VOICE_DRAFT_TRAY_CLASS)}
+      className={cn(
+        "flex w-full items-center gap-3 px-3 py-2",
+        VOICE_DRAFT_TRAY_CLASS,
+      )}
       data-composer-voice-tray
     >
       <span
@@ -2645,78 +2675,234 @@ function VoiceDraftRecordedTray({
   );
 }
 
-function VoiceDraftProcessingTray({
-  isDiscarding,
-  isUploading,
+type VoiceDraftLivePhase =
+  "starting" | "recording" | "transcribing" | "uploading" | "discarding";
+
+function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
+  switch (phase) {
+    case "starting": {
+      return i18n.t(($) => {
+        return $.chat.voice.openingMicrophone;
+      });
+    }
+    case "transcribing": {
+      return i18n.t(($) => {
+        return $.chat.voice.transcribing;
+      });
+    }
+    case "uploading": {
+      return i18n.t(($) => {
+        return $.chat.voice.uploadingRecording;
+      });
+    }
+    case "discarding": {
+      return i18n.t(($) => {
+        return $.chat.voice.discarding;
+      });
+    }
+    case "recording": {
+      return "";
+    }
+  }
+}
+
+/**
+ * One tray from the moment the microphone starts opening until the recording
+ * is handled. Phases change colours and slot contents in place, so the strip
+ * and every control keep their position and nothing remounts.
+ */
+function VoiceDraftLiveTray({
+  phase,
+  startedAt,
+  recordedDurationMs,
+  samples,
+  voiceMessagesEnabled,
+  onDiscard,
+  onFinishVoice,
+  onFinishText,
+  onStop,
 }: {
-  isDiscarding: boolean;
-  isUploading: boolean;
+  phase: VoiceDraftLivePhase;
+  /** The live clock's origin; null until the microphone delivers audio. */
+  startedAt: number | null;
+  /** What the clock holds once recording has stopped. */
+  recordedDurationMs: number;
+  samples: readonly VoiceLevelSample[];
+  voiceMessagesEnabled: boolean;
+  onDiscard: () => void;
+  onFinishVoice: () => void;
+  onFinishText: () => void;
+  onStop: () => void;
 }) {
   const { t } = useTranslation();
-  const statusText = isDiscarding
-    ? t(($) => {
-        return $.chat.voice.discarding;
-      })
-    : isUploading
-      ? t(($) => {
-          return $.chat.voice.uploadingRecording;
-        })
-      : t(($) => {
-          return $.chat.voice.transcribing;
-        });
-  const outcomeText =
-    isDiscarding || isUploading
-      ? null
-      : t(($) => {
-          return $.chat.voice.textTakingShape;
-        });
+  const recording = phase === "recording";
+  const handling = phase !== "starting" && !recording;
+  const clockClassName = cn(
+    "w-10 shrink-0 text-sm tabular-nums transition-colors duration-300",
+    recording ? "text-foreground" : "text-muted-foreground",
+  );
+  const discardLabel = t(($) => {
+    return $.chat.voice.discardRecording;
+  });
   return (
     <div
       className={cn(
-        "flex w-full items-center justify-between gap-3 text-sm",
+        "flex w-full items-center gap-2 py-2 ps-1 pe-2",
         VOICE_DRAFT_TRAY_CLASS,
       )}
-      role="status"
       data-composer-voice-tray
     >
-      <span className="flex min-w-0 items-center gap-2.5 font-medium text-foreground">
-        <Loader2
-          size={16}
-          className="shrink-0 animate-spin text-[#2E9E9F] motion-reduce:animate-none"
-        />
-        <span className="truncate">{statusText}</span>
-      </span>
-      {outcomeText ? (
-        <span className="min-w-0 shrink-0 truncate text-right text-xs text-muted-foreground">
-          {outcomeText}
-        </span>
+      <div
+        className={cn(
+          "shrink-0 transition-opacity duration-200",
+          handling && "pointer-events-none opacity-0",
+        )}
+        inert={handling}
+      >
+        <TooltipProvider delay={300}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="quiet"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={discardLabel}
+                  disabled={!recording}
+                  onClick={onDiscard}
+                >
+                  <X size={16} />
+                </Button>
+              }
+            />
+            <TooltipContent role="tooltip" side="top">
+              {discardLabel}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
+      <span
+        className={cn(
+          "size-2 shrink-0 rounded-full transition-colors duration-300",
+          recording
+            ? "bg-destructive motion-safe:animate-pulse"
+            : "bg-muted-foreground/40",
+        )}
+        aria-hidden="true"
+      />
+      {recording && startedAt !== null ? (
+        <ElapsedTime startTime={startedAt} className={clockClassName}>
+          {formatVoiceRecordingDuration}
+        </ElapsedTime>
+      ) : (
+        <time
+          dateTime={`PT${Math.floor(recordedDurationMs / 1000)}S`}
+          className={clockClassName}
+        >
+          {formatVoiceRecordingDuration(recordedDurationMs)}
+        </time>
+      )}
+      {recording && startedAt !== null && voiceMessagesEnabled ? (
+        <ElapsedTime
+          startTime={startedAt}
+          className="shrink-0 text-xs tabular-nums empty:hidden"
+        >
+          {voiceMessageTimeLeft}
+        </ElapsedTime>
       ) : null}
+      <VoiceLevelWaveform
+        samples={samples}
+        live={recording}
+        frozen={handling}
+      />
+      {/* The controls and the handling status share one cell, so the strip
+          keeps its width when one replaces the other. */}
+      <div className="ml-auto grid shrink-0 grid-cols-1 grid-rows-1 items-center justify-items-end *:col-start-1 *:row-start-1">
+        <div
+          className={cn(
+            "transition-opacity duration-200",
+            handling && "pointer-events-none opacity-0",
+          )}
+          inert={handling}
+        >
+          {voiceMessagesEnabled ? (
+            <VoiceDraftActionButtons
+              voiceDisabled={!recording}
+              textDisabled={!recording}
+              onVoice={onFinishVoice}
+              onText={onFinishText}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-w-14 shrink-0 bg-background"
+              aria-label={t(($) => {
+                return $.chat.voice.stopRecording;
+              })}
+              data-composer-voice-toggle
+              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
+              disabled={!recording}
+              onClick={onStop}
+            >
+              {t(($) => {
+                return $.chat.voice.confirmRecording;
+              })}
+            </Button>
+          )}
+        </div>
+        <div
+          role="status"
+          className={cn("pe-1 text-sm font-medium", !handling && "sr-only")}
+        >
+          {handling ? (
+            <ShimmerText>{voiceDraftLiveStatus(phase)}</ShimmerText>
+          ) : (
+            voiceDraftLiveStatus(phase)
+          )}
+        </div>
+      </div>
     </div>
   );
+}
+
+function voiceDraftLivePhase(
+  status: ComposerVoiceInputStatus,
+  capturing: boolean,
+  pendingAction: ComposerVoicePendingAction | null,
+): VoiceDraftLivePhase {
+  if (status === "recording") {
+    return capturing ? "recording" : "starting";
+  }
+  if (status === "discarding" || pendingAction === "discarding") {
+    return "discarding";
+  }
+  return pendingAction === "uploading" ? "uploading" : "transcribing";
 }
 
 function VoiceDraftFooter({
   signals,
   status: draftStatus,
   recordingAvailable,
+  recordedDurationMs,
   voiceMessage,
   children,
 }: {
   signals: ComposerSignals;
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
+  recordedDurationMs: number;
   voiceMessage: string | undefined;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const capture = useGet(signals.voice.capture$);
   const pendingAction = useGet(signals.voice.pendingAction$);
   const voiceMessagesEnabled =
     useLastResolved(composerVoiceMessagesEnabled$) ?? false;
-  const recording = capture !== null;
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
-  const recordingStartedAt = capture?.startedAt ?? null;
 
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useGet(pageSignal$);
@@ -2749,71 +2935,26 @@ function VoiceDraftFooter({
     );
   }
 
-  if (status !== "recording") {
-    return (
-      <VoiceDraftProcessingTray
-        isDiscarding={status === "discarding" || pendingAction === "discarding"}
-        isUploading={pendingAction === "uploading"}
-      />
-    );
-  }
-
-  const stopRecordingLabel = t(($) => {
-    return $.chat.voice.stopRecording;
-  });
   return (
-    <div
-      className={cn("flex w-full items-center gap-2", VOICE_DRAFT_TRAY_CLASS)}
-      data-composer-voice-tray
-    >
-      <span
-        className="size-2 shrink-0 rounded-full bg-destructive"
-        aria-hidden="true"
-      />
-      {recordingStartedAt === null ? (
-        <time className="w-11 shrink-0 text-sm tabular-nums text-foreground">
-          00:00
-        </time>
-      ) : (
-        <ElapsedTime
-          startTime={recordingStartedAt}
-          className="w-11 shrink-0 text-sm tabular-nums text-foreground"
-        >
-          {formatVoiceRecordingDuration}
-        </ElapsedTime>
-      )}
-      <VoiceLevelWaveform samples={voiceLevelSamples} />
-      {voiceMessagesEnabled ? (
-        <VoiceDraftActionButtons
-          voiceDisabled={!recording}
-          textDisabled={!recording}
-          onVoice={() => {
-            detach(runVoice("finish-voice", signal), Reason.DomCallback);
-          }}
-          onText={() => {
-            detach(runVoice("finish-text", signal), Reason.DomCallback);
-          }}
-        />
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="ml-auto min-w-14 shrink-0 bg-background"
-          aria-label={stopRecordingLabel}
-          data-composer-voice-toggle
-          aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-          disabled={!recording}
-          onClick={() => {
-            detach(runVoice("toggle", signal), Reason.DomCallback);
-          }}
-        >
-          {t(($) => {
-            return $.chat.voice.confirmRecording;
-          })}
-        </Button>
-      )}
-    </div>
+    <VoiceDraftLiveTray
+      phase={voiceDraftLivePhase(status, capture !== null, pendingAction)}
+      startedAt={capture?.startedAt ?? null}
+      recordedDurationMs={recordedDurationMs}
+      samples={voiceLevelSamples}
+      voiceMessagesEnabled={voiceMessagesEnabled}
+      onDiscard={() => {
+        detach(runVoice("discard", signal), Reason.DomCallback);
+      }}
+      onFinishVoice={() => {
+        detach(runVoice("finish-voice", signal), Reason.DomCallback);
+      }}
+      onFinishText={() => {
+        detach(runVoice("finish-text", signal), Reason.DomCallback);
+      }}
+      onStop={() => {
+        detach(runVoice("toggle", signal), Reason.DomCallback);
+      }}
+    />
   );
 }
 
@@ -3695,29 +3836,35 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
     return null;
   }
   return (
+    // The row opens to its height instead of pushing the composer up at once.
     <div
       data-slot="composer-voice-draft"
-      className="flex flex-wrap items-center gap-2 px-4 pt-3"
+      className="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:starting:grid-rows-[0fr] motion-safe:starting:opacity-0"
     >
-      <div className="relative inline-flex items-center">
-        <VoiceMessagePlayer
-          key={voiceClipIds.join(",")}
-          player={voicePlayer}
-          variant="compact"
-        />
-        <IconTooltipButton
-          type="button"
-          onClick={() => {
-            clearVoiceClips();
-            notifyDraftChanged();
-          }}
-          className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-muted hover:bg-destructive hover:text-destructive-foreground transition-colors"
-          aria-label={t(($) => {
-            return $.chat.voice.removeDraft;
-          })}
-        >
-          <X size={9} />
-        </IconTooltipButton>
+      <div className="min-h-0 overflow-hidden">
+        {/* 16px on top as well as at the start, matching the card corner. */}
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+          <div className="relative inline-flex items-center">
+            <VoiceMessagePlayer
+              key={voiceClipIds.join(",")}
+              player={voicePlayer}
+              variant="compact"
+            />
+            <IconTooltipButton
+              type="button"
+              onClick={() => {
+                clearVoiceClips();
+                notifyDraftChanged();
+              }}
+              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              aria-label={t(($) => {
+                return $.chat.voice.removeDraft;
+              })}
+            >
+              <X size={9} />
+            </IconTooltipButton>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -4110,13 +4257,17 @@ function ComposerFooter({
       ? voiceDraftLoadable.data
       : undefined;
   const capture = useGet(signals.voice.capture$);
-  const status = capture
-    ? "recording"
-    : voiceDraftLoadable.state === "hasError"
-      ? "failed"
-      : voiceDraft?.status === "recording"
-        ? "recorded"
-        : voiceDraft?.status;
+  // The tray takes over while the microphone is still opening, so a start
+  // never waits on the device with nothing to show for it.
+  const captureStarting = useGet(signals.voice.captureStarting$);
+  const status =
+    capture || captureStarting
+      ? "recording"
+      : voiceDraftLoadable.state === "hasError"
+        ? "failed"
+        : voiceDraft?.status === "recording"
+          ? "recorded"
+          : voiceDraft?.status;
   const activeVoiceDraftStatus: Exclude<
     ComposerVoiceInputStatus,
     "idle"
@@ -4135,6 +4286,11 @@ function ComposerFooter({
         signals={signals}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
+        recordedDurationMs={
+          ((voiceDraft?.recording?.sampleCount ?? 0) /
+            VOICE_DRAFT_PCM_SAMPLE_RATE) *
+          1000
+        }
         voiceMessage={
           voiceDraftLoadable.state === "hasError"
             ? t(($) => {
@@ -4228,8 +4384,9 @@ function ComposerCard({
             actions={actions}
             minimumHeightClassName={layoutHeightClassNames.input}
           />
-          {/* Voice states share 8px/12px outer tray spacing and 12px/8px
-              inner padding so their surfaces stay aligned through handoff. */}
+          {/* Voice trays share 8px/12px outer spacing so their surfaces stay
+              aligned through handoff; the live tray's discard button sits in
+              its own 4px start padding. */}
           <ComposerFooter key={signals.voice.key} signals={signals}>
             <ComposerIdleControls
               signals={signals}

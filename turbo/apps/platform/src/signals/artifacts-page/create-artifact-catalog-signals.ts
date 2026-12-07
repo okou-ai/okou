@@ -29,7 +29,7 @@ import type {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 
 import { accept } from "../../lib/accept.ts";
-import { monotonicNow, now } from "../../lib/time.ts";
+import { monotonicNow } from "../../lib/time.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
@@ -39,7 +39,6 @@ import {
 import { artifactDetailPreview } from "./artifact-catalog-preview.ts";
 import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 import { artifactCatalogRevision$ } from "../artifact-deletion.ts";
-import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import {
@@ -57,7 +56,6 @@ import {
 // Every page uses the same query and page size for its cursor session.
 const ARTIFACT_CATALOG_PAGE_SIZE = 60;
 const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
-const MAX_CACHED_ARTIFACT_PROJECTS = 4;
 const ARTIFACT_CARD_THUMBNAIL_WIDTH_PX = 640;
 const FAVORITES_PREFETCH_MAX_AGE_MS = 15_000;
 
@@ -125,7 +123,6 @@ export interface ArtifactCatalogQuery {
   readonly search: string;
   readonly direction: ArtifactCatalogDirection;
   readonly collection?: ArtifactLibraryCollection;
-  readonly projectId?: string | null;
 }
 
 type FavoriteDetailRequest = (
@@ -146,7 +143,6 @@ type CatalogPageRequest = (
 ) => Promise<CatalogPageResponse>;
 
 interface CatalogTabFilter {
-  readonly projectId: string | null;
   readonly kind: ArtifactCatalogKind | null;
   readonly category: ArtifactCatalogCategory | null;
   readonly collection: ArtifactLibraryCollection;
@@ -170,7 +166,6 @@ interface CatalogQuerySnapshot {
 
 /** One catalog query; a new identity means the list is refetched. */
 export interface CatalogIdentity {
-  readonly projectId: string | null;
   readonly revision: number;
   readonly reloadVersion: number;
   readonly query: Promise<CatalogQuerySnapshot>;
@@ -330,9 +325,6 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
   >;
   readonly collection$: Computed<ArtifactLibraryCollection>;
   readonly setCollection$: Command<void, [ArtifactLibraryCollection]>;
-  readonly projectId$: Computed<string | null>;
-  readonly setProject$: Command<void, [string | null]>;
-  readonly invalidateProject$: Command<void, [string?]>;
   readonly selectedCategory$: Computed<ArtifactCatalogCategory | null>;
   readonly setCategory$: Command<void, [ArtifactCatalogCategory | null]>;
   readonly selectedKind$: Computed<ArtifactCatalogKind | null>;
@@ -360,6 +352,7 @@ async function loadLibraryPreviews(
     signal,
     { showErrorToast: false },
   );
+  signal.throwIfAborted();
   return response.body.previews;
 }
 
@@ -388,35 +381,7 @@ async function loadFavoriteStatuses(
   return statuses.body.favorites;
 }
 
-function createCatalogPreviewRequest(
-  createClient: ApiClientFactory,
-  artifactIds: string[],
-  cacheProjectPreviews: boolean,
-) {
-  let projectPreviews: readonly ArtifactLibraryPreview[] | undefined;
-  return async (signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (
-      projectPreviews?.every(({ expiresAt }) => {
-        return Date.parse(expiresAt) > now();
-      })
-    ) {
-      return projectPreviews;
-    }
-    const previews = await loadLibraryPreviews(
-      createClient,
-      artifactIds,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (cacheProjectPreviews && previews.length === artifactIds.length) {
-      projectPreviews = previews;
-    }
-    return previews;
-  };
-}
-
-function createScopedFavoritesRead(
+function createFavoritesRead(
   createClient: ApiClientFactory,
   query: ArtifactCatalogListClientQuery,
 ) {
@@ -426,7 +391,6 @@ function createScopedFavoritesRead(
         query: {
           limit: 50,
           ...(query.cursor ? { cursor: query.cursor } : {}),
-          ...(query.projectId ? { projectId: query.projectId } : {}),
           ...(query.category ? { category: query.category } : {}),
           ...(query.keyword ? { keyword: query.keyword } : {}),
         },
@@ -436,9 +400,6 @@ function createScopedFavoritesRead(
       signal,
       { showErrorToast },
     );
-    if (query.projectId && response.body.projectId !== query.projectId) {
-      throw new Error("The API did not apply the artifact project filter");
-    }
     return response.body;
   };
 }
@@ -459,7 +420,7 @@ function artifactLibraryPageRequest(
       return active ? active.run(request, ownerSignal) : request(requestSignal);
     };
     if (favoritesEnabled && collection === "favorites") {
-      const readFavorites = createScopedFavoritesRead(createClient, query);
+      const readFavorites = createFavoritesRead(createClient, query);
       const requestedAt = monotonicNow();
       const result = await readFavorites(requestSignal, !options.prefetch);
       requestSignal.throwIfAborted();
@@ -506,10 +467,6 @@ function artifactLibraryPageRequest(
       requestSignal,
     );
     requestSignal.throwIfAborted();
-    // Older API deployments may ignore the optional query parameter.
-    if (query.projectId && result.body.projectId !== query.projectId) {
-      throw new Error("The API did not apply the artifact project filter");
-    }
     const requestFavoriteStatuses = (signal: AbortSignal) => {
       return loadFavoriteStatuses(createClient, result.body, signal);
     };
@@ -541,11 +498,9 @@ function artifactLibraryPageRequest(
       .map(({ id }) => {
         return id;
       });
-    const requestPreviews = createCatalogPreviewRequest(
-      createClient,
-      artifactIds,
-      Boolean(query.projectId),
-    );
+    const requestPreviews = (signal: AbortSignal) => {
+      return loadLibraryPreviews(createClient, artifactIds, signal);
+    };
     return {
       ...page,
       // A cached page keeps its metadata and resolves covers for the visible tab.
@@ -566,7 +521,6 @@ function createArtifactLibraryQuerySignals(
   enabled$: Computed<Promise<boolean>>,
 ) {
   const internalCollection$ = state<ArtifactLibraryCollection>("all");
-  const internalProjectId$ = state<string | null>(null);
   const internalSearch$ = state("");
   const internalKeyword$ = state(Promise.resolve(""));
   const internalDirection$ = state<ArtifactCatalogDirection>("desc");
@@ -633,7 +587,6 @@ function createArtifactLibraryQuerySignals(
       signal.throwIfAborted();
       set(resetSearch$);
       set(internalCollection$, query.collection ?? "all");
-      set(internalProjectId$, query.projectId ?? null);
       set(internalSearch$, query.search);
       set(internalKeyword$, Promise.resolve(query.search.trim()));
       set(setDirection$, query.direction);
@@ -657,12 +610,6 @@ function createArtifactLibraryQuerySignals(
         set(internalCollection$, collection);
       },
     ),
-    projectId$: computed((get) => {
-      return get(internalProjectId$);
-    }),
-    setProject$: command(({ set }, projectId: string | null) => {
-      set(internalProjectId$, projectId);
-    }),
     search$: computed((get) => {
       return get(internalSearch$);
     }),
@@ -760,9 +707,6 @@ function createCatalogSource(
         limit: ARTIFACT_CATALOG_PAGE_SIZE,
         ...(kind ? { kind } : {}),
         ...(libraryEnabled && category ? { category } : {}),
-        ...(libraryEnabled && filter.projectId
-          ? { projectId: filter.projectId }
-          : {}),
         ...(chatThreadId ? { chatThreadId } : {}),
         ...(libraryEnabled && direction ? { direction } : {}),
         ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
@@ -773,25 +717,8 @@ function createCatalogSource(
       activation$,
     };
   });
-  const membership$ = filter.projectId
-    ? computed((get) => {
-        return get(canonicalProjectChatThreads$)
-          .filter((thread) => {
-            return thread.projectId === filter.projectId;
-          })
-          .map(({ id }) => {
-            return id;
-          })
-          .sort()
-          .join(",");
-      })
-    : undefined;
   const identity$ = computed((get): CatalogIdentity => {
-    if (membership$) {
-      get(membership$);
-    }
     return {
-      projectId: filter.projectId ?? null,
       revision: get(artifactCatalogRevision$),
       reloadVersion:
         get(reloadVersion$) +
@@ -1256,11 +1183,6 @@ function createCatalogTab(
     view,
     contentRef$: createCatalogContentRef(layout),
     contentCommitted$: layout.contentCommitted$,
-    invalidate$: command(({ set }) => {
-      set(source.reloadVersion$, (version) => {
-        return version + 1;
-      });
-    }),
     activation$,
     prefetch$: command(async ({ get }, signal: AbortSignal) => {
       if (activeSignal || prefetchSignal || retryFirstPage) {
@@ -1371,37 +1293,11 @@ function createCatalogTabCache(
       "all",
       "favorites",
     ];
-    const createTabs = (projectId: string | null) => {
-      return collections.flatMap((collection) => {
-        return filters.map((filter) => {
-          return createCatalogTab(tabLibrary, {
-            ...filter,
-            collection,
-            projectId,
-          });
-        });
+    return collections.flatMap((collection) => {
+      return filters.map((filter) => {
+        return createCatalogTab(tabLibrary, { ...filter, collection });
       });
-    };
-    const all = createTabs(null);
-    const projects = new Map<string, typeof all>();
-    const tabSet = (projectId: string | null) => {
-      if (!projectId) {
-        return all;
-      }
-      // A separate paging view is retained per visited scope. Opening the
-      // project menu does not create a view or request data for every project.
-      const retained = projects.get(projectId) ?? createTabs(projectId);
-      projects.delete(projectId);
-      projects.set(projectId, retained);
-      if (projects.size > MAX_CACHED_ARTIFACT_PROJECTS) {
-        const oldest = projects.keys().next().value;
-        if (oldest !== undefined) {
-          projects.delete(oldest);
-        }
-      }
-      return retained;
-    };
-    return { tabSet, projects };
+    });
   });
 }
 
@@ -1422,8 +1318,7 @@ function createCatalogTabs(
     const kind = get(source.kind$);
     const category = get(source.category$);
     const collection = get(library.collection$);
-    const tabs = get(tabs$).tabSet(get(library.projectId$));
-    const tab = tabs.find(({ filter }) => {
+    const tab = get(tabs$).find(({ filter }) => {
       return (
         filter.kind === kind &&
         filter.category === category &&
@@ -1450,15 +1345,13 @@ function createCatalogTabs(
       if (loaded.status !== "fulfilled" || active.aborted) {
         return;
       }
-      const favorites = get(tabs$)
-        .tabSet(tab.filter.projectId)
-        .find(({ filter }) => {
-          return (
-            filter.collection === "favorites" &&
-            filter.kind === null &&
-            filter.category === tab.filter.category
-          );
-        });
+      const favorites = get(tabs$).find(({ filter }) => {
+        return (
+          filter.collection === "favorites" &&
+          filter.kind === null &&
+          filter.category === tab.filter.category
+        );
+      });
       if (!favorites) {
         return;
       }
@@ -1468,19 +1361,6 @@ function createCatalogTabs(
   );
   return {
     selectedTab$,
-    invalidateProject$: command(({ get, set }, projectId?: string) => {
-      if (!get(library.request$)) {
-        return;
-      }
-      const { projects } = get(tabs$);
-      for (const [id, tabs] of projects) {
-        if (projectId === undefined || id === projectId) {
-          for (const tab of tabs) {
-            set(tab.invalidate$);
-          }
-        }
-      }
-    }),
     deactivateTab$: command(({ get, set }) => {
       set(get(selectedTab$).deactivate$);
     }),
@@ -1499,7 +1379,7 @@ function createCatalogTabs(
             return set(prefetchFavorites$, tab, owned, signal);
           }, signal),
           Reason.Deferred,
-          "prefetch the current artifact scope's favorites",
+          "prefetch favorites for the current artifact category",
         );
       }
     }),
@@ -1568,13 +1448,8 @@ export function createArtifactCatalogSignals(
   const library = createArtifactLibraryQuerySignals(libraryEnabled$);
   const source = createCatalogSource(undefined, undefined, library);
   const selection = createCatalogSelectionSignals(source);
-  const {
-    selectedTab$,
-    activateTab$,
-    deactivateTab$,
-    cancelPrefetch$,
-    invalidateProject$,
-  } = createCatalogTabs(source, library);
+  const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
+    createCatalogTabs(source, library);
   const reloadCatalog$ = createCatalogReload$(
     source,
     selection.refreshArtifactPreviews$,
@@ -1630,16 +1505,6 @@ export function createArtifactCatalogSignals(
     ...selection,
     ...createActiveCatalogView(selectedTab$),
     collection$: library.collection$,
-    projectId$: library.projectId$,
-    invalidateProject$,
-    setProject$: command(({ get, set }, projectId: string | null) => {
-      if (get(library.projectId$) === projectId) {
-        return;
-      }
-      set(deactivateTab$);
-      set(library.setProject$, projectId);
-      set(activateTab$, get(pageSignal$));
-    }),
     setCollection$: command(
       ({ get, set }, collection: ArtifactLibraryCollection) => {
         if (get(library.collection$) === collection) {

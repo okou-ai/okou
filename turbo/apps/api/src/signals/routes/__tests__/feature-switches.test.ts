@@ -9,6 +9,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
@@ -119,10 +120,10 @@ describe("/api/feature-switches", () => {
     await expect(effective(lark)).resolves.toBeFalsy();
   });
 
-  it("feature-switches-013 returns registered switches while merging known overrides for App 0.1211.0", async () => {
+  it("feature-switches-013 returns registered switches while merging known overrides for the minimum supported App version", async () => {
     const app = {
       [CLIENT_TYPE_HEADER]: CLIENT_TYPE_APP,
-      [CLIENT_VERSION_HEADER]: "0.1211.0",
+      [CLIENT_VERSION_HEADER]: webClientCompatibility.minimumSupportedVersion,
     };
     signIn(newUser(), newOrg());
     await update({ [realAgent]: true, [dummy]: false }, app);
