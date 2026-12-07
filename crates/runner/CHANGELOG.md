@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.0...runner-rs-v0.259.1) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** share strict held lock clock validation ([#54841](https://github.com/okou-ai/okou/issues/54841)) ([212629e](https://github.com/okou-ai/okou/commit/212629ef662dd61b62d5c1b76b8b41c49e1588e8))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.258.2...runner-rs-v0.259.0) (2026-12-07)
 
 

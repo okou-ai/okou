@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1235.0](https://github.com/okou-ai/okou/compare/app-v0.1234.0...app-v0.1235.0) (2026-12-07)
+
+
+### Features
+
+* **app:** show create shortcuts in slash search ([#54839](https://github.com/okou-ai/okou/issues/54839)) ([26fef48](https://github.com/okou-ai/okou/commit/26fef487d839b9eb3f855e18cdf51bbf7d46f450))
+
+
+### Refactoring
+
+* **chat:** retire the cancellation recovery pending thread state ([#54814](https://github.com/okou-ai/okou/issues/54814)) ([c33142b](https://github.com/okou-ai/okou/commit/c33142b1603a2ba04986ebb4a92b5b37a5741eba))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.171.1
+    * @okouai/core bumped to 8.920.0
+    * @okouai/ui bumped to 1.26.4
+
 ## [0.1234.0](https://github.com/okou-ai/okou/compare/app-v0.1233.2...app-v0.1234.0) (2026-12-07)
 
 
