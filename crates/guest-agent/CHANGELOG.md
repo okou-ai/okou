@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.8](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.7...guest-agent-v0.117.8) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
 ## [0.117.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.6...guest-agent-v0.117.7) (2026-12-07)
 
 

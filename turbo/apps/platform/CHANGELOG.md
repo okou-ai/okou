@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1232.0](https://github.com/okou-ai/okou/compare/app-v0.1231.0...app-v0.1232.0) (2026-12-07)
+
+
+### Features
+
+* **app:** open create tabs from typed slash shortcuts ([#54740](https://github.com/okou-ai/okou/issues/54740)) ([dbe19c9](https://github.com/okou-ai/okou/commit/dbe19c9459f1178726d7ebff57eb4449b761589e))
+
+
+### Bug Fixes
+
+* **app:** scope the quick actions connector catalog ([#54729](https://github.com/okou-ai/okou/issues/54729)) ([e5ddbb1](https://github.com/okou-ai/okou/commit/e5ddbb1cec54918a3b4d94d37e434e29c6f91c32))
+* **browser:** ignore neutral hover during viewer disposal ([#54747](https://github.com/okou-ai/okou/issues/54747)) ([c3290cb](https://github.com/okou-ai/okou/commit/c3290cb190d276188d1daae7de93d08874005b8f))
+* **platform:** localize google ai errors and fix reset card, framework label, and dialog races ([#54750](https://github.com/okou-ai/okou/issues/54750)) ([72508b9](https://github.com/okou-ai/okou/commit/72508b9712dfdacffa1c83482b53c99a5f8d6e28))
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.170.1
+    * @okouai/core bumped to 8.917.1
+    * @okouai/ui bumped to 1.25.20
+
 ## [0.1231.0](https://github.com/okou-ai/okou/compare/app-v0.1230.2...app-v0.1231.0) (2026-12-07)
 
 

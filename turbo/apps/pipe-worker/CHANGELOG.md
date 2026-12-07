@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.2.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.1.0...pipe-worker-v0.2.0) (2026-12-07)
+
+
+### Features
+
+* **cli:** add okou pipe tcp tunnel to desktop computers ([#54696](https://github.com/okou-ai/okou/issues/54696)) ([b0a3f5d](https://github.com/okou-ai/okou/commit/b0a3f5d72d2a0487e23e2d18cf4c96ed712978e8))
+* **pipe-worker:** auto-deploy pipe worker via release-please ([#54737](https://github.com/okou-ai/okou/issues/54737)) ([464934c](https://github.com/okou-ai/okou/commit/464934cc72198a461a34652fc97216d39bf5f76c))

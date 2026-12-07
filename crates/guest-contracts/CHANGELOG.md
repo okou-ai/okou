@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.3...guest-contracts-v0.36.4) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
 ## [0.36.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.36.2...guest-contracts-v0.36.3) (2026-12-06)
 
 
