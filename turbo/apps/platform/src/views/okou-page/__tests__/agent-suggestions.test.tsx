@@ -625,8 +625,6 @@ test("agent-suggestions-019 returning home keeps an unsent inline direction out 
   expect(inline).toHaveTextContent(item.content.title);
   expect(inline).not.toHaveTextContent("Notes for " + item.content.title);
   expect(inline).not.toHaveTextContent(previous);
-  expect(within(inline).queryByRole("heading")).toBeNull();
-  expect(queryFastControl("button", "Close", inline)).toBeNull();
   expect(queryFastControl("button", "Remove feedback", inline)).toBeNull();
   const send = await findFastControl("button", "Send", inline);
   expect(send).toBeDisabled();

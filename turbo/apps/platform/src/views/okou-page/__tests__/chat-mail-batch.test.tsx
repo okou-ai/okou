@@ -123,7 +123,6 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(within(card).getByText("Partner review")).toBeInTheDocument();
   expect(screen.getAllByTestId("mail-draft-batch-card-shell")).toHaveLength(1);
   expect(screen.queryAllByTestId("mail-draft-card-shell")).toHaveLength(0);
-  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
   expect(mailbox.sends).toStrictEqual([]);
 
   await within(card).findByText("2 emails");

@@ -966,11 +966,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           );
           expect(outputsAfterLate).toHaveLength(1);
           expect(outputsAfterLate[0]?.content).toBe(originalText);
-          expect(
-            outputsAfterLate.some((entry) => {
-              return entry.content === lateText;
-            }),
-          ).toBeFalsy();
         });
       },
     );

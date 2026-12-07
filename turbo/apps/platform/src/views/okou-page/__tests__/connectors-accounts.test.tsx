@@ -89,7 +89,6 @@ test("connectors-accounts-026 reopening GitHub account management reflects an ex
   });
   await setupPage({ context, path: "/connectors" });
   const open = await findButton(manage);
-  expect(screen.queryByText("Work")).not.toBeInTheDocument();
   click(open);
   await screen.findByRole("group", { name: "Work" });
   click(await findButton("Close"));

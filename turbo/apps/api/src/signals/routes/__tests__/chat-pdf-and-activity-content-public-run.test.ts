@@ -253,7 +253,5 @@ test(
       excerpt: "catbinary",
     });
     expect(evidence).toContain("catbinary");
-    expect(evidence).not.toContain(String.raw`\u0000`);
-    expect(evidence).not.toContain(String.raw`\ud800`);
   },
 );

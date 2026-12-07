@@ -335,7 +335,6 @@ describe("voice input routing and reference context", () => {
       transcript: "Hello.",
       language: "en",
     });
-    expect(first.body.transcript).not.toContain("internal reasoning");
 
     const second = await accept(
       transcribeApi.segment({

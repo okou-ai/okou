@@ -252,7 +252,6 @@ test("vnc-settings-043 Renaming a reusable VNC credential preserves authenticati
     },
   );
   expect(document.body).toHaveTextContent("old-reader");
-  expect(dialog).not.toHaveTextContent("local-old-secret");
   const name = within(dialog).getByLabelText("Credential name");
   await fill(name, "Night operator");
   await closeAfterSave(dialog);

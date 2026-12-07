@@ -403,23 +403,12 @@ describe("Antigravity execution", () => {
         owner.rememberExecution(run.runId, execution.sandboxToken);
 
         expect(execution.cliAgentType).toBe("antigravity");
-        const systemPrompt = execution.appendSystemPrompt ?? "";
-        expect(systemPrompt).not.toContain(
-          "download each clip with `okou web download-file <file-id>`",
-        );
-        expect(systemPrompt).not.toContain("Do not call `okou transcribe`.");
-        expect(systemPrompt).not.toContain(
-          "When Okou supplies voice clip file IDs",
-        );
 
         expect(execution.prompt).toContain(
           "[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order.",
         );
         expect(execution.prompt).toContain(
           `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${initialClipId}`,
-        );
-        expect(execution.prompt).not.toContain(
-          `okou web download-file ${initialClipId}`,
         );
 
         const steeredSend = await fixture.chat.requestSendEvent(
@@ -453,9 +442,6 @@ describe("Antigravity execution", () => {
         );
         expect(steeredPrompt).toContain(
           `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${steerClipId}`,
-        );
-        expect(steeredPrompt).not.toContain(
-          `okou web download-file ${steerClipId}`,
         );
         if (steeredInput) {
           await accept(

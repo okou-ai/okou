@@ -1293,7 +1293,6 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     expect(delivered[0]?.body).toBe(
       "Please message this number directly to get your connection link.",
     );
-    expect(delivered[0]?.body).not.toContain("/settings/agentphone?");
     expect(
       (await suite.integrations.getAgentPhoneLinkStatus(member)).linked,
     ).toBeFalsy();

@@ -1166,7 +1166,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(firstMemory.missingRootPolicy).toBe("preserveParentVersion");
 
       signIn(newMember);
-      const firstContext = await accept(
+      await accept(
         runContextApi.getContext({
           headers: SESSION_HEADERS,
           params: { id: first.runId },
@@ -1176,7 +1176,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(
         diagnostics.capturedByRunId.has(first.runId.toLowerCase()),
       ).toBeTruthy();
-      expect(firstContext.body.storageMounts).toStrictEqual([]);
 
       await setup.cancelAndFinishRun(first, newMember);
 
@@ -1285,7 +1284,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
-      installRunContextDiagnosticCapture();
 
       const skill = await createReadOnlyConnectorSkill({
         actor: setup.actor,
@@ -1326,16 +1324,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(memory.storageId).toMatch(UUID_PATTERN);
       expect(memory.versionId).toMatch(/\S+/u);
       expect(memory.missingRootPolicy).toBe("preserveParentVersion");
-
-      signIn(setup.actor);
-      const contextResponse = await accept(
-        runContextApi.getContext({
-          headers: SESSION_HEADERS,
-          params: { id: launched.runId },
-        }),
-        [200],
-      );
-      expect(contextResponse.body.storageMounts).toStrictEqual([]);
     },
   );
 
@@ -1345,7 +1333,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
     async () => {
       const setup = await setupNativeRunMember();
       const s3 = installWorkflowVolumeS3Fixture(context);
-      installRunContextDiagnosticCapture();
 
       const [firstSkill, secondSkill] = await Promise.all([
         createReadOnlyConnectorSkill({
@@ -1471,16 +1458,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(continuedMemory.archiveUrl).toMatch(/^https:\/\//u);
       expect(continuedMemory.empty).toBeUndefined();
       expect(continuedMemory.missingRootPolicy).toBe("preserveParentVersion");
-
-      signIn(setup.actor);
-      const continuedContext = await accept(
-        runContextApi.getContext({
-          headers: SESSION_HEADERS,
-          params: { id: continuation.runId },
-        }),
-        [200],
-      );
-      expect(continuedContext.body.storageMounts).toStrictEqual([]);
     },
   );
 

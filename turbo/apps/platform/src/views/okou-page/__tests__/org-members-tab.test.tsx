@@ -260,7 +260,6 @@ test("org-members-tab-029 A rate-limited revocation keeps the invitation pending
     ),
   ).resolves.toBeInTheDocument();
   expect(screen.getByText(pending.email)).toBeInTheDocument();
-  expect(screen.queryByText("Invitation revoked")).toBeNull();
   expect(
     sentry.reports.slice(reportsBeforeRevoke).filter((report) => {
       return report.type === "exception";

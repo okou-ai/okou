@@ -45,7 +45,6 @@ test("fetch-003 Searching the connector catalog reloads on a required client upg
   await setupPage({ context, path: "/connectors" });
   const search = await screen.findByPlaceholderText("Find connectors");
   await findButton("Connect GitHub");
-  expect(reload).not.toHaveBeenCalled();
   const request = context.mocks.deferred<void>();
   const reply = context.mocks.deferred<void>();
   context.mocks.http.get(

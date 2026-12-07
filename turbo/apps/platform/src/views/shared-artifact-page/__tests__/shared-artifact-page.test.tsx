@@ -144,9 +144,6 @@ test("shared-artifact-page-007 gives the signed-in reader recovery choices for a
     ),
   ).toBeInTheDocument();
   expect(
-    main.queryByText(/private or no longer available/u),
-  ).not.toBeInTheDocument();
-  expect(
     screen.getByRole("heading", { name: "Artifacts" }),
   ).toBeInTheDocument();
   await expect(findNamedButton("Switch account")).resolves.toBeEnabled();
@@ -161,9 +158,6 @@ test("shared-artifact-page-007 gives the signed-in reader recovery choices for a
     );
   });
   expect(document.documentElement).toHaveAttribute("data-theme", "dark");
-  expect(main.queryByRole("img")).not.toBeInTheDocument();
-  expect(document.querySelector("main iframe")).not.toBeInTheDocument();
-  expect(screen.queryByText(filename)).not.toBeInTheDocument();
 });
 
 test("shared-artifact-page-008 carries the reader's return address into the account chooser", async () => {

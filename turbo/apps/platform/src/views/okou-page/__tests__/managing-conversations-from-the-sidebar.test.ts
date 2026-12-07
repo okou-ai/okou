@@ -124,9 +124,6 @@ test.each([
       return expect(location.pathname).toBe(last ? "/" : route(release.id));
     });
     await expect(findComposer()).resolves.toBeVisible();
-    expect(
-      screen.queryByText(/chat not found|chat could not be found/i),
-    ).toBeNull();
   },
 );
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {

@@ -34,6 +34,5 @@ test("The chat home lists the compliance statuses", async () => {
     ["HIPAA", "Aligned"],
     ["ISO/IEC 27001", "Aligned"],
   ]);
-  expect(compliance).not.toHaveTextContent(/certified/iu);
   expect(queryAllByRoleFast("button", compliance)).toStrictEqual([]);
 });

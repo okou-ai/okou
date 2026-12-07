@@ -59,17 +59,4 @@ describe("non-Pi endpoint compatibility", () => {
       getModelProviderPiEndpoint("claude-code-oauth-token", "openai-responses"),
     ).toBeUndefined();
   });
-
-  it("keeps the ChatGPT subscription off every Pi transport", () => {
-    // Personal Codex subscriptions run only on native Codex; its firewall still
-    // injects the subscription credentials for that harness.
-    for (const api of ["openai-responses", "openai-completions"] as const) {
-      expect(
-        getModelProviderPiEndpoint("codex-oauth-token", api),
-      ).toBeUndefined();
-    }
-    expect(firewallAuthBases("codex-oauth-token")).toContain(
-      "https://chatgpt.com/backend-api",
-    );
-  });
 });

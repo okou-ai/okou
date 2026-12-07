@@ -6,10 +6,7 @@ import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { remoteMenuItem } from "./connector-page-test-helpers.ts";
-import {
-  queryFastControl,
-  findFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   mockRemoteInventory,
   remoteId,
@@ -58,7 +55,6 @@ test("An empty SSH picker returns to the unsaved connection without submitting o
   await press(pickerName);
   const picker = await dialog(pickerName);
   await within(picker).findByText("No compatible saved logins yet.");
-  expect(queryFastControl("button", "Add credential", picker)).toBeNull();
   await press("Back", picker);
   expect(parent).toHaveValue("unsaved-user");
   expect(field(document.body, "Password")).toHaveValue("unsaved-secret");

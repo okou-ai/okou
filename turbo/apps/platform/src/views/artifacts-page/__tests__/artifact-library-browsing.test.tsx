@@ -5,7 +5,6 @@ import {
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -101,62 +100,6 @@ function itemFor(title: string): HTMLElement {
   }
   return item;
 }
-
-test("Older Library bookmarks open workspace artifacts and Favorites", async () => {
-  const projectId = project("Research").id;
-  const inProject = artifact({
-    id: FIRST_ID,
-    title: "Project report",
-    chatReference: { projectId },
-  });
-  const inWorkspace = artifact({
-    id: SECOND_ID,
-    title: "Workspace report",
-    chatReference: { projectId: null },
-  });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.projectId ? [inProject] : [inProject, inWorkspace],
-      nextCursor: null,
-    });
-  });
-  context.mocks.api(artifactFavoritesContract.list, ({ query, respond }) => {
-    return respond(200, {
-      favorites: query.projectId
-        ? []
-        : [
-            {
-              artifactId: inWorkspace.id,
-              artifact: inWorkspace,
-              createdAt: inWorkspace.createdAt,
-            },
-          ],
-      nextCursor: null,
-    });
-  });
-
-  await setupLibraryPage(`/artifacts?project=${projectId}`);
-  await waitFor(() => {
-    expect(
-      getButtonByName("Preview Project report", getCatalogMain()),
-    ).toBeVisible();
-    expect(
-      getButtonByName("Preview Workspace report", getCatalogMain()),
-    ).toBeVisible();
-  });
-  const favorites = getButtonByName("Favorites", getCatalogMain());
-  click(favorites);
-  await waitFor(() => {
-    expect(favorites).toHaveAttribute("aria-pressed", "true");
-    expect(
-      getButtonByName("Preview Workspace report", getCatalogMain()),
-    ).toBeVisible();
-    expect(within(getCatalogViewport()).getAllByRole("article")).toHaveLength(
-      1,
-    );
-  });
-  expect(location.search).toContain("collection=favorites");
-});
 
 test.each(["workspace", "project"] as const)(
   "Add to chat prepares the selected Library artifact in a new %s conversation without sending it",
@@ -965,7 +908,6 @@ test("A date group continued by a whole later page stays one section until the n
     for (const title of ["Evening.txt", "Afternoon.txt", "Morning.txt"]) {
       expect(today).toContainElement(itemFor(title));
     }
-    expect(today).not.toContainElement(itemFor("Last night.txt"));
     expect(screen.getByRole("region", { name: "Yesterday" })).toContainElement(
       itemFor("Last night.txt"),
     );

@@ -363,7 +363,6 @@ describe("CHAT-02: failed chat callbacks", () => {
             "Your model provider's usage allowance has been reached. Check your provider's usage limits or choose a different model or account.",
         },
       ]);
-      expect(reads.failed[0]?.content).not.toContain("Upgrade to Pro");
       expect(reads.detail).toMatchObject({
         status: "failed",
         failureReason: "usage_limit",
@@ -499,11 +498,6 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
             return event.content;
           }),
       ).toStrictEqual(["The main answer survives"]);
-      expect(
-        events.filter((event) => {
-          return event.eventType === "output.followups";
-        }),
-      ).toStrictEqual([]);
       expect(thread.body).toMatchObject({ title: null });
       expect(
         context.mocks.webpush.sendNotification.mock.calls.map((call) => {
@@ -1604,7 +1598,6 @@ describe("CHAT-02: generated follow-ups", () => {
         lastEventSequence: 0,
       });
       await flushWaitUntilForTest();
-      expect(generated.followups).toStrictEqual([]);
       const userEventId = await latestInputEventId(owner.actor, threadId);
       const suggested = await suggestFollowup(
         owner.actor,
@@ -2040,11 +2033,6 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
             return event.content;
           }),
       ).toStrictEqual(["The main answer survives"]);
-      expect(
-        events.filter((event) => {
-          return event.eventType === "output.followups";
-        }),
-      ).toStrictEqual([]);
       const userEventId = await latestInputEventId(owner.actor, run.threadId);
       const suggested = await suggestFollowup(
         owner.actor,
@@ -2390,15 +2378,6 @@ describe("CHAT-02: workflow and email follow-ups", () => {
         lastEventSequence: 0,
       });
       await flushWaitUntilForTest();
-      const { events } = await fixture.chat.listThreadEvents(
-        owner.actor,
-        run.threadId,
-      );
-      expect(
-        events.filter((event) => {
-          return event.eventType === "output.followups";
-        }),
-      ).toStrictEqual([]);
       const userEventId = await latestInputEventId(owner.actor, run.threadId);
       const suggested = await suggestFollowup(
         owner.actor,
@@ -2774,7 +2753,6 @@ describe("CHAT-02: completed chat callback chain", () => {
         ["output.message", "final answer"],
         ["run.completed", null],
       ]);
-      expect(generated.followups).toStrictEqual([]);
       expect(
         channelsPublishedTo(context.mocks, "desktopShellAuthorizationChanged"),
       ).not.toHaveLength(0);

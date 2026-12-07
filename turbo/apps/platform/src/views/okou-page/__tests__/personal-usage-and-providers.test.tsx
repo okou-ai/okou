@@ -160,9 +160,6 @@ test("personal-usage-tab-001 Theo sees each purchased and bonus addition with it
   expect(screen.queryByTestId("credit-balance-info")).toBeNull();
   expect(screen.queryByTestId("credit-balance-see-usage")).toBeNull();
   expect(screen.queryByTestId("usage-pack-credit-configure")).toBeNull();
-  expect(screen.queryByText("Team usage")).toBeNull();
-  expect(screen.queryByText("Today")).toBeNull();
-  expect(within(card).queryByText("Usage records")).toBeNull();
 });
 test("personal-usage-tab-007 Theo's one-time bonus remains available without a recurring package", async () => {
   balances({

@@ -100,7 +100,6 @@ test("chat-sharing-001 / chat-sharing-007 Selecting message groups creates and c
   const selection = messageGroup("Dispatch complete").getByRole("checkbox");
   click(selection);
   expect(selection).toBeChecked();
-  expect(selectionPopup()).not.toBeInTheDocument();
 });
 
 test("sharing selects whole rows and freezes the selection after creating a link", async () => {

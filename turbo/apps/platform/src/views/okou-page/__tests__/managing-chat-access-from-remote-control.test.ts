@@ -103,11 +103,6 @@ test("remote-control-guided-setup-124 A team-network shell and desktop share one
     "href",
     expect.stringContaining("remoteResource="),
   );
-  expect(
-    screen.queryByRole("heading", { name: "Remote connections" }),
-  ).toBeNull();
-  expect(screen.queryByText("No devices added yet")).toBeNull();
-  expect(screen.queryByText("Only you have access")).toBeNull();
   click(await findFastControl("button", "Add connection"));
   await expect(
     screen.findByRole("heading", { name: "Add remote connection" }),

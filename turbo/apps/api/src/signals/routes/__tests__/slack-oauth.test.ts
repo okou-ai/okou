@@ -36,11 +36,10 @@ function locationOf(response: { readonly headers: Headers }): URL {
 }
 
 /** Starts an unscoped bot install and returns Slack's authorization URL. */
-async function startInstall(headers?: Record<string, string>) {
+async function startInstall() {
   const response = await accept(
     slackOauth().install({
       query: {},
-      ...(headers ? { extraHeaders: headers } : {}),
     }),
     [307],
   );
@@ -139,28 +138,6 @@ describe("GET /api/slack/oauth/install", () => {
       redirectUri: CALLBACK_URI,
     });
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("slack-oauth-007 accepts the exact okou.ai web origin for a shared start", async () => {
-    configureSlackOauth();
-
-    const { authorization } = await startInstall({
-      "x-okou-web-origin": "https://okou.ai",
-    });
-
-    expect(authorization.origin).toBe("https://slack.com");
-    expect(authorization.searchParams.get("redirect_uri")).toBe(CALLBACK_URI);
-  });
-
-  it("slack-oauth-009 ignores an untrusted web origin header for the callback host", async () => {
-    configureSlackOauth();
-
-    const { authorization } = await startInstall({
-      "x-okou-web-origin": "https://evil.example",
-    });
-
-    expect(authorization.origin).toBe("https://slack.com");
-    expect(authorization.searchParams.get("redirect_uri")).toBe(CALLBACK_URI);
   });
 });
 

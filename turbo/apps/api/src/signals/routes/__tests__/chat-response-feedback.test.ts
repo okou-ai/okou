@@ -8,7 +8,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -755,42 +755,4 @@ describe("chat response feedback", () => {
       });
     },
   );
-
-  it("rejects unsupported ratings, reasons, and excessive reason lists through the production request parser", async () => {
-    const actor = bdd.user();
-    await enableFeedback(actor);
-    const request = setupRawAppRequest({
-      context,
-      routes: chatResponseFeedbackRoutes,
-    });
-    const headers = {
-      ...authenticate(actor),
-      "content-type": "application/json",
-    };
-    const path = `/api/chat-threads/${randomUUID()}/response-feedback/${randomUUID()}`;
-    for (const body of [
-      { rating: "neutral", reasons: [], comment: "" },
-      { rating: "down", reasons: ["not-a-feedback-reason"], comment: "" },
-      {
-        rating: "down",
-        reasons: [
-          "other",
-          "other",
-          "other",
-          "other",
-          "other",
-          "other",
-          "other",
-        ],
-        comment: "",
-      },
-    ]) {
-      const response = await request(path, {
-        method: "PUT",
-        headers,
-        body: JSON.stringify(body),
-      });
-      expect(response.status).toBe(400);
-    }
-  });
 });

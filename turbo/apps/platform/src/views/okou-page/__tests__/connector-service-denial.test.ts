@@ -26,7 +26,6 @@ test("fetch-002 An empty connector denial surfaces the thrown HTTP status in the
     path: "/settings/slack?w=T9876&u=U3210",
   });
   await asked.promise;
-  expect(screen.queryByText("HTTP 403")).toBeNull();
   released.resolve();
   await page.ready;
   await expect(

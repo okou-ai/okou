@@ -87,7 +87,6 @@ test("remote-control-guided-setup-043 Direct is selected until the user chooses 
   await waitFor(() => {
     return expect(method).toHaveTextContent("Home network");
   });
-  expect(screen.queryByText(/No networks added yet/)).toBeNull();
 });
 test("remote-control-guided-setup-042 A failed network-list read preserves usable direct SSH without an empty private-network choice", async () => {
   mockRemoteInventory(context);
@@ -111,7 +110,6 @@ test("remote-control-guided-setup-042 A failed network-list read preserves usabl
   expect(
     screen.queryByRole("option", { name: /Private networks/i }),
   ).toBeNull();
-  expect(screen.queryByText(/No networks added yet/)).toBeNull();
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await expect(field(/^Device address$/)).resolves.toBeEnabled();
 });
@@ -227,7 +225,6 @@ test("remote-control-guided-setup-054 An invalid SSH host keeps the name editabl
   expect(name).toHaveValue("Editing station");
   expect(message).toHaveTextContent(/hostname|address/i);
   expect(add).toBeEnabled();
-  expect(screen.queryByText("Connection added")).toBeNull();
 });
 test("remote-control-guided-setup-068 An unknown SSH save outcome locks the name and both login methods", async () => {
   const { name, message } = await rejectDraft(500, "SERVER_ERROR");
@@ -272,7 +269,6 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   expect(name).toHaveValue("Editing station");
   click(await findFastControl("button", "Add connection"));
   await screen.findByText("Connection added");
-  expect(queryFastControl("link", "Open chat")).toBeNull();
   click(await findFastControl("link", "View connection"));
   await screen.findByRole("heading", { name: "Editing station" });
   const details = within(

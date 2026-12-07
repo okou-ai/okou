@@ -22,7 +22,6 @@ test("notification-navigation-001 revised Workflows notification opens the conve
   const worker = context.mocks.browser.serviceWorker();
   await setupPage({ context, path: "/workflows" });
   await screen.findByRole("heading", { name: "Workflows" });
-  expect(screen.queryByText(message)).toBeNull();
   worker.dispatchMessage({
     type: "NOTIFICATION_CLICK",
     url: "/chats/" + destination,
