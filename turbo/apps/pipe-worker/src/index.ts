@@ -106,10 +106,18 @@ export class PipeRendezvous extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    const role = parseRole(new URL(request.url).searchParams.get("role"));
+    const requestUrl = new URL(request.url);
+    const role = parseRole(singleSearchParam(requestUrl, "role"));
     if (!role) {
       return new Response("Invalid role", { status: 400 });
     }
+    const expRaw = singleSearchParam(requestUrl, "exp");
+    const grantExp =
+      expRaw && PIPE_EXP_PATTERN.test(expRaw) ? Number(expRaw) : Number.NaN;
+    const maxExpiresAt =
+      Number.isSafeInteger(grantExp) && grantExp > 0
+        ? Math.min(Date.now() + MAX_PIPE_LIFETIME_MS, grantExp * 1000)
+        : Date.now() + MAX_PIPE_LIFETIME_MS;
 
     // A reconnecting peer replaces a socket that may not have noticed the
     // drop yet.
@@ -129,7 +137,7 @@ export class PipeRendezvous extends DurableObject<Env> {
     const peer = this.current(peerRole(role));
     if (peer) {
       if (expiresAt === undefined) {
-        expiresAt = Date.now() + MAX_PIPE_LIFETIME_MS;
+        expiresAt = maxExpiresAt;
         await this.ctx.storage.put(EXPIRES_AT_KEY, expiresAt);
       }
       await this.ctx.storage.setAlarm(expiresAt);
@@ -149,7 +157,7 @@ export class PipeRendezvous extends DurableObject<Env> {
     } else {
       await this.ctx.storage.setAlarm(
         expiresAt === undefined
-          ? Date.now() + PAIR_TIMEOUT_MS
+          ? Math.min(maxExpiresAt, Date.now() + PAIR_TIMEOUT_MS)
           : Math.min(expiresAt, Date.now() + PEER_RECONNECT_GRACE_MS),
       );
     }
@@ -278,7 +286,7 @@ function closeQuietly(ws: WebSocket, code: number, reason: string): void {
 
 let cachedSigningKey: {
   readonly secret: string;
-  readonly key: Promise<CryptoKey>;
+  readonly key: CryptoKey;
 } | null = null;
 
 function bytesFromHex(hex: string): Uint8Array<ArrayBuffer> {
@@ -305,14 +313,21 @@ function bytesFromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
   return bytes;
 }
 
-function getSigningKey(secret: string | undefined): Promise<CryptoKey> | null {
+function singleSearchParam(url: URL, name: string): string | null {
+  const values = url.searchParams.getAll(name);
+  return values.length === 1 ? (values[0] ?? null) : null;
+}
+
+async function getSigningKey(
+  secret: string | undefined,
+): Promise<CryptoKey | null> {
   if (!secret || !PIPE_SECRET_PATTERN.test(secret)) {
     return null;
   }
   if (cachedSigningKey?.secret === secret) {
     return cachedSigningKey.key;
   }
-  const key = crypto.subtle.importKey(
+  const key = await crypto.subtle.importKey(
     "raw",
     bytesFromHex(secret),
     { name: "HMAC", hash: "SHA-256" },
@@ -328,10 +343,10 @@ async function verifyPipeGrant(
   url: URL,
   env: Env,
 ): Promise<boolean> {
-  const keyPromise = getSigningKey(env.PIPE_SIGNING_SECRET);
-  if (!keyPromise) return false;
-  const expRaw = url.searchParams.get("exp");
-  const sigRaw = url.searchParams.get("sig");
+  const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
+  if (!key) return false;
+  const expRaw = singleSearchParam(url, "exp");
+  const sigRaw = singleSearchParam(url, "sig");
   if (!expRaw || !sigRaw || !PIPE_EXP_PATTERN.test(expRaw)) {
     return false;
   }
@@ -347,14 +362,14 @@ async function verifyPipeGrant(
   const signature = bytesFromBase64Url(sigRaw);
   if (!signature) return false;
   const message = UTF8_ENCODER.encode(`v1:${pipeId}:${expRaw}`);
-  return crypto.subtle.verify("HMAC", await keyPromise, signature, message);
+  return crypto.subtle.verify("HMAC", key, signature, message);
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/healthz") {
-      if (!getSigningKey(env.PIPE_SIGNING_SECRET)) {
+      if (!(await getSigningKey(env.PIPE_SIGNING_SECRET))) {
         return new Response("Pipe signing secret is not configured", {
           status: 503,
         });
@@ -371,7 +386,7 @@ export default {
     ) {
       return new Response("WebSocket upgrade required", { status: 426 });
     }
-    if (!parseRole(url.searchParams.get("role"))) {
+    if (!parseRole(singleSearchParam(url, "role"))) {
       return new Response("Invalid role", { status: 400 });
     }
     if (!(await verifyPipeGrant(match[1], url, env))) {

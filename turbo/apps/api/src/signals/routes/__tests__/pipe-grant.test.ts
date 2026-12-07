@@ -150,7 +150,7 @@ describe("Desktop Shell pipe relay grant route", () => {
       [403],
     );
 
-    // 4. Agent Run without computer-use:shell:write capability -> 401
+    // 4. Agent Run without computer-use:shell:write capability -> 403
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: false,
     });
@@ -168,20 +168,24 @@ describe("Desktop Shell pipe relay grant route", () => {
     if (!unprivilegedOkouToken) {
       throw new Error("Expected unprivileged execution OKOU_TOKEN");
     }
-    await accept(
+    const missingCapability = await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${unprivilegedOkouToken}` },
         body: {},
       }),
-      [401],
+      [403],
     );
-    // Sandbox token (not agent OKOU_TOKEN) -> 401
+    expect(missingCapability.body.error.code).toBe("FORBIDDEN");
+    expect(missingCapability.body.error.message).toBe(
+      "Missing required capability: computer-use:shell:write",
+    );
+    // Runner sandbox callback token (not agent OKOU_TOKEN) -> 403
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${unprivilegedExec.sandboxToken}` },
         body: {},
       }),
-      [401],
+      [403],
     );
 
     await runs.requestCancelRun(member, unprivilegedLaunch.runId, [200]);
@@ -203,6 +207,14 @@ describe("Desktop Shell pipe relay grant route", () => {
     });
     const authorizedExec = await runs.executionInput(authorizedLaunch.runId);
     activeRuns.set(authorizedLaunch.runId, authorizedExec.sandboxToken);
+    // Even on an authorized Run, the Runner sandbox callback token is rejected.
+    await accept(
+      client.createPipe({
+        headers: { authorization: `Bearer ${authorizedExec.sandboxToken}` },
+        body: {},
+      }),
+      [403],
+    );
     const authorizedToken = authorizedExec.platformEnvironment.OKOU_TOKEN;
     if (!authorizedToken) {
       throw new Error("Expected authorized execution OKOU_TOKEN");

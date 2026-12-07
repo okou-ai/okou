@@ -394,6 +394,12 @@ describe("pipe relay", () => {
       { headers: { Upgrade: "websocket" } },
     );
     expect(role.status).toBe(400);
+
+    const duplicateRole = await miniflare.dispatchFetch(
+      new URL(`/v1/pipes/${id}?role=client&role=host`, baseUrl).href,
+      { headers: { Upgrade: "websocket" } },
+    );
+    expect(duplicateRole.status).toBe(400);
   });
 
   it("reports healthz 200 when configured and 503 when PIPE_SIGNING_SECRET is missing or invalid", async () => {
@@ -403,36 +409,42 @@ describe("pipe relay", () => {
     expect(healthy.status).toBe(200);
     expect(await healthy.text()).toBe("ok");
 
-    const unconfigured = new Miniflare(
-      convertV4MiniflareOptions({
-        name: "pipe-relay-unconfigured-test",
-        scriptPath: fileURLToPath(
-          new URL("../../dist/index.js", import.meta.url).href,
-        ),
-        modules: true,
-        compatibilityDate: "2026-09-01",
-        cf: false,
-        telemetry: { enabled: false },
-        durableObjects: {
-          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
-        },
-      }),
-    );
-    try {
-      const unconfiguredBase = await unconfigured.ready;
-      const health = await unconfigured.dispatchFetch(
-        new URL("/healthz", unconfiguredBase).href,
+    for (const bindings of [
+      undefined,
+      { PIPE_SIGNING_SECRET: "not-64-hex-digits" },
+    ]) {
+      const misconfigured = new Miniflare(
+        convertV4MiniflareOptions({
+          name: "pipe-relay-misconfigured-test",
+          scriptPath: fileURLToPath(
+            new URL("../../dist/index.js", import.meta.url).href,
+          ),
+          modules: true,
+          compatibilityDate: "2026-09-01",
+          cf: false,
+          telemetry: { enabled: false },
+          ...(bindings ? { bindings } : {}),
+          durableObjects: {
+            PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+          },
+        }),
       );
-      expect(health.status).toBe(503);
+      try {
+        const misconfiguredBase = await misconfigured.ready;
+        const health = await misconfigured.dispatchFetch(
+          new URL("/healthz", misconfiguredBase).href,
+        );
+        expect(health.status).toBe(503);
 
-      const id = pipeId();
-      const attempt = await unconfigured.dispatchFetch(
-        signedPipeUrl(unconfiguredBase, id, "client").href,
-        { headers: { Upgrade: "websocket" } },
-      );
-      expect(attempt.status).toBe(401);
-    } finally {
-      await unconfigured.dispose();
+        const id = pipeId();
+        const attempt = await misconfigured.dispatchFetch(
+          signedPipeUrl(misconfiguredBase, id, "client").href,
+          { headers: { Upgrade: "websocket" } },
+        );
+        expect(attempt.status).toBe(401);
+      } finally {
+        await misconfigured.dispose();
+      }
     }
   });
 
@@ -503,6 +515,28 @@ describe("pipe relay", () => {
         { headers: { Upgrade: "websocket" } },
       );
       expect(overLived.status).toBe(401);
+
+      const validGrant = signPipe(id);
+      const duplicateExpUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      duplicateExpUrl.searchParams.append("exp", String(validGrant.exp + 10));
+      const duplicateExp = await authMiniflare.dispatchFetch(
+        duplicateExpUrl.href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(duplicateExp.status).toBe(401);
+
+      const alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      const lastCharIndex = alphabet.indexOf(validGrant.sig[42]!);
+      const nonCanonicalSig = `${validGrant.sig.slice(0, 42)}${alphabet[lastCharIndex ^ 1]!}`;
+      const nonCanonical = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", {
+          exp: validGrant.exp,
+          sig: nonCanonicalSig,
+        }).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(nonCanonical.status).toBe(401);
 
       await authMiniflare.dispose();
       disposed = true;

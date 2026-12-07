@@ -466,4 +466,42 @@ describe("okou pipe command", () => {
       blocker.close();
     }
   });
+
+  it("aborts before opening the relay or Desktop Shell when pipe grant authorization fails", async () => {
+    let shellCalled = false;
+    server.use(
+      http.post(`${API_BASE}/shell/pipes`, () => {
+        return HttpResponse.json(
+          {
+            error: {
+              message: "Missing required capability: computer-use:shell:write",
+              code: "FORBIDDEN",
+            },
+          },
+          { status: 403 },
+        );
+      }),
+      http.post(`${API_BASE}/shell/commands`, () => {
+        shellCalled = true;
+        return HttpResponse.json({ commandId: SHELL_COMMAND_ID });
+      }),
+    );
+
+    const localPort = await allocateFreePort();
+    await expect(
+      createPipeCommand({ hostScript: 'console.log("stub");' }).parseAsync([
+        "node",
+        "okou",
+        "forward",
+        String(localPort),
+        "--connection-id",
+        DESKTOP_CONNECTION_ID,
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(shellCalled).toBe(false);
+    expect(errorSpy.mock.calls.flat().join("\n")).toContain(
+      "Missing required capability: computer-use:shell:write",
+    );
+  });
 });
