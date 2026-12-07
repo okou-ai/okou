@@ -243,6 +243,10 @@ pub struct CliExecutionResult {
     /// available. Missing signal metadata does not prove that no signal was
     /// attempted.
     pub cli_termination: Option<CliTerminationDiagnostic>,
+
+    /// Whether a framework that keeps raw error text or stderr private observed
+    /// explicit disk-exhaustion text on its terminal failure path.
+    pub disk_full_signal: bool,
 }
 
 /// One-shot outcome reported by the heartbeat loop or task while CLI execution is in progress.
@@ -2061,6 +2065,7 @@ async fn execute_cli_inner(
         failure_diagnostic,
         control_error,
         cli_termination,
+        disk_full_signal: false,
     })
 }
 

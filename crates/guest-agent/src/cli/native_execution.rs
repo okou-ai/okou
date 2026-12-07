@@ -59,7 +59,7 @@ pub(super) enum NativeRunOutcome {
 
 pub(super) enum NativeRunOutput {
     CodexAppServer { stderr: Vec<String> },
-    AntigravityAcp,
+    AntigravityAcp { disk_full_signal: bool },
 }
 
 impl NativeRunOutcome {
@@ -113,11 +113,13 @@ impl NativeRunOutcome {
         output: NativeRunOutput,
         failure_diagnostic: impl FnOnce() -> Option<CliFailureDiagnostic>,
     ) -> Result<CliExecutionResult, AgentError> {
-        let (backend, active_input_backend, stderr_lines) = match output {
+        let (backend, active_input_backend, stderr_lines, extra_disk_full_signal) = match output {
             NativeRunOutput::CodexAppServer { stderr } => {
-                (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr))
+                (CODEX_APP_SERVER_LABEL, "Codex", Some(stderr), false)
             }
-            NativeRunOutput::AntigravityAcp => (ANTIGRAVITY_ACP_LABEL, "Antigravity", None),
+            NativeRunOutput::AntigravityAcp { disk_full_signal } => {
+                (ANTIGRAVITY_ACP_LABEL, "Antigravity", None, disk_full_signal)
+            }
         };
         if let Err(active_input_error) = active_input_result {
             if matches!(&self, Self::Completed(result) if matches!(result.as_ref(), Err(NativeRunError::Heartbeat(_))))
@@ -145,6 +147,7 @@ impl NativeRunOutcome {
                     if let Some(stderr_lines) = stderr_lines {
                         result.stderr_lines = stderr_lines;
                     }
+                    result.disk_full_signal |= extra_disk_full_signal;
                     return Ok(result);
                 }
                 Err(NativeRunError::Execution(error)) => {
@@ -217,6 +220,7 @@ pub(super) fn native_execution_result(
         failure_diagnostic,
         control_error: None,
         cli_termination: None,
+        disk_full_signal: false,
     }
 }
 

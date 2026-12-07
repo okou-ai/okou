@@ -192,6 +192,7 @@ fn successful_post_result_cleanup_preserves_semantic_success_only_for_narrow_cas
             failure_diagnostic: None,
             control_error: None,
             cli_termination: Some(termination),
+            disk_full_signal: false,
         }
     };
     let successful_cleanup = make_result(
@@ -751,6 +752,7 @@ async fn complete_after_workload_resource_limit(
         CompletionState {
             last_event_sequence: None,
             failure_message: (cli_exit_code != 0).then_some(error_message.as_str()),
+            explicit_disk_full_signal: false,
             failure_diagnostic,
             session_metadata,
         },
@@ -1012,6 +1014,7 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            explicit_disk_full_signal: false,
             failure_diagnostic: None,
             session_metadata: None,
         },
@@ -1077,6 +1080,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            explicit_disk_full_signal: false,
             failure_diagnostic: None,
             session_metadata: Some(&session_metadata),
         },
@@ -1145,6 +1149,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
         CompletionState {
             last_event_sequence: None,
             failure_message: None,
+            explicit_disk_full_signal: false,
             failure_diagnostic: None,
             session_metadata: Some(&session_metadata),
         },
@@ -1244,6 +1249,7 @@ async fn complete_execution_after_cli_failure_inner(
         CompletionState {
             last_event_sequence: None,
             failure_message: Some(failure_message),
+            explicit_disk_full_signal: false,
             failure_diagnostic: Some(failure_diagnostic.clone()),
             session_metadata: Some(&session_metadata),
         },

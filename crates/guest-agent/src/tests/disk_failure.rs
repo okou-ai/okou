@@ -126,56 +126,137 @@ async fn assert_full_home_completions() -> TestResult {
         assert_eq!(error.raw_os_error(), Some(libc::ENOSPC));
     }
 
+    struct FullHomeCase {
+        label: &'static str,
+        framework: env::Framework,
+        exit_code: i32,
+        detail_source: FailureDetailSource,
+        failure_message: Option<&'static str>,
+        explicit_disk_full_signal: bool,
+        reason: Option<FailureReason>,
+        termination: Option<CliTerminationReason>,
+        expected_reason: Option<&'static str>,
+    }
+
     // Reuse this one exhausted filesystem to retain the existing cause
     // precedence and successful/cancelled completion contracts under pressure.
-    for (index, (label, exit_code, reason, termination, expected_reason)) in [
-        (
-            "disk-full",
-            1,
-            None,
-            None,
-            Some("guest_home_filesystem_full"),
-        ),
-        (
-            "provider-rate-limit",
-            1,
-            Some(FailureReason::ProviderRateLimited),
-            None,
-            Some("provider_rate_limited"),
-        ),
-        (
-            "timeout",
-            AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
-            Some(FailureReason::ExecutionTimeout),
-            Some(CliTerminationReason::ExecutionTimeout),
-            Some("execution_timeout"),
-        ),
-        (
-            "cancelled",
-            1,
-            None,
-            Some(CliTerminationReason::UserCancellation),
-            None,
-        ),
-        ("completed", 0, None, None, None),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let antigravity_metadata =
+        session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    let cases = [
+        FullHomeCase {
+            label: "disk-full",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "antigravity-fallback-exit",
+            framework: env::Framework::Antigravity,
+            exit_code: 2,
+            detail_source: FailureDetailSource::FallbackExitCode,
+            failure_message: Some("Antigravity exited without a terminal result"),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "antigravity-sanitized-disk-signal",
+            framework: env::Framework::Antigravity,
+            exit_code: 1,
+            detail_source: FailureDetailSource::AntigravityResult,
+            failure_message: Some("Antigravity reported an execution error"),
+            explicit_disk_full_signal: true,
+            reason: None,
+            termination: None,
+            expected_reason: Some("guest_home_filesystem_full"),
+        },
+        FullHomeCase {
+            label: "unrecognized-pi-provider-error",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some("provider stream interrupted"),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: Some("unknown"),
+        },
+        FullHomeCase {
+            label: "provider-rate-limit",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            reason: Some(FailureReason::ProviderRateLimited),
+            termination: None,
+            expected_reason: Some("provider_rate_limited"),
+        },
+        FullHomeCase {
+            label: "timeout",
+            framework: env::Framework::Pi,
+            exit_code: AGENT_EXECUTION_TIMEOUT_EXIT_CODE,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            reason: Some(FailureReason::ExecutionTimeout),
+            termination: Some(CliTerminationReason::ExecutionTimeout),
+            expected_reason: Some("execution_timeout"),
+        },
+        FullHomeCase {
+            label: "cancelled",
+            framework: env::Framework::Pi,
+            exit_code: 1,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: Some(ENOSPC_MESSAGE),
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: Some(CliTerminationReason::UserCancellation),
+            expected_reason: None,
+        },
+        FullHomeCase {
+            label: "completed",
+            framework: env::Framework::Pi,
+            exit_code: 0,
+            detail_source: FailureDetailSource::PiResult,
+            failure_message: None,
+            explicit_disk_full_signal: false,
+            reason: None,
+            termination: None,
+            expected_reason: None,
+        },
+    ];
+    for (index, case) in cases.into_iter().enumerate() {
         let mut config = config.clone();
         let run_id = format!("48210000-0000-4000-8000-{index:012}");
         config.run_id.clone_from(&run_id);
+        config.framework = case.framework;
+        config.cli_agent_type = case.framework.agent_type().to_string();
+        let case_metadata = match case.framework {
+            env::Framework::Antigravity => &antigravity_metadata,
+            _ => &metadata,
+        };
+        let agent_framework = match case.framework {
+            env::Framework::Antigravity => AgentFramework::Antigravity,
+            _ => AgentFramework::Pi,
+        };
         let mut diagnostic = FailureDiagnostic::new(
             FailureClass::CliNonzero,
-            AgentFramework::Pi,
+            agent_framework,
             PromptMetadata::from_prompt(&config.prompt),
         )
-        .with_cli_exit_code(exit_code)
-        .with_failure_detail_source(FailureDetailSource::PiResult);
-        if let Some(reason) = reason {
+        .with_cli_exit_code(case.exit_code)
+        .with_failure_detail_source(case.detail_source);
+        if let Some(reason) = case.reason {
             diagnostic = diagnostic.with_failure_reason(reason);
         }
-        if let Some(termination) = termination {
+        if let Some(termination) = case.termination {
             diagnostic =
                 diagnostic.with_cli_termination(CliTerminationDiagnostic::new(termination));
         }
@@ -183,25 +264,41 @@ async fn assert_full_home_completions() -> TestResult {
             server,
             &guest_paths,
             config,
-            &metadata,
-            exit_code,
-            (exit_code != 0).then_some(diagnostic),
+            case.exit_code,
+            CompletionState {
+                last_event_sequence: Some(23),
+                failure_message: case.failure_message,
+                explicit_disk_full_signal: case.explicit_disk_full_signal,
+                failure_diagnostic: (case.exit_code != 0).then_some(diagnostic),
+                session_metadata: Some(case_metadata),
+            },
         )
         .await?;
-        assert_eq!(request["runId"], run_id, "{label}");
-        assert_eq!(request["exitCode"], exit_code);
+        assert_eq!(request["runId"], run_id, "{}", case.label);
+        assert_eq!(request["exitCode"], case.exit_code, "{}", case.label);
         assert_eq!(
             request
                 .get("failureReason")
                 .and_then(serde_json::Value::as_str),
-            expected_reason,
-            "{label}"
+            case.expected_reason,
+            "{}",
+            case.label
         );
-        assert_eq!(request["completion"]["cliAgentType"], "pi");
-        assert_eq!(request["completion"]["cliAgentSessionId"], SESSION_ID);
         assert_eq!(
-            request["completion"]["cliAgentSessionHistoryDisposition"],
-            "native_only"
+            request["completion"]["cliAgentType"],
+            case.framework.agent_type(),
+            "{}",
+            case.label
+        );
+        assert_eq!(
+            request["completion"]["cliAgentSessionId"], SESSION_ID,
+            "{}",
+            case.label
+        );
+        assert_eq!(
+            request["completion"]["cliAgentSessionHistoryDisposition"], "native_only",
+            "{}",
+            case.label
         );
     }
 
@@ -250,9 +347,8 @@ async fn record_first_completion(
     server: &MockServer,
     guest_paths: &paths::GuestPaths,
     config: env::GuestConfig,
-    metadata: &session_metadata::CapturedSessionMetadata,
     exit_code: i32,
-    diagnostic: Option<FailureDiagnostic>,
+    state: CompletionState<'_>,
 ) -> TestResult<serde_json::Value> {
     server.reset_async().await;
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -292,12 +388,7 @@ async fn record_first_completion(
         exit_code,
         exit_code,
         Duration::ZERO,
-        CompletionState {
-            last_event_sequence: Some(23),
-            failure_message: (exit_code != 0).then_some(ENOSPC_MESSAGE),
-            failure_diagnostic: diagnostic,
-            session_metadata: Some(metadata),
-        },
+        state,
         &telemetry,
         &runtime,
     )

@@ -7,6 +7,7 @@
 
 mod filesystem;
 
+pub(crate) use filesystem::is_explicit_disk_full_message;
 pub use filesystem::refine_disk_full_failure;
 
 use crate::cli;

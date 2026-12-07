@@ -422,12 +422,14 @@ async fn execute(
         exit_code,
         mut error_message,
         mut failure_diagnostic,
+        explicit_disk_full_signal,
         cli_execution_succeeded,
     ) = match cli_result {
         Ok(cli_result) => {
             last_event_sequence = cli_result.last_event_sequence;
             event_delivery = cli_result.event_delivery.clone();
             let cli_exit_code = cli_result.exit_code;
+            let disk_full_signal = cli_result.disk_full_signal;
             if let Some(control_error) = cli_result.control_error.as_ref() {
                 let msg = control_error.to_string();
                 let diagnostic = failure_diagnostics::cli_control_failure_for_config(
@@ -445,9 +447,16 @@ async fn execute(
                 } else {
                     1
                 };
-                (cli_exit_code, exit_code, msg, Some(diagnostic), false)
+                (
+                    cli_exit_code,
+                    exit_code,
+                    msg,
+                    Some(diagnostic),
+                    disk_full_signal,
+                    false,
+                )
             } else if preserves_successful_post_result_cleanup(config.framework, &cli_result) {
-                (cli_exit_code, 0, String::new(), None, true)
+                (cli_exit_code, 0, String::new(), None, false, true)
             } else if cli_exit_code != 0 {
                 let failure = failure_diagnostics::cli_nonzero_failure_for_config(
                     config,
@@ -459,10 +468,11 @@ async fn execute(
                     cli_exit_code,
                     failure.message,
                     Some(failure.diagnostic),
+                    disk_full_signal,
                     false,
                 )
             } else {
-                (0, 0, String::new(), None, true)
+                (0, 0, String::new(), None, false, true)
             }
         }
         Err(e) => {
@@ -475,6 +485,7 @@ async fn execute(
                 Some(failure_diagnostics::cli_execution_error_for_config(
                     config, &e,
                 )),
+                false,
                 false,
             )
         }
@@ -565,6 +576,7 @@ async fn execute(
         CompletionState {
             last_event_sequence,
             failure_message: (exit_code != 0).then_some(error_message.as_str()),
+            explicit_disk_full_signal: exit_code != 0 && explicit_disk_full_signal,
             failure_diagnostic,
             session_metadata: session_metadata.captured(),
         },
@@ -727,6 +739,7 @@ fn record_persistence_failure(
 struct CompletionState<'a> {
     last_event_sequence: Option<u32>,
     failure_message: Option<&'a str>,
+    explicit_disk_full_signal: bool,
     failure_diagnostic: Option<FailureDiagnostic>,
     session_metadata: Option<&'a session_metadata::CapturedSessionMetadata>,
 }
@@ -744,7 +757,12 @@ async fn complete_execution(
     let http = &runtime.http;
     let failure_message = state.failure_message;
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
-        failure_diagnostics::refine_disk_full_failure(exit_code, failure_message, diagnostic);
+        failure_diagnostics::refine_disk_full_failure(
+            exit_code,
+            failure_message,
+            state.explicit_disk_full_signal,
+            diagnostic,
+        );
     }
     if let Some(message) = failure_message {
         failure_diagnostics::write_guest_error_file(

@@ -2887,4 +2887,227 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         .latch_orphaned_terminal_notice()
         .expect("second notice latches while preserving first failure");
     assert_eq!(latched.reason, Some(FailureReason::ProviderServerError));
+    assert!(!latched.disk_full_signal);
+}
+
+#[test]
+fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_raw_text() {
+    for (label, rpc_error) in [
+        (
+            "message-enospc",
+            JsonRpcError {
+                code: -32000,
+                message: "No space left on device (os error 28)".into(),
+                data: None,
+            },
+        ),
+        (
+            "data-sqlite-full",
+            JsonRpcError {
+                code: -32603,
+                message: "Internal error".into(),
+                data: Some(json!({
+                    "detail": ["commit failed", {"cause": "SQLITE_FULL: database or disk is full"}]
+                })),
+            },
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        assert!(
+            EventProjector::rpc_error_disk_full_signal(&rpc_error),
+            "{label}"
+        );
+        let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        assert_eq!(diagnostic.failure_reason, None, "{label}");
+        assert_eq!(
+            diagnostic.message, "Antigravity reported an execution error",
+            "{label}"
+        );
+        let serialized = serde_json::to_string(&events).unwrap();
+        assert!(!serialized.contains("os error 28"), "{label}");
+        assert!(!serialized.contains("SQLITE_FULL"), "{label}");
+        assert!(!serialized.contains("database or disk is full"), "{label}");
+    }
+
+    for (label, rpc_error, expected_reason) in [
+        (
+            "classified-rate-limit",
+            JsonRpcError {
+                code: -32000,
+                message: "429 Too Many Requests: no space left on device".into(),
+                data: None,
+            },
+            Some(FailureReason::ProviderRateLimited),
+        ),
+        (
+            "classified-auth",
+            JsonRpcError {
+                code: -32000,
+                message: "Authentication required: ENOSPC".into(),
+                data: None,
+            },
+            Some(FailureReason::InvalidCredentials),
+        ),
+        (
+            "unclassified-non-disk",
+            JsonRpcError {
+                code: -32602,
+                message: "Unknown model ID: gemini-4-neon".into(),
+                data: Some(json!({"code": 500, "detail": "unexpected failure"})),
+            },
+            None,
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        assert!(
+            !EventProjector::rpc_error_disk_full_signal(&rpc_error),
+            "{label}"
+        );
+        let (_events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
+    }
+}
+
+#[test]
+fn executor_notices_and_orphaned_latch_track_disk_full_signals_without_leaking_raw_text() {
+    // 1. Local non-HTTP disk-full executor notice sets disk_full_signal while
+    //    keeping the external message sanitized, and steer recovery clears it.
+    let mut projector = EventProjector::new(MODEL, None);
+    projector.begin_session(SESSION_ID.into());
+    projector
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: SQLite write failed: database or disk is full (private-sqlite-detail)\n",
+        ))
+        .unwrap();
+    assert!(
+        projector
+            .record_prompt_response(&json!({"stopReason": "end_turn"}))
+            .is_empty()
+    );
+    assert!(projector.settled_disk_full_signal());
+    let (events, diagnostic) = projector.finish_settled();
+    let diagnostic = diagnostic.expect("local disk-full executor error must fail");
+    assert!(projector.settled_disk_full_signal());
+    assert_eq!(diagnostic.failure_reason, None);
+    assert_eq!(
+        diagnostic.message,
+        "Antigravity reported an execution error"
+    );
+    let serialized = serde_json::to_string(&events).unwrap();
+    assert!(!serialized.contains("database or disk is full"));
+    assert!(!serialized.contains("private-sqlite-detail"));
+
+    // Subsequent non-error progress clears the latched disk-full signal.
+    projector
+        .project_notification(&agent_text("Recovered after cleanup."))
+        .unwrap();
+    projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+    assert!(!projector.settled_disk_full_signal());
+    let (_events, recovered_failure) = projector.finish_settled();
+    assert!(recovered_failure.is_none());
+
+    // 2. HTTP-status executor errors do not set the local disk-full signal even
+    //    if provider error text mentions disk exhaustion.
+    for detail in [
+        "Error 500, Message: no space left on device, Status: INTERNAL, Details: []",
+        "Error 400, Message: database or disk is full, Status: INVALID_ARGUMENT, Details: []",
+    ] {
+        let mut http_projector = EventProjector::new(MODEL, None);
+        http_projector.begin_session(SESSION_ID.into());
+        http_projector
+            .project_notification(&agent_text(&format!(
+                "\n⚠ agent executor error: generating and executing: {detail}\n"
+            )))
+            .unwrap();
+        assert!(
+            http_projector
+                .record_prompt_response(&json!({"stopReason": "end_turn"}))
+                .is_empty(),
+            "{detail}"
+        );
+        let (_events, http_diag) = http_projector.finish_settled();
+        assert!(http_diag.is_some(), "{detail}");
+        assert!(!http_projector.settled_disk_full_signal(), "{detail}");
+    }
+
+    // 3. Orphaned local disk-full notice latches disk_full_signal and preserves
+    //    it when chained before a later non-disk orphaned notice.
+    let mut orphaned = EventProjector::new(MODEL, None);
+    orphaned.begin_session(SESSION_ID.into());
+    orphaned
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: write failed: ENOSPC\n",
+        ))
+        .unwrap();
+    let latched = orphaned
+        .latch_orphaned_terminal_notice()
+        .expect("local disk-full notice must latch");
+    assert_eq!(latched.reason, None);
+    assert_eq!(latched.message, "Antigravity reported an execution error");
+    assert!(latched.disk_full_signal);
+
+    orphaned
+        .project_notification(&agent_text(
+            "\n⚠ agent executor error: generating and executing: Error 401, Message: later, Status: UNAUTHENTICATED, Details: []\n",
+        ))
+        .unwrap();
+    let chained = orphaned
+        .latch_orphaned_terminal_notice()
+        .expect("later notice latches while preserving first disk-full signal");
+    assert_eq!(chained.reason, None);
+    assert!(chained.disk_full_signal);
+}
+
+#[tokio::test]
+async fn antigravity_stderr_disk_full_signal_merges_without_exposing_raw_stderr() {
+    let mut crashed = super::acp::AntigravityAcpClient::spawn(super::acp::AntigravityAcpConfig {
+        binary: std::path::PathBuf::from("/bin/sh"),
+        args: vec![
+            "-c".into(),
+            "echo 'fatal: SQLITE_FULL: database or disk is full' >&2; exit 2".into(),
+        ],
+        child_env_values: Vec::new(),
+        current_dir: std::env::temp_dir(),
+        workload_containment: None,
+    })
+    .expect("spawn crashing sh child");
+    let err = crashed
+        .next_incoming("stderr disk-full test")
+        .await
+        .expect_err("expected child exit");
+    assert!(matches!(
+        err,
+        super::acp::AntigravityAcpError::ChildExited { .. }
+    ));
+    crashed.terminate().await.expect("terminate after crash");
+
+    let raw_stderr = crashed.drain_stderr_tail().await;
+    let stderr_disk_full_signal = raw_stderr
+        .iter()
+        .any(|line| crate::failure_diagnostics::is_explicit_disk_full_message(line));
+    assert!(stderr_disk_full_signal, "raw_stderr={raw_stderr:?}");
+
+    let diagnostic = crate::cli::CliFailureDiagnostic {
+        message: "Antigravity reported an execution error".into(),
+        source: guest_contracts::diagnostics::FailureDetailSource::AntigravityResult,
+        failure_reason: None,
+        codex_failure: None,
+    };
+    let result = super::super::native_execution::NativeRunOutcome::Completed(Box::new(Ok(
+        super::super::native_execution::native_execution_result(1, Some(diagnostic)),
+    )))
+    .finish(
+        Ok::<(), &str>(()),
+        Ok(()),
+        super::super::native_execution::NativeRunOutput::AntigravityAcp {
+            disk_full_signal: stderr_disk_full_signal,
+        },
+        || None,
+    )
+    .expect("AntigravityAcp finish must succeed");
+    assert!(result.disk_full_signal);
+    assert!(
+        result.stderr_lines.is_empty(),
+        "raw Antigravity stderr must never leak into CliExecutionResult.stderr_lines"
+    );
 }

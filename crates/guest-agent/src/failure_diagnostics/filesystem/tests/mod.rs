@@ -1,6 +1,7 @@
 use super::*;
 use guest_contracts::diagnostics::{
-    AgentFramework, CliTerminationDiagnostic, FailureClass, PromptMetadata,
+    AgentFramework, CliTerminationDiagnostic, FailureClass, FailureDetailSource,
+    HeartbeatFailureDiagnostic, PromptMetadata,
 };
 
 fn observation(available_bytes: u64, available_inodes: u64) -> FilesystemObservation {
@@ -34,6 +35,8 @@ fn selected_terminal_enospc_uses_precise_independent_filesystem_evidence() {
         "ENOSPC: no space left on device, write",
         "No space left on device (os error 28)",
         "write failed: ENOSPC",
+        "SQLiteError: database or disk is full",
+        "write failed: SQLITE_FULL",
     ] {
         for (rootfs, home, expected) in [
             (
@@ -76,7 +79,9 @@ fn selected_terminal_enospc_uses_precise_independent_filesystem_evidence() {
             (None, None, None),
         ] {
             assert_eq!(
-                resolve_disk_full_failure_reason(1, Some(message), &diagnostic, || (rootfs, home)),
+                resolve_disk_full_failure_reason(1, Some(message), false, &diagnostic, || {
+                    (rootfs, home)
+                }),
                 expected,
                 "message={message}, rootfs={rootfs:?}, home={home:?}"
             );
@@ -85,32 +90,227 @@ fn selected_terminal_enospc_uses_precise_independent_filesystem_evidence() {
 }
 
 #[test]
-fn only_an_unclassified_selected_terminal_enospc_failure_needs_a_probe() {
-    let base = diagnostic();
-    let known_provider = diagnostic().with_failure_reason(FailureReason::ProviderRateLimited);
-    let timeout = diagnostic().with_failure_reason(FailureReason::ExecutionTimeout);
-    let cancellation = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(
-        CliTerminationReason::UserCancellation,
-    ));
-    let timeout_without_reason = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(
-        CliTerminationReason::ExecutionTimeout,
-    ));
+fn unexplained_abnormal_exits_and_explicit_signals_classify_exhausted_filesystems() {
+    let healthy = observation(FULL_AVAILABLE_BYTES + 1, 100);
+    let full_bytes = observation(0, 100);
+    let full_inodes = observation(8 * 1024 * 1024, 0);
 
-    for (exit_code, message, diagnostic) in [
-        (0, Some("tool failed with ENOSPC; recovered"), &base),
-        (1, None, &base),
-        (1, Some("provider stream interrupted"), &base),
-        (1, Some("ENOSPC"), &known_provider),
-        (124, Some("ENOSPC"), &timeout),
-        (1, Some("ENOSPC"), &cancellation),
-        (124, Some("ENOSPC"), &timeout_without_reason),
+    let antigravity_fallback = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(2)
+    .with_failure_detail_source(FailureDetailSource::FallbackExitCode);
+    let generic_fallback = diagnostic()
+        .with_cli_exit_code(2)
+        .with_failure_detail_source(FailureDetailSource::FallbackExitCode);
+    let execution_error = FailureDiagnostic::new(
+        FailureClass::CliExecutionError,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    );
+    let antigravity_sanitized_result = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+    let post_result_reap_enospc = diagnostic()
+        .with_failure_detail_source(FailureDetailSource::PiResult)
+        .with_cli_termination(CliTerminationDiagnostic::new(
+            CliTerminationReason::PostResultReap,
+        ));
+
+    for (label, exit_code, message, explicit_signal, diagnostic) in [
+        (
+            "antigravity-fallback-exit",
+            2,
+            Some("Antigravity exited without a terminal result"),
+            false,
+            &antigravity_fallback,
+        ),
+        (
+            "generic-fallback-exit",
+            2,
+            Some("Agent exited with code 2"),
+            false,
+            &generic_fallback,
+        ),
+        (
+            "non-control-cli-execution-error",
+            1,
+            Some("execution: antigravity acp process failed"),
+            false,
+            &execution_error,
+        ),
+        (
+            "non-control-cli-execution-error-without-message",
+            1,
+            None,
+            false,
+            &execution_error,
+        ),
+        (
+            "sanitized-antigravity-explicit-signal",
+            1,
+            Some("Antigravity reported an execution error"),
+            true,
+            &antigravity_sanitized_result,
+        ),
+        (
+            "post-result-reap-with-enospc",
+            1,
+            Some("ENOSPC: no space left on device, write"),
+            false,
+            &post_result_reap_enospc,
+        ),
+    ] {
+        for (rootfs, home, expected) in [
+            (
+                Some(healthy),
+                Some(full_bytes),
+                Some(FailureReason::GuestHomeFilesystemFull),
+            ),
+            (
+                Some(healthy),
+                Some(full_inodes),
+                Some(FailureReason::GuestHomeFilesystemFull),
+            ),
+            (
+                Some(full_bytes),
+                Some(healthy),
+                Some(FailureReason::GuestRootFilesystemFull),
+            ),
+            (Some(healthy), Some(healthy), None),
+            (None, None, None),
+        ] {
+            assert_eq!(
+                resolve_disk_full_failure_reason(
+                    exit_code,
+                    message,
+                    explicit_signal,
+                    diagnostic,
+                    || (rootfs, home),
+                ),
+                expected,
+                "{label}: rootfs={rootfs:?}, home={home:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_disk_full_message_matches_whole_error_tokens() {
+    for positive in [
+        "ENOSPC",
+        "write failed: ENOSPC",
+        "No space left on device",
+        "os error 28",
+        "database or disk is full",
+        "SQLITE_FULL: cannot commit",
+        "sqlite_full",
+    ] {
+        assert!(is_explicit_disk_full_message(positive), "{positive}");
+    }
+    for negative in [
+        "provider stream interrupted",
+        "Antigravity reported an execution error",
+        "enospc_wrapper_name",
+        "my_sqlite_fullness_metric",
+        "os error 280",
+    ] {
+        assert!(!is_explicit_disk_full_message(negative), "{negative}");
+    }
+}
+
+#[test]
+fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
+    let base = diagnostic();
+    let pi_result = diagnostic().with_failure_detail_source(FailureDetailSource::PiResult);
+    let claude_result = diagnostic().with_failure_detail_source(FailureDetailSource::ClaudeResult);
+    let codex_result = diagnostic().with_failure_detail_source(FailureDetailSource::CodexJsonl);
+    let antigravity_result = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+    let stderr_result = diagnostic().with_failure_detail_source(FailureDetailSource::Stderr);
+    let known_provider = diagnostic()
+        .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
+        .with_failure_reason(FailureReason::ProviderRateLimited);
+    let timeout = diagnostic()
+        .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
+        .with_failure_reason(FailureReason::ExecutionTimeout);
+    let heartbeat_without_termination = FailureDiagnostic::new(
+        FailureClass::CliExecutionError,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_heartbeat(HeartbeatFailureDiagnostic {
+        failed_cycles: Vec::new(),
+    });
+
+    for (exit_code, message, explicit_signal, diagnostic) in [
+        (0, Some("tool failed with ENOSPC; recovered"), true, &base),
+        (1, None, false, &base),
+        (1, Some("provider stream interrupted"), false, &base),
+        (1, Some("provider stream interrupted"), false, &pi_result),
+        (1, Some("provider error"), false, &claude_result),
+        (1, Some("turn failed"), false, &codex_result),
+        (
+            1,
+            Some("Antigravity reported an execution error"),
+            false,
+            &antigravity_result,
+        ),
+        (1, Some("network error"), false, &stderr_result),
+        (1, Some("ENOSPC"), true, &known_provider),
+        (124, Some("ENOSPC"), true, &timeout),
+        (1, Some("ENOSPC"), true, &heartbeat_without_termination),
     ] {
         assert_eq!(
-            resolve_disk_full_failure_reason(exit_code, message, diagnostic, || {
-                panic!("this terminal outcome must not trigger a disk probe")
-            }),
+            resolve_disk_full_failure_reason(
+                exit_code,
+                message,
+                explicit_signal,
+                diagnostic,
+                || panic!("this terminal outcome must not trigger a disk probe"),
+            ),
             None,
-            "exit_code={exit_code}, message={message:?}, diagnostic={diagnostic:?}"
+            "exit_code={exit_code}, message={message:?}, explicit_signal={explicit_signal}, diagnostic={diagnostic:?}"
+        );
+    }
+
+    for reason in [
+        CliTerminationReason::UserCancellation,
+        CliTerminationReason::ExecutionTimeout,
+        CliTerminationReason::StuckToolWatchdog,
+        CliTerminationReason::HeartbeatError,
+        CliTerminationReason::HeartbeatPanic,
+        CliTerminationReason::InitialPromptStdin,
+        CliTerminationReason::EventDelivery,
+        CliTerminationReason::StdoutIngestion,
+    ] {
+        let control_diagnostic = FailureDiagnostic::new(
+            FailureClass::CliExecutionError,
+            AgentFramework::Antigravity,
+            PromptMetadata::from_prompt("continue"),
+        )
+        .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
+        .with_cli_termination(CliTerminationDiagnostic::new(reason));
+        assert_eq!(
+            resolve_disk_full_failure_reason(
+                1,
+                Some("ENOSPC: no space left on device"),
+                true,
+                &control_diagnostic,
+                || panic!("guest-control termination {reason:?} must not trigger a disk probe"),
+            ),
+            None,
+            "reason={reason:?}"
         );
     }
 }

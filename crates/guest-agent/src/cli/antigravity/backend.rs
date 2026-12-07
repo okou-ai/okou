@@ -24,6 +24,7 @@ use crate::cli::{
 };
 use crate::env::Framework;
 use crate::error::AgentError;
+use crate::failure_diagnostics::is_explicit_disk_full_message;
 use crate::http::HttpClient;
 use crate::paths;
 
@@ -314,6 +315,7 @@ async fn run_antigravity_acp(
                         heartbeat_monitor,
                         latched.reason,
                         latched.message,
+                        latched.disk_full_signal,
                     )
                     .await;
                 }
@@ -439,8 +441,14 @@ async fn run_antigravity_acp(
                                 active_input.close_terminal();
                                 let (terminal, failure) = projector.finish_settled();
                                 if let Some(diagnostic) = failure {
-                                    return finish_failure_result(terminal, diagnostic, &mut sink)
-                                        .await;
+                                    let disk_full_signal = projector.settled_disk_full_signal();
+                                    return finish_failure_result(
+                                        terminal,
+                                        diagnostic,
+                                        disk_full_signal,
+                                        &mut sink,
+                                    )
+                                    .await;
                                 }
                                 let jsonl_result = sink.emit_terminal_events(terminal).await?;
                                 return Ok(acp_execution_result(
@@ -539,9 +547,16 @@ async fn run_antigravity_acp(
             NativeRunOutcome::Completed(result)
                 if matches!(result.as_ref(), Ok(cli_result) if cli_result.exit_code == 0)
         );
-    if !succeeded_cleanly {
-        log_operator_stderr_tail(client.drain_stderr_tail().await);
-    }
+    let stderr_disk_full_signal = if !succeeded_cleanly {
+        let raw_stderr = client.drain_stderr_tail().await;
+        let has_disk_full = raw_stderr
+            .iter()
+            .any(|line| is_explicit_disk_full_message(line));
+        log_operator_stderr_tail(raw_stderr);
+        has_disk_full
+    } else {
+        false
+    };
     drop(client);
 
     // Keep the agent definition and hooks available until the child has exited.
@@ -554,7 +569,9 @@ async fn run_antigravity_acp(
     run_outcome.finish(
         shutdown_result,
         active_input_result,
-        NativeRunOutput::AntigravityAcp,
+        NativeRunOutput::AntigravityAcp {
+            disk_full_signal: stderr_disk_full_signal,
+        },
         || ingestor.failure_diagnostic(),
     )
 }
@@ -663,6 +680,7 @@ async fn settle_orphaned_terminal_notice(
     heartbeat_monitor: &mut HeartbeatMonitor,
     reason: Option<FailureReason>,
     message: &'static str,
+    disk_full_signal: bool,
 ) -> Result<CliExecutionResult, NativeRunError> {
     if !in_flight_prompts.is_empty() {
         let cancel_outcome = tokio::select! {
@@ -709,7 +727,7 @@ async fn settle_orphaned_terminal_notice(
         }
     }
     let (terminal, diagnostic) = projector.finish_failure(reason, message);
-    finish_failure_result(terminal, diagnostic, sink).await
+    finish_failure_result(terminal, diagnostic, disk_full_signal, sink).await
 }
 
 async fn cancel_active_session(
@@ -808,23 +826,22 @@ async fn finish_rpc_error_result(
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
+    let disk_full_signal = EventProjector::rpc_error_disk_full_signal(&rpc_error);
     let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
-    finish_failure_result(events, diagnostic, sink).await
+    finish_failure_result(events, diagnostic, disk_full_signal, sink).await
 }
 
 async fn finish_failure_result(
     events: Vec<Value>,
     diagnostic: CliFailureDiagnostic,
+    disk_full_signal: bool,
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
     sink.ingestor.replace_failure_diagnostic(diagnostic.clone());
     let jsonl_result = sink.emit_terminal_events(events).await?;
-    Ok(acp_execution_result(
-        1,
-        None,
-        jsonl_result,
-        Some(diagnostic),
-    ))
+    let mut result = acp_execution_result(1, None, jsonl_result, Some(diagnostic));
+    result.disk_full_signal = disk_full_signal;
+    Ok(result)
 }
 
 async fn next_acp_run_event(

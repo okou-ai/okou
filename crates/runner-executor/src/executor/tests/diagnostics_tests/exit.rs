@@ -1,7 +1,7 @@
 use guest_contracts::diagnostics::{
     AgentFramework, CliObservedExitDiagnostic, CliObservedExitKind, CliTerminationDiagnostic,
     CliTerminationReason, CliTerminationSignal, FailureClass, FailureDetailSource,
-    FailureDiagnostic, PromptMetadata,
+    FailureDiagnostic, FailureReason, PromptMetadata,
 };
 use sandbox::{ExecTermination, ProcessExit};
 
@@ -85,6 +85,47 @@ fn unrelated_structured_failure_does_not_collect_resources() {
         "",
         Some(&diagnostic),
         Some("authentication failed"),
+    ));
+}
+
+#[test]
+fn guest_disk_full_failure_reason_collects_resources_without_enospc_text() {
+    let exit = ProcessExit::new(1, 2, Vec::new(), Vec::new());
+    for reason in [
+        FailureReason::GuestRootFilesystemFull,
+        FailureReason::GuestHomeFilesystemFull,
+    ] {
+        let diagnostic = fallback_cli_nonzero_diagnostic(2).with_failure_reason(reason);
+        assert!(
+            should_collect_agent_abnormal_exit_diagnostics(
+                false,
+                &exit,
+                "",
+                Some(&diagnostic),
+                Some("Antigravity exited without a terminal result"),
+            ),
+            "reason={reason:?}"
+        );
+        assert!(
+            !should_collect_agent_abnormal_exit_diagnostics(
+                true,
+                &exit,
+                "",
+                Some(&diagnostic),
+                Some("Antigravity exited without a terminal result"),
+            ),
+            "cancelled wait must not collect resources for reason={reason:?}"
+        );
+    }
+
+    let unrelated =
+        fallback_cli_nonzero_diagnostic(2).with_failure_reason(FailureReason::ProviderRateLimited);
+    assert!(!should_collect_agent_abnormal_exit_diagnostics(
+        false,
+        &exit,
+        "",
+        Some(&unrelated),
+        Some("Antigravity exited without a terminal result"),
     ));
 }
 
