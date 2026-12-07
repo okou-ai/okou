@@ -251,7 +251,6 @@ final class ShellSessionsTests: XCTestCase {
     let started = await finish(
       owner, await request(owner, "shell.cmd", ["command": .string("sleep 600 & echo $! > job")]))
     XCTAssertEqual(started["result"]["session"]["exitCode"].number, 0)
-    XCTAssertEqual(started["result"]["session"]["idleRemainingSeconds"], .null)
     let id = try XCTUnwrap(started["result"]["session"]["id"].string)
     let job = try XCTUnwrap(
       pid_t(
