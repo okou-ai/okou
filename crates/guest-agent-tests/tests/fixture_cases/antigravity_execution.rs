@@ -1611,7 +1611,7 @@ const ORPHANED_NOTICE_ADVANCE: Duration =
 struct VirtualTimeSteerOutcome {
     result: guest_agent::cli::CliExecutionResult,
     controller: guest_agent::active_input::ActiveInputController,
-    runtime: GuestRuntime,
+    events: Vec<Value>,
     steer_calls: Vec<usize>,
 }
 
@@ -1638,12 +1638,14 @@ fn run_virtual_time_steer_case(
             })
         })
         .collect();
-    let runtime = runtime(root, "", mode, None)?;
-    let dir = root.join(mode);
     let receipt_runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
         .build()?;
+    let event_server =
+        receipt_runtime.block_on(common::RecordingServer::start(200, Duration::ZERO))?;
+    let runtime = runtime(root, &event_server.base_url, mode, None)?;
+    let dir = root.join(mode);
     let steer_http =
         HttpClient::with_api_config(server.base_url(), "fixture-token", RUN, Duration::ZERO)?;
     let active_input = receipt_runtime.block_on(async {
@@ -1658,9 +1660,9 @@ fn run_virtual_time_steer_case(
     let test_runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let result = test_runtime.block_on(async {
+    let (result, debug_payloads) = test_runtime.block_on(async {
         let execute = common::execute_with_virtual_time_checkpoints(
-            execute_cli_with_controls_for_config_started_at(
+            capture_debug_event_payloads(execute_cli_with_controls_for_config_started_at(
                 common::spawn_dummy_heartbeat(),
                 runtime.http.clone(),
                 CliExecutionControls::new(
@@ -1671,7 +1673,7 @@ fn run_virtual_time_steer_case(
                 &runtime.config,
                 &runtime.paths,
                 Instant::now(),
-            ),
+            )),
             checkpoints,
         );
         let feed_steers = async {
@@ -1693,14 +1695,16 @@ fn run_virtual_time_steer_case(
         })
         .await?;
         fed?;
-        Ok::<_, Box<dyn std::error::Error>>(executed??)
+        let (result, debug_payloads) = executed?;
+        Ok::<_, Box<dyn std::error::Error>>((result?, debug_payloads))
     })?;
 
+    let events = common::debug_payload_events(&debug_payloads)?;
     let steer_calls = mocks.iter().map(|mock| mock.calls()).collect();
     Ok(VirtualTimeSteerOutcome {
         result,
         controller,
-        runtime,
+        events,
         steer_calls,
     })
 }
@@ -1726,7 +1730,7 @@ fn antigravity_acp_recovers_orphaned_steered_prompt_after_terminal_notice_silenc
     let VirtualTimeSteerOutcome {
         result,
         controller,
-        runtime,
+        events,
         steer_calls,
     } = run_virtual_time_steer_case(
         mode,
@@ -1756,7 +1760,6 @@ fn antigravity_acp_recovers_orphaned_steered_prompt_after_terminal_notice_silenc
         dir.join("checkpointed-session").exists(),
         "orphaned recovery settled via session/cancel must checkpoint cleanly"
     );
-    let events = read_agent_log_events(&runtime)?;
     assert!(
         events.iter().any(|event| {
             event.get("type").and_then(Value::as_str) == Some("assistant")
@@ -1772,8 +1775,7 @@ fn antigravity_acp_recovers_orphaned_steered_prompt_after_terminal_notice_silenc
     assert_eq!(terminal["subtype"], "error");
     assert_eq!(terminal["failureReason"], "invalid_credentials");
     assert_eq!(terminal["usage"]["total_tokens"], 25);
-    let raw_log = fs::read_to_string(runtime.paths.agent_log_file())?;
-    assert!(!raw_log.contains("provider-private-marker"));
+    assert!(!serde_json::to_string(&events)?.contains("provider-private-marker"));
     assert_peer_exited_and_cleaned_agents(&dir)?;
 
     // 2. Multi-steer chain (P1 -> S1 -> S2) orphaned by a 429 quota error must
@@ -1851,7 +1853,7 @@ fn antigravity_acp_does_not_misclassify_slow_quoted_notice_prose_after_steer()
     let VirtualTimeSteerOutcome {
         result,
         controller,
-        runtime,
+        events,
         steer_calls,
     } = run_virtual_time_steer_case(
         mode,
@@ -1870,7 +1872,6 @@ fn antigravity_acp_does_not_misclassify_slow_quoted_notice_prose_after_steer()
     assert_eq!(steer_calls, vec![1]);
     assert!(!controller.sink_in_flight());
     assert!(dir.join("checkpointed-session").exists());
-    let events = read_agent_log_events(&runtime)?;
     assert!(
         events.iter().any(|event| {
             event.get("type").and_then(Value::as_str) == Some("assistant")
@@ -1912,7 +1913,7 @@ fn antigravity_acp_terminates_child_when_orphaned_notice_cancel_times_out()
     let VirtualTimeSteerOutcome {
         result,
         controller,
-        runtime,
+        events,
         steer_calls,
     } = run_virtual_time_steer_case(
         mode,
@@ -1942,7 +1943,6 @@ fn antigravity_acp_terminates_child_when_orphaned_notice_cancel_times_out()
         !dir.join("checkpointed-session").exists(),
         "cancel timeout past CANCEL_GRACE must terminate child instead of sending session/close"
     );
-    let events = read_agent_log_events(&runtime)?;
     assert!(
         events.iter().any(|event| {
             event.get("type").and_then(Value::as_str) == Some("assistant")
@@ -1953,8 +1953,7 @@ fn antigravity_acp_terminates_child_when_orphaned_notice_cancel_times_out()
         }),
         "safe partial prose must be preserved: {events:?}"
     );
-    let raw_log = fs::read_to_string(runtime.paths.agent_log_file())?;
-    assert!(!raw_log.contains("provider-private-marker"));
+    assert!(!serde_json::to_string(&events)?.contains("provider-private-marker"));
     assert_peer_exited_and_cleaned_agents(&dir)?;
     Ok(())
 }
