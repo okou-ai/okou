@@ -1,4 +1,3 @@
-use std::future::{Future, poll_fn};
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -73,7 +72,7 @@ async fn blocked_status_write_releases_state_for_new_snapshot() {
     let path = dir.path().join("status.json");
     let started = Arc::new(Notify::new());
     let release = Arc::new(Semaphore::new(0));
-    let tracker = Arc::new(StatusTracker::new_with_write_gate(
+    let tracker = Arc::new(StatusTracker::new_with_atomic_write_gate(
         path.clone(),
         1,
         Arc::clone(&started),
@@ -92,11 +91,14 @@ async fn blocked_status_write_releases_state_for_new_snapshot() {
     });
     first_write_started.await;
 
-    let mut second = Box::pin(tracker.set_mode(RunnerMode::Draining));
-    let second_is_pending =
-        poll_fn(|cx| Poll::Ready(matches!(second.as_mut().poll(cx), Poll::Pending))).await;
     assert!(
-        second_is_pending,
+        tracker.persistence.ordering.try_lock().is_err(),
+        "blocked atomic write should hold persistence ordering"
+    );
+
+    let mut second = Box::pin(tracker.set_mode(RunnerMode::Draining));
+    assert!(
+        futures_util::poll!(&mut second).is_pending(),
         "second transition should wait for ordered persistence"
     );
 
@@ -111,6 +113,10 @@ async fn blocked_status_write_releases_state_for_new_snapshot() {
         assert_eq!(active.sandbox_id, sandbox_id);
         assert_eq!(active.phase, ActiveRunPhase::Preparing);
     }
+    assert!(
+        !path.exists(),
+        "second transition should not publish while first atomic write holds ordering"
+    );
 
     release.add_permits(1);
     second.await.unwrap();
@@ -123,6 +129,7 @@ async fn blocked_status_write_releases_state_for_new_snapshot() {
     assert_eq!(runs[0]["run_id"], run_id.to_string());
     assert_eq!(runs[0]["sandbox_id"], sandbox_id.to_string());
     assert_eq!(runs[0]["phase"], "preparing");
+    assert_latest_generation_published(&tracker).await;
 }
 
 #[tokio::test(start_paused = true)]
