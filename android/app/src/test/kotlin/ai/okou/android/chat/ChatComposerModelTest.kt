@@ -1095,6 +1095,43 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun customDirectionHonorsServerDelayAndReplaysTheObservedInputForItsFeedReceipt() =
+        check(wallMillis = { 10_000L }) { service, _, create ->
+            val model = create(false, identity)
+            val threadId = checkNotNull(existing.threadId)
+            val target = ComposerTarget(suggestionId = "card")
+            val observations = mutableListOf<Pair<String, String>>()
+            service.write = {
+                if (service.requests.size == 1) throw ApiFailure.Http(503, null, null, 7)
+                assertEquals(listOf(threadId to it.clientEventId), observations)
+                AcceptedInput(threadId)
+            }
+            service.read = { thread, event ->
+                observations += thread to event
+                InputObservation(thread, event, TextDisposition.Queued)
+            }
+
+            val result = async {
+                model.sendSuggestion(target, threadId, "Direction", "custom") {
+                    listOf(textDraftPart("Direction"))
+                }
+            }
+            runCurrent()
+            val original = service.requests.single()
+            val eventId = checkNotNull(original.clientEventId)
+            advanceTimeBy(6_999)
+            runCurrent()
+            assertEquals(listOf(original), service.requests)
+            assertTrue(observations.isEmpty())
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(original, original), service.requests)
+            assertTrue(result.isCompleted)
+            assertEquals(TextReceipt(threadId, eventId, TextDisposition.Queued), result.await())
+        }
+
+    @Test
     fun expiredDeduplicationWindowOnlyChecksTheOriginalInput() {
         val clock = TestTimeSource()
         check(sendClock = clock) { service, _, create ->
