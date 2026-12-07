@@ -149,7 +149,7 @@ internal constructor(
     internal val followupKey: String? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
-        it.sourceSeqId == sequence && it.visibleInConversation() && !it.queued
+        it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
     }
 }
 

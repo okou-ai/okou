@@ -37,6 +37,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -844,7 +845,11 @@ class ConversationRouteTest {
         compose.onNodeWithText("Queue (5)").assertIsDisplayed()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose
-            .onNodeWithText(compose.activity.getString(R.string.conversation_queue_automation))
+            .onNode(
+                hasText(compose.activity.getString(R.string.conversation_queue_automation)) and
+                    hasAnyAncestor(hasTestTag("message_${scrollEventId(41)}")),
+                useUnmergedTree = true,
+            )
             .assertIsDisplayed()
         compose
             .onNode(hasContentDescription("Skip this automation, Morning brief"))
