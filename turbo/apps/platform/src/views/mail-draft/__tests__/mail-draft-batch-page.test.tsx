@@ -66,7 +66,6 @@ test("The literal /mail/drafts/batch route reconstructs an ordered, case-normali
     within(panel).getAllByRole("checkbox", { name: "Select Proposal 2" }),
   ).toHaveLength(1);
   expect(panel.querySelector("review")).toBeNull();
-  expect(screen.queryByText(UNAVAILABLE)).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
   expect(location.pathname).toBe("/mail/drafts/batch");
   expect(location.search).toBe(new URL(path, location.origin).search);

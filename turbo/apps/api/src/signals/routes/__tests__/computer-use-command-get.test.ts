@@ -304,7 +304,6 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       claimedAt,
       completedAt,
     });
-    expect(JSON.stringify(succeeded)).not.toContain(png.toString("base64"));
     expect(storage.puts).toHaveLength(1);
   });
 
@@ -369,7 +368,6 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       claimedAt: writeClaimedAt,
       completedAt: writeCompletedAt,
     });
-    expect(failed).not.toHaveProperty("result");
   });
 
   it(

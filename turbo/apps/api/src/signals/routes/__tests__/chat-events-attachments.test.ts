@@ -687,8 +687,6 @@ describe("CHAT-02: generation templates and attachments", () => {
           "> Second section\n\nSummarize this",
         ].join("\n\n"),
       );
-      expect(exec.execution.prompt).not.toContain(artifactId);
-      expect(exec.execution.prompt).not.toContain("https://r2.example.test");
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,

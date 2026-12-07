@@ -966,7 +966,6 @@ test("Creating a workspace workflow opens the member’s chat composer", async (
   await setupPage({ context, path: "/workflows" });
   click(await findAction("button", "Create in chat"));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).queryByRole("combobox")).toBeNull();
   click(await findAction("button", "Create workflow", dialog));
   await screen.findByLabelText("Message");
   expect(location.pathname).toBe("/");

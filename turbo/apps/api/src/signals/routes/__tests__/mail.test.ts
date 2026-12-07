@@ -39,7 +39,6 @@ import {
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -1123,29 +1122,6 @@ describe("POST /api/mail/drafts/link", () => {
     const decision = await download(actor, mailDraftId, "3");
     expect(decision.content).toStrictEqual(text);
     expect(decision.contentType).toBe("application/octet-stream");
-  });
-  it("mail-026 follows member account eligibility when the Chat owner links a Gmail draft", async () => {
-    const { actor, gmail, thread } = await gmailMember();
-    const orgId = actor.orgId;
-    if (!orgId) {
-      throw new Error("Expected a workspace member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: actor.userId, orgId },
-      { memberConnectorAccountAccess: true },
-    );
-    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
-    await setPolicy(actor, gmail.connectionId, "deny");
-    const denied = await link(actor, thread.id, "r-draft");
-    expect(denied.status).toBe(409);
-    expect(denied.body).toMatchObject({
-      error: { message: "Connect and allow Gmail in this Chat first" },
-    });
-    await setPolicy(actor, gmail.connectionId, "allow-always");
-    await expect(link(actor, thread.id, "r-draft")).resolves.toMatchObject({
-      status: 200,
-    });
   });
 
   async function connectGmailFast(

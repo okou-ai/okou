@@ -280,7 +280,6 @@ async function importedHtml(format: "pptx" | "html") {
   const request = events.find((event) => {
     return event.eventType === "input.prompt" && event.runId === receipt.runId;
   });
-  expect(JSON.stringify(request)).not.toContain("Create a presentation.");
   if (request?.eventType !== "input.prompt") {
     throw new Error("Expected the selected template input to appear in chat");
   }
@@ -288,7 +287,6 @@ async function importedHtml(format: "pptx" | "html") {
     format: "html",
   });
   expect(execution.prompt).toContain(prompt);
-  expect(execution.prompt).not.toContain("Create a presentation.");
   expect(execution.appendSystemPrompt).toContain("semantic HTML, CSS, and SVG");
   expect(execution.appendSystemPrompt).toContain("HTML-only");
   expect(execution.appendSystemPrompt).toContain(

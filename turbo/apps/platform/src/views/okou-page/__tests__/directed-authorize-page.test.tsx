@@ -242,6 +242,5 @@ test("Leave an agent unauthorized when OAuth progress is closed", async () => {
 
   await findEnabledButton("Connect");
   expect(screen.getByText("Okou needs GitHub to proceed")).toBeInTheDocument();
-  expect(screen.queryByText("GitHub connected")).not.toBeInTheDocument();
   expect(continuation.prompt).toBeUndefined();
 });

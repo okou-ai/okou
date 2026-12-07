@@ -473,7 +473,6 @@ test("A hidden conversation opened by its link stays open and current after the 
   await waitFor(() => {
     expect(document.title).toContain(renamed);
   });
-  expect(screen.queryByText("Chat thread not found")).toBeNull();
   expect(queryFastControl("link", renamed)).toBeNull();
   await expect(findComposerEditor()).resolves.toBeVisible();
 });

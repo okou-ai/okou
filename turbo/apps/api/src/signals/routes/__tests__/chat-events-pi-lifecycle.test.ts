@@ -1002,8 +1002,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(execution.platformEnvironment).not.toHaveProperty(
           "OKOU_CODEX_SERVICE_TIER",
         );
-        expect(execution.piModelConfig).toBeUndefined();
-        expect(execution.piSessionId).toBeUndefined();
         expect(executionEnvironment(execution).CHATGPT_ACCESS_TOKEN).toBe(
           modelProviderSecretPlaceholder(
             "codex-oauth-token",

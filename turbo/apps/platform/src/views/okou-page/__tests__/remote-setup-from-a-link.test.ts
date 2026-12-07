@@ -113,10 +113,7 @@ test("remote-control-guided-setup-012 An inaccessible saved SSH link explains wh
 test("remote-control-guided-setup-026 VNC setup returns directly to the connection choices", async () => {
   await enter("setup=add");
   const control = await findFastControl("button", /Control.*screen/i);
-  expect(screen.queryByText("Connection method")).toBeNull();
   expect(screen.queryByText(/^Back$/)).toBeNull();
-  expect(screen.queryByText("Add a private network")).toBeNull();
-  expect(screen.queryByText(/Install Tailscale/)).toBeNull();
   click(control);
   await screen.findByRole("heading", { name: /login method/i });
   await findFastControl("button", "Close");

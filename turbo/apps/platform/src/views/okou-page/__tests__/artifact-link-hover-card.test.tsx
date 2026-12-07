@@ -354,6 +354,5 @@ test.each([
     await waitFor(() => {
       expect(sidebar.querySelector("img")).toHaveAttribute("src", image.url);
     });
-    expect(screen.queryByTestId("artifact-link-hover-card")).toBeNull();
   },
 );

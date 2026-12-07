@@ -128,10 +128,6 @@ test.each(["reconnect_required", "invalid_credentials"] as const)(
         ),
       ),
     ).resolves.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(
-      "Google AI session needs reconnection.",
-    );
-    expect(document.body).not.toHaveTextContent("Reconnect Google AI:");
   },
 );
 

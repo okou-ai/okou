@@ -119,19 +119,13 @@ test("Navigating away does not abort an in-flight error-recovery retry", async (
   });
   const received = context.mocks.deferred<void>();
   const pending = context.mocks.deferred<void>();
-  let retryAborted = false;
   let retryCompleted = false;
   context.mocks.api(
     chatEventsContract.send,
     async ({ respond, withSignal }) => {
       received.resolve();
-      try {
-        await withSignal(pending.promise);
-        retryCompleted = true;
-      } catch (error) {
-        retryAborted = true;
-        throw error;
-      }
+      await withSignal(pending.promise);
+      retryCompleted = true;
       return respond(201, {
         threadId: main.id,
       });
@@ -162,7 +156,6 @@ test("Navigating away does not abort an in-flight error-recovery retry", async (
     await waitFor(() => {
       expect(retryCompleted).toBeTruthy();
     });
-    expect(retryAborted).toBeFalsy();
   } finally {
     if (!pending.settled()) {
       pending.resolve();

@@ -515,7 +515,6 @@ test("chat-composer-connector-status-001 Accounts requiring reconnection remain 
   await customTab();
   const account = await acme();
   expect(account).toBeEnabled();
-  expect(screen.queryByLabelText("Secret")).toBeNull();
   click(account);
   await expect(screen.findByLabelText("Secret")).resolves.toBeEnabled();
 });

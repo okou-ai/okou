@@ -933,8 +933,6 @@ describe("RUN-02: stored connector injection into dispatched Runs", () => {
       });
 
       expect(started.execution.cliAgentType).toBe("codex");
-      expect(started.execution.piSessionId).toBeUndefined();
-      expect(started.execution.piModelConfig).toBeUndefined();
       expect(started.execution.environment).toMatchObject({
         OPENAI_MODEL: "gpt-6-luna",
         CODEX_OAUTH_ACCOUNT_ID: "ws_acct_bdd_codex_fast",

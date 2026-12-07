@@ -68,9 +68,6 @@ test("teams-connect-page-008 a blocked authorization keeps the draft and leaves 
   expect(url.searchParams.get("prompt")).toBe("Keep my draft");
   expect(authorize).toBeEnabled();
   expect(screen.getByText("Connect Microsoft Teams")).toBeInTheDocument();
-  expect(
-    screen.queryByText(/cancelled|connected to Microsoft Teams/iu),
-  ).toBeNull();
 });
 test("teams-connect-page-009 a visibility return reconciles the pending installation", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");

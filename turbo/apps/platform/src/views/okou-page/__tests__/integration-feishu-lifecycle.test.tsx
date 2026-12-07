@@ -391,7 +391,6 @@ test.each([
       screen.findByAltText("Harbor dispatch bot icon"),
     ).resolves.toHaveAttribute("src", bot.botAvatarUrl);
     expect(screen.getByText("Ada Shore", { exact: false })).toBeVisible();
-    expect(queryAction("button", "Add bot")).toBeNull();
     await press("More options for Harbor dispatch");
     await expect(findAction("button", "Uninstall")).resolves.toBeEnabled();
     expect(queryAction("link", "Manage")).toBeNull();

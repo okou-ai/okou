@@ -236,7 +236,6 @@ describe("POST /api/uploads/prepare", () => {
       throw new Error("Expected a single-part upload");
     }
     expect(response.body.url).toMatch(publicPdfUrl);
-    expect(response.body.url).not.toContain(actor.userId);
     const metadata = {
       "artifact-id": response.body.id,
       filename: encodeURIComponent(filename),

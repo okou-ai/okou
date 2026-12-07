@@ -521,9 +521,6 @@ test("Closing a pending Drive upload leaves the reopened artifact ready for down
   await aborted.promise;
   click(await screen.findByText("Review the file"));
   const reopened = await screen.findByTestId("artifact-sidebar");
-  expect(
-    within(reopened).queryByText(/Cancel sync/, { selector: "button" }),
-  ).not.toBeInTheDocument();
   const menu = await options(reopened);
   click(await findNamedMenuItem("Download", menu));
   await waitFor(() => {

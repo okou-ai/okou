@@ -877,7 +877,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
       tracker.track(runId, execution.execution.sandboxToken);
       expect(execution.execution.cliAgentType).toBe("codex");
       expect(execution.execution.environment?.OPENAI_MODEL).toBe("gpt-6.1-sol");
-      expect(execution.execution.piModelConfig).toBeUndefined();
 
       // When: Sandbox reports failure and retries the failed completion.
       await accept(

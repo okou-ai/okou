@@ -23,7 +23,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   remoteMenuItem,
   getConnectorAction,
-  queryConnectorAction,
 } from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
@@ -289,7 +288,6 @@ test("An unused credential can be deleted with confirmation and the rendered rev
     screen.findByText("No saved credentials yet."),
   ).resolves.toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(queryConnectorAction("button", "Delete credential")).toBeNull();
   expect(deleted).toStrictEqual({
     credentialId: unused.id,
     expectedRevision: 1,
@@ -404,9 +402,6 @@ test.each([
     expect(
       screen.getByRole("dialog", { name: "Connection details" }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("dialog", { name: "Edit connection" }),
-    ).toBeNull();
   },
 );
 

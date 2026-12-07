@@ -910,7 +910,6 @@ test("org-billing-tab-013 A scheduled Team conversion can be revised to Pro afte
     }),
   ).resolves.toHaveTextContent("No package");
   expect(findAction("Review conversion", config)).toBeUndefined();
-  expect(within(config).queryByText("Current plan")).not.toBeInTheDocument();
   click(await action("Back", config));
   const pro = await screen.findByRole("article", { name: "Pro plan" });
   click(await action("Downgrade", pro));

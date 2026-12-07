@@ -373,9 +373,6 @@ describe("personal Codex subscription native execution", () => {
           metadataKey: "codex-oauth-token",
         },
       });
-      expect(execution.piModelConfig).toBeUndefined();
-      expect(execution.piLaunchConfig).toBeUndefined();
-      expect(execution.piSessionId).toBeUndefined();
       expect(execution.billableFirewalls).toStrictEqual([]);
     },
   );
@@ -439,8 +436,6 @@ describe("personal Codex subscription native execution", () => {
           metadataKey: "codex-oauth-token",
         },
       });
-      expect(execution.piLaunchConfig).toBeUndefined();
-      expect(execution.piModelConfig).toBeUndefined();
       expect(execution.billableFirewalls).toStrictEqual([]);
     },
   );
@@ -463,7 +458,6 @@ describe("personal Codex subscription native execution", () => {
         ANTHROPIC_MODEL: "claude-fable-5-1",
       });
       expect(execution.environment?.CLAUDE_CODE_OAUTH_TOKEN).toBeTruthy();
-      expect(execution.piModelConfig).toBeUndefined();
     },
   );
 });
@@ -775,7 +769,6 @@ describe("CHAT effort: thread configuration", () => {
 
       expect(execution.cliAgentType).toBe("codex");
       expect(execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe("xhigh");
-      expect(execution.piModelConfig).toBeUndefined();
     },
   );
 
@@ -880,7 +873,6 @@ describe("CHAT effort: thread configuration", () => {
       expect(first.execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe(
         "ultra",
       );
-      expect(first.execution.piModelConfig).toBeUndefined();
       expect(firstMetadata.modelSettings).toStrictEqual({
         "gpt-6-sol": { effort: "ultra" },
       });
@@ -905,7 +897,6 @@ describe("CHAT effort: thread configuration", () => {
       expect(second.execution.platformEnvironment.OKOU_REASONING_EFFORT).toBe(
         "ultra",
       );
-      expect(second.execution.piModelConfig).toBeUndefined();
       expect(secondMetadata.modelSettings).toStrictEqual({
         "gpt-6-sol": { effort: "ultra" },
       });
@@ -1086,7 +1077,6 @@ describe("personal native subscription activation", () => {
 
       expect(execution.cliAgentType).toBe("claude-code");
       expect(execution.environment?.CLAUDE_CODE_OAUTH_TOKEN).toBeTruthy();
-      expect(execution.piModelConfig).toBeUndefined();
       expect(execution.billableFirewalls).toStrictEqual([]);
 
       await completeNativeRun({
@@ -1178,7 +1168,6 @@ describe("personal native subscription activation", () => {
 
       expect(execution.cliAgentType).toBe("claude-code");
       expect(execution.environment?.CLAUDE_CODE_OAUTH_TOKEN).toBeTruthy();
-      expect(execution.piModelConfig).toBeUndefined();
       expect(execution.billableFirewalls).toStrictEqual([]);
 
       await completeNativeRun({

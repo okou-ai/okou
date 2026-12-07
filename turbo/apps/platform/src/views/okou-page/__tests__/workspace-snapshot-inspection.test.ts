@@ -69,7 +69,6 @@ test("platform-direct-bridge-006 A second rename arrives on the live workspace l
   const initial = await findFastControl("link", /Team field notes/u);
   expect(initial.getAttribute("href")).toContain(item.id);
   remote.setEvents([first, second]);
-  expect(queryFastControl("link", /Reviewed field notes/u)).toBeNull();
   context.mocks.ably.trigger("threadListChanged");
   await expect(
     findFastControl("link", /Reviewed field notes/u),

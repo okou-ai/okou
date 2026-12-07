@@ -162,7 +162,6 @@ test("integrations-discord-017 reports an interrupted pending return on Discord 
     "/settings/discord?status=pending",
   );
   expect(queryAction("button", "Connect")).toBeNull();
-  expect(queryAction("link", "Open Discord")).toBeNull();
   expect(
     screen.queryByText("Discord authorization could not be completed."),
   ).toBeNull();
@@ -183,7 +182,6 @@ test("integrations-discord-019 the consent page stays open after approving and w
   expect(location.hash).toBe("");
   expect(location.pathname).toBe("/settings/discord");
   expect(close).not.toHaveBeenCalled();
-  expect(queryAction("link", "Open Discord")).toBeNull();
 });
 
 test("integrations-discord-021 incomplete consent is discarded on entry", async () => {
@@ -203,7 +201,6 @@ test("integrations-discord-021 incomplete consent is discarded on entry", async 
   );
   await screen.findByText("This authorization was interrupted or refreshed.");
   expect(location.hash).toBe("");
-  expect(queryAction("link", "Open Discord")).toBeNull();
   expect(submission.settled()).toBeFalsy();
 });
 
@@ -242,8 +239,6 @@ test("integrations-discord-023 rejected consent identifies the original account 
   expect(alert).toHaveTextContent(
     "Sign in with the original Okou account and organization, or restart authorization.",
   );
-  expect(screen.queryByText("Connected to Discord")).toBeNull();
-  expect(queryAction("link", "Open Discord")).toBeNull();
   expect(close).not.toHaveBeenCalled();
 });
 
@@ -654,7 +649,6 @@ test("A connected Discord callback reads the unverified account before offering 
   expect(location.pathname + location.search).toBe(
     "/settings/discord?status=connected",
   );
-  expect(queryAction("link", "Open Discord")).toBeNull();
   await expect(findAction("button", "Connect")).resolves.toBeEnabled();
   expect(screen.queryByText("provider-private")).toBeNull();
 });

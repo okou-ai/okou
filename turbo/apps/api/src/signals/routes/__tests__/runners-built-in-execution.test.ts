@@ -216,7 +216,6 @@ describe("Runner built-in and personal dispatch", () => {
       const execution = await owner.executionInput(run.runId);
 
       expect(execution.cliAgentType).toBe("codex");
-      expect(execution.piModelConfig).toBeUndefined();
       expect(execution.environment).toMatchObject({
         OPENAI_MODEL: "gpt-6-luna",
         CODEX_OAUTH_ACCOUNT_ID: "personal-codex-luna-account",

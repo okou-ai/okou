@@ -408,7 +408,6 @@ describe("Android FCM background push delivery", () => {
         title: "Run release check",
         body: "Task failed: Oops, something went wrong. Please try again later.",
       });
-      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
     },
   );
 

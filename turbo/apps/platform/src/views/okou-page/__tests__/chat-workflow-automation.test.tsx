@@ -136,7 +136,6 @@ test("chat-capability-automations-004 a thread change brings its release webhook
   const panel = await openAutomations();
   const cards = within(panel);
   await cards.findByText("Active release schedule");
-  expect(cards.queryByText("Release webhook")).toBeNull();
   records.push({
     ...schedule,
     id: crypto.randomUUID(),

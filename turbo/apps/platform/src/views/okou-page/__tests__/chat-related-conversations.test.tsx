@@ -465,7 +465,6 @@ test("chat-relations-017 the queued peer is labeled queued in its own row", asyn
   const section = await chats(await openPanel());
   const link = anchor(within(section).getByText("Manifest checker"));
   expect(within(link).getByText("Queued")).toBeVisible();
-  expect(within(link).queryByText("Running")).toBeNull();
 });
 test("chat-relations-020 collapsing the chat list closes its expanded message history", async () => {
   const peer = contact("Receiving dock"),

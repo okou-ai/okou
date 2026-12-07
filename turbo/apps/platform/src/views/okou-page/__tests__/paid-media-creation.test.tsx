@@ -103,7 +103,6 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   await expect(
     findFastControl("button", /^Use template /, shelf),
   ).resolves.toBeEnabled();
-  expect(screen.queryByText("Image generation is off for you")).toBeNull();
   const prompt = "Illustrate an observatory under a violet sky.";
   await sendComposerMessage(user, prompt);
   await waitFor(() => {

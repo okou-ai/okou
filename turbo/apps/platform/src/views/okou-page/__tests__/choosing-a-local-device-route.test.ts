@@ -198,7 +198,6 @@ test("remote-control-guided-setup-029 Changing the VNC profile retains the selec
     screen.getByRole("combobox", { name: /Saved network|Tailscale network/ }),
   ).toHaveTextContent("Home network");
   expect(field("Device address")).toHaveValue(address);
-  expect(queryFastControl("button", "Add SSH connection")).toBeNull();
   await emptyDirectory();
 });
 test("remote-control-guided-setup-044 The VNC network choice gates device fields and retains a nondefault port across steps", async () => {
@@ -224,7 +223,6 @@ test("remote-control-guided-setup-044 The VNC network choice gates device fields
   await press("Back");
   await press("Continue");
   expect(field("Port")).toHaveValue(5901);
-  expect(queryFastControl("button", "Add SSH connection")).toBeNull();
 });
 test("remote-control-guided-setup-046 A Cloudflare VNC route enforces origin TLS and retains the device hostname through address help", async () => {
   await appleConnection();

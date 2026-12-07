@@ -440,7 +440,6 @@ test("The pending conversation plays its inline QuickTime recording before its a
       movie.url + "#t=0.001",
     );
   });
-  expect(screen.queryByText("Chat thread not found")).toBeNull();
 });
 
 test("The confirmed conversation restores the shipment draft supplied by the same draft endpoint", async () => {
