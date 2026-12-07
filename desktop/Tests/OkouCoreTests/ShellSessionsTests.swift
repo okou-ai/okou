@@ -238,13 +238,15 @@ final class ShellSessionsTests: XCTestCase {
       to: stub, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
     let owner = ShellSessions(home: home, helpersDirectory: helpers)
-    await owner.configure(permissionId: "perm-helpers", revision: 1)
-    let reply = try await run(
-      owner, "shell.cmd", ["command": .string("command -v agent-desktop && agent-desktop")])
+    await owner.configure(permissionId: permission, revision: 1)
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd", ["command": .string("command -v agent-desktop && agent-desktop")]))
     XCTAssertEqual(reply["status"].string, "succeeded")
-    let output = text(reply)
-    XCTAssertTrue(output.contains(stub.path), output)
-    XCTAssertTrue(output.contains("bundled-agent-desktop"), output)
+    let text = output(reply)
+    XCTAssertTrue(text.contains(stub.path), text)
+    XCTAssertTrue(text.contains("bundled-agent-desktop"), text)
     await owner.stop()
   }
 
