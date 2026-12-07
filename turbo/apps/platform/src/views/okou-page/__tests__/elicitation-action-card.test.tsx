@@ -4,7 +4,7 @@ import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -560,4 +560,62 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.prompt).toContain('"mode":"canary"');
   await within(cards[0]!).findByText("Response submitted");
   await secondView.findByText("Response submitted");
+});
+
+test("inline elicitation card recovers from initial receipt load failure, ignores IME Enter keyCode 229, and keeps fields mounted when answered", async () => {
+  const requestId = crypto.randomUUID();
+  const actionUrl = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: googleApprovalPayload(),
+  });
+
+  let failReceiptCheck = true;
+  let answered = false;
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    if (failReceiptCheck) {
+      return respond(500, { error: "Temporary failure" });
+    }
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: answered ? "queued" : "unavailable",
+      input: answered
+        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
+        : null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(actionUrl, (body) => {
+    answered = true;
+    sent.resolve(body);
+  });
+
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await view.findByTestId("elicitation-action-card-error");
+
+  click(view.getByText("Allow once"));
+  const noteInput = view.getByLabelText("Optional note");
+  await fill(noteInput, "恢复提交");
+  // WebKit IME candidate confirmation fires Enter with keyCode 229 and isComposing=false.
+  fireEvent.keyDown(noteInput, { key: "Enter", keyCode: 229 });
+  expect(sent.settled()).toBeFalsy();
+
+  failReceiptCheck = false;
+  click(await findEnabledButton("Submit", card));
+
+  const receipt = await sent.promise;
+  expect(receipt.clientEventId).toBe(requestId);
+  expect(receipt.prompt).toContain('"decision":"allow"');
+  expect(receipt.prompt).toContain('"note":"恢复提交"');
+
+  await view.findByText("Response submitted");
+  expect(view.getByLabelText("Optional note")).toBeDisabled();
+  expect(queryButton("Submit", card)).toBeNull();
 });

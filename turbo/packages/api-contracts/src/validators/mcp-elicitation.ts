@@ -327,6 +327,9 @@ export const mcpElicitationFieldSchema = union([
 
 export const mcpElicitationRequestedSchema = object({
   $schema: string().max(256).optional(),
+  title: optionalBoundedText(MCP_ELICITATION_MAX_TITLE_LENGTH),
+  description: optionalBoundedText(MCP_ELICITATION_MAX_DESCRIPTION_LENGTH),
+  additionalProperties: boolean().optional(),
   type: literal("object"),
   properties: record(propertyKeySchema, mcpElicitationFieldSchema),
   required: array(propertyKeySchema).max(MCP_ELICITATION_MAX_FIELDS).optional(),
@@ -449,10 +452,24 @@ export function isSingleSelectEnumField(field: McpElicitationField): boolean {
   return field.type === "string" && ("enum" in field || "oneOf" in field);
 }
 
+export function truncateUtf16Safe(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  if (maxLength <= 0) {
+    return "";
+  }
+  const lastCode = value.charCodeAt(maxLength - 1);
+  return lastCode >= 0xd800 && lastCode <= 0xdbff
+    ? value.slice(0, maxLength - 1)
+    : value.slice(0, maxLength);
+}
+
 export function normalizeRequestedSchema(
   schema: McpElicitationRequestedSchema,
 ): McpElicitationRequestedSchema {
-  // Strip optional $schema URI to keep encoded URL payloads compact.
+  // Strip optional top-level JSON Schema metadata ($schema, title, description,
+  // additionalProperties) to keep encoded URL payloads compact and canonical.
   return {
     type: "object",
     properties: schema.properties,

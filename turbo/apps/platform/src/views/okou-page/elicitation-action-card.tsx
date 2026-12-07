@@ -147,7 +147,7 @@ function ElicitationCardHeader({
   );
 }
 
-function ElicitationSubmittedBanner({
+function ElicitationSubmittedFooter({
   outcome,
   threadId,
   variant,
@@ -169,7 +169,7 @@ function ElicitationSubmittedBanner({
   return (
     <div
       data-testid="elicitation-action-card-submitted"
-      className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5"
+      className="flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1"
       role="status"
     >
       <div className="flex items-center gap-2 text-sm text-foreground">
@@ -204,19 +204,21 @@ function ElicitationSubmittedBanner({
 function ElicitationFormActions({
   submitting,
   busy,
+  alertKind,
   threadId,
   variant,
   onDecline,
 }: {
   readonly submitting: boolean;
   readonly busy: boolean;
+  readonly alertKind: "load" | "submit" | null;
   readonly threadId: string;
   readonly variant: ElicitationActionCardVariant;
   readonly onDecline: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1">
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={busy}>
           {submitting
@@ -238,6 +240,7 @@ function ElicitationFormActions({
             return $.chat.elicitation.decline;
           })}
         </Button>
+        {alertKind !== null && <ElicitationFormAlert kind={alertKind} />}
       </div>
       {variant === "standalone" && (
         <Link
@@ -257,11 +260,11 @@ function ElicitationFormActions({
 function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
   const { t } = useTranslation();
   return (
-    <div
+    <span
       data-testid={
         kind === "load" ? "elicitation-action-card-error" : undefined
       }
-      className="flex items-center gap-2 text-xs text-destructive"
+      className="inline-flex items-center gap-1.5 text-xs text-destructive"
       role="alert"
     >
       <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -274,7 +277,7 @@ function ElicitationFormAlert({ kind }: { readonly kind: "load" | "submit" }) {
               return $.chat.elicitation.submitFailed;
             })}
       </span>
-    </div>
+    </span>
   );
 }
 
@@ -313,31 +316,41 @@ function ElicitationCardContent({
     inFlightAction !== null ||
     submitOp.state === "loading" ||
     declineOp.state === "loading";
-  const controlsDisabled = busy || receiptState !== "pending";
-  const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
   const isAnswered = submittedOutcome !== null || receiptState === "submitted";
+  const controlsDisabled = busy || isAnswered || receiptState === "loading";
+  const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
+  const alertKind = failed
+    ? "submit"
+    : receiptState === "error"
+      ? "load"
+      : null;
 
   const { payload } = signals;
   const propertyEntries = Object.entries(payload.requestedSchema.properties);
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
   const fieldErrors =
-    showValidation && !validation.valid ? validation.fieldErrors : {};
+    !isAnswered && showValidation && !validation.valid
+      ? validation.fieldErrors
+      : {};
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!controlsDisabled && !isAnswered) {
+    if (!controlsDisabled) {
       detach(submit(pageSignal), Reason.DomCallback);
     }
   };
 
   const handleDecline = () => {
-    if (!controlsDisabled && !isAnswered) {
+    if (!controlsDisabled) {
       detach(decline(pageSignal), Reason.DomCallback);
     }
   };
 
   const handleFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.key === "Enter" && event.nativeEvent.isComposing) {
+    if (
+      event.key === "Enter" &&
+      (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+    ) {
       event.preventDefault();
     }
   };
@@ -350,62 +363,57 @@ function ElicitationCardContent({
         message={payload.message}
       />
 
-      {isAnswered ? (
-        <ElicitationSubmittedBanner
-          outcome={submittedOutcome ?? "already_answered"}
-          threadId={signals.threadId}
-          variant={variant}
-        />
-      ) : (
-        <form
-          onSubmit={handleSubmit}
-          onKeyDown={handleFormKeyDown}
-          noValidate
-          className="space-y-4"
-        >
-          {propertyEntries.length > 0 && (
-            <div className="space-y-3">
-              {propertyEntries.map(([key, field]) => {
-                return (
-                  <ElicitationFormField
-                    key={key}
-                    fieldKey={key}
-                    field={field}
-                    required={requiredSet.has(key)}
-                    value={draft[key]}
-                    numericText={numericText[key] ?? ""}
-                    error={fieldErrors[key]}
-                    disabled={controlsDisabled}
-                    onValueChange={(nextValue) => {
-                      setFieldValue(key, nextValue);
-                    }}
-                    onNumericTextChange={(nextText) => {
-                      setNumericText(key, nextText);
-                    }}
-                    onToggleMultiOption={(optionValue, checked) => {
-                      toggleMultiOption(key, optionValue, checked);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          )}
+      <form
+        onSubmit={handleSubmit}
+        onKeyDown={handleFormKeyDown}
+        noValidate
+        className="space-y-4"
+      >
+        {propertyEntries.length > 0 && (
+          <div className="space-y-3">
+            {propertyEntries.map(([key, field]) => {
+              return (
+                <ElicitationFormField
+                  key={key}
+                  fieldKey={key}
+                  field={field}
+                  required={requiredSet.has(key)}
+                  value={draft[key]}
+                  numericText={numericText[key] ?? ""}
+                  error={fieldErrors[key]}
+                  disabled={controlsDisabled}
+                  onValueChange={(nextValue) => {
+                    setFieldValue(key, nextValue);
+                  }}
+                  onNumericTextChange={(nextText) => {
+                    setNumericText(key, nextText);
+                  }}
+                  onToggleMultiOption={(optionValue, checked) => {
+                    toggleMultiOption(key, optionValue, checked);
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
 
-          {receiptState === "error" ? (
-            <ElicitationFormAlert kind="load" />
-          ) : failed ? (
-            <ElicitationFormAlert kind="submit" />
-          ) : null}
-
+        {isAnswered ? (
+          <ElicitationSubmittedFooter
+            outcome={submittedOutcome ?? "already_answered"}
+            threadId={signals.threadId}
+            variant={variant}
+          />
+        ) : (
           <ElicitationFormActions
             submitting={submitting}
             busy={controlsDisabled}
+            alertKind={alertKind}
             threadId={signals.threadId}
             variant={variant}
             onDecline={handleDecline}
           />
-        </form>
-      )}
+        )}
+      </form>
     </div>
   );
 }

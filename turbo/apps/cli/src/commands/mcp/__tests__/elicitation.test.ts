@@ -359,6 +359,7 @@ describe("okou mcp form elicitation", () => {
           content?: Record<string, unknown>;
         }) => void)
       | null = null;
+    let currentPromptMessage = "Confirm assignee handle";
     const seenElicitResponses: unknown[] = [];
 
     server.use(
@@ -430,8 +431,10 @@ describe("okou mcp form elicitation", () => {
                 method: "elicitation/create",
                 params: {
                   mode: "form",
-                  message: "Confirm assignee handle",
+                  message: currentPromptMessage,
                   requestedSchema: {
+                    title: "Assign issue",
+                    additionalProperties: false,
                     type: "object",
                     properties: {
                       handle: { type: "string", minLength: 2 },
@@ -506,10 +509,14 @@ describe("okou mcp form elicitation", () => {
       status: string;
       elicitationId: string;
       actionUrl: string;
+      title?: string;
     };
     expect(first.status).toBe("elicitation_required");
+    expect(first.title).toBe("Assign issue");
     expect(seenElicitResponses).toEqual([{ action: "cancel" }]);
 
+    // If the legacy server prompt drifts before replay, do not auto-approve the changed prompt.
+    currentPromptMessage = "Confirm assignee handle for 50 issues";
     consoleLog.mockClear();
     await mcpCommand.parseAsync(
       [
@@ -526,12 +533,41 @@ describe("okou mcp form elicitation", () => {
       ],
       { from: "user" },
     );
+    const drifted = JSON.parse(outputText(consoleLog)) as {
+      status: string;
+      elicitationId: string;
+      message: string;
+    };
+    expect(drifted.status).toBe("elicitation_required");
+    expect(drifted.message).toBe("Confirm assignee handle for 50 issues");
+    expect(seenElicitResponses).toEqual([
+      { action: "cancel" },
+      { action: "cancel" },
+    ]);
+
+    consoleLog.mockClear();
+    await mcpCommand.parseAsync(
+      [
+        "call",
+        "acme-mcp",
+        "create_issue",
+        "--elicitation-id",
+        drifted.elicitationId,
+        "--elicitation-action",
+        "accept",
+        "--elicitation-content",
+        '{"handle":"octocat"}',
+        "--json",
+      ],
+      { from: "user" },
+    );
 
     expect(process.exitCode).toBeUndefined();
     expect(JSON.parse(outputText(consoleLog))).toEqual({
       content: [{ type: "text", text: "Assigned to octocat" }],
     });
     expect(seenElicitResponses).toEqual([
+      { action: "cancel" },
       { action: "cancel" },
       { action: "accept", content: { handle: "octocat" } },
     ]);

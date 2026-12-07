@@ -14,6 +14,7 @@ import {
   mcpElicitationActionSchema,
   mcpElicitationPayloadSchema,
   normalizeRequestedSchema,
+  truncateUtf16Safe,
   validateElicitationContent,
   type McpElicitationRequestedSchema,
   type McpElicitationResult,
@@ -256,6 +257,8 @@ async function resolveCallReplayOrInput(
       ...(record.requestState !== undefined
         ? { requestState: record.requestState }
         : {}),
+      expectedMessage: record.message,
+      expectedSchema: record.requestedSchema,
       response,
     },
     storedRequestId: record.requestId,
@@ -274,9 +277,10 @@ async function emitPendingElicitation(args: {
   const origin = await getPlatformOrigin();
   const requestId = randomUUID();
   const rawSource = args.connector.displayName.trim() || args.connector.slug;
-  const source = Array.from(rawSource)
-    .slice(0, MCP_ELICITATION_MAX_SOURCE_LENGTH)
-    .join("");
+  const source = truncateUtf16Safe(
+    rawSource,
+    MCP_ELICITATION_MAX_SOURCE_LENGTH,
+  ).trim();
   const normalizedSchema = normalizeRequestedSchema(
     args.elicitation.requestedSchema,
   );
@@ -307,6 +311,7 @@ async function emitPendingElicitation(args: {
     ...(args.elicitation.requestState !== undefined
       ? { requestState: args.elicitation.requestState }
       : {}),
+    message: args.elicitation.message,
     requestedSchema: normalizedSchema,
   });
   if (args.previousStoredRequestId !== undefined) {

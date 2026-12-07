@@ -21,7 +21,10 @@ import {
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
+  MCP_ELICITATION_MAX_TITLE_LENGTH,
   mcpElicitationPayloadSchema,
+  normalizeRequestedSchema,
+  truncateUtf16Safe,
   type McpElicitationRequestedSchema,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -83,6 +86,8 @@ export interface McpElicitationReplay {
   readonly protocolEra: "modern" | "legacy";
   readonly requestKey: string;
   readonly requestState?: string;
+  readonly expectedMessage: string;
+  readonly expectedSchema: McpElicitationRequestedSchema;
   readonly response: McpElicitationResult;
 }
 
@@ -100,7 +105,10 @@ function extractOptionalMetaTitle(
   if (typeof rawTitle !== "string") {
     return undefined;
   }
-  const trimmed = rawTitle.trim();
+  const trimmed = truncateUtf16Safe(
+    rawTitle.trim(),
+    MCP_ELICITATION_MAX_TITLE_LENGTH,
+  ).trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
@@ -127,8 +135,9 @@ function parseFormElicitationParams(
       false,
     );
   }
+  const resolvedTitle = parsed.data.title ?? parsed.data.requestedSchema.title;
   return {
-    ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+    ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
     message: parsed.data.message,
     requestedSchema: parsed.data.requestedSchema,
   };
@@ -867,7 +876,14 @@ export async function callMcpTool(
 
           if (
             elicitationReplay?.protocolEra === "legacy" &&
-            !legacyReplayConsumed
+            !legacyReplayConsumed &&
+            validated.message === elicitationReplay.expectedMessage &&
+            JSON.stringify(
+              normalizeRequestedSchema(validated.requestedSchema),
+            ) ===
+              JSON.stringify(
+                normalizeRequestedSchema(elicitationReplay.expectedSchema),
+              )
           ) {
             legacyReplayConsumed = true;
             return elicitationReplay.response;
@@ -876,6 +892,9 @@ export async function callMcpTool(
           capturedLegacyElicitation = {
             protocolEra: "legacy",
             requestKey: "elicitation",
+            ...(validated.title !== undefined
+              ? { title: validated.title }
+              : {}),
             message: validated.message,
             requestedSchema: validated.requestedSchema,
           };

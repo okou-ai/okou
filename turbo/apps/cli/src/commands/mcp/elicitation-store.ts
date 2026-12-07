@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { JSONObject } from "@modelcontextprotocol/client";
 import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
+  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
   mcpElicitationRequestedSchema,
   type McpElicitationRequestedSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -47,6 +48,7 @@ const storedMcpElicitationSchema = object({
   requestState: string()
     .max(64 * 1024)
     .optional(),
+  message: string().trim().min(1).max(MCP_ELICITATION_MAX_MESSAGE_LENGTH),
   requestedSchema: mcpElicitationRequestedSchema,
 }).strict();
 
@@ -60,6 +62,7 @@ export interface StoredMcpElicitationRecord {
   readonly protocolEra: "modern" | "legacy";
   readonly requestKey: string;
   readonly requestState?: string;
+  readonly message: string;
   readonly requestedSchema: McpElicitationRequestedSchema;
 }
 
