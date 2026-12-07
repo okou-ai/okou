@@ -14,18 +14,16 @@ use guest_contracts::{
     env::CliAgentTypeSelection,
     storage_manifest::{MEMORY_STORAGE_NAME, TEMPLATE_GUIDANCE_STORAGE_NAME},
 };
-use runner_network::axiom_ingest::{AxiomIngest, IngestFailure};
+use runner_network::axiom_ingest::{AxiomIngest, IngestFailure, IngestItem};
 use runner_storage::storage_plan::{PlannedMountAction, PlannedMountInventory};
 use runner_types::{
     ids::RunId,
     storage_manifest::{INSTRUCTION_STORAGE_NAME, StorageManifest},
 };
 use serde::Serialize;
-use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc},
-    time::{MissedTickBehavior, interval},
-};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+
+pub use runner_network::axiom_ingest::IngestGuard as Guard;
 
 pub const RUNNER_STORAGE_MOUNTS_RECORD_TYPE: &str = "runner-storage-mounts";
 
@@ -35,7 +33,6 @@ const MAX_RECORD_BYTES: usize = 512 * 1024;
 const INGEST_BYTES: usize = 2 * 1024 * 1024;
 const INGEST_EVENTS: usize = 20;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -274,22 +271,16 @@ struct QueuedRecord {
     _budget: OwnedSemaphorePermit,
 }
 
+impl IngestItem for QueuedRecord {
+    fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
+        std::iter::once(std::mem::take(&mut self.data))
+    }
+}
+
 #[derive(Clone)]
 pub struct Sink {
     queue: mpsc::Sender<QueuedRecord>,
     budget: Arc<Semaphore>,
-}
-
-pub struct Guard {
-    close: CancellationToken,
-    worker: AbortOnDropHandle<()>,
-}
-
-impl Guard {
-    pub async fn shutdown(mut self) {
-        self.close.cancel();
-        let _ = tokio::time::timeout(SHUTDOWN_TIMEOUT, &mut self.worker).await;
-    }
 }
 
 impl Sink {
@@ -317,16 +308,13 @@ impl Sink {
             INGEST_EVENTS,
             report_ingest_failure,
         )?;
-        let (queue, receiver) = mpsc::channel(QUEUE_CAPACITY);
-        let close = CancellationToken::new();
-        let worker =
-            AbortOnDropHandle::new(tokio::spawn(dispatcher(ingest, receiver, close.clone())));
+        let (queue, guard) = ingest.spawn(QUEUE_CAPACITY, FLUSH_INTERVAL);
         Ok((
             Self {
                 queue,
                 budget: Arc::new(Semaphore::new(QUEUE_MAX_BYTES)),
             },
-            Guard { close, worker },
+            guard,
         ))
     }
 
@@ -391,35 +379,6 @@ fn report_ingest_failure(failure: IngestFailure) {
                 "run-context mounts Axiom ingest receipt reported incomplete delivery"
             );
         }
-    }
-}
-
-async fn dispatcher(
-    mut ingest: AxiomIngest,
-    mut queue: mpsc::Receiver<QueuedRecord>,
-    close: CancellationToken,
-) {
-    let mut tick = interval(FLUSH_INTERVAL);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut draining = false;
-    loop {
-        let record = tokio::select! {
-            () = close.cancelled(), if !draining => {
-                queue.close();
-                draining = true;
-                continue;
-            }
-            _ = tick.tick(), if !draining => {
-                ingest.flush().await;
-                continue;
-            }
-            record = queue.recv() => record,
-        };
-        let Some(record) = record else {
-            ingest.flush().await;
-            return;
-        };
-        ingest.push(record.data).await;
     }
 }
 
