@@ -117,6 +117,10 @@
     <string name="settings_timezone_save_rejected">No se pudo guardar la zona horaria. Se restauró la zona anterior.</string>
     <string name="settings_timezone_schedule_update_failed">Se guardó la zona horaria, pero no se pudo actualizar el horario del resumen matutino.</string>
     <string name="settings_model_catalog_refresh_failed">No se pudieron actualizar los modelos disponibles. Se muestra la última lista cargada.</string>
+    <string name="settings_notifications">Notificaciones</string>
+    <string name="settings_notifications_on">Activadas</string>
+    <string name="settings_notifications_off">Desactivadas</string>
+    <string name="settings_notifications_unavailable">No disponible</string>
     <string name="settings_developer_options">Opciones para desarrolladores</string>
     <string name="settings_developer_build_commit">Commit de compilación</string>
 </resources>

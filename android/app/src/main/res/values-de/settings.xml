@@ -117,6 +117,10 @@
     <string name="settings_timezone_save_rejected">Die Zeitzone konnte nicht gespeichert werden. Die vorherige Zeitzone wurde wiederhergestellt.</string>
     <string name="settings_timezone_schedule_update_failed">Die Zeitzone wurde gespeichert. Der Zeitplan für das Morgenbriefing konnte nicht aktualisiert werden.</string>
     <string name="settings_model_catalog_refresh_failed">Verfügbare Modelle konnten nicht aktualisiert werden. Die zuletzt geladene Liste wird angezeigt.</string>
+    <string name="settings_notifications">Benachrichtigungen</string>
+    <string name="settings_notifications_on">Ein</string>
+    <string name="settings_notifications_off">Aus</string>
+    <string name="settings_notifications_unavailable">Nicht verfügbar</string>
     <string name="settings_developer_options">Entwickleroptionen</string>
     <string name="settings_developer_build_commit">Build-Commit</string>
 </resources>

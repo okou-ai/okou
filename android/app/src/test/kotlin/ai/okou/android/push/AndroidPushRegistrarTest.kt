@@ -3,6 +3,8 @@ package ai.okou.android.push
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequestNotificationsItem
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
@@ -738,5 +740,117 @@ class AndroidPushRegistrarTest {
         assertEquals(1, service.unregistered.size)
         assertEquals(3L, service.unregistered[0].second.revision)
         assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
+    }
+
+    @Test
+    fun nonGmsAndroid13ReportsUnavailableBeforePermissionCheckAndPreservesPermissionPrompted() =
+        runTest {
+            val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+            val service = RecordingPushService()
+            val storeFile = temporary.newFolder().resolve("push-nongms-13.preferences_pb")
+            val job1 = SupervisorJob(backgroundScope.coroutineContext[Job])
+            val scope1 = CoroutineScope(backgroundScope.coroutineContext + job1)
+            try {
+                val store = AndroidPushStore.create(scope1, { "install-nongms" }) { storeFile }
+                val nonGmsProvider =
+                    object : PushTokenProvider {
+                        override suspend fun isAvailable(): Boolean = false
+
+                        override suspend fun fetchToken(): PushTokenResult =
+                            PushTokenResult.Unavailable
+                    }
+                val registrar =
+                    AndroidPushRegistrar(
+                        authentication = auth,
+                        store = store,
+                        service = service,
+                        tokenProvider = nonGmsProvider,
+                        apiOrigin = "https://api.okou.ai",
+                        applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                        notificationsEnabled = { false },
+                        ensureChannel = {},
+                        scope = scope1,
+                    )
+
+                registrar.syncNow()
+                assertEquals(PushRegistrationState.Unavailable, registrar.state.value)
+                assertFalse(registrar.isPushAvailable())
+                assertTrue(service.registered.isEmpty())
+                assertTrue(service.unregistered.isEmpty())
+
+                assertFalse(registrar.hasPromptedPermission())
+                assertTrue(registrar.markPermissionPrompted())
+                assertFalse(registrar.markPermissionPrompted())
+                assertTrue(registrar.permissionPrompted.value)
+                store.clearBindingsOutsideSession("https://api.okou.ai", null, null)
+                assertTrue(store.hasPromptedPermission())
+            } finally {
+                job1.cancelAndJoin()
+            }
+
+            val job2 = SupervisorJob(backgroundScope.coroutineContext[Job])
+            val scope2 = CoroutineScope(backgroundScope.coroutineContext + job2)
+            try {
+                val reopened = AndroidPushStore.create(scope2) { storeFile }
+                assertTrue(reopened.hasPromptedPermission())
+                assertFalse(reopened.markPermissionPrompted())
+            } finally {
+                job2.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun canonicalServiceReconcilesNotificationsAndRenewsOn401() = runTest {
+        val server = MockWebServer()
+        server.start()
+        val origin = server.url("/").toString().trimEnd('/')
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        var renewed = 0
+        auth.tokenAction = { "stale-jwt" }
+        auth.renewTokenAction = {
+            renewed++
+            "fresh-jwt"
+        }
+        val service = CanonicalAndroidPushService(origin, auth)
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(401)
+                    .setBody("""{"error":{"code":"UNAUTHORIZED"}}"""),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"removeIdentifiers":["run-1:completed"]}"""),
+            )
+            val session = checkNotNull(auth.state.value.session)
+            val response =
+                service.reconcile(
+                    session,
+                    ReconcileAndroidNotificationsRequest(
+                        notifications =
+                            listOf(
+                                ReconcileAndroidNotificationsRequestNotificationsItem(
+                                    identifier = "run-1:completed",
+                                    threadId = "11111111-1111-4111-8111-111111111111",
+                                    runId = "22222222-2222-4222-8222-222222222222",
+                                ),
+                            ),
+                    ),
+                )
+            assertEquals(1, renewed)
+            assertEquals(listOf("run-1:completed"), response.removeIdentifiers)
+            val first = server.takeRequest()
+            assertEquals("POST", first.method)
+            assertEquals("/api/android-notifications/reconcile", first.path)
+            assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
+            val second = server.takeRequest()
+            assertEquals("POST", second.method)
+            assertEquals("/api/android-notifications/reconcile", second.path)
+            assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
+        } finally {
+            service.close()
+            server.shutdown()
+        }
     }
 }

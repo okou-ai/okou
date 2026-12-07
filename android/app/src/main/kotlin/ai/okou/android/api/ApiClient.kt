@@ -34,6 +34,8 @@ import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
@@ -550,6 +552,12 @@ class ApiClient(
     suspend fun unregisterAndroidPush(body: UnregisterAndroidPushRequest) {
         send(204, renewOnUnauthorized = true) { writes.unregisterAndroidPush(it, body) }
     }
+
+    suspend fun reconcileAndroidNotifications(
+        body: ReconcileAndroidNotificationsRequest,
+    ): ReconcileAndroidNotificationsResponse =
+        send(200, renewOnUnauthorized = true) { writes.reconcileAndroidNotifications(it, body) }
+            .body() ?: throw ApiFailure.IncompatibleResponse()
 
     private fun checkAccess() {
         check(!closed.get()) { "API owner has closed" }

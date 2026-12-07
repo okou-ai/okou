@@ -17,7 +17,7 @@ workspace page, draft or conversation.
 | Appearance  | Display mode and palette.                                                                                                                        |
 | Region      | Language and time zone.                                                                                                                          |
 | Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                                  |
-| This device | App Update, using the same state as the Home entry and update detail. When the workspace enables `_debug`, also show Developer Options below it. |
+| This device | Notifications, App Update, and (when `_debug` is enabled) Developer options. App Update shares state with the Home entry and update detail. |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
 `TopAppBar` `titleLarge` (22/28sp) subpage title. Group cards use
@@ -33,8 +33,9 @@ at narrow widths and large text sizes. Preserve disabled value and position.
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
 models, `account_circle` for model accounts, `verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
-for Morning Brief, `lightbulb` for suggestions, and `code` for Developer
-Options and Build commit (with trailing `open_in_new` on Build commit). Title conveys each
+for Morning Brief, `lightbulb` for suggestions, `notifications` for device
+notifications, and `code` for Developer options and Build commit (with trailing
+`open_in_new` on Build commit). Title conveys each
 setting. Palette panel has 24dp
 swatches and 8dp option gaps, becoming one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
@@ -304,6 +305,41 @@ one Settings Snackbar if the panel closed. Without a deliverable
 address, use `Email unavailable` and direct the user to verify the
 account email.
 
+## Notifications
+
+Under `This device` (above `App Update`, separated by a standard group divider),
+show a single `Notifications` row using the shared `SettingsRow` layout with the
+20dp `notifications` leading icon. Display one localized value: `On` when push
+is available and OS notifications plus the `chat_runs` channel are enabled,
+`Off` when push is available and permission or notifications are disabled, and
+`Unavailable` on devices without Google Play Services or a configured Firebase
+push target. Stack the value below the title at narrow widths and large text
+sizes. Do not add bespoke inline error banners or custom toggle controls in
+Settings.
+
+When `Unavailable`, disable the row and omit the trailing chevron. When
+available, tapping the row on Android 13+ requests the `POST_NOTIFICATIONS`
+runtime permission if it has not yet been prompted or the system allows showing
+a rationale; otherwise tapping opens Android's app notification settings
+(`ACTION_APP_NOTIFICATION_SETTINGS`, falling back to app details settings).
+Returning to the foreground refreshes the displayed status and reconciles push
+registration automatically.
+
+On Android 13+, request `POST_NOTIFICATIONS` at most once after the user's
+first accepted message send on push-capable devices (never on cold launch,
+rejected sends, or devices where push is unavailable).
+
+Tapping a run completion or failure notification routes into the matching
+authenticated account, automatically switching to the target workspace if
+needed (including during fast-path startup before remaining memberships finish
+loading), dismisses open overlays, opens the target chat (resolving newly
+created threads via the workspace list read when absent from cache), scrolls to
+and briefly highlights the target run, and returns to the workspace list on
+Back. Active status-bar notifications are reconciled against the server on
+foreground resume, local read/mute/archive/delete confirmations, and debounced
+realtime updates, and prior-account tray notifications are cleared locally on
+sign-out or account switch.
+
 ## Developer options
 
 Show `Developer options` under `This device` only when the active workspace
@@ -372,6 +408,19 @@ handle the link.
   nothing-to-reset and no-credit outcomes show their Snackbars, `1 -> 0`
   exhaustion transfers keyboard focus back to the account row, and narrow/200%
   font layouts stack cleanly in light and dark themes.
+- On Android 13+ with push available, verify `POST_NOTIFICATIONS` is never
+  requested on cold launch or rejected sends, is requested at most once after
+  the first accepted send, and is skipped when push is unavailable. Open
+  `Settings -> This device -> Notifications` across `On`, `Off`, and
+  `Unavailable` states, narrow width, 200% font scale, light/dark themes, and
+  all 12 locales; verify clicking triggers the runtime permission sheet or
+  Android app notification settings as appropriate and refreshes status on
+  foreground return. Verify cold and warm notification taps switch workspaces
+  when needed, open the target thread and highlight the run, ignore mismatched
+  user or Recents-replayed intents, and reconcile/clear active status-bar
+  notifications on resume, local read/mute/archive/delete, realtime updates,
+  and sign-out.
+
 - With `_debug` disabled, verify `Developer options` is hidden in Settings and
   cold start or direct Model Accounts entry performs zero feature-switch reads.
   With `_debug` enabled, verify `Developer options` appears under `This device`,

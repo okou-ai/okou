@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -42,6 +43,7 @@ data class AndroidPushRecord(
     val revision: Long = 0L,
     val confirmed: ConfirmedPushBinding? = null,
     val attempted: AttemptedPushSession? = null,
+    val permissionPrompted: Boolean = false,
 )
 
 /** Installation-scoped push registration store kept out of Android device backups. */
@@ -58,6 +60,7 @@ internal constructor(
         private val REVISION = longPreferencesKey("revision")
         private val CONFIRMED = stringPreferencesKey("confirmed_binding")
         private val ATTEMPTED = stringPreferencesKey("attempted_session")
+        private val PERMISSION_PROMPTED = booleanPreferencesKey("permission_prompted")
 
         fun create(
             scope: CoroutineScope,
@@ -79,6 +82,27 @@ internal constructor(
             decode(preferences.data.first())
         } catch (_: IOException) {
             AndroidPushRecord()
+        }
+    }
+
+    suspend fun hasPromptedPermission(): Boolean = read().permissionPrompted
+
+    /**
+     * Atomically records that the one-time Android 13+ notification permission prompt has been
+     * shown on this installation. Returns true only when transitioning from false to true.
+     */
+    suspend fun markPermissionPrompted(): Boolean = access.withLock {
+        try {
+            var flipped = false
+            preferences.edit { prefs ->
+                if (prefs[PERMISSION_PROMPTED] != true) {
+                    prefs[PERMISSION_PROMPTED] = true
+                    flipped = true
+                }
+            }
+            flipped
+        } catch (_: IOException) {
+            false
         }
     }
 
@@ -211,6 +235,13 @@ internal constructor(
                     null
                 }
             }
-        return AndroidPushRecord(installationId, revision, confirmed, attempted)
+        val permissionPrompted = prefs[PERMISSION_PROMPTED] == true
+        return AndroidPushRecord(
+            installationId,
+            revision,
+            confirmed,
+            attempted,
+            permissionPrompted,
+        )
     }
 }

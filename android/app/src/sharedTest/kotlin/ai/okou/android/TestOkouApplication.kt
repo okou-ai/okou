@@ -29,10 +29,12 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushService
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.PushTokenResult
+import ai.okou.android.push.SystemActiveNotificationTray
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
 import ai.okou.android.updates.UpdateService
@@ -78,6 +80,9 @@ open class TestOkouApplication : OkouApplication() {
 
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
+        notificationTaps.clear()
+        pushRegistrarOverride = null
+        notificationReconcilerOverride = null
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
@@ -101,34 +106,44 @@ open class TestOkouApplication : OkouApplication() {
 
     override fun startPushRegistration() = Unit
 
+    private fun ensureTestPushScope(): kotlinx.coroutines.CoroutineScope =
+        testPushScope
+            ?: kotlinx.coroutines
+                .CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+                )
+                .also { testPushScope = it }
+
     var pushRegistrarOverride: AndroidPushRegistrar? = null
     override val pushRegistrar: AndroidPushRegistrar
         get() = pushRegistrarOverride ?: super.pushRegistrar
 
+    var notificationReconcilerOverride: AndroidNotificationReconciler? = null
+    override val notificationReconciler: AndroidNotificationReconciler
+        get() = notificationReconcilerOverride ?: super.notificationReconciler
+
+    private val testPushService =
+        object : AndroidPushService {
+            override suspend fun register(
+                session: NativeSession,
+                request: ai.okou.android.api.generated.RegisterAndroidPushRequest,
+            ) = Unit
+
+            override suspend fun unregister(
+                session: NativeSession,
+                request: ai.okou.android.api.generated.UnregisterAndroidPushRequest,
+            ) = Unit
+        }
+
     override fun createPushRegistrar(): AndroidPushRegistrar {
-        val scope =
-            kotlinx.coroutines.CoroutineScope(
-                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
-            )
-        testPushScope = scope
+        val scope = ensureTestPushScope()
         return AndroidPushRegistrar(
             authentication = authentication,
             store =
                 AndroidPushStore.create(scope) {
                     noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
                 },
-            service =
-                object : AndroidPushService {
-                    override suspend fun register(
-                        session: NativeSession,
-                        request: ai.okou.android.api.generated.RegisterAndroidPushRequest,
-                    ) = Unit
-
-                    override suspend fun unregister(
-                        session: NativeSession,
-                        request: ai.okou.android.api.generated.UnregisterAndroidPushRequest,
-                    ) = Unit
-                },
+            service = testPushService,
             tokenProvider = { PushTokenResult.Unavailable },
             apiOrigin = BuildConfig.API_ORIGIN,
             applicationId = null,
@@ -137,6 +152,14 @@ open class TestOkouApplication : OkouApplication() {
             scope = scope,
         )
     }
+
+    override fun createNotificationReconciler(): AndroidNotificationReconciler =
+        AndroidNotificationReconciler(
+            authentication = authentication,
+            service = testPushService,
+            tray = SystemActiveNotificationTray(this),
+            scope = ensureTestPushScope(),
+        )
 
     var updateService: UpdateService? = null
     var updateOwner: AppUpdates? = null

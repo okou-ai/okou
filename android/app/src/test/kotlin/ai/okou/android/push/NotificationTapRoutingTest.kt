@@ -1,0 +1,496 @@
+package ai.okou.android.push
+
+import ai.okou.android.MainActivity
+import ai.okou.android.R
+import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatService
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.MembershipAccess
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chatEventWire
+import ai.okou.android.historyEventWire
+import ai.okou.android.testAuthenticationState
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+open class NotificationTapTestApplication : TestOkouApplication() {
+    var chatServicesByWorkspace: Map<String, ChatListService> = emptyMap()
+
+    override fun createWorkspaceSession(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+    ): WorkspaceSession {
+        val scoped = chatServicesByWorkspace[identity.workspaceId]
+        if (scoped != null) chatService = scoped
+        return super.createWorkspaceSession(identity, tokens)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w411dp-h731dp-notnight",
+    application = NotificationTapTestApplication::class,
+)
+class NotificationTapRoutingTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val app: NotificationTapTestApplication
+        get() = ApplicationProvider.getApplicationContext()
+
+    private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
+        compose.waitUntil(timeoutMillis) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+    }
+
+    private fun notificationTapIntent(
+        userId: String = "user-a",
+        workspaceId: String = "org-a",
+        threadId: String = THREAD_A,
+        runId: String = RUN_A,
+        notificationId: String = "$runId:completed",
+    ): Intent =
+        Intent(app, MainActivity::class.java).apply {
+            flags =
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(PushNotificationRenderer.EXTRA_USER_ID, userId)
+            putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, workspaceId)
+            putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, threadId)
+            putExtra(PushNotificationRenderer.EXTRA_RUN_ID, runId)
+            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, notificationId)
+        }
+
+    private fun workspaceChatService(
+        threads: List<Triple<String, String, Pair<String, String>>>,
+        delayedThread: Triple<String, String, Pair<String, String>>? = null,
+    ): ChatListService {
+        var eventReadCount = 0
+        val replies =
+            (threads + listOfNotNull(delayedThread)).associate { (threadId, _, runPair) ->
+                threadId to runPair
+            }
+        return object : TestChatService() {
+            override suspend fun chatEvents(since: Long?): ChatEvents {
+                eventReadCount++
+                val floor = since ?: 0L
+                val rawEvents = buildList {
+                    threads.forEachIndexed { index, (id, title, _) ->
+                        val seq = (index + 1).toLong()
+                        if (seq > floor) {
+                            add(
+                                chatEventWire(
+                                    id = "10000000-0000-4000-8000-00000000000${index + 1}",
+                                    seq = seq,
+                                    thread = id,
+                                    kind = "created",
+                                    title = title,
+                                ),
+                            )
+                        }
+                    }
+                    val added = delayedThread?.takeIf { eventReadCount >= 2 }
+                    val delayedSeq = (threads.size + 1).toLong()
+                    if (added != null && delayedSeq > floor) {
+                        add(
+                            chatEventWire(
+                                id = "77777777-7777-4777-8777-777777777777",
+                                seq = delayedSeq,
+                                thread = added.first,
+                                kind = "created",
+                                title = added.second,
+                            ),
+                        )
+                    }
+                }
+                return Json.decodeFromString(
+                    """{"events":[${rawEvents.joinToString(",")}],"hasMore":false}""",
+                )
+            }
+
+            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+            override suspend fun markRead(threadId: String, throughEventId: String?): ReadState =
+                ReadState("2026-11-13T01:00:00Z")
+
+            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+            override suspend fun historyRows(
+                threadId: String,
+                cursor: HistoryCursor,
+            ): HistoryPage {
+                val (runId, replyText) =
+                    replies[threadId] ?: return HistoryPage(emptyList(), cursor, false)
+                if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
+                val event =
+                    HistoryEvent.decode(
+                        historyEventWire(
+                            id = "88888888-8888-4888-8888-888888888888",
+                            seq = 10L,
+                            thread = threadId,
+                            run = runId,
+                            payload = """{"content":"$replyText"}""",
+                        ),
+                    )
+                return HistoryPage(
+                    listOf(event),
+                    HistoryCursor("88888888-8888-4888-8888-888888888888", 10L),
+                    false,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun rendererAttachesDistinctTapExtrasAndExtractionRejectsHistoryReplayAndMalformedExtras() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        shadowOf(nm).setNotificationsEnabled(true)
+
+        val payload1 =
+            AndroidPushPayload(
+                version = 1,
+                userId = "user-a",
+                workspaceId = "org-a",
+                threadId = THREAD_A,
+                runId = RUN_A,
+                status = AndroidPushRunStatus.Completed,
+                notificationId = "$RUN_A:completed",
+                title = "Okou",
+                body = "Run A finished",
+            )
+        val payload2 =
+            AndroidPushPayload(
+                version = 1,
+                userId = "user-a",
+                workspaceId = "org-b",
+                threadId = THREAD_B,
+                runId = RUN_B,
+                status = AndroidPushRunStatus.Failed,
+                notificationId = "$RUN_B:failed",
+                title = "Okou",
+                body = "Run B failed",
+            )
+        assertTrue(PushNotificationRenderer.showRunNotification(app, payload1))
+        assertTrue(PushNotificationRenderer.showRunNotification(app, payload2))
+
+        val n1 =
+            shadowOf(nm)
+                .getNotification(
+                    "$RUN_A:completed",
+                    PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                )
+        val n2 =
+            shadowOf(nm)
+                .getNotification("$RUN_B:failed", PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN)
+        val intent1 = shadowOf(n1.contentIntent).savedIntent
+        val intent2 = shadowOf(n2.contentIntent).savedIntent
+
+        val dest1 = extractNotificationDestination(intent1)
+        val dest2 = extractNotificationDestination(intent2)
+        assertNotNull(dest1)
+        assertNotNull(dest2)
+        assertEquals(THREAD_A, dest1?.threadId)
+        assertEquals(RUN_A, dest1?.runId)
+        assertEquals("org-b", dest2?.workspaceId)
+        assertEquals(THREAD_B, dest2?.threadId)
+
+        // Recents relaunch flag must be rejected.
+        val fromHistory = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertNull(extractNotificationDestination(fromHistory))
+
+        // Non-UUID threadId or runId must be rejected.
+        val badUuid =
+            Intent(intent1).apply {
+                putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, "not-a-uuid")
+            }
+        assertNull(extractNotificationDestination(badUuid))
+
+        // Clearing extras strips all notification keys.
+        clearNotificationDestinationExtras(intent1)
+        assertNull(extractNotificationDestination(intent1))
+    }
+
+    @Test
+    fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay() {
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Target Thread A", RUN_A to "Completed answer A")),
+                    ),
+            )
+        val scenario =
+            ActivityScenario.launch<MainActivity>(
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+            )
+        try {
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Completed answer A", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            assertNull(app.notificationTaps.pending.value)
+            scenario.onActivity { activity ->
+                assertNull(extractNotificationDestination(activity.intent))
+            }
+
+            // Back from notification-opened chat returns to workspace list.
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitUntilIdle {
+                compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Configuration change (recreate) must not replay the consumed launch tap and must pass
+            // Debug SavedStatePolicy verification.
+            scenario.recreate()
+            waitUntilIdle {
+                compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Completed answer A", substring = true).assertDoesNotExist()
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun warmTapFromSettingsSwitchesWorkspaceDuringFastPathAndResolvesNewlyCreatedThread() {
+        val auth = app.authentication as TestAuthentication
+        auth.state.value =
+            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+                .copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                )
+        auth.cachedMembership = { WorkspaceMembership("org-a", "Workspace A", "org:member") }
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer in A")),
+                    ),
+                "org-b" to
+                    workspaceChatService(
+                        threads = emptyList(),
+                        delayedThread =
+                            Triple(THREAD_B, "New Thread B", RUN_B to "Fresh reply in B"),
+                    ),
+            )
+
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                Intent(app, MainActivity::class.java),
+            )
+        try {
+            controller.setup()
+            val activity = controller.get()
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasContentDescription("More actions"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithText("Display mode").assertIsDisplayed()
+
+            // Deliver warm onNewIntent targeting org-b and newly created THREAD_B.
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-b",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Fresh reply in B", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText("Display mode").assertDoesNotExist()
+            waitUntilIdle {
+                ViewModelProvider(activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.identity
+                    ?.workspaceId == "org-b"
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun missingThreadTapShowsUnavailableFeedbackOnWorkspaceList() {
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Existing Thread", RUN_A to "Existing reply")),
+                    ),
+            )
+        val missingMessage = app.getString(R.string.history_missing)
+        val scenario =
+            ActivityScenario.launch<MainActivity>(
+                notificationTapIntent(
+                    workspaceId = "org-a",
+                    threadId = THREAD_MISSING,
+                    runId = RUN_B,
+                ),
+            )
+        try {
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText(missingMessage, substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithText("New chat").assertIsDisplayed()
+            assertNull(app.notificationTaps.pending.value)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun mismatchedUserUnauthorizedWorkspaceAndColdStartAuthRestorationFailClosedOrResume() {
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = AuthenticationState(initialized = false)
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Restored reply A")),
+                    ),
+            )
+
+        // Cold-start tap submitted before auth initializes must survive until auth restores user-a.
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = THREAD_A,
+                    runId = RUN_A,
+                ),
+            )
+        try {
+            controller.setup()
+            val activity = controller.get()
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(app.notificationTaps.pending.value)
+
+            auth.state.value = testAuthenticationState("user-a", "session-a", "org-a")
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Restored reply A", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            // Mismatched userId tap must be dropped without leaving the workspace.
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-other",
+                    workspaceId = "org-b",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            assertEquals(
+                "org-a",
+                ViewModelProvider(activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.identity
+                    ?.workspaceId,
+            )
+
+            // Unauthorized workspaceId tap must fail closed and drop cleanly.
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-unauthorized",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            assertEquals(
+                "org-a",
+                ViewModelProvider(activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.identity
+                    ?.workspaceId,
+            )
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    private companion object {
+        const val THREAD_A = "11111111-1111-4111-8111-111111111111"
+        const val THREAD_B = "22222222-2222-4222-8222-222222222222"
+        const val THREAD_MISSING = "33333333-3333-4333-8333-333333333333"
+        const val RUN_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        const val RUN_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    }
+}

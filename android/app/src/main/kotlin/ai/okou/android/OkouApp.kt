@@ -87,6 +87,7 @@ import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.push.NotificationDestination
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactsDestination
@@ -197,6 +198,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -242,6 +244,8 @@ internal fun OkouApp(
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
+    pendingNotification: NotificationDestination? = null,
+    consumeNotification: (String) -> NotificationDestination? = { null },
 ) {
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
@@ -1131,11 +1135,7 @@ internal fun OkouApp(
                 journal.entries[ComposerTarget().key]?.pending == null
             }
         }
-    LaunchedEffect(incomingShare?.id, composer, shareReady) {
-        val share = incomingShare ?: return@LaunchedEffect
-        val activeComposer = composer ?: return@LaunchedEffect
-        if (!shareReady) return@LaunchedEffect
-        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+    fun dismissOverlaysForDeepLink() {
         if (workflowRoute.mode != WorkflowsMode.Closed) {
             restoreWorkflowFocus = false
             closeWorkflows(restoreSource = false)
@@ -1174,14 +1174,10 @@ internal fun OkouApp(
         restoreConnectorFocus = false
         focus.clearFocus()
         keyboard?.hide()
-        activeComposer.showDraftImages(null)
-        activeComposer.receiveShare(consumed.text, consumed.uris)
-        conversations.open(ComposerTarget().key)
-        shareEpoch++
+        composer?.showDraftImages(null)
         shareOverlayDismiss++
         navigation =
             navigation.copy(
-                target = WorkspaceTarget.NewChat(null),
                 settings = null,
                 settingsReturnDirectly = false,
                 search = SearchRoute.Closed,
@@ -1192,6 +1188,54 @@ internal fun OkouApp(
                 searchMessageAnchor = null,
                 forYouReturnThread = null,
             )
+    }
+
+    LaunchedEffect(incomingShare?.id, composer, shareReady) {
+        val share = incomingShare ?: return@LaunchedEffect
+        val activeComposer = composer ?: return@LaunchedEffect
+        if (!shareReady) return@LaunchedEffect
+        val consumed = consumeIncomingShare(share.id) ?: return@LaunchedEffect
+        dismissOverlaysForDeepLink()
+        activeComposer.receiveShare(consumed.text, consumed.uris)
+        conversations.open(ComposerTarget().key)
+        shareEpoch++
+        navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
+    }
+
+    var notificationRouteJob by remember(chats) { mutableStateOf<Job?>(null) }
+    DisposableEffect(chats) {
+        onDispose {
+            notificationRouteJob?.cancel()
+            notificationRouteJob = null
+        }
+    }
+    LaunchedEffect(pendingNotification?.id, chats) {
+        val targetNotification = pendingNotification ?: return@LaunchedEffect
+        val activeChats = chats ?: return@LaunchedEffect
+        val consumed = consumeNotification(targetNotification.id) ?: return@LaunchedEffect
+        notificationRouteJob?.cancel()
+        notificationRouteJob = scope.launch {
+            dismissOverlaysForDeepLink()
+            val resolved =
+                try {
+                    activeChats.resolveThread(consumed.threadId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            if (resolved != null) {
+                openChat(resolved)
+                linkPosition =
+                    ConversationLinkPosition(
+                        destination = ConversationFindTarget(consumed.runId, null, isRun = true),
+                    )
+            } else {
+                clearConversationLinks()
+                navigation = navigation.copy(target = WorkspaceTarget.List)
+                listNavigationErrors.add(FeedbackReceipt(missingChat))
+            }
+        }
     }
 
     fun workflowDraft(
@@ -1381,6 +1425,7 @@ internal fun OkouApp(
     LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
             if (incomingShare != null && shareReady) return@LaunchedEffect
+            if (pendingNotification != null) return@LaunchedEffect
             val draftTarget = ComposerTarget(projectId = newChat.projectId)
             val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
             if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {

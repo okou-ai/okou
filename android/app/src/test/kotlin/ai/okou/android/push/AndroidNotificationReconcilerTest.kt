@@ -1,0 +1,492 @@
+package ai.okou.android.push
+
+import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatService
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.TestRealtimeService
+import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
+import ai.okou.android.api.generated.RegisterAndroidPushRequest
+import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.NativeSession
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.canMarkAllRead
+import ai.okou.android.chatEventWire
+import ai.okou.android.testAuthenticationState
+import android.Manifest
+import android.app.NotificationManager
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.core.app.ApplicationProvider
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class AndroidNotificationReconcilerTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @After
+    fun resetMain() {
+        Dispatchers.resetMain()
+    }
+
+    private class FakeNotificationTray(
+        initial: List<ActiveChatNotification> = emptyList(),
+    ) : ActiveNotificationTray {
+        val items = initial.toMutableList()
+        val cancelledTags = mutableListOf<String>()
+        var cancelAllCalls = 0
+
+        override fun activeChatNotifications(): List<ActiveChatNotification> = items.toList()
+
+        override fun cancel(tags: Collection<String>) {
+            cancelledTags += tags
+            val tagSet = tags.toSet()
+            items.removeAll { it.tag in tagSet }
+        }
+
+        override fun cancelAllChatNotifications() {
+            cancelAllCalls++
+            cancelledTags += items.map { it.tag }
+            items.clear()
+        }
+    }
+
+    private class FakeReconcileService : AndroidPushService {
+        val requests = mutableListOf<Pair<NativeSession, ReconcileAndroidNotificationsRequest>>()
+        var reconcileAction:
+            suspend (
+                NativeSession,
+                ReconcileAndroidNotificationsRequest,
+            ) -> ReconcileAndroidNotificationsResponse =
+            { _, _ ->
+                ReconcileAndroidNotificationsResponse(emptyList())
+            }
+
+        override suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest) =
+            Unit
+
+        override suspend fun unregister(
+            session: NativeSession,
+            request: UnregisterAndroidPushRequest,
+        ) = Unit
+
+        override suspend fun reconcile(
+            session: NativeSession,
+            request: ReconcileAndroidNotificationsRequest,
+        ): ReconcileAndroidNotificationsResponse {
+            requests += session to request
+            return reconcileAction(session, request)
+        }
+    }
+
+    @Test
+    fun skipsHttpWhenTrayIsEmptyOrOnlyHasForeignOrMalformedEntries() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = FakeReconcileService()
+        val tray = FakeNotificationTray()
+        val reconciler =
+            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+
+        reconciler.reconcileNow()
+        assertTrue(service.requests.isEmpty())
+
+        tray.items +=
+            listOf(
+                ActiveChatNotification(
+                    tag = "foreign-1",
+                    userId = "user-b",
+                    threadId = UUID.randomUUID().toString(),
+                    runId = UUID.randomUUID().toString(),
+                ),
+                ActiveChatNotification(
+                    tag = "malformed-1",
+                    userId = "user-a",
+                    threadId = "not-a-uuid",
+                    runId = "also-bad",
+                ),
+            )
+        reconciler.reconcileNow()
+        assertTrue(service.requests.isEmpty())
+        assertEquals(listOf("foreign-1"), tray.cancelledTags)
+        assertEquals(listOf("malformed-1"), tray.items.map { it.tag })
+    }
+
+    @Test
+    fun batchesOver500ActiveNotificationsAndCancelsOnlyValidatedRemoveIdentifiers() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = FakeReconcileService()
+        val items =
+            (1..502).map { index ->
+                ActiveChatNotification(
+                    tag = "notif-$index",
+                    userId = "user-a",
+                    threadId = UUID.randomUUID().toString(),
+                    runId = UUID.randomUUID().toString(),
+                )
+            }
+        val tray = FakeNotificationTray(items)
+        service.reconcileAction = { _, req ->
+            val firstTag = req.notifications.first().identifier
+            ReconcileAndroidNotificationsResponse(
+                removeIdentifiers = listOf(firstTag, firstTag, "unsubmitted-injected-tag"),
+            )
+        }
+        val reconciler =
+            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+
+        reconciler.reconcileNow()
+
+        assertEquals(2, service.requests.size)
+        assertEquals(500, service.requests[0].second.notifications.size)
+        assertEquals(2, service.requests[1].second.notifications.size)
+        assertEquals(listOf("notif-1", "notif-501"), tray.cancelledTags)
+        assertEquals(500, tray.items.size)
+    }
+
+    @Test
+    fun signOutAndAccountSwitchClearPriorNotificationsLocallyWithoutHttp() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = FakeReconcileService()
+        val tray =
+            FakeNotificationTray(
+                listOf(
+                    ActiveChatNotification(
+                        tag = "user-a-1",
+                        userId = "user-a",
+                        threadId = UUID.randomUUID().toString(),
+                        runId = UUID.randomUUID().toString(),
+                    ),
+                    ActiveChatNotification(
+                        tag = "user-b-1",
+                        userId = "user-b",
+                        threadId = UUID.randomUUID().toString(),
+                        runId = UUID.randomUUID().toString(),
+                    ),
+                ),
+            )
+        val reconciler =
+            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+        reconciler.start()
+        runCurrent()
+
+        // Starting as user-a clears user-b locally and reconciles only user-a.
+        assertEquals(listOf("user-b-1"), tray.cancelledTags)
+        assertEquals(1, service.requests.size)
+        assertEquals(
+            listOf("user-a-1"),
+            service.requests[0].second.notifications.map { it.identifier },
+        )
+
+        // Signing out clears remaining tray notifications locally with zero extra HTTP.
+        auth.state.value = AuthenticationState(initialized = true, session = null, complete = false)
+        runCurrent()
+        assertEquals(1, tray.cancelAllCalls)
+        assertTrue(tray.items.isEmpty())
+        assertEquals(1, service.requests.size)
+
+        // Switching to user-b clears stale user-a tray entries locally before reconciling user-b.
+        tray.items +=
+            ActiveChatNotification(
+                tag = "stale-a",
+                userId = "user-a",
+                threadId = UUID.randomUUID().toString(),
+                runId = UUID.randomUUID().toString(),
+            )
+        auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b")
+        runCurrent()
+        assertTrue("stale-a" in tray.cancelledTags)
+        assertTrue(tray.items.isEmpty())
+        assertEquals(1, service.requests.size)
+    }
+
+    @Test
+    fun coalescesDebouncedRequestsSupersedesWithImmediateAndSchedulesTrailingPass() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val service = FakeReconcileService()
+        val tray =
+            FakeNotificationTray(
+                listOf(
+                    ActiveChatNotification(
+                        tag = "n-1",
+                        userId = "user-a",
+                        threadId = UUID.randomUUID().toString(),
+                        runId = UUID.randomUUID().toString(),
+                    ),
+                ),
+            )
+        val reconciler =
+            AndroidNotificationReconciler(auth, service, tray, backgroundScope, dispatcher)
+
+        // Multiple debounced Ably requests collapse into one HTTP call after 350ms.
+        reconciler.requestReconcile(350L)
+        reconciler.requestReconcile(350L)
+        advanceTimeBy(349L)
+        runCurrent()
+        assertEquals(0, service.requests.size)
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(1, service.requests.size)
+
+        // An immediate request cancels a pending debounce and runs right away.
+        reconciler.requestReconcile(350L)
+        advanceTimeBy(100L)
+        reconciler.requestReconcile(0L)
+        runCurrent()
+        assertEquals(2, service.requests.size)
+
+        // A request arriving while HTTP is in flight triggers exactly one trailing pass.
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        var callCount = 0
+        service.reconcileAction = { _, _ ->
+            callCount++
+            if (callCount == 1) {
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+            }
+            ReconcileAndroidNotificationsResponse(emptyList())
+        }
+        reconciler.requestReconcile(0L)
+        runCurrent()
+        assertTrue(firstEntered.isCompleted)
+        reconciler.requestReconcile(0L)
+        reconciler.requestReconcile(350L)
+        releaseFirst.complete(Unit)
+        runCurrent()
+        assertEquals(4, service.requests.size)
+    }
+
+    @Test
+    fun chatListMutationsAndAblySignalsTriggerNotificationReconciliation() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val threadId = "11111111-1111-4111-8111-111111111111"
+        val triggers = mutableListOf<Long>()
+        val events =
+            mutableListOf(
+                1L to
+                    chatEventWire(
+                        id = "10000000-0000-4000-8000-000000000001",
+                        seq = 1L,
+                        thread = threadId,
+                        kind = "created",
+                        title = "Test",
+                    ),
+            )
+        var nextSeq = 1L
+        fun appendEvent(id: String, kind: String, extra: String = "") {
+            val seq = ++nextSeq
+            events +=
+                seq to
+                    chatEventWire(id = id, seq = seq, thread = threadId, kind = kind, extra = extra)
+        }
+        val realtime = TestRealtimeService()
+        val service =
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    val floor = since ?: 0L
+                    val raw = events.filter { it.first > floor }.joinToString(",") { it.second }
+                    return Json.decodeFromString("""{"events":[$raw],"hasMore":false}""")
+                }
+
+                override suspend fun indicators(): Indicators =
+                    Indicators(
+                        threads = mapOf(threadId to IndicatorsThreadsValue.UNREAD),
+                        unreadAt = mapOf(threadId to "2026-01-01T00:00:00Z"),
+                    )
+
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState = ReadState("2026-01-02T00:00:00Z")
+
+                override suspend fun markAllRead() = Unit
+
+                override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) {
+                    appendEvent(eventId, "sort_touched", ""","muted":$muted""")
+                }
+
+                override suspend fun setArchived(
+                    threadId: String,
+                    archived: Boolean,
+                    eventId: String,
+                ) {
+                    appendEvent(eventId, if (archived) "archived" else "unarchived")
+                }
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    appendEvent(eventId, "deleted")
+                }
+            }
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val cache = ChatCacheStore(app, temporary.newFolder(), dispatcher)
+        val store = ViewModelStore()
+        try {
+            val model =
+                ViewModelProvider(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            ChatListModel(
+                                service = service,
+                                cacheStore = cache,
+                                identity =
+                                    WorkspaceIdentity(
+                                        "https://api.okou.ai",
+                                        "user-a",
+                                        "s",
+                                        "org-a",
+                                    ),
+                                authorized = { true },
+                                onFailure = {},
+                                dispatcher = dispatcher,
+                                realtime = realtime,
+                                onNotificationsMayBeRead = { triggers += it },
+                            )
+                        }
+                    },
+                )[ChatListModel::class.java]
+
+            model.refresh()
+            runCurrent()
+
+            // MarkRead triggers immediate reconcile (0L).
+            assertTrue(model.performRowAction(threadId, ChatRowAction.MarkRead))
+            runCurrent()
+            assertTrue(0L in triggers)
+
+            // MarkAllRead triggers immediate reconcile (0L).
+            triggers.clear()
+            model.refresh()
+            runCurrent()
+            assertTrue(model.uiState.value.canMarkAllRead())
+            model.markAllRead()
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Mute triggers immediate reconcile (0L).
+            triggers.clear()
+            assertTrue(model.performRowAction(threadId, ChatRowAction.Mute))
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Archive triggers immediate reconcile (0L).
+            triggers.clear()
+            assertTrue(model.performRowAction(threadId, ChatRowAction.Archive))
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Delete triggers immediate reconcile (0L).
+            triggers.clear()
+            assertTrue(model.performRowAction(threadId, ChatRowAction.Delete))
+            runCurrent()
+            assertEquals(listOf(0L), triggers)
+
+            // Ably read-cursor invalidation triggers debounced reconcile (350L).
+            triggers.clear()
+            model.updates.foreground(true)
+            runCurrent()
+            realtime.invalidate(ChatChanges(readCursor = true))
+            runCurrent()
+            assertTrue(AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS in triggers)
+            model.updates.foreground(false)
+            runCurrent()
+        } finally {
+            store.clear()
+            cache.close()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun systemActiveNotificationTrayReadsPostedChatRunsAndCancelsByTagOrAll() {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        shadowOf(manager).setNotificationsEnabled(true)
+
+        val threadId = "11111111-1111-4111-8111-111111111111"
+        val run1 = "22222222-2222-4222-8222-222222222222"
+        val run2 = "33333333-3333-4333-8333-333333333333"
+        assertTrue(
+            PushNotificationRenderer.showRunNotification(
+                app,
+                AndroidPushPayload(
+                    version = 1,
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = threadId,
+                    runId = run1,
+                    status = AndroidPushRunStatus.Completed,
+                    notificationId = "$run1:completed",
+                    title = "Okou",
+                    body = "First run finished",
+                ),
+            ),
+        )
+        assertTrue(
+            PushNotificationRenderer.showRunNotification(
+                app,
+                AndroidPushPayload(
+                    version = 1,
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = threadId,
+                    runId = run2,
+                    status = AndroidPushRunStatus.Failed,
+                    notificationId = "$run2:failed",
+                    title = "Okou",
+                    body = "Second run failed",
+                ),
+            ),
+        )
+
+        val tray = SystemActiveNotificationTray(app)
+        val active = tray.activeChatNotifications()
+        assertEquals(2, active.size)
+        assertEquals(setOf("$run1:completed", "$run2:failed"), active.map { it.tag }.toSet())
+        assertTrue(active.all { it.userId == "user-a" && it.threadId == threadId })
+
+        tray.cancel(listOf("$run1:completed"))
+        assertEquals(listOf("$run2:failed"), tray.activeChatNotifications().map { it.tag })
+
+        tray.cancelAllChatNotifications()
+        assertTrue(tray.activeChatNotifications().isEmpty())
+    }
+}

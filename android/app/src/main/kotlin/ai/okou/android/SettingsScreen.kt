@@ -59,6 +59,7 @@ internal fun SettingsScreen(
     tools: @Composable () -> Unit,
     myOkou: @Composable () -> Unit,
     account: @Composable () -> Unit = {},
+    notifications: @Composable (() -> Unit)? = null,
     developerOptions: @Composable (() -> Unit)? = null,
 ) {
     workspace()
@@ -67,14 +68,14 @@ internal fun SettingsScreen(
     SettingsSection(stringResource(R.string.settings_my_okou)) { SettingsGroup { myOkou() } }
     workspacePreferences()
     account()
-    if (appUpdates != null || developerOptions != null) {
+    val deviceRows = listOfNotNull(notifications, appUpdates, developerOptions)
+    if (deviceRows.isNotEmpty()) {
         SettingsSection(stringResource(R.string.on_this_device)) {
             SettingsGroup {
-                appUpdates?.invoke()
-                if (appUpdates != null && developerOptions != null) {
-                    HorizontalDivider()
+                deviceRows.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    row()
                 }
-                developerOptions?.invoke()
             }
         }
     }

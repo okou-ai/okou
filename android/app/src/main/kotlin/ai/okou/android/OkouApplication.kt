@@ -15,13 +15,16 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.CanonicalAndroidPushService
 import ai.okou.android.push.FirebasePushConfigs
 import ai.okou.android.push.FirebasePushTokenProvider
+import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.push.SystemActiveNotificationTray
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
@@ -155,10 +158,21 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     }
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()
+    val notificationTaps = NotificationTapInbox()
     val runControlOwners by lazy { RunControlOwners() }
     val authentication by lazy { createAuthentication() }
     val pushForeground = PushForegroundTracker()
+    private val pushService by lazy {
+        CanonicalAndroidPushService(
+            BuildConfig.API_ORIGIN,
+            authentication,
+            onUpdateRequired = updates::requireUpdate,
+        )
+    }
     open val pushRegistrar: AndroidPushRegistrar by lazy { createPushRegistrar() }
+    open val notificationReconciler: AndroidNotificationReconciler by lazy {
+        createNotificationReconciler()
+    }
 
     open fun createAuthentication(): Authentication = ClerkAuthentication(this)
 
@@ -170,12 +184,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         return AndroidPushRegistrar(
             authentication = authentication,
             store = store,
-            service =
-                CanonicalAndroidPushService(
-                    BuildConfig.API_ORIGIN,
-                    authentication,
-                    onUpdateRequired = updates::requireUpdate,
-                ),
+            service = pushService,
             tokenProvider = FirebasePushTokenProvider(this),
             apiOrigin = BuildConfig.API_ORIGIN,
             applicationId =
@@ -186,9 +195,20 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         )
     }
 
+    protected open fun createNotificationReconciler(): AndroidNotificationReconciler =
+        AndroidNotificationReconciler(
+            authentication = authentication,
+            service = pushService,
+            tray = SystemActiveNotificationTray(this),
+            scope = applicationScope,
+        )
+
     protected open fun startCrashReporting() = CrashReporting.start(this)
 
-    protected open fun startPushRegistration() = pushRegistrar.start()
+    protected open fun startPushRegistration() {
+        pushRegistrar.start()
+        notificationReconciler.start()
+    }
 
     open fun createWorkspaceSession(
         identity: WorkspaceIdentity,

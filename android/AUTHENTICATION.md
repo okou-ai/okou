@@ -44,11 +44,18 @@ instance's `/.well-known/assetlinks.json` and an actual signed-device passkey fl
 Production signing material remains in the existing GitHub `production` environment;
 this feature introduces no signing secrets or certificate files in source control.
 
-The app does not receive tokens or user/workspace identities from Intent extras.
+The app does not receive tokens or credentials from Intent extras, and Intent extras
+never authorize an account or workspace. Notification tap extras delivered to
+`MainActivity` are treated strictly as untrusted navigation hints: they are ignored on
+Recents relaunches (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) and malformed inputs, matched
+against the active Clerk session's `userId`, gated on verified Clerk workspace
+membership before any workspace switch, and resolved through the authorized workspace's
+chat list before opening a conversation.
 The pinned SDK owns callback state, pending OAuth and authoritative Clerk receipts.
 If process death interrupts authentication, retain only SDK-restored session state
-and restart login when needed; an incoming URL alone never authorizes a workspace.
-There are no general application links or durable pending feature destinations yet.
+and restart login when needed; an incoming URL or notification Intent alone never
+authorizes a workspace. There are no general application links or durable cross-restart
+notification destinations.
 
 The existing source-manifest and JSON/SARIF guard exempts only the reviewed
 `MainActivity` (`MAIN`/`LAUNCHER`) and `ShareEntryActivity` (`SEND`/`SEND_MULTIPLE`)

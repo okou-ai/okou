@@ -117,6 +117,10 @@
     <string name="settings_timezone_save_rejected">Impossible d’enregistrer le fuseau horaire. Le fuseau précédent a été rétabli.</string>
     <string name="settings_timezone_schedule_update_failed">Le fuseau horaire a été enregistré. Impossible de mettre à jour l’horaire du résumé matinal.</string>
     <string name="settings_model_catalog_refresh_failed">Impossible d’actualiser les modèles disponibles. La dernière liste chargée est affichée.</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_on">Activées</string>
+    <string name="settings_notifications_off">Désactivées</string>
+    <string name="settings_notifications_unavailable">Indisponible</string>
     <string name="settings_developer_options">Options pour les développeurs</string>
     <string name="settings_developer_build_commit">Commit de build</string>
 </resources>

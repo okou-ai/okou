@@ -25,6 +25,7 @@ class ChatComposerModel(
     recovery: AssistantRecoveryModel? = null,
     history: ConversationHistoryModel? = recovery?.history,
     chatList: ChatListModel? = null,
+    onMessageAccepted: () -> Unit = {},
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val attachmentPickerKey =
@@ -52,6 +53,7 @@ class ChatComposerModel(
             history,
             chatList,
             workflowCatalog,
+            onMessageAccepted,
         )
     private val owner = store.attach(identity, connection)
     val uiState = owner.uiState

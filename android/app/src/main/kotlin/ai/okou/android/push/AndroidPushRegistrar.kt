@@ -84,6 +84,34 @@ internal constructor(
     private val mutableState = MutableStateFlow<PushRegistrationState>(PushRegistrationState.Idle)
     val state: StateFlow<PushRegistrationState> = mutableState.asStateFlow()
 
+    private val mutablePermissionPrompted = MutableStateFlow(false)
+    val permissionPrompted: StateFlow<Boolean> = mutablePermissionPrompted.asStateFlow()
+
+    val hasPushTarget: Boolean
+        get() = applicationId != null
+
+    fun notificationsEnabledNow(): Boolean = notificationsEnabled()
+
+    suspend fun isPushAvailable(): Boolean =
+        applicationId != null &&
+            mutableState.value !is PushRegistrationState.Unavailable &&
+            tokenProvider.isAvailable()
+
+    suspend fun hasPromptedPermission(): Boolean =
+        store.hasPromptedPermission().also { prompted ->
+            if (prompted) mutablePermissionPrompted.value = true
+        }
+
+    suspend fun markPermissionPrompted(): Boolean {
+        val flipped = store.markPermissionPrompted()
+        mutablePermissionPrompted.value = true
+        return flipped
+    }
+
+    fun onPermissionResult() {
+        requestSync(cancelInFlight = false)
+    }
+
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
@@ -252,10 +280,13 @@ internal constructor(
             }
 
             store.clearBindingsOutsideSession(apiOrigin, session.userId, session.sessionId)
+            if (!mutablePermissionPrompted.value && store.hasPromptedPermission()) {
+                mutablePermissionPrompted.value = true
+            }
             ensureChannel()
 
             val targetApplicationId = applicationId
-            if (targetApplicationId == null) {
+            if (targetApplicationId == null || !tokenProvider.isAvailable()) {
                 mutableState.value = PushRegistrationState.Unavailable
                 return
             }

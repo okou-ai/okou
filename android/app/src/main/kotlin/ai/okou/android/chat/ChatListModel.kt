@@ -19,6 +19,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -441,6 +442,7 @@ class ChatListModel(
     initialFilter: ChatListFilter = ChatListFilter.Inbox,
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
+    private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -632,6 +634,11 @@ class ChatListModel(
                         immediate = changes.resync || changes.readCursor,
                         verifyReadCursors = changes.resync || changes.readCursor,
                     )
+                if (changes.resync || changes.list || changes.indicators || changes.readCursor) {
+                    onNotificationsMayBeRead?.invoke(
+                        AndroidNotificationReconciler.ABLY_RECONCILE_DEBOUNCE_MILLIS,
+                    )
+                }
                 if (changes.resync) {
                     history.invalidate()
                     history.invalidateDetail()
@@ -760,6 +767,7 @@ class ChatListModel(
             try {
                 requireCurrent()
                 service.markAllRead()
+                onNotificationsMayBeRead?.invoke(0L)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -857,6 +865,9 @@ class ChatListModel(
                 false
             }
         requireCurrent()
+        if (received && intent.action == ChatRowAction.MarkRead) {
+            onNotificationsMayBeRead?.invoke(0L)
+        }
         // A write awaiting confirmation can leave an earlier projection visible until readback.
         val projectedIntent = mutable.value.readIntents[threadId]
         val unconfirmedInverse =
@@ -1323,6 +1334,13 @@ class ChatListModel(
                                 // Project metadata can arrive before the chat event readback.
                                 reconcileProjectMoves(mutable.value, rowsChanged = true)
                             }
+                            if (
+                                action == ChatRowAction.Mute ||
+                                    action == ChatRowAction.Archive ||
+                                    action == ChatRowAction.Delete
+                            ) {
+                                onNotificationsMayBeRead?.invoke(0L)
+                            }
                         }
                     }
                     failure == null
@@ -1567,6 +1585,7 @@ class ChatListModel(
                 val unreadAt = saved.unreadAt.acknowledgeUnread(threadId, watermark)
                 state.copy(cachedUnread = saved.copy(unreadAt = unreadAt))
             } else state
+        onNotificationsMayBeRead?.invoke(0L)
         return true
     }
 
@@ -1927,6 +1946,20 @@ class ChatListModel(
         pendingListRead ?: ListReadBatch().also { pendingListRead = it }
 
     fun refreshList() = requestListRead()
+
+    internal suspend fun resolveThread(threadId: String): ConfirmedChat? {
+        fun findThread(): ConfirmedChat? =
+            mutable.value.threads.firstOrNull { it.id == threadId && it.hidden != true }
+
+        requireCurrent()
+        findThread()?.let {
+            return it
+        }
+        val request = currentCoroutineContext()
+        awaitListRead { request.isActive && findThread() == null }
+        requireCurrent()
+        return findThread()
+    }
 
     internal suspend fun resolveSearchChats(chatIds: Set<String>): Set<String> {
         fun missingChats() =

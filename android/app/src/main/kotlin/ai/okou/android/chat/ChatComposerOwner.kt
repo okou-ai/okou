@@ -76,6 +76,7 @@ internal class ChatComposerOwner(
         val history: ConversationHistoryModel? = null,
         val chatList: ChatListModel? = null,
         val workflowCatalog: ComposerWorkflowCatalog? = null,
+        val onMessageAccepted: () -> Unit = {},
     ) {
         var retired = false
 
@@ -2438,6 +2439,9 @@ internal class ChatComposerOwner(
                                         )),
                         )
                         connection.accepted(receipt.threadId)
+                        if (observed.disposition == TextDisposition.Accepted) {
+                            connection.onMessageAccepted()
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -2581,8 +2585,10 @@ internal class ChatComposerOwner(
             list?.acknowledgeOutgoingActivity(pending)
         }
         op.connection.accepted(pending.threadId)
-        if (disposition == TextDisposition.Accepted)
+        if (disposition == TextDisposition.Accepted) {
             op.connection.workflowCatalog?.accepted(pending.send.prompt)
+            op.connection.onMessageAccepted()
+        }
     }
 
     private fun settleSuggestion(
@@ -2622,6 +2628,9 @@ internal class ChatComposerOwner(
             )
         else op.connection.chatList?.acknowledgeOutgoingActivity(pending)
         op.connection.accepted(pending.threadId)
+        if (disposition == TextDisposition.Accepted) {
+            op.connection.onMessageAccepted()
+        }
     }
 
     private fun deleteSentAttachmentFiles(pending: PendingText) {

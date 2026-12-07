@@ -55,21 +55,22 @@ object PushNotificationRenderer {
         ) {
             return false
         }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel =
+                context
+                    .getSystemService(NotificationManager::class.java)
+                    ?.getNotificationChannel(CHANNEL_ID_CHAT_RUNS)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+        }
+        return true
     }
 
     fun showRunNotification(context: Context, payload: AndroidPushPayload): Boolean {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
+        if (!canPostNotifications(context)) return false
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return false
 
         ensureChatRunsChannel(context)
 
@@ -79,6 +80,11 @@ object PushNotificationRenderer {
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_USER_ID, payload.userId)
+                putExtra(EXTRA_WORKSPACE_ID, payload.workspaceId)
+                putExtra(EXTRA_THREAD_ID, payload.threadId)
+                putExtra(EXTRA_RUN_ID, payload.runId)
+                putExtra(EXTRA_NOTIFICATION_ID, payload.notificationId)
             }
         val contentIntent =
             PendingIntent.getActivity(

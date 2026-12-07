@@ -3,6 +3,8 @@ package ai.okou.android.push
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
+import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.Authentication
@@ -17,6 +19,11 @@ interface AndroidPushService : Closeable {
     suspend fun register(session: NativeSession, request: RegisterAndroidPushRequest)
 
     suspend fun unregister(session: NativeSession, request: UnregisterAndroidPushRequest)
+
+    suspend fun reconcile(
+        session: NativeSession,
+        request: ReconcileAndroidNotificationsRequest,
+    ): ReconcileAndroidNotificationsResponse = ReconcileAndroidNotificationsResponse(emptyList())
 
     override fun close() = Unit
 }
@@ -64,7 +71,13 @@ internal class CanonicalAndroidPushService(
         withTargetSession(session) { clientLazy.value.unregisterAndroidPush(request) }
     }
 
-    private suspend fun withTargetSession(session: NativeSession, block: suspend () -> Unit) {
+    override suspend fun reconcile(
+        session: NativeSession,
+        request: ReconcileAndroidNotificationsRequest,
+    ): ReconcileAndroidNotificationsResponse =
+        withTargetSession(session) { clientLazy.value.reconcileAndroidNotifications(request) }
+
+    private suspend fun <T> withTargetSession(session: NativeSession, block: suspend () -> T): T =
         callMutex.withLock {
             val target = session.userId to session.sessionId
             activeTarget.set(target)
@@ -74,7 +87,6 @@ internal class CanonicalAndroidPushService(
                 activeTarget.compareAndSet(target, null)
             }
         }
-    }
 
     override fun close() {
         if (clientLazy.isInitialized()) clientLazy.value.close()
