@@ -50,8 +50,12 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
 import {
+  bootstrapConnectorCatalogEntriesColumn,
+  bootstrapConnectorCatalogIdentityColumn,
+  bootstrapConnectorCatalogIdentityCte,
+  bootstrapMemberCatalogSlugsCte,
   createRunConnectorCatalogCapture,
-  currentConnectorCatalogIdentityColumn,
+  currentRunCatalogBootstrapCapture,
 } from "./connector-catalog-entries.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
@@ -747,11 +751,14 @@ function createAgentEnvironment(
   return computed(async (get) => {
     const { userId, orgId } = member;
     const db = get(db$);
+    const catalogBootstrap = currentRunCatalogBootstrapCapture();
     const variableRows = bootstrapVariableRows(userId, orgId);
     const variableSnapshot = bootstrapVariableSnapshot(variableRows);
     const connectorVariableSnapshot =
       bootstrapConnectorVariableSnapshot(variableRows);
     const credentialSnapshot = bootstrapCredentialSnapshot(userId, orgId);
+    const catalogIdentity = bootstrapConnectorCatalogIdentityCte();
+    const catalogSlugs = bootstrapMemberCatalogSlugsCte(member);
     const accountRows = bootstrapConnectorAccountRows(
       userId,
       orgId,
@@ -766,6 +773,8 @@ function createAgentEnvironment(
         variableSnapshot,
         connectorVariableSnapshot,
         credentialSnapshot,
+        catalogIdentity,
+        catalogSlugs,
       )
       .select({
         variableValues: variableSnapshot.values,
@@ -774,7 +783,13 @@ function createAgentEnvironment(
         ),
         ...memberConnectorContextColumns(member, nowDate()),
         threadSources: threadConnectorSourcesColumn(member, newThread),
-        catalogIdentity: currentConnectorCatalogIdentityColumn(),
+        catalogIdentity:
+          bootstrapConnectorCatalogIdentityColumn(catalogIdentity),
+        catalogEntries: bootstrapConnectorCatalogEntriesColumn({
+          catalogIdentity,
+          candidateSlugs: catalogSlugs,
+          cacheHint: catalogBootstrap.hint,
+        }),
       })
       .from(variableSnapshot);
     const acquisitionCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
@@ -824,6 +839,8 @@ function createAgentEnvironment(
       permissions: first.permissions,
       threadSources: first.threadSources,
       catalogIdentity: first.catalogIdentity,
+      catalogEntries: first.catalogEntries,
+      catalogBootstrap,
       observation: bootstrapEnvironmentObservation({
         query,
         materialize,
@@ -969,6 +986,10 @@ function createConnectorContext(
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
       capturedCatalog: snapshot.catalogIdentity,
+      prefetchedCatalog: {
+        ...snapshot.catalogBootstrap,
+        rows: snapshot.catalogEntries,
+      },
     };
   });
   const catalogCapture$ = createRunConnectorCatalogCapture(requested$);
