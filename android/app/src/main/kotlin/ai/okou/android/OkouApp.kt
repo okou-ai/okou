@@ -570,9 +570,14 @@ internal fun OkouApp(
         if (!showListNavigationFeedback) listNavigationErrors.clear()
     }
     val scope = rememberCoroutineScope()
-    val latestPendingNotification by rememberUpdatedState(pendingNotification)
+    val inboxPendingNotification =
+        notificationTaps?.pending?.collectAsStateWithLifecycle()?.value ?: pendingNotification
+    val hasPendingNotification = inboxPendingNotification != null
+    val latestInboxPendingNotification by rememberUpdatedState(inboxPendingNotification)
     fun cancelNotificationRouting() {
-        latestPendingNotification?.let { notificationTaps?.clearIfId(it.id) }
+        (latestInboxPendingNotification ?: notificationTaps?.pending?.value)?.let {
+            notificationTaps?.clearIfId(it.id)
+        }
     }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
@@ -931,6 +936,7 @@ internal fun OkouApp(
         fromSearch: Boolean = false,
         fromLink: Boolean = false,
         keepAttachmentVisit: Boolean = false,
+        refreshIfSame: Boolean = false,
     ) {
         val activeChats = listOwner ?: return
         val pending = composer?.uiState?.value?.pendingNewChat(chat.id).takeIf { chats != null }
@@ -945,7 +951,7 @@ internal fun OkouApp(
             keepAttachmentVisit = keepAttachmentVisit,
         )
         if (chats != null && pending == null) composer?.acknowledge(chat.id)
-        activeChats.history.open(chat)
+        activeChats.history.open(chat, refreshIfSame = refreshIfSame)
     }
 
     fun returnFromLink() {
@@ -1266,7 +1272,7 @@ internal fun OkouApp(
         val consumed = notificationTaps?.consume(targetNotification.id) ?: return@LaunchedEffect
         when (resolved) {
             is ThreadResolution.Found -> {
-                openChat(resolved.chat)
+                openChat(resolved.chat, refreshIfSame = true)
                 linkPosition =
                     ConversationLinkPosition(
                         destination = ConversationFindTarget(consumed.runId, null, isRun = true),
@@ -1382,9 +1388,9 @@ internal fun OkouApp(
         showArtifacts,
         showWorkflows,
         linkedFrom,
-        pendingNotification,
+        hasPendingNotification,
     ) {
-        if (pendingNotification != null) return@LaunchedEffect
+        if (hasPendingNotification) return@LaunchedEffect
         if (target is WorkspaceTarget.Chat && !showArtifacts && !showWorkflows) {
             val pending = pendingNewChat
             if (artifactSource != null) {
@@ -1473,7 +1479,7 @@ internal fun OkouApp(
     LaunchedEffect(newChat, provisionalId, provisionalChat, createdId, composerConnectorOptions) {
         if (newChat != null && navigation.target == newChat && provisionalId != null) {
             if (incomingShare != null && shareReady) return@LaunchedEffect
-            if (pendingNotification != null) return@LaunchedEffect
+            if (hasPendingNotification) return@LaunchedEffect
             val draftTarget = ComposerTarget(projectId = newChat.projectId)
             val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
             if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {
@@ -1768,7 +1774,7 @@ internal fun OkouApp(
         if (selectedDestination != null) selectedDestination?.projectId else unsentRouteProjectId
     fun recoverUnsentProjectNewChat(deletedId: String) {
         if (
-            pendingNotification != null ||
+            hasPendingNotification ||
                 !composerJournalReady ||
                 newTarget == null ||
                 provisionalId != null ||

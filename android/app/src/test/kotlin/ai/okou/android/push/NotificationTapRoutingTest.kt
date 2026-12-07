@@ -656,13 +656,75 @@ class NotificationTapRoutingTest {
     }
 
     @Test
-    fun sameThreadWarmTapDismissesOpenConversationActionsMenu() {
+    fun sameThreadWarmTapDismissesOpenConversationActionsMenuAndRefreshesNewRun() {
+        var secondRunReady = false
         app.chatServicesByWorkspace =
             mapOf(
                 "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Open reply A")),
-                    ),
+                    object : TestChatService() {
+                        override suspend fun chatEvents(since: Long?): ChatEvents {
+                            val floor = since ?: 0L
+                            val raw =
+                                if (1L > floor) {
+                                    chatEventWire(
+                                        id = "10000000-0000-4000-8000-000000000001",
+                                        seq = 1L,
+                                        thread = THREAD_A,
+                                        kind = "created",
+                                        title = "Thread A",
+                                    )
+                                } else ""
+                            return Json.decodeFromString("""{"events":[$raw],"hasMore":false}""")
+                        }
+
+                        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                        override suspend fun markRead(
+                            threadId: String,
+                            throughEventId: String?,
+                        ): ReadState = ReadState("2026-11-13T01:00:00Z")
+
+                        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                        override suspend fun historyRows(
+                            threadId: String,
+                            cursor: HistoryCursor,
+                        ): HistoryPage {
+                            val events = buildList {
+                                if (cursor.seqId < 10L) {
+                                    add(
+                                        HistoryEvent.decode(
+                                            historyEventWire(
+                                                id = "88888888-8888-4888-8888-888888888888",
+                                                seq = 10L,
+                                                thread = THREAD_A,
+                                                run = RUN_A,
+                                                payload = """{"content":"Open reply A"}""",
+                                            ),
+                                        ),
+                                    )
+                                }
+                                if (secondRunReady && cursor.seqId < 20L) {
+                                    add(
+                                        HistoryEvent.decode(
+                                            historyEventWire(
+                                                id = "99999999-9999-4999-8999-999999999999",
+                                                seq = 20L,
+                                                thread = THREAD_A,
+                                                run = RUN_B,
+                                                payload = """{"content":"Fresh run B reply"}""",
+                                            ),
+                                        ),
+                                    )
+                                }
+                            }
+                            val nextCursor =
+                                events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) }
+                                    ?: cursor
+                            return HistoryPage(events, nextCursor, false)
+                        }
+                    },
             )
         val controller =
             Robolectric.buildActivity(
@@ -684,15 +746,93 @@ class NotificationTapRoutingTest {
             }
             compose.onNodeWithText(renameLabel).assertIsDisplayed()
 
+            secondRunReady = true
             controller.newIntent(
-                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_A),
+                notificationTapIntent(workspaceId = "org-a", threadId = THREAD_A, runId = RUN_B),
             )
             waitUntilIdle { app.notificationTaps.pending.value == null }
             waitUntilIdle {
                 compose.onAllNodes(hasText(renameLabel)).fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithText("Open reply A", substring = true).assertIsDisplayed()
+            waitUntilIdle {
+                compose
+                    .onAllNodes(hasText("Fresh run B reply", substring = true))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
         } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun userNavigationInCurrentWorkspaceCancelsInFlightCrossWorkspaceNotificationSwitch() {
+        val auth = app.authentication as TestAuthentication
+        val membershipsEntered = CompletableDeferred<Unit>()
+        val releaseMemberships = CompletableDeferred<Unit>()
+        auth.available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:member"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        val extraMemberships =
+            auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Reply A")),
+                    ),
+                "org-c" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_B, "Thread C", RUN_B to "Reply C")),
+                    ),
+            )
+
+        val controller =
+            Robolectric.buildActivity(
+                MainActivity::class.java,
+                Intent(app, MainActivity::class.java),
+            )
+        try {
+            controller.setup()
+            val activity = controller.get()
+            val model = ViewModelProvider(activity)[SessionModel::class.java]
+            waitUntilIdle {
+                model.uiState.value.ready?.identity?.workspaceId == "org-a" &&
+                    compose
+                        .onAllNodes(hasContentDescription("Connectors"))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+            }
+
+            auth.membershipsAction = {
+                membershipsEntered.complete(Unit)
+                releaseMemberships.await()
+                extraMemberships
+            }
+            controller.newIntent(
+                notificationTapIntent(
+                    userId = "user-a",
+                    workspaceId = "org-c",
+                    threadId = THREAD_B,
+                    runId = RUN_B,
+                ),
+            )
+            waitUntilIdle { membershipsEntered.isCompleted }
+
+            // User opens Connectors in org-a while org-c membership verification is still pending.
+            compose.onNodeWithContentDescription("Connectors").performClick()
+            waitUntilIdle { app.notificationTaps.pending.value == null }
+            releaseMemberships.complete(Unit)
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals("org-a", model.uiState.value.ready?.identity?.workspaceId)
+            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            compose.onNodeWithText("Reply C", substring = true).assertDoesNotExist()
+        } finally {
+            releaseMemberships.complete(Unit)
             controller.pause().stop().destroy()
         }
     }

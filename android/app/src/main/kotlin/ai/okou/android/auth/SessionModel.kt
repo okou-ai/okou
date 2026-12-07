@@ -364,9 +364,6 @@ class SessionModel(
             taps.clearIfId(pending.id)
             return
         }
-        val activeWorkspaceId =
-            state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
-        if (activeWorkspaceId == pending.workspaceId) return
         if (state.stage == SessionStage.AccessRemoved) {
             cancelNotificationSwitch()
             taps.clearIfId(pending.id)
@@ -380,6 +377,9 @@ class SessionModel(
             taps.clearIfId(pending.id)
             return
         }
+        val activeWorkspaceId =
+            state.ready?.identity?.workspaceId ?: state.opening?.identity?.workspaceId
+        if (activeWorkspaceId == pending.workspaceId) return
         if (notificationSwitchId == pending.id) {
             if (notificationSwitchJob?.isActive != true) taps.clearIfId(pending.id)
             return

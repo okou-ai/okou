@@ -142,6 +142,7 @@ abstract class SessionModelTestFixture {
         prepareCache: (File) -> Unit = {},
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
+        journalDirectory: File? = null,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -164,7 +165,7 @@ abstract class SessionModelTestFixture {
         val journal =
             ComposerJournalStore(
                 ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
+                journalDirectory ?: temporary.newFolder(),
                 dispatcher,
             )
         val controls = RunControlOwners()
@@ -334,7 +335,9 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun firstSendConfirmedViaObserveInputEmitsMessageAccepted() {
+    fun firstSendConfirmedViaObserveInputEmitsMessageAcceptedOnlyForInteractiveSends() {
+        val journalDir = temporary.newFolder()
+        var currentDisposition: TextDisposition? = null
         val service =
             object : ChatComposerService by TestChatComposerService() {
                 override suspend fun newChatReady() = true
@@ -348,20 +351,41 @@ class SessionComposerLifecycleTest : SessionModelTestFixture() {
                 override suspend fun observeInput(
                     threadId: String,
                     eventId: String,
-                ): InputObservation = InputObservation(threadId, eventId, TextDisposition.Consumed)
+                ): InputObservation = InputObservation(threadId, eventId, currentDisposition)
             }
-        check(composerService = service) { model, _ ->
+        // Prior launch leaves an unconfirmed pending send in ComposerJournalStore before dying.
+        check(composerService = service, journalDirectory = journalDir) { model, _ ->
+            runCurrent()
+            val composer = requireNotNull(model.uiState.value.ready).composer
+            val target = ComposerTarget()
+            composer.open(target)
+            runCurrent()
+            composer.edit(target, "Prior-process message")
+            composer.send(target)
+            runCurrent()
+            assertNotNull(composer.uiState.value.entry(target).pending)
+        }
+
+        // Cold launch replays and settles the persisted send without emitting messageAccepted;
+        // an interactive send in the new launch still emits messageAccepted via observeInput.
+        currentDisposition = TextDisposition.Consumed
+        check(composerService = service, journalDirectory = journalDir) { model, _ ->
             var acceptedSignals = 0
             val collector =
                 backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
                     model.messageAccepted.collect { acceptedSignals++ }
                 }
             runCurrent()
+            advanceTimeBy(4_000)
+            runCurrent()
             val composer = requireNotNull(model.uiState.value.ready).composer
             val target = ComposerTarget()
             composer.open(target)
             runCurrent()
-            composer.edit(target, "Recovered message")
+            assertNull(composer.uiState.value.entry(target).pending)
+            assertEquals(0, acceptedSignals)
+
+            composer.edit(target, "Interactive recovered message")
             composer.send(target)
             runCurrent()
             assertEquals(0, acceptedSignals)
@@ -482,6 +506,30 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
             assertEquals(destination, taps.pending.value)
+        }
+    }
+
+    @Test
+    fun sameWorkspaceNotificationTapClearsWhenWorkspaceStartupBecomesUnavailable() {
+        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a", "org-a"))
+        auth.refreshAction = { throw java.io.IOException("offline") }
+        val taps = NotificationTapInbox()
+        taps.submit(
+            NotificationDestination(
+                userId = "user-a",
+                workspaceId = "org-a",
+                threadId = "11111111-1111-4111-8111-111111111111",
+                runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                notificationId = "run-completed",
+            ),
+        )
+        check(auth = auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertFalse(model.uiState.value.working)
+            assertNull(taps.pending.value)
         }
     }
 

@@ -128,6 +128,7 @@ internal class ChatComposerOwner(
 
     private val mutable = MutableStateFlow(ComposerState())
     val uiState = mutable.asStateFlow()
+    private val userInitiatedEventIds = java.util.Collections.synchronizedSet(hashSetOf<String>())
     private val localScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connections = mutableSetOf<Connection>()
     private val operations = mutableMapOf<String, Operation>()
@@ -234,6 +235,7 @@ internal class ChatComposerOwner(
             }
             return false
         }
+        userInitiatedEventIds.clear()
         localScope.cancel()
         return true
     }
@@ -244,6 +246,7 @@ internal class ChatComposerOwner(
             mutable.value.journal?.entries?.entries?.firstOrNull {
                 it.value.pending?.firstInput != null
             } ?: return
+        entry.pending?.eventId?.let(userInitiatedEventIds::remove)
         put(key, entry.copy(pending = null))
         operations[key]?.let { op ->
             finish(op)
@@ -677,7 +680,8 @@ internal class ChatComposerOwner(
                     )
                 }
         val op = begin(connection, target.key) ?: return null
-        if (previous.pending == null)
+        if (previous.pending == null) {
+            userInitiatedEventIds.add(pending.eventId)
             replace(
                 journal.copy(
                     entries =
@@ -690,6 +694,7 @@ internal class ChatComposerOwner(
                                 )),
                 ),
             )
+        }
         dispatch(op)
         op.job?.join()
         return mutable.value.entry(target).receipt
@@ -1707,6 +1712,7 @@ internal class ChatComposerOwner(
                         )
                     }
                 }
+        userInitiatedEventIds.add(pending.eventId)
         replace(
             journal.copy(
                 entries =
@@ -1737,6 +1743,7 @@ internal class ChatComposerOwner(
         val pending = checkNotNull(state.receiptMessages[eventId]?.rejectedSend)
         val target = ComposerTarget(threadId)
         val op = begin(connection, target.key) ?: return
+        userInitiatedEventIds.add(pending.eventId)
         put(target.key, state.entry(target).copy(pending = pending, receipt = null))
         dispatch(op)
     }
@@ -2168,6 +2175,7 @@ internal class ChatComposerOwner(
                         error is ApiFailure.Http && error.status in setOf(401, 403)
                 ) {
                     // A read denial leaves earlier delivery unknown.
+                    userInitiatedEventIds.remove(sending.eventId)
                     val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                     put(op.key, entry.copy(pending = null))
                     op.connection.onFailure(error)
@@ -2195,6 +2203,7 @@ internal class ChatComposerOwner(
     }
 
     private fun rejectFirstInput(op: Operation, pending: PendingText, error: ApiFailure.Http) {
+        userInitiatedEventIds.remove(pending.eventId)
         val journal = checkNotNull(mutable.value.journal)
         val entry = checkNotNull(journal.entries[op.key])
         val draft = checkNotNull(pending.firstInput).draft
@@ -2581,11 +2590,16 @@ internal class ChatComposerOwner(
         } else {
             list?.acknowledgeOutgoingActivity(pending)
         }
+        val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
             op.connection.workflowCatalog?.accepted(pending.send.prompt)
         }
-        if (disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked) {
+        if (
+            userInitiated &&
+                disposition != TextDisposition.Rejected &&
+                disposition != TextDisposition.Revoked
+        ) {
             op.connection.onMessageAccepted()
         }
     }
@@ -2597,6 +2611,7 @@ internal class ChatComposerOwner(
         disposition: TextDisposition,
         sequence: Long?,
     ) {
+        val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         if (disposition == TextDisposition.Rejected) {
             put(
                 op.key,
@@ -2627,7 +2642,11 @@ internal class ChatComposerOwner(
             )
         else op.connection.chatList?.acknowledgeOutgoingActivity(pending)
         op.connection.accepted(pending.threadId)
-        if (disposition != TextDisposition.Rejected && disposition != TextDisposition.Revoked) {
+        if (
+            userInitiated &&
+                disposition != TextDisposition.Rejected &&
+                disposition != TextDisposition.Revoked
+        ) {
             op.connection.onMessageAccepted()
         }
     }
