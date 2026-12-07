@@ -136,7 +136,7 @@ class SettingsModalLayoutTest {
                     title = "Feedback",
                     onDismiss = {},
                     modifier = Modifier.testTag("wide-short-sheet"),
-                    snackbar = snackbar,
+                    feedback = SettingsSheetFeedback(snackbar),
                     actions = {
                         TextButton(onClick = {}, modifier = Modifier.testTag("sheet-cancel")) {
                             Text("Cancel")
@@ -167,6 +167,45 @@ class SettingsModalLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bodyOverlayDoesNotResizeThePreviewOrMoveItsActions() {
+        val snackbar = SnackbarHostState()
+        lateinit var triggerNotice: () -> Unit
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = { scope.launch { snackbar.showFeedbackFailure("Save failed") } }
+            }
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Preview",
+                    onDismiss = {},
+                    modifier = Modifier.testTag("preview-panel"),
+                    pinActions = true,
+                    feedback =
+                        SettingsSheetFeedback(snackbar, SettingsSheetFeedbackPlacement.BodyOverlay),
+                    actions = { TextButton(onClick = {}) { Text("Close") } },
+                ) {
+                    Text("Body", Modifier.height(144.dp))
+                }
+            }
+        }
+        val panel = compose.onNodeWithTag("preview-panel")
+        val body = compose.onNodeWithText("Body")
+        val close = compose.onNodeWithText("Close")
+        val panelBounds = panel.getUnclippedBoundsInRoot()
+        val bodyBounds = body.getUnclippedBoundsInRoot()
+        val closeBounds = close.getUnclippedBoundsInRoot()
+
+        compose.runOnIdle { triggerNotice() }
+        compose.onNodeWithText("Save failed").assertIsDisplayed()
+        assertEquals(panelBounds, panel.getUnclippedBoundsInRoot())
+        assertEquals(bodyBounds, body.getUnclippedBoundsInRoot())
+        assertEquals(closeBounds, close.getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
         val snackbar = SnackbarHostState()
         var bodyCompositions = 0
@@ -176,7 +215,7 @@ class SettingsModalLayoutTest {
                     title = "Why isn’t this helpful?",
                     onDismiss = {},
                     pinActions = true,
-                    snackbar = snackbar,
+                    feedback = SettingsSheetFeedback(snackbar),
                     progress = {
                         ContentReadProgress(
                             R.string.settings_email_refreshing,
@@ -226,7 +265,7 @@ class SettingsModalLayoutTest {
                     title = "Model",
                     onDismiss = {},
                     showBack = true,
-                    snackbar = snackbar,
+                    feedback = SettingsSheetFeedback(snackbar),
                 ) {}
             }
         }
@@ -264,8 +303,7 @@ class SettingsModalLayoutTest {
                         title = "Chat options",
                         onDismiss = {},
                         pinActions = true,
-                        snackbar = snackbar,
-                        manageSnackbarTimeout = false,
+                        feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
                     ) {
                         Text("Add photos or files", Modifier.height(56.dp))
                         Text("Workflows", Modifier.height(56.dp))
@@ -369,8 +407,12 @@ class SettingsModalLayoutTest {
                     onBack =
                         if (showingConnectors.value) ({ showingConnectors.value = false })
                         else null,
-                    snackbar = snackbar.takeUnless { showingConnectors.value },
-                    manageSnackbarTimeout = false,
+                    feedback =
+                        snackbar
+                            .takeUnless { showingConnectors.value }
+                            ?.let {
+                                SettingsSheetFeedback(it, manageTimeout = false)
+                            },
                 ) {
                     if (showingConnectors.value) {
                         Text("Google Calendar", Modifier.height(72.dp))

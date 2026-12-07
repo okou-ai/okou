@@ -2,7 +2,7 @@ package ai.okou.android.state
 
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
-import ai.okou.android.ReadFailureAnnouncement
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
@@ -18,6 +18,7 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
+import ai.okou.android.nextPaneFeedbackOrder
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.input.TextFieldState
@@ -467,7 +468,14 @@ internal class ChatSearchState(
 
     val returnFocus = DirectoryReturnFocus()
 
-    val readFailureAnnouncement = ReadFailureAnnouncement()
+    val readAnnouncements = PaneReadAnnouncements()
+    var readFailureRound by mutableStateOf<Long?>(null)
+        private set
+
+    fun updateReadFailure(visible: Boolean) {
+        if (!visible) readFailureRound = null
+        else if (readFailureRound == null) readFailureRound = nextPaneFeedbackOrder()
+    }
 
     fun onComposingChange(active: Boolean) = queryInput.onComposingChange(active)
 
@@ -508,11 +516,11 @@ internal class ChatSearchState(
     fun reset() {
         scope = WorkspaceSearchScope("", WorkspaceSearchType.All)
         queryInput.clear()
-        readFailureAnnouncement.reset()
         resetPosition()
     }
 
     private fun resetPosition() {
+        readFailureRound = null
         pendingAnchor = null
         returnFocus.cancel()
         position.requestScrollToItem(0)

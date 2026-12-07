@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.continuousRetryDelayMillis
@@ -40,7 +41,6 @@ import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
 import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.workflows.WorkflowModel
-import ai.okou.android.workflows.WorkflowReadAnnouncements
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -130,7 +130,8 @@ internal constructor(
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
 ) {
-    internal val workflowReadAnnouncements = workflows?.let { WorkflowReadAnnouncements() }
+    internal val workflowDirectoryReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
+    internal val workflowDetailReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
 }
 
 sealed interface OpeningWorkspace {

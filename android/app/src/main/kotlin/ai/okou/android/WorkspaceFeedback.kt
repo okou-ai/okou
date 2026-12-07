@@ -249,13 +249,13 @@ internal fun WorkspaceChatFeedback(
         when {
             feedbackWorkflowId != null -> feedbackWorkflowId == visibleWorkflowId
             feedbackConversationId != null -> feedbackConversationId == visibleConversationId
-            else -> showChatList
+            else -> showChatList && !feedbackInSearch
         }
     LaunchedEffect(chats, failures, showChatList, visibleConversationId, visibleWorkflowId) {
         failures.forEach {
-            // A rejected delete can arrive after navigation has already left the deleted chat.
+            // The destination visit owns list-bound deletes, including handoff from a conversation.
             val returnsToList = it.action == ChatRowAction.Delete && it.feedbackWorkflowId == null
-            if (it.rejected && !it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
+            if (!it.isVisible() && !returnsToList) chats.dismissRowActionFailure(it)
         }
     }
 
@@ -264,8 +264,7 @@ internal fun WorkspaceChatFeedback(
             it.feedbackConversationId == visibleConversationId &&
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
-    val conversationError = conversationFailures.firstOrNull { it.rejected }
-    val conversationNotice = conversationFailures.firstOrNull { !it.rejected }
+    val conversationError = conversationFailures.firstOrNull()
     val controlErrors =
         if (runControls != null && visibleConversationId == runControls.threadId) {
             runControls.state.actionFailures
@@ -337,11 +336,7 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
-                conversationError?.let { error ->
-                    PaneFeedbackError(error.feedbackOrder) {
-                        ChatRowFailureFeedback(chats, list, error, conversationSnackbar)
-                    }
-                },
+                chatRowFailureError(chats, conversationError, conversationSnackbar),
                 navigationError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
                         PaneFeedbackFailure(conversationSnackbar, error, error.message) {
@@ -400,17 +395,14 @@ internal fun WorkspaceChatFeedback(
                 onFocusedUndo = { onFocusedConversationUndo() },
             ),
         result = {
-            when {
-                conversationNotice != null ->
-                    ChatRowFailureFeedback(chats, list, conversationNotice, conversationSnackbar)
-                copyResult != null ->
-                    PaneFeedbackResult(
-                        conversationSnackbar,
-                        copyResult,
-                        stringResource(copyResult.value),
-                    ) {
-                        dismissCopyFeedback(copyResult)
-                    }
+            if (copyResult != null) {
+                PaneFeedbackResult(
+                    conversationSnackbar,
+                    copyResult,
+                    stringResource(copyResult.value),
+                ) {
+                    dismissCopyFeedback(copyResult)
+                }
             }
         },
     )
@@ -425,7 +417,7 @@ internal fun WorkspaceChatFeedback(
             it.isVisible() &&
             (it.renameThreadId == null || it.renameThreadId != openRenameId)
     }
-    val rowError = listFailures.firstOrNull { it.rejected }
+    val rowError = listFailures.firstOrNull()
     val projectError = deleteFeedback.firstOrNull()
     val batchError = batchFailures.firstOrNull()?.takeIf { showChatList }
     val refreshError =
@@ -446,7 +438,6 @@ internal fun WorkspaceChatFeedback(
                 .minByOrNull { it.first }
         } else null
     val listUndo = list.rowUndo?.takeIf { showChatList }
-    val rowNotice = listFailures.firstOrNull { !it.rejected }
     PaneFeedback(
         errors =
             listOf(
@@ -457,11 +448,7 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
-                rowError?.let { error ->
-                    PaneFeedbackError(error.feedbackOrder) {
-                        ChatRowFailureFeedback(chats, list, error, listSnackbar)
-                    }
-                },
+                chatRowFailureError(chats, rowError, listSnackbar),
                 projectError?.let { error ->
                     PaneFeedbackError(error.feedbackOrder) {
                         ProjectDeleteSnackbar(chats, error, listSnackbar)
@@ -513,9 +500,6 @@ internal fun WorkspaceChatFeedback(
                 listSnackbar,
                 onFocusedUndo = onFocusedListUndo,
             ),
-        result = {
-            if (rowNotice != null) ChatRowFailureFeedback(chats, list, rowNotice, listSnackbar)
-        },
     )
 }
 
@@ -555,7 +539,7 @@ private fun WorkspaceRenameForm(
             val status =
                 when {
                     list.pendingRowActions[id] == ChatRowAction.Rename -> RenameStatus.Saving
-                    failure?.rejected == true -> RenameStatus.Rejected
+                    failure != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
             RenameListItemSheet(
@@ -570,7 +554,7 @@ private fun WorkspaceRenameForm(
                         id !in list.pendingRowActions,
                 status = status,
                 dismiss = {
-                    if (failure?.rejected == true) chats.dismissRowActionFailure(failure)
+                    if (failure != null) chats.dismissRowActionFailure(failure)
                     dismiss()
                 },
                 saved = dismiss,
@@ -622,28 +606,22 @@ internal fun WorkspaceWorkflowFeedback(
         PaneFeedback(readErrors)
         return
     }
-    val list = listState.value
-    val failures = list.rowActionFailures.filter { it.feedbackWorkflowId == workflowId }
-    val error = failures.firstOrNull { it.rejected }
-    val result = failures.firstOrNull { !it.rejected }
-    PaneFeedback(
-        errors =
-            readErrors +
-                error?.let {
-                    PaneFeedbackError(it.feedbackOrder) {
-                        ChatRowFailureFeedback(chats, list, it, snackbar)
-                    }
-                },
-        result = {
-            if (result != null) ChatRowFailureFeedback(chats, list, result, snackbar)
-        },
-    )
+    val error =
+        listState.value.rowActionFailures.firstOrNull { it.feedbackWorkflowId == workflowId }
+    PaneFeedback(readErrors + chatRowFailureError(chats, error, snackbar))
+}
+
+internal fun chatRowFailureError(
+    chats: ChatListModel,
+    failure: ChatRowActionFailure?,
+    snackbar: SnackbarHostState,
+): PaneFeedbackError? = failure?.let {
+    PaneFeedbackError(it.feedbackOrder) { ChatRowFailureFeedback(chats, it, snackbar) }
 }
 
 @Composable
 private fun ChatRowFailureFeedback(
     chats: ChatListModel,
-    list: ChatListUiState,
     failure: ChatRowActionFailure,
     snackbar: SnackbarHostState,
 ) {
@@ -651,60 +629,25 @@ private fun ChatRowFailureFeedback(
     val message =
         when {
             failure.fromUndo -> stringResource(R.string.chat_undo_failed)
-            failure.rejected && !action.updatesChat && !failure.connectionFailed ->
+            !action.updatesChat && !failure.connectionFailed ->
                 stringResource(R.string.chat_read_action_failed)
-            action == ChatRowAction.Delete &&
-                failure.rejected &&
-                failure.feedbackWorkflowId == null -> stringResource(R.string.chat_delete_rejected)
-            failure.rejected && action != ChatRowAction.Delete && action.recoversInBackground ->
+            action == ChatRowAction.Delete && failure.feedbackWorkflowId == null ->
+                stringResource(R.string.chat_delete_rejected)
+            action != ChatRowAction.Delete && action.recoversInBackground ->
                 stringResource(
                     if (failure.connectionFailed) R.string.chat_row_action_offline_named
                     else R.string.chat_row_action_rejected_named,
                     stringResource(action.label()),
                 )
-            else ->
-                stringResource(
-                    when {
-                        failure.connectionFailed -> R.string.chat_action_connection_failed
-                        failure.rejected -> R.string.chat_row_action_rejected
-                        action.updatesChat -> R.string.chat_row_action_failed
-                        else -> R.string.chat_read_action_failed
-                    },
-                )
+            failure.connectionFailed -> stringResource(R.string.chat_action_connection_failed)
+            else -> stringResource(R.string.chat_row_action_rejected)
         }
-    val refreshLabel = if (failure.rejected) null else stringResource(R.string.chat_refresh)
-    val retainOnRefresh = !failure.rejected && action.recoversInBackground
-    val readPhase = if (action.updatesChat) list.listPhase else list.indicatorsPhase
-    val content =
-        rememberUpdatedState(
-            ChatFeedbackContent(
-                message,
-                refreshLabel,
-                enabled = !retainOnRefresh || readPhase != ChatReadPhase.Loading,
-                showDismiss = !failure.rejected,
-            ),
-        )
-    LaunchedEffect(chats, snackbar, failure) {
+    LaunchedEffect(chats, snackbar, failure, message) {
         try {
-            val check = { chats.checkRowActionFailure(failure) }
-            val result =
-                snackbar.showFeedbackFailure(
-                    ChatFeedbackSnackbar(
-                        content,
-                        onAction =
-                            if (retainOnRefresh)
-                                ({
-                                    check()
-                                    false
-                                })
-                            else null,
-                    ),
-                )
-            if (result == SnackbarResult.ActionPerformed) check()
+            snackbar.showFeedbackFailure(message)
         } finally {
-            if (failure.rejected) chats.dismissRowActionFailure(failure)
+            chats.dismissRowActionFailure(failure)
         }
-        if (!failure.rejected) chats.dismissRowActionFailure(failure)
     }
 }
 

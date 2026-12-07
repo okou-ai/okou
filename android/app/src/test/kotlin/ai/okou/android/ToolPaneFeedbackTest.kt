@@ -1,8 +1,12 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.ArtifactActionFeedback
+import ai.okou.android.artifacts.ArtifactExportFeedback
+import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.connectors.ConnectorReadFeedbackHost
 import ai.okou.android.connectors.ConnectorReadNotice
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -19,6 +23,42 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
 class ToolPaneFeedbackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun artifactExportRejectionPreemptsSavedAndDoesNotRequeueIt() {
+        val saved =
+            mutableStateOf<Pair<String, ArtifactSaveResult>?>(
+                "preview" to ArtifactSaveResult.Saved,
+            )
+        val failure = mutableStateOf<FeedbackReceipt<Int>?>(null)
+        val snackbar = SnackbarHostState()
+        compose.setContent {
+            OkouTheme {
+                ArtifactExportFeedback(
+                    snackbar,
+                    failure.value,
+                    dismissFailure = { failure.value = null },
+                    saveResult = saved.value,
+                    dismissSaved = { if (saved.value == it) saved.value = null },
+                    copyResult = null,
+                    dismissCopied = {},
+                )
+                ArtifactActionFeedback(snackbar)
+            }
+        }
+        val savedMessage =
+            compose.onNodeWithText(compose.activity.getString(R.string.artifact_saved))
+        val failureMessage =
+            compose.onNodeWithText(compose.activity.getString(R.string.artifact_share_denied))
+        savedMessage.assertIsDisplayed()
+
+        compose.runOnIdle { failure.value = FeedbackReceipt(R.string.artifact_share_denied) }
+        failureMessage.assertIsDisplayed()
+        savedMessage.assertDoesNotExist()
+        compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
+        failureMessage.assertDoesNotExist()
+        savedMessage.assertDoesNotExist()
+    }
 
     @Test
     fun connectorPaneShowsBothEligibleReadRoundsInConfirmationOrder() {

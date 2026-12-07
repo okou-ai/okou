@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">Cerrar</string>
     <string name="chat_list_first_load_failed">No se puede cargar temporalmente</string>
     <string name="chat_list_title">Chats</string>
-    <string name="chat_refresh">Actualizar chats</string>
     <string name="chat_loading">Cargando chats…</string>
     <string name="chat_refresh_failed">No se pudo actualizar el estado de lectura.</string>
     <string name="chat_cache_unavailable">El almacenamiento sin conexión no está disponible. Estos chats podrían no estar disponibles después de reiniciar.</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">Archivar</string>
     <string name="chat_swipe_restore">Restaurar</string>
     <string name="chat_row_action_pending">Actualizando el chat…</string>
-    <string name="chat_row_action_failed">No se pudo confirmar el cambio en el chat.</string>
     <string name="chat_row_action_rejected">No se pudo completar el cambio en el chat.</string>
     <string name="chat_rename">Renombrar chat</string>
     <string name="chat_pin">Fijar chat</string>

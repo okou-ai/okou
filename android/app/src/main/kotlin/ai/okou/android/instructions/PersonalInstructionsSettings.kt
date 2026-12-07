@@ -6,15 +6,16 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberReadFailureFeedback
+import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.state.rememberJournalTextField
@@ -175,13 +176,12 @@ internal fun PersonalInstructionsSettings(
         }
     }
     val title = stringResource(R.string.instructions_title)
-    val fallbackAnnouncement = remember { ReadFailureAnnouncement() }
+    val announcements = model?.refreshFailureAnnouncement ?: remember { PaneReadAnnouncements() }
     val snackbar =
-        rememberReadFailureFeedback(
-            scope = model ?: Unit,
-            failureRound = state.refreshFailure,
-            message = stringResource(R.string.instructions_refresh_failed),
-            announcement = model?.refreshFailureAnnouncement ?: fallbackAnnouncement,
+        rememberPaneReadFeedback(
+            announcements,
+            state.refreshFailure,
+            R.string.instructions_refresh_failed,
         )
     val editing =
         if (
@@ -271,8 +271,7 @@ internal fun PersonalInstructionsSettings(
         fullScreenInShortWindow = true,
         actionSpacing = OkouFormLayout.GroupGap,
         retainedScroll = panelScroll,
-        snackbar = snackbar,
-        manageSnackbarTimeout = false,
+        feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
         actions = { InstructionsActions(state, ::requestDismiss, ::save, actionsEnabled) },
     ) {
         Column(

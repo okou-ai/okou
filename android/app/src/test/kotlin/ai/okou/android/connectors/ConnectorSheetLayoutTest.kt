@@ -9,6 +9,7 @@ import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
+import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
 import android.content.Intent
 import android.os.Looper
@@ -1105,9 +1106,13 @@ class ConnectorSheetLayoutTest {
     private fun showLongSheet() {
         compose.setContent {
             OkouTheme(false) {
-                ConnectorSheet(
+                SettingsSheet(
                     title = "Connector",
-                    dismiss = {},
+                    onDismiss = {},
+                    modifier = Modifier.testTag("connector-sheet"),
+                    pinActions = true,
+                    animateSize = true,
+                    fullScreenInShortWindow = true,
                     actions = {
                         Box(Modifier.fillMaxWidth().testTag("sheet-actions")) {
                             ConnectorCloseAction({})

@@ -10,10 +10,10 @@ import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentPresentationSkeleton
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,14 +118,13 @@ private fun EmailSubscriptionSheet(
         title = title,
         onDismiss = ::close,
         animateSize = true,
-        titleInset = 8.dp,
-        snackbar = snackbar,
+        fullScreenInShortWindow = true,
+        feedback = SettingsSheetFeedback(snackbar),
         progress = {
             ContentReadProgress(R.string.settings_email_refreshing, visible = state.read.refreshing)
         },
     ) {
-        val indentation = Modifier.padding(horizontal = 8.dp)
-        SettingsDetailStatus(stringResource(R.string.settings_email_scope), indentation)
+        SettingsDetailStatus(stringResource(R.string.settings_email_scope))
         val confirmed = state.read.value
         when {
             confirmed == null && (startupReadFailed || state.read.initialFailure) ->
@@ -158,10 +156,7 @@ private fun EmailSubscriptionSheet(
         val colors = MaterialTheme.colorScheme
         if (confirmed != null) {
             if (!confirmed.canReceive) {
-                SettingsDetailStatus(
-                    stringResource(R.string.settings_email_unavailable),
-                    indentation,
-                )
+                SettingsDetailStatus(stringResource(R.string.settings_email_unavailable))
                 TextButton(
                     onClick = {
                         val restoreEmailFocus = inputMode.inputMode == InputMode.Keyboard

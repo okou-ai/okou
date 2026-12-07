@@ -5,12 +5,12 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.paneReadError
-import ai.okou.android.showFeedbackFailure
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -106,12 +106,8 @@ internal fun connectorPolicyFailureError(
     receipt ?: return null
     val message = stringResource(R.string.chat_connector_save_failed)
     return PaneFeedbackError(receipt.order) {
-        val currentShown = rememberUpdatedState(shown)
-        LaunchedEffect(snackbar, receipt, message) {
-            currentShown.value.markShown(receipt)
-            snackbar.showFeedbackFailure(message)
-            currentShown.value.dismiss(receipt)
-        }
+        SideEffect { shown.markShown(receipt) }
+        PaneFeedbackFailure(snackbar, receipt, message) { shown.dismiss(receipt) }
     }
 }
 

@@ -129,7 +129,6 @@ import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
-import ai.okou.android.workflows.WorkflowReadAnnouncements
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowScreen
 import ai.okou.android.workflows.WorkflowState
@@ -211,6 +210,8 @@ private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
 
+private data class ListNavigationError(val inSearch: Boolean, val receipt: FeedbackReceipt<String>)
+
 private data class NotificationRouteOrigin(
     val navigation: WorkspaceNavigation,
     val workflowMode: WorkflowsMode,
@@ -246,7 +247,8 @@ internal fun OkouApp(
     workspaceReady: Boolean = composer != null,
     connectors: ConnectorModel? = null,
     workflows: WorkflowModel? = null,
-    workflowReadAnnouncements: WorkflowReadAnnouncements? = null,
+    workflowDirectoryReadAnnouncements: PaneReadAnnouncements? = null,
+    workflowDetailReadAnnouncements: PaneReadAnnouncements? = null,
     workflowTimezone: String = TimeZone.getDefault().id,
     defaultModel: DefaultModelSettings? = null,
     memberPreferences: MemberPreferencesModel? = null,
@@ -321,8 +323,10 @@ internal fun OkouApp(
             WorkflowTab.entries.map { tab -> key(tab) { rememberLazyListState() } }
         }
     val workflowInput = workflows?.state?.collectAsStateWithLifecycle()
-    val readAnnouncements =
-        workflowReadAnnouncements ?: remember(workflows) { WorkflowReadAnnouncements() }
+    val directoryReadAnnouncements =
+        workflowDirectoryReadAnnouncements ?: remember(workflows) { PaneReadAnnouncements() }
+    val detailReadAnnouncements =
+        workflowDetailReadAnnouncements ?: remember(workflows) { PaneReadAnnouncements() }
     val showWorkflows = !showingConnectors && workflowRoute.mode == WorkflowsMode.Directory
     val chatFromWorkflows = workflows != null && workflowRoute.mode == WorkflowsMode.Chat
     val retainWorkflowVisit = workflowConnectionReturn != null
@@ -559,15 +563,20 @@ internal fun OkouApp(
         remember(chats, workflows) {
             mutableStateOf(emptySet<ConversationLink>())
         }
-    val listNavigationErrors = remember(chats) { mutableStateListOf<FeedbackReceipt<String>>() }
-    val showListNavigationFeedback =
-        settings == null &&
-            !showWorkflows &&
-            !showingConnectors &&
-            !showArtifacts &&
-            (showChatList || target == WorkspaceTarget.List)
-    LaunchedEffect(showListNavigationFeedback) {
-        if (!showListNavigationFeedback) listNavigationErrors.clear()
+    val searchPaneVisible =
+        settings == null && searchActive && showList && !showingConnectors && !showArtifacts
+    val listNavigationErrors = remember(chats) { mutableStateListOf<ListNavigationError>() }
+    val listNavigationError =
+        listNavigationErrors
+            .firstOrNull {
+                if (it.inSearch) searchPaneVisible else showChatList
+            }
+            ?.receipt
+    LaunchedEffect(chats, showChatList, searchPaneVisible) {
+        listNavigationErrors.removeAll { if (it.inSearch) !searchPaneVisible else !showChatList }
+    }
+    DisposableEffect(chats, searchPaneVisible) {
+        onDispose { if (searchPaneVisible) chats?.retireSearchDeleteFeedback() }
     }
     val scope = rememberCoroutineScope()
     val inboxPendingNotification =
@@ -848,17 +857,18 @@ internal fun OkouApp(
             )
     }
 
+    fun returnSearchRoute() =
+        when (navigation.search) {
+            SearchRoute.Open,
+            SearchRoute.OpenBeforeLink -> SearchRoute.Open
+            SearchRoute.ReturnOnBack ->
+                if (listWidth == null) SearchRoute.Open else SearchRoute.Closed
+            SearchRoute.Closed -> SearchRoute.Closed
+        }
     fun returnToList() {
         clearConversationLinks()
         closeResources()
-        val search =
-            when (navigation.search) {
-                SearchRoute.Open,
-                SearchRoute.OpenBeforeLink -> SearchRoute.Open
-                SearchRoute.ReturnOnBack ->
-                    if (listWidth == null) SearchRoute.Open else SearchRoute.Closed
-                SearchRoute.Closed -> SearchRoute.Closed
-            }
+        val search = returnSearchRoute()
         if (search == SearchRoute.Closed) {
             searchState.reset()
         }
@@ -1282,7 +1292,9 @@ internal fun OkouApp(
             ThreadResolution.ReadFailed -> {
                 navigation = navigation.copy(target = WorkspaceTarget.List)
                 if (resolved == ThreadResolution.Missing) {
-                    listNavigationErrors.add(FeedbackReceipt(missingChat))
+                    listNavigationErrors.add(
+                        ListNavigationError(false, FeedbackReceipt(missingChat)),
+                    )
                 }
             }
         }
@@ -1415,7 +1427,9 @@ internal fun OkouApp(
                         navigation.copy(target = WorkspaceTarget.ForYou, forYouReturnThread = null)
                 else {
                     returnToList()
-                    listNavigationErrors.add(FeedbackReceipt(missingChat))
+                    listNavigationErrors.add(
+                        ListNavigationError(navigation.search.isOpen, FeedbackReceipt(missingChat)),
+                    )
                 }
             }
         }
@@ -1840,9 +1854,10 @@ internal fun OkouApp(
             snackbar,
             conversationSnackbar,
             showChatList,
-            listNavigationError =
-                listNavigationErrors.firstOrNull().takeIf { showListNavigationFeedback },
-            dismissListNavigationError = { listNavigationErrors.remove(it) },
+            listNavigationError = listNavigationError.takeIf { showChatList },
+            dismissListNavigationError = { receipt ->
+                listNavigationErrors.removeAll { it.receipt == receipt }
+            },
             onFocusedListUndo = { listUndoFocus.returningFrom(it, InputMode.Keyboard) },
             onFocusedConversationUndo = { resourcesFocus.requestFocus() },
             provisionalChats = provisionalChats,
@@ -1910,7 +1925,8 @@ internal fun OkouApp(
                 createError = workflowDraftError?.takeIf { it.workflowId == null }?.message,
                 useError =
                     workflowDraftError?.takeIf { it.workflowId == workflowRoute.id }?.message,
-                readAnnouncements = readAnnouncements,
+                directoryReadAnnouncements = directoryReadAnnouncements,
+                detailReadAnnouncements = detailReadAnnouncements,
                 detailPaneFeedback = { readErrors, detailSnackbar ->
                     WorkspaceWorkflowFeedback(
                         chats,
@@ -2096,6 +2112,7 @@ internal fun OkouApp(
         }
     }
     fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false) {
+        val feedbackFromConversation = action == ChatRowAction.Delete && fromConversation
         val started =
             chats?.performRowAction(
                 id,
@@ -2103,8 +2120,10 @@ internal fun OkouApp(
                 fromConversation,
                 feedbackWorkflowId =
                     workflowRoute.id.takeIf {
-                        action == ChatRowAction.Delete && fromConversation && chatFromWorkflows
+                        feedbackFromConversation && chatFromWorkflows
                     },
+                feedbackInSearch =
+                    feedbackFromConversation && !chatFromWorkflows && returnSearchRoute().isOpen,
             ) == true
         if (
             started && action == ChatRowAction.Delete && (target as? WorkspaceTarget.Chat)?.id == id
@@ -2375,7 +2394,7 @@ internal fun OkouApp(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = {
-            if (!showChatList && visibleConversationId == null) {
+            if (!showChatList && !searchPaneVisible && visibleConversationId == null) {
                 // The visible host can move into the model picker during the same notice.
                 WorkspaceFeedbackTimeout(snackbar)
                 if (!feedbackInOverlay)
@@ -2480,6 +2499,33 @@ internal fun OkouApp(
                                     onOpenWorkflowDetails = { openWorkflows(it) },
                                     onOpenArtifact =
                                         ::openArtifacts.takeIf { searchArtifactsAvailable },
+                                    actionErrors = { searchSnackbar ->
+                                        listOf(
+                                            listNavigationError?.let { error ->
+                                                PaneFeedbackError(error.order) {
+                                                    PaneFeedbackFailure(
+                                                        searchSnackbar,
+                                                        error,
+                                                        error.value,
+                                                    ) {
+                                                        listNavigationErrors.removeAll {
+                                                            it.receipt == error
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            chats?.let {
+                                                chatRowFailureError(
+                                                    it,
+                                                    listState.value.rowActionFailures.firstOrNull {
+                                                        failure ->
+                                                        failure.feedbackInSearch
+                                                    },
+                                                    searchSnackbar,
+                                                )
+                                            },
+                                        )
+                                    },
                                 )
                             } else {
                                 WorkspaceChatListPane(
@@ -2997,6 +3043,7 @@ private fun WorkspaceSearchPane(
     onUseWorkflow: (String, String) -> Unit,
     onOpenWorkflowDetails: (String) -> Unit,
     onOpenArtifact: ((String, ArtifactPreviewVisit?) -> Unit)?,
+    actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val workflowState = workflowInput?.value
@@ -3044,6 +3091,7 @@ private fun WorkspaceSearchPane(
                 startupRecovery != null && chats == null -> SearchRead.Failed
                 else -> SearchRead.Loading
             },
+        actionErrors = actionErrors,
         recentlyOpened = recents.orEmpty(),
         onOpenMessage = onOpenMessage,
         restoreResultFocus = searchWorkflowId == null,

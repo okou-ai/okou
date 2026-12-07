@@ -15,12 +15,15 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -99,6 +102,31 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         val created = feed.composer.created.single().getValue("clientThreadId")
         assertEquals(created, feed.composer.inputs.values.single().getValue("threadId"))
+    }
+
+    @Test
+    fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
+        feed.firstDirectionThread = null
+        feed.composer.rejectCreate = true
+        openFeed()
+        openDirection(label(R.string.composer_new))
+        input.performTextInput(SUGGESTION_NOTE)
+        send.performClick()
+        assertFailureKeepsNote()
+
+        val failure = hasText(label(R.string.composer_first_send_rejected))
+        val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+        compose.onNodeWithTag("chat-options-button").performClick()
+        compose.onNode(failure and sheet).assertIsDisplayed()
+        compose.onAllNodes(failure).assertCountEquals(1)
+
+        compose
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+        compose.onNode(failure and !sheet).assertIsDisplayed()
+        compose.onAllNodes(failure).assertCountEquals(1)
+        input.assertTextContains(SUGGESTION_NOTE)
     }
 
     @Test

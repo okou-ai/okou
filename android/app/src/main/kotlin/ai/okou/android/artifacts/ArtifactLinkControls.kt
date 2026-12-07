@@ -9,7 +9,6 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
-import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberSettingsChoiceFocus
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -27,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +44,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -78,7 +75,7 @@ internal fun ArtifactLinkControls(
     source: ArtifactLinkSource?,
     title: String,
     model: ArtifactCatalogModel,
-    snackbar: SnackbarHostState,
+    onLinkCopied: (Int) -> Unit,
     content: @Composable (ArtifactLinkActions?) -> Unit,
 ) {
     val editor = remember(model, source) { source?.let(model::linkEditor) }
@@ -86,18 +83,16 @@ internal fun ArtifactLinkControls(
     var panel by remember(editor) { mutableStateOf<LinkPanel?>(null) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    val resources = LocalResources.current
     fun copy(link: ArtifactLink) {
         scope.launch {
             clipboard.copyPlainText(link.address.toString())
-            if (!hasSystemClipboardFeedback)
-                snackbar.showFeedbackResult(
-                    resources.getString(
-                        if (link.audience == ArtifactAudience.PRIVATE)
-                            R.string.artifact_private_link_copied
-                        else R.string.artifact_link_copied,
-                    ),
+            if (!hasSystemClipboardFeedback) {
+                onLinkCopied(
+                    if (link.audience == ArtifactAudience.PRIVATE)
+                        R.string.artifact_private_link_copied
+                    else R.string.artifact_link_copied,
                 )
+            }
         }
     }
 

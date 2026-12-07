@@ -296,7 +296,9 @@ confirmed value with Snackbar on error.
 ## Email updates
 
 This account-level subscription applies across workspaces to briefs,
-reminders and workspace updates. Show account recipient and last
+reminders and workspace updates. Use the shared
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+with aligned body copy and toggle group. Show account recipient and last
 confirmed choice. Refresh on open and foreground. Use normal
 loading and failure and the line below the panel title for refresh.
 Reserve the layout based on explanation and toggle. Unknown state
@@ -402,7 +404,8 @@ handle the link.
   offset. Verify tool failures in their original slots, undeliverable
   email status with its account-verification entry, and email
   subscription write failure rollback with a panel Snackbar while open
-  or a Settings Snackbar after close.
+  or a Settings Snackbar after close. In a short window, check the
+  full-width header and aligned email description and toggle group.
 - Open Model accounts before any data arrives, with only Google AI linked on a
   cold open, and with no linked Google AI account. Verify the Google AI group
   appears below Claude whenever at least one linked Google AI account exists

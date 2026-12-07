@@ -20,9 +20,11 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +75,23 @@ class EmailSubscriptionSettingTest {
         assertEquals(placeholder, row.getUnclippedBoundsInRoot())
         assertEquals(before, description.getUnclippedBoundsInRoot())
         loading.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w640dp-h360dp")
+    fun compactPanelUsesTheFullHeaderWidthAndAlignsTheDescriptionAndSwitch() {
+        read.complete(Unit)
+        openSheet()
+        val bar = compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
+        val description =
+            compose
+                .onNodeWithText(text(R.string.settings_email_scope))
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val toggle = switch().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(bar.left + 16.dp, description.left)
+        assertEquals(description.left, toggle.left)
+        assertEquals(bar.right - 16.dp, toggle.right)
     }
 
     @Test

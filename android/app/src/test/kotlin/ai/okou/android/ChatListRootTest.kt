@@ -3783,7 +3783,89 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun rejectedChatDeletionShowsOneMessageInTheListAfterNavigation() {
+    fun deletingAnActiveConversationShowsTheRejectionInTheReturnedInbox() =
+        withPendingRejectedDelete { deleteStarted, rejectDelete ->
+            setResearchExpanded(true)
+            val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+            row.performClick()
+            compose.onNodeWithContentDescription("Chat actions").performClick()
+            confirmChatDelete()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            row.assertDoesNotExist()
+
+            rejectDelete.countDown()
+            val listFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
+            val notice = hasText("Couldn’t delete the chat.") and listFeedback
+            compose.waitUntilExactlyOneExists(notice, 10_000)
+            row.assertIsDisplayed()
+
+            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            row.assertIsDisplayed()
+            compose.onNode(notice).assertDoesNotExist()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun inboxDeleteRejectionArrivingAfterAnExitAndReturnDoesNotReplay() =
+        withPendingRejectedDelete { deleteStarted, rejectDelete ->
+            setResearchExpanded(true)
+            val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+            row.performTouchInput { longClick() }
+            confirmChatDelete()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+
+            rejectDelete.countDown()
+            awaitRowActionSettled(CHAT_PERSONAL)
+            row.assertIsDisplayed()
+            compose.onNodeWithText("Couldn’t delete the chat.").assertDoesNotExist()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun twoPaneSearchRetiresLateInboxDeleteFeedbackAndKeepsConversationVisible() =
+        withPendingRejectedDelete { deleteStarted, rejectDelete ->
+            setResearchExpanded(true)
+            compose.onNodeWithTag("chat_$CHAT_IN_PROJECT").performClick()
+            val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
+            val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+            row.performTouchInput { longClick() }
+            confirmChatDelete()
+            compose.waitUntil(10_000) { deleteStarted.count == 0L }
+            compose.onNodeWithContentDescription("Search workspace").performClick()
+            compose.onNodeWithTag("chat_search").assertIsDisplayed()
+            conversation.assertIsDisplayed()
+
+            rejectDelete.countDown()
+            compose.waitUntil(10_000) {
+                currentList()?.let { list ->
+                    CHAT_PERSONAL !in list.pendingRowActions &&
+                        list.threads.any { it.id == CHAT_PERSONAL && it.hidden != true }
+                } == true
+            }
+            val failure = compose.onNodeWithText("Couldn’t delete the chat.")
+            failure.assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search_bar")),
+                )
+                .performClick()
+            row.assertIsDisplayed()
+            conversation.assertIsDisplayed()
+            failure.assertDoesNotExist()
+        }
+
+    private fun confirmChatDelete() {
+        compose.onNodeWithText("Delete chat").performClick()
+        compose.onNodeWithText("Delete chat?").assertIsDisplayed()
+        compose.onNodeWithText("Delete chat").performClick()
+    }
+
+    private fun withPendingRejectedDelete(exercise: (CountDownLatch, CountDownLatch) -> Unit) {
         val app = compose.activity.application as ChatListApplication
         val deleteStarted = CountDownLatch(1)
         val rejectDelete = CountDownLatch(1)
@@ -3793,42 +3875,14 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                     request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL"
             ) {
                 deleteStarted.countDown()
-                rejectDelete.await()
+                check(rejectDelete.await(10, TimeUnit.SECONDS))
                 MockResponse().setResponseCode(400)
             } else null
         }
         app.responseGate.countDown()
         awaitListAndNames()
-        val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
-        val otherRow = compose.onNodeWithTag("chat_$CHAT_IN_PROJECT")
-        val back = compose.onNodeWithContentDescription("Back")
-        val failure = "Couldn’t delete the chat."
         try {
-            setResearchExpanded(true)
-            row.performClick()
-            compose.onNodeWithContentDescription("Chat actions").performClick()
-            compose.onNodeWithText("Delete chat").performClick()
-            compose.onNodeWithText("Delete chat").performClick()
-            compose.waitUntil(10_000) { deleteStarted.count == 0L }
-            row.assertDoesNotExist()
-            otherRow.performClick()
-            compose.onNodeWithTag("chat_list").assertDoesNotExist()
-
-            rejectDelete.countDown()
-            compose.waitUntil(10_000) {
-                currentList()?.rowActionFailures?.any { it.rejected } == true
-            }
-            compose.onNodeWithText(failure).assertDoesNotExist()
-            back.performClick()
-            row.assertIsDisplayed()
-            val listFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
-            compose.onNode(hasText(failure) and listFeedback).assertIsDisplayed()
-
-            otherRow.performClick()
-            compose.waitUntil(10_000) { currentList()?.rowActionFailures?.isEmpty() == true }
-            back.performClick()
-            row.assertIsDisplayed()
-            compose.onNodeWithText(failure).assertDoesNotExist()
+            exercise(deleteStarted, rejectDelete)
         } finally {
             rejectDelete.countDown()
         }

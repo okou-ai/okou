@@ -317,6 +317,8 @@ boundedly. Before Android handoff, leaving or switching item cancels
 preparation for the old item. A late result stays with its attempt.
 Content load has its own state. In an open menu or panel place failure
 near the action. A direct action failure can use one origin Snackbar.
+In the preview pane, a confirmed export failure takes priority over
+`Saved` and link-copy results.
 On downgraded preview-only access, mark `Preview only` and keep permitted
 preview, source and link actions. Disable original-dependent exports
 by capability. System share handoff confirms Android received the
@@ -339,7 +341,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Compare no thumbnail, thumbnail-only, successful original,
   terminal original failure, and access loss during preparation.
   Preserve allowed content and Back. Change pages during a pending
-  save or share and verify it remains bound to the origin.
+  save or share and verify it remains bound to the origin. If an export
+  failure arrives over `File saved`, show the failure immediately and
+  retire the interrupted notice.
 - Compare a private original export, workspace link, and preview-only
   resource. Verify the confirmed permission and selected version, and
   dismissal of the native chooser to the same view.

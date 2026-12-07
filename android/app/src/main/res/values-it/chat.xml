@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">Chiudi</string>
     <string name="chat_list_first_load_failed">Caricamento temporaneamente non disponibile</string>
     <string name="chat_list_title">Chat</string>
-    <string name="chat_refresh">Aggiorna chat</string>
     <string name="chat_loading">Caricamento delle chat…</string>
     <string name="chat_refresh_failed">Impossibile aggiornare lo stato dei messaggi non letti.</string>
     <string name="chat_cache_unavailable">Lo spazio offline non è disponibile. Queste chat potrebbero non essere disponibili dopo un riavvio.</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">Archivia</string>
     <string name="chat_swipe_restore">Ripristina</string>
     <string name="chat_row_action_pending">Aggiornamento della chat…</string>
-    <string name="chat_row_action_failed">Impossibile confermare la modifica alla chat.</string>
     <string name="chat_row_action_rejected">Impossibile completare la modifica alla chat.</string>
     <string name="chat_rename">Rinomina la chat</string>
     <string name="chat_pin">Fissa la chat</string>

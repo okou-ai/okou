@@ -44,7 +44,7 @@ data class PersonalInstructionsState(
     val persistence: InstructionsPersistence = InstructionsPersistence.Durable,
     val saveRejected: Boolean = false,
     val saveConfirmed: Boolean = false,
-    internal val refreshFailure: Any? = null,
+    internal val refreshFailure: Long? = null,
     internal val initialReadStartedAt: TimeMark? = null,
 ) {
     val content: String

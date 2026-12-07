@@ -516,7 +516,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             runCurrent()
             val failed = model.uiState.value
             assertEquals("Personal chat", failed.threads.single().title)
-            assertTrue(checkNotNull(failed.failedRowAction).rejected)
+            assertEquals(ChatRowAction.Rename, failed.failedRowAction?.action)
             assertTrue(failed.pendingRowActions.isEmpty())
             assertEquals(originalReads, reads)
             assertEquals(listOf(first.eventId), writes)
@@ -2110,7 +2110,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertSame(newerUndo, state.rowUndo)
             assertTrue(state.threads.single { it.id == CHAT_PERSONAL }.archived)
             val failure = state.rowActionFailures.single()
-            assertTrue(failure.rejected && failure.fromUndo)
+            assertTrue(failure.fromUndo)
             assertEquals(ChatRowAction.Unarchive, failure.action)
         }
     }
@@ -2181,7 +2181,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                 if (status == 400) {
                     assertEquals(CHAT_PERSONAL, state.threads.single().id)
                     assertEquals(ChatRowAction.Delete, state.failedRowAction?.action)
-                    assertTrue(checkNotNull(state.failedRowAction).rejected)
                 } else {
                     assertTrue(state.threads.isEmpty())
                     assertNull(state.failedRowAction)
@@ -2190,6 +2189,38 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
                     assertTrue(model.uiState.value.threads.isEmpty())
                 }
             }
+        }
+    }
+
+    @Test
+    fun deleteReadbackAfterInboxExitRestoresTheRowWithoutPublishingOldFeedback() = runTest {
+        val rejection = CompletableDeferred<Unit>()
+        val service =
+            object : Service() {
+                override suspend fun chatEvents(since: Long?) =
+                    if (since == null) page() else page(emptyList())
+
+                override suspend fun deleteThread(threadId: String, eventId: String) {
+                    rejection.await()
+                    // A 404 alone does not establish that the chat was already deleted.
+                    throw ApiFailure.Http(404, null, null, null)
+                }
+            }
+        withCatchUpModel(service) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+            runCurrent()
+            assertTrue(model.uiState.value.threads.isEmpty())
+            model.listPaneVisibilityChanged(false)
+            model.listPaneVisibilityChanged(true)
+
+            rejection.complete(Unit)
+            advanceUntilIdle()
+            val settled = model.uiState.value
+            assertEquals(CHAT_PERSONAL, settled.threads.single().id)
+            assertTrue(settled.pendingRowActions.isEmpty())
+            assertTrue(settled.rowActionFailures.isEmpty())
         }
     }
 
@@ -2243,7 +2274,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertEquals(ChatReadPhase.Loading, rolledBack.listPhase)
             assertTrue(rolledBack.pendingRowActions.isEmpty())
             assertEquals(ChatRowAction.Delete, rolledBack.failedRowAction?.action)
-            assertTrue(checkNotNull(rolledBack.failedRowAction).rejected)
             assertEquals(
                 setOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
                 chatListGroups(rolledBack).flatMap { it.threads }.map { it.id }.toSet(),
@@ -2399,7 +2429,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertEquals("Personal chat", rolledBack.threads.single().title)
             assertTrue(rolledBack.pendingRowActions.isEmpty())
             assertEquals(ChatRowAction.Rename, rolledBack.failedRowAction?.action)
-            assertTrue(checkNotNull(rolledBack.failedRowAction).rejected)
 
             readback.complete(Unit)
             runCurrent()
@@ -2439,7 +2468,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertEquals("Personal chat", failed.threads.single().title)
             val failure = checkNotNull(failed.failedRowAction)
             assertEquals(ChatRowAction.Rename, failure.action)
-            assertTrue(failure.rejected)
             assertEquals(0, attempts)
             model.refreshList()
             runCurrent()
@@ -2564,7 +2592,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             assertTrue(model.uiState.value.pendingRowActions.isEmpty())
             assertNull(model.uiState.value.rowUndo)
 
-            model.reloadAfterRowActionFailure()
+            model.refresh()
             advanceUntilIdle()
             assertFalse(model.uiState.value.threads.single().archived)
             assertFalse(model.uiState.value.confirmedThreads.single().archived)
@@ -2728,7 +2756,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             model.renameThread(CHAT_PERSONAL, "Local edit")
             model.showOutgoingActivity(outgoing)
             model.retainAcceptedNewChats(listOf(preview))
-            model.reloadAfterRowActionFailure()
+            model.refreshList()
             runCurrent()
             assertEquals(initialReads + 1, reads)
             assertNull(model.uiState.value.pendingRowActions[CHAT_PERSONAL])
@@ -3472,7 +3500,6 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
             runCurrent()
             val state = model.uiState.value
             assertEquals(ChatRowAction.MoveProject, state.failedRowAction?.action)
-            assertTrue(checkNotNull(state.failedRowAction).rejected)
             val chat = state.threads.single { it.id == CHAT_PERSONAL }
             assertNull(chat.projectId)
             assertEquals("a0", chat.pinOrder)
@@ -4660,7 +4687,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
             val partial = model.uiState.value
             assertEquals(ChatReadPhase.Loading, partial.listPhase)
             assertEquals(ChatRowAction.MovePinDown, partial.failedRowAction?.action)
-            assertTrue(checkNotNull(partial.failedRowAction).rejected)
             assertEquals(listOf(submitted, rejected), requested)
             assertEquals(
                 mapOf(moved to "a0", next to "a0", rejected to "a0", submitted to "a3"),
@@ -4715,7 +4741,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
             val partial = model.uiState.value
             val failure = checkNotNull(partial.failedRowAction)
             assertEquals(ChatRowAction.MovePinDown, failure.action)
-            assertTrue(failure.rejected)
             assertEquals("a0", partial.threads.single { it.id == moved }.pinOrder)
             assertEquals("a0", partial.threads.single { it.id == submitted }.pinOrder)
 
@@ -5922,7 +5947,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             assertFalse(state.isUnread(CHAT_PERSONAL))
             assertTrue(state.pendingRowActions.isEmpty())
             assertEquals(ChatReadPhase.Loading, state.indicatorsPhase)
-            assertTrue(checkNotNull(state.failedRowAction).rejected)
+            assertEquals(ChatRowAction.Unmute, state.failedRowAction?.action)
 
             refresh.complete(unread.copy(unreadAt = emptyMap()))
             runCurrent()

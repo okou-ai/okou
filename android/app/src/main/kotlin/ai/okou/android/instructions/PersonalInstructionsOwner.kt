@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
+import ai.okou.android.nextPaneFeedbackOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -455,7 +456,9 @@ internal class PersonalInstructionsOwner(
                 saved = saved,
                 read = read,
                 refreshFailure =
-                    if (read == InstructionsRead.RefreshFailed && hasOpenPanel) Any() else null,
+                    if (read == InstructionsRead.RefreshFailed && hasOpenPanel)
+                        nextPaneFeedbackOrder()
+                    else null,
             )
         finish(op)
         if (unauthenticated || denied) store.forgetConfirmed(identity)
