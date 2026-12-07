@@ -417,6 +417,7 @@ import {
   CHAT_THREAD_USER_MESSAGE_ROW_CLASS,
 } from "./chat-message-surface.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
+import { ShimmerText } from "./shimmer-text.tsx";
 import { SCROLL_FADE_Y_END } from "./scroll-fade.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 
@@ -4124,36 +4125,6 @@ interface ServerThinkingLabel {
   readonly messages: readonly ThinkingMessage[];
 }
 
-function ShimmerText({
-  ariaLabel,
-  children,
-  className,
-}: {
-  readonly ariaLabel?: string;
-  readonly children: ReactNode;
-  readonly className?: string;
-}) {
-  return (
-    <p
-      className={cn(
-        // The bright band lives in the label's own background gradient, so the
-        // only thing that moves is the gradient's paint origin; nothing here
-        // moves a box that holds glyphs. `contain: paint` keeps the per-frame
-        // repaint inside the label. The `-webkit-` clip stays beside
-        // `bg-clip-text` because Tailwind emits only the unprefixed property.
-        // Chromium treats the two as aliases, so dropping the prefixed one is
-        // a browser-support decision rather than a styling change.
-        "h-auto min-w-0 flex-1 animate-shimmer truncate bg-shimmer-text bg-clip-text [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [contain:paint]",
-        CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
-        className,
-      )}
-      aria-label={ariaLabel}
-    >
-      {children}
-    </p>
-  );
-}
-
 function ThinkingLabel({
   isQueued,
   thinkingLabel,
@@ -4176,7 +4147,7 @@ function ThinkingLabel({
       return $.chat.run.queueEllipsis;
     });
     return (
-      <ShimmerText>
+      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
         {waitingIn}{" "}
         <button
           type="button"
@@ -4193,7 +4164,7 @@ function ThinkingLabel({
 
   if (serverThinkingLabel) {
     return (
-      <ShimmerText>
+      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
         <ThinkingMessages
           key={serverThinkingLabel.id}
           messages={serverThinkingLabel.messages}
@@ -4204,7 +4175,11 @@ function ThinkingLabel({
     );
   }
 
-  return <ShimmerText>{thinkingLabel}</ShimmerText>;
+  return (
+    <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
+      {thinkingLabel}
+    </ShimmerText>
+  );
 }
 
 function ThinkingLoader() {
@@ -7600,6 +7575,14 @@ function WorkflowUserMessage({
   );
 }
 
+// Parts that record how a message ran rather than what it says.
+const USER_MESSAGE_RUN_CONTEXT_PARTS: ReadonlySet<string> = new Set([
+  "source",
+  "automation",
+  "model",
+  "additional_info",
+]);
+
 function resolvePagedUserMessageRendering({
   renderDocument,
 }: {
@@ -7618,13 +7601,15 @@ function resolvePagedUserMessageRendering({
         userMessageAttachments ?? [],
       )
     : [];
-  // A voice recording has no text or file to copy, so a voice-only message
-  // offers no Copy that would write an empty clipboard.
+  // A voice recording has no text or file to copy, so a message whose only
+  // content is voice offers no Copy that would write an empty clipboard.
   const canCopy =
     copyText.trim().length > 0 ||
     clipboardAttachments.length > 0 ||
     (canonicalUserMessage?.parts.some((part) => {
-      return part.type !== "voice";
+      return (
+        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
+      );
     }) ??
       false);
 

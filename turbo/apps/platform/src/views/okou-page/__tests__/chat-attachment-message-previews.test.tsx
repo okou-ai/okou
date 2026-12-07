@@ -262,10 +262,15 @@ test("A voice-only message offers no Copy, while a voice message with text keeps
   serveUploaded(context, recordings);
   await conversation(context, {
     chatEvents: [
-      userRow([{ type: "voice", clips: [{ fileId: recordings[0]!.id }] }]),
+      // Every sent message also records the model it ran with.
+      userRow([
+        { type: "voice", clips: [{ fileId: recordings[0]!.id }] },
+        { type: "model", selectedModel: "gpt-6-luna" },
+      ]),
       userRow([
         { type: "text", text: "Notes from the retro" },
         { type: "voice", clips: [{ fileId: recordings[1]!.id }] },
+        { type: "model", selectedModel: "gpt-6-luna" },
       ]),
     ],
   });

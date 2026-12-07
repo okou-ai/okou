@@ -232,6 +232,7 @@ import {
 } from "./template-detail-layout.tsx";
 import { TiptapWorkflowComposer } from "./tiptap-workflow-composer.tsx";
 import { VoiceLevelWaveform } from "./voice-level-waveform.tsx";
+import { ShimmerText } from "./shimmer-text.tsx";
 import { WebsiteTemplatePreviewDialogSlot } from "./website-template-preview-dialog.tsx";
 
 const COMPOSER_CONTROL_FOCUS_CLASS =
@@ -2438,11 +2439,12 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
               variant="quiet"
               size="icon-sm"
               iconSize="md"
-              // Background draft checks should not dim the mic on thread
-              // switches. A start hands over to the recording tray as soon as
-              // the microphone begins opening, so the mic shows no busy state
-              // of its own.
-              className="relative shrink-0 disabled:opacity-100"
+              className={cn("relative shrink-0", {
+                // Background draft checks should not dim the mic on thread
+                // switches. A start dims it until the recording tray takes
+                // over, which happens once the microphone begins opening.
+                "disabled:opacity-100": draftLoading && !starting,
+              })}
               data-composer-voice-toggle
               onClick={handleClick}
               disabled={starting || draftLoading}
@@ -2510,10 +2512,6 @@ function voiceMessageTimeLeft(elapsedTime: number): ReactNode {
 }
 
 const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
-
-// The thinking label's sweep: only the gradient's paint origin moves.
-const VOICE_DRAFT_SHIMMER_CLASS =
-  "motion-safe:animate-shimmer bg-shimmer-text bg-clip-text [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [contain:paint]";
 
 function VoiceDraftActionButtons({
   voiceDisabled,
@@ -2855,15 +2853,16 @@ function VoiceDraftLiveTray({
             </Button>
           )}
         </div>
-        <span
+        <div
           role="status"
-          className={cn(
-            "pe-1 text-sm font-medium",
-            handling ? VOICE_DRAFT_SHIMMER_CLASS : "sr-only",
-          )}
+          className={cn("pe-1 text-sm font-medium", !handling && "sr-only")}
         >
-          {voiceDraftLiveStatus(phase)}
-        </span>
+          {handling ? (
+            <ShimmerText>{voiceDraftLiveStatus(phase)}</ShimmerText>
+          ) : (
+            voiceDraftLiveStatus(phase)
+          )}
+        </div>
       </div>
     </div>
   );

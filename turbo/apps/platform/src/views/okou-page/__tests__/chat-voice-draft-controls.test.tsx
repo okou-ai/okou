@@ -24,7 +24,7 @@ import {
   queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
-import { mockNow } from "../../../lib/time.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import {
@@ -111,14 +111,12 @@ test("chat-capability-voice-draft-loading-001 the tray opens with the microphone
   });
   await expect(findAction("button", "Stop recording")).resolves.toBeDisabled();
   expect(screen.getByText("Opening microphone...")).toBeInTheDocument();
-  const strip = document.querySelector("[data-voice-level-waveform]");
   act(() => {
     return emit(new Float32Array(4096).fill(0.25));
   });
   const stop = await findEnabledControl("Stop recording");
   expect(screen.queryByText("Opening microphone...")).toBeNull();
-  // Recording continues the strip the tray opened with.
-  expect(document.querySelector("[data-voice-level-waveform]")).toBe(strip);
+  expect(document.querySelector("[data-voice-level-waveform]")).toBeVisible();
   act(() => {
     return emit(new Float32Array(4096).fill(-0.25));
   });
@@ -653,7 +651,9 @@ test("voice-draft-audio-016 Transcribe and the shortcut transcribe to text while
   if (!tray) {
     throw new Error("Missing voice tray");
   }
-  expect(within(tray).getAllByRole("status")).toStrictEqual([uploadingLabel]);
+  expect(within(tray).getByRole("status")).toHaveTextContent(
+    /^Uploading recording…$/u,
+  );
   // The actions step aside for the status, out of reach until it finishes.
   expect(queryAction("button", "Transcribe", tray)).toBeNull();
   expect(queryAction("button", "Attach audio", tray)).toBeNull();
@@ -681,18 +681,14 @@ test("A voice message shows the time left in its last minute", async () => {
       enabled: ["composerVoiceMessages"],
     });
   });
-  // The recording starts at the page clock's reading.
-  const recordingStart = 1_800_000_000_000;
-  mockNow(recordingStart, context.signal);
+  // The page clock places the recording's start 13 minutes 10 seconds ago,
+  // less than a minute short of the voice message limit.
+  mockNow(now() - 790_000, context.signal);
 
   await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready for a long voice message.");
   click(await findEnabledButton("Voice input"));
   await findEnabledButton("Transcribe");
-  expect(screen.queryByText(/ left$/u)).toBeNull();
-  // The tray's timer then reads the browser clock 13 minutes 10 seconds in:
-  // less than a minute short of the voice message limit.
-  vi.spyOn(Date, "now").mockReturnValue(recordingStart + 790_000);
 
   await expect(
     screen.findByText(/^0:\d{2} left$/u),

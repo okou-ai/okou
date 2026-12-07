@@ -1584,7 +1584,7 @@ only its duration, through `[animation-duration:1.4s]` beside
 `will-change-transform`. Keyframes stay in the stylesheet, because keyframes are
 not class selectors.
 
-`ShimmerText` in `chat-thread-page.tsx` owns the shimmer treatment.
+`ShimmerText` in `shimmer-text.tsx` owns the shimmer treatment.
 `--background-image-shimmer-text` is an `@theme inline` entry, so
 `bg-shimmer-text` emits the gradient with its `--muted-foreground` and
 `--foreground` references intact and each theme resolves them on the element;
