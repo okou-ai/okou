@@ -103,7 +103,7 @@ describe("desktop directory command claim transform", () => {
     ).toBe(false);
   });
 
-  it("renders an idle claim for installed Desktop builds if directories.list were returned", () => {
+  it("fails closed if a directories.list claim ever reaches a <= 0.59.0 Desktop build", () => {
     const [transform, ...rest] = selectClientResponseTransforms({
       transforms: desktopDirectoryCommandTransforms,
       client: CLIENT_TYPE_DESKTOP,
@@ -114,14 +114,12 @@ describe("desktop directory command claim transform", () => {
     });
 
     expect(rest).toStrictEqual([]);
-    expect(
-      previousCommandClaimSchema.parse(
-        transform?.transform(currentDirectoryClaimBody),
-      ),
-    ).toStrictEqual({ status: "idle" });
+    expect(() => {
+      return transform?.transform(currentDirectoryClaimBody);
+    }).toThrow("Directory listing claims require");
   });
 
-  it("passes existing command kinds through unchanged", () => {
+  it("passes existing command kinds and idle responses through unchanged for <= 0.59.0 and skips newer Desktop builds", () => {
     const [transform] = selectClientResponseTransforms({
       transforms: desktopDirectoryCommandTransforms,
       client: CLIENT_TYPE_DESKTOP,
@@ -142,5 +140,30 @@ describe("desktop directory command claim transform", () => {
     expect(
       previousCommandClaimSchema.parse(transform?.transform(appsListBody)),
     ).toStrictEqual(appsListBody);
+    expect(
+      previousCommandClaimSchema.parse(
+        transform?.transform({ status: "idle" }),
+      ),
+    ).toStrictEqual({ status: "idle" });
+    expect(
+      selectClientResponseTransforms({
+        transforms: desktopDirectoryCommandTransforms,
+        client: CLIENT_TYPE_DESKTOP,
+        version: "0.59.1",
+        method: "POST",
+        path: "/api/computer-use/hosts/:hostId/commands/next",
+        status: 200,
+      }),
+    ).toStrictEqual([]);
+    expect(
+      selectClientResponseTransforms({
+        transforms: desktopDirectoryCommandTransforms,
+        client: CLIENT_TYPE_DESKTOP,
+        version: "0.60.0",
+        method: "POST",
+        path: "/api/computer-use/hosts/:hostId/commands/next",
+        status: 200,
+      }),
+    ).toStrictEqual([]);
   });
 });

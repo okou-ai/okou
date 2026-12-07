@@ -29,7 +29,7 @@ const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 function member(
   orgId = `org_${randomUUID()}`,
   userId = `user_${randomUUID()}`,
-): ApiTestUser {
+): ApiTestUser & { readonly orgId: string } {
   return {
     userId,
     orgId,
@@ -137,7 +137,7 @@ describe("chat thread workspace routes and prompt injection", () => {
   it("rejects Desktop connections owned by another member on create and update", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
-    const other = member(owner.orgId ?? undefined);
+    const other = member(owner.orgId);
     const otherHost = await desktops.startComputerUseHost(other, {
       hostName: "Colleague Mac",
     });
@@ -276,7 +276,7 @@ describe("chat thread workspace routes and prompt injection", () => {
   it("requires device access to browse folders, dispatches directories.list to capable Desktop hosts, and fails closed on revocation", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
-    const other = member(owner.orgId ?? undefined);
+    const other = member(owner.orgId);
     await updateFeatureSwitchesForUser(context, owner, {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
