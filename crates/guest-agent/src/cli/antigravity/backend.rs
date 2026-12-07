@@ -5,7 +5,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource, FailureReason};
+use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
 use serde_json::{Map, Value, json};
 
@@ -30,7 +30,7 @@ use crate::paths;
 use super::acp::{
     AcpIncoming, AntigravityAcpClient, AntigravityAcpConfig, AntigravityAcpError, JsonRpcError,
 };
-use super::events::EventProjector;
+use super::events::{EventProjector, PromptFailure};
 use super::{Launch, configure_env};
 
 const ACP_EVENT_LABEL: &str = "antigravity acp session";
@@ -169,7 +169,7 @@ async fn run_antigravity_acp(
         },
     );
     let mut projector = EventProjector::new(&launch.model.slug, session_output);
-    let mut client = AntigravityAcpClient::spawn(acp_config).map_err(acp_error)?;
+    let mut client = AntigravityAcpClient::spawn(acp_config)?;
     let active_input_controller = active_input.controller();
     let mut sink = EventSink {
         ingestor: &mut ingestor,
@@ -312,8 +312,7 @@ async fn run_antigravity_acp(
                         &mut projector,
                         &mut sink,
                         heartbeat_monitor,
-                        latched.reason,
-                        latched.message,
+                        latched.failure,
                     )
                     .await;
                 }
@@ -354,7 +353,7 @@ async fn run_antigravity_acp(
                 }
                 AcpRunEvent::Incoming(Ok(AcpIncoming::Notification(notification))) => {
                     let projected = projector.project_notification_with_progress(&notification)?;
-                    let has_pending_notice = projector.pending_terminal_notice_failure().is_some();
+                    let has_pending_notice = projector.has_pending_terminal_notice();
                     if projected.turn_progress
                         && !projector.has_terminal_prompt_failure()
                         && !projector.has_pending_notice_candidate()
@@ -467,7 +466,7 @@ async fn run_antigravity_acp(
         }
     };
 
-    let run_outcome = run_with_execution_deadline(
+    let mut run_outcome = run_with_execution_deadline(
         run,
         runtime.agent_execution_deadline,
         &user_cancellation,
@@ -540,7 +539,9 @@ async fn run_antigravity_acp(
                 if matches!(result.as_ref(), Ok(cli_result) if cli_result.exit_code == 0)
         );
     if !succeeded_cleanly {
-        log_operator_stderr_tail(client.drain_stderr_tail().await);
+        let raw_stderr = client.drain_stderr_tail().await;
+        apply_stderr_disk_evidence(&mut run_outcome, &projector, raw_stderr);
+        log_operator_stderr_tail(raw_stderr);
     }
     drop(client);
 
@@ -661,8 +662,7 @@ async fn settle_orphaned_terminal_notice(
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
     heartbeat_monitor: &mut HeartbeatMonitor,
-    reason: Option<FailureReason>,
-    message: &'static str,
+    failure: PromptFailure,
 ) -> Result<CliExecutionResult, NativeRunError> {
     if !in_flight_prompts.is_empty() {
         let cancel_outcome = tokio::select! {
@@ -702,13 +702,10 @@ async fn settle_orphaned_terminal_notice(
             }
         };
         if cancel_failed {
-            client
-                .terminate()
-                .await
-                .map_err(|err| NativeRunError::Execution(acp_error(err)))?;
+            client.terminate().await.map_err(AgentError::from)?;
         }
     }
-    let (terminal, diagnostic) = projector.finish_failure(reason, message);
+    let (terminal, diagnostic) = projector.finish_failure(failure);
     finish_failure_result(terminal, diagnostic, sink).await
 }
 
@@ -721,14 +718,10 @@ async fn cancel_active_session(
 ) -> Result<(), AgentError> {
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
-        .await
-        .map_err(acp_error)?;
+        .await?;
     let mut first_rpc_error: Option<AntigravityAcpError> = None;
     while !in_flight_prompts.is_empty() {
-        let incoming = client
-            .next_incoming("session/cancel drain")
-            .await
-            .map_err(acp_error)?;
+        let incoming = client.next_incoming("session/cancel drain").await?;
         match incoming {
             AcpIncoming::Notification(notification) => {
                 let events = projector.project_notification(&notification)?;
@@ -758,7 +751,7 @@ async fn cancel_active_session(
         }
     }
     if let Some(error) = first_rpc_error {
-        return Err(acp_error(error));
+        return Err(error.into());
     }
     Ok(())
 }
@@ -799,7 +792,7 @@ async fn handle_acp_transport_or_rpc_error(
             };
             Ok(acp_execution_result(1, None, None, Some(diagnostic)))
         }
-        other => Err(NativeRunError::Execution(acp_error(other))),
+        other => Err(NativeRunError::Execution(other.into())),
     }
 }
 
@@ -1075,6 +1068,30 @@ async fn race_with_heartbeat<T>(
     }
 }
 
+fn apply_stderr_disk_evidence(
+    outcome: &mut NativeRunOutcome,
+    projector: &EventProjector<'_>,
+    stderr: &[String],
+) {
+    let NativeRunOutcome::Completed(result) = outcome else {
+        return;
+    };
+    match result.as_mut() {
+        Ok(cli)
+            if cli.exit_code != 0
+                && cli.failure_diagnostic.as_ref().is_some_and(|failure| {
+                    failure.source == FailureDetailSource::AntigravityResult
+                }) =>
+        {
+            cli.disk_full_signal = projector.settled_disk_full_signal(stderr);
+        }
+        Err(NativeRunError::Execution(error)) => {
+            error.apply_stderr_disk_evidence(stderr);
+        }
+        _ => {}
+    }
+}
+
 fn log_operator_stderr_tail(raw_stderr: &[String]) {
     let lines = sanitize_operator_stderr_lines(raw_stderr);
     if lines.is_empty() {
@@ -1220,14 +1237,4 @@ fn trim_unbalanced_url_closers(bytes: &[u8], body_start: usize, mut url_end: usi
         }
     }
     url_end
-}
-
-fn acp_error(error: AntigravityAcpError) -> AgentError {
-    let message = error.to_string();
-    match error {
-        AntigravityAcpError::ChildExited { status, .. } => {
-            AgentError::CliProcessExited { message, status }
-        }
-        _ => AgentError::Execution(message),
-    }
 }

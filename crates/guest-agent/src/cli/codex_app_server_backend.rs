@@ -800,10 +800,13 @@ async fn steer_active_input(
                 frame.uuid
             );
             Ok(CodexSteerOutcome::RejectedInactiveTurn(
-                AgentError::Execution(format!(
-                    "codex app-server active input steer failed for input {}: {error}",
-                    frame.uuid
-                )),
+                AgentError::NativeCliFailure {
+                    message: format!(
+                        "codex app-server active input steer failed for input {}: {error}",
+                        frame.uuid
+                    ),
+                    disk_probe: crate::error::CliDiskProbe::Never,
+                },
             ))
         }
         Err(error) => {
@@ -823,6 +826,12 @@ async fn steer_active_input(
                     let error = match error {
                         AgentError::CliProcessExited { status, .. } => {
                             AgentError::CliProcessExited { message, status }
+                        }
+                        AgentError::NativeCliFailure { disk_probe, .. } => {
+                            AgentError::NativeCliFailure {
+                                message,
+                                disk_probe,
+                            }
                         }
                         _ => AgentError::Execution(message),
                     };
@@ -944,13 +953,7 @@ fn app_server_error(error: CodexAppServerError) -> AgentError {
             max_chars,
         };
     }
-    let message = error.to_string();
-    match error {
-        CodexAppServerError::ChildExited { status, .. } => {
-            AgentError::CliProcessExited { message, status }
-        }
-        _ => AgentError::Execution(message),
-    }
+    error.into()
 }
 
 fn codex_input_too_large_counts(error: &CodexAppServerError) -> Option<(u64, u64)> {

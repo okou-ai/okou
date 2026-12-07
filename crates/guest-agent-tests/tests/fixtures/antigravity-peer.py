@@ -98,6 +98,9 @@ def finish(session_id):
     if mode == "close-eof":
         # The provider stops writing ACP responses before its stdin-EOF checkpoint.
         os.close(sys.stdout.fileno())
+    elif mode == "multiline-403":
+        print("SQLITE_FULL during session close", file=sys.stderr, flush=True)
+        send_result(req_id, {})
     elif mode == "empty-append":
         send_error(req_id, -32603, "close failed after turn settled")
     else:
@@ -305,8 +308,14 @@ assert prompt_req["params"] == {
 
 if mode == "missing":
     sys.exit(0)
-if mode == "malformed":
+if mode in ("rpc-disk-stderr", "malformed-disk-stderr"):
+    print("SQLITE_FULL: private disk diagnostic", file=sys.stderr, flush=True)
+if mode in ("malformed", "malformed-disk-stderr"):
     print("provider-private-marker", flush=True)
+    sys.exit(0)
+if mode == "rpc-disk-stderr":
+    send_error(prompt_req["id"], -32603, "Internal error")
+    finish(session)
     sys.exit(0)
 if mode == "nonzero":
     sys.exit(23)

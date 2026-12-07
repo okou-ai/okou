@@ -184,6 +184,8 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "executor-overloaded",
         "missing",
         "malformed",
+        "malformed-disk-stderr",
+        "rpc-disk-stderr",
         "nonzero",
         "partial-then-exit",
         "cancel",
@@ -245,9 +247,11 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         .contains("previous executor output"))
             );
         }
-        if mode == "malformed" {
+        if matches!(mode, "malformed" | "malformed-disk-stderr") {
             let err = result.unwrap_err();
             assert!(err.to_string().contains("Invalid Antigravity JSON record"));
+            assert_eq!(err.warrants_disk_probe(), mode == "malformed-disk-stderr");
+            assert!(!err.to_string().contains("private disk diagnostic"));
         } else if mode == "resume-mismatch" {
             let err = result.unwrap_err();
             assert!(err.to_string().contains("different session ID"));
@@ -255,6 +259,17 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             let result = result?;
             assert!(result.stderr_lines.is_empty());
             match mode {
+                "rpc-disk-stderr" => {
+                    assert_eq!(result.exit_code, 1);
+                    assert!(result.disk_full_signal);
+                    assert_eq!(
+                        result.failure_diagnostic.unwrap().message,
+                        "Antigravity reported an execution error"
+                    );
+                    assert!(debug_payloads.iter().all(|event| {
+                        !String::from_utf8_lossy(event).contains("private disk diagnostic")
+                    }));
+                }
                 "success" => {
                     assert_eq!(result.exit_code, 0);
                     assert_eq!(
@@ -412,6 +427,10 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                     assert_eq!(nonzero.message, "Google rate-limited Antigravity");
                 }
                 "multiline-403" => {
+                    assert!(
+                        !result.disk_full_signal,
+                        "session cleanup cannot explain the provider's 403"
+                    );
                     assert_eq!(result.exit_code, 1);
                     assert_eq!(
                         result.jsonl_result.unwrap().status,

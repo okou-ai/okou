@@ -18,8 +18,8 @@ use guest_agent::session_metadata;
 use guest_agent::telemetry::{Telemetry, UploadMode};
 
 use guest_contracts::diagnostics::{
-    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, EventDeliveryDiagnostic, FailureClass,
-    FailureDiagnostic, FailureReason, WorkloadResourceLimitDiagnostic,
+    CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
+    WorkloadResourceLimitDiagnostic,
 };
 use guest_contracts::home_cache_history::{
     HOME_CACHE_HISTORY_VERIFY_COMMAND, HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
@@ -421,67 +421,32 @@ async fn execute(
     if let Some(pi_startup) = pi_startup.as_ref() {
         pi_startup.record_failure();
     }
-    let (
-        cli_exit_code,
-        exit_code,
-        mut error_message,
-        mut failure_diagnostic,
-        cli_execution_succeeded,
-    ) = match cli_result {
-        Ok(cli_result) => {
-            last_event_sequence = cli_result.last_event_sequence;
-            event_delivery = cli_result.event_delivery.clone();
-            let cli_exit_code = cli_result.exit_code;
-            if let Some(control_error) = cli_result.control_error.as_ref() {
-                let msg = control_error.to_string();
-                let diagnostic = failure_diagnostics::cli_control_failure_for_config(
-                    config,
-                    session_metadata.captured(),
-                    &cli_result,
-                );
-                let exit_code = if cli_result
-                    .cli_termination
-                    .as_ref()
-                    .is_some_and(|termination| {
-                        termination.reason == CliTerminationReason::ExecutionTimeout
-                    }) {
-                    AGENT_EXECUTION_TIMEOUT_EXIT_CODE
-                } else {
-                    1
-                };
-                (cli_exit_code, exit_code, msg, Some(diagnostic), false)
-            } else if preserves_successful_post_result_cleanup(config.framework, &cli_result) {
-                (cli_exit_code, 0, String::new(), None, true)
-            } else if cli_exit_code != 0 {
-                let failure = failure_diagnostics::cli_nonzero_failure_for_config(
-                    config,
-                    session_metadata.captured(),
-                    &cli_result,
-                );
-                (
-                    cli_exit_code,
-                    cli_exit_code,
-                    failure.message,
-                    Some(failure.diagnostic),
-                    false,
-                )
-            } else {
-                (0, 0, String::new(), None, true)
+    if let Ok(result) = &cli_result {
+        last_event_sequence = result.last_event_sequence;
+        event_delivery = result.event_delivery.clone();
+    }
+    let cli_exit_code = cli_result.as_ref().map_or(1, |result| result.exit_code);
+    let failure =
+        failure_diagnostics::select_cli_failure(config, session_metadata.captured(), &cli_result);
+    let cli_execution_succeeded = failure.is_none();
+    let (exit_code, mut error_message, mut failure_diagnostic, disk_evidence) = match failure {
+        Some(failure) => {
+            if cli_result.is_err() {
+                log_error!(LOG_TAG, "CLI execution failed: {}", failure.message);
             }
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            log_error!(LOG_TAG, "CLI execution failed: {msg}");
             (
-                1,
-                1,
-                msg,
-                Some(failure_diagnostics::cli_execution_error_for_config(
-                    config, &e,
-                )),
-                false,
+                failure.exit_code,
+                failure.message,
+                Some(failure.diagnostic),
+                failure.disk_evidence,
             )
         }
+        None => (
+            0,
+            String::new(),
+            None,
+            failure_diagnostics::DiskEvidence::None,
+        ),
     };
     if let Some(workload_containment) = runtime.workload_containment.as_ref() {
         let reason = if cli_execution_succeeded {
@@ -569,6 +534,7 @@ async fn execute(
         CompletionState {
             last_event_sequence,
             failure_message: (exit_code != 0).then_some(error_message.as_str()),
+            disk_evidence,
             failure_diagnostic,
             session_metadata: session_metadata.captured(),
         },
@@ -657,25 +623,6 @@ fn event_delivery_failure_message(diagnostic: &EventDeliveryDiagnostic) -> Strin
     }
 }
 
-fn preserves_successful_post_result_cleanup(
-    framework: env::Framework,
-    cli_result: &cli::CliExecutionResult,
-) -> bool {
-    matches!(framework, env::Framework::ClaudeCode)
-        && cli_result.control_error.is_none()
-        && cli_result.exit_code != 0
-        && cli_result
-            .post_result_cleanup_jsonl_result
-            .is_some_and(|result| result.status == cli::JsonlResultStatus::Success)
-        && cli_result
-            .cli_termination
-            .as_ref()
-            .is_some_and(|termination| {
-                termination.reason == CliTerminationReason::PostResultReap
-                    && termination.observed_exit_code == Some(cli_result.exit_code)
-            })
-}
-
 struct PersistenceFailure<'a> {
     /// Human-facing name of the failed step, used for the guest error file the
     /// host surfaces as the run error.
@@ -731,6 +678,7 @@ fn record_persistence_failure(
 struct CompletionState<'a> {
     last_event_sequence: Option<u32>,
     failure_message: Option<&'a str>,
+    disk_evidence: failure_diagnostics::DiskEvidence,
     failure_diagnostic: Option<FailureDiagnostic>,
     session_metadata: Option<&'a session_metadata::CapturedSessionMetadata>,
 }
@@ -748,7 +696,7 @@ async fn complete_execution(
     let http = &runtime.http;
     let failure_message = state.failure_message;
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
-        failure_diagnostics::refine_disk_full_failure(exit_code, failure_message, diagnostic);
+        failure_diagnostics::refine_disk_full_failure(exit_code, state.disk_evidence, diagnostic);
     }
     if let Some(message) = failure_message {
         failure_diagnostics::write_guest_error_file(

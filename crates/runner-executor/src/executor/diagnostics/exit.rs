@@ -1,5 +1,5 @@
 use guest_contracts::diagnostics::{
-    CliObservedExitDiagnostic, FailureClass, FailureDetailSource, FailureDiagnostic,
+    CliObservedExitDiagnostic, FailureClass, FailureDetailSource, FailureDiagnostic, FailureReason,
 };
 use sandbox::ExecTermination;
 use tracing::info;
@@ -25,8 +25,16 @@ pub(in crate::executor) fn should_collect_agent_abnormal_exit_diagnostics(
         exit.diagnostic.as_str(),
         guest_error.unwrap_or_default(),
     ]);
+    let guest_disk_full = failure_diagnostic.is_some_and(|diagnostic| {
+        matches!(
+            diagnostic.failure_reason,
+            Some(FailureReason::GuestRootFilesystemFull | FailureReason::GuestHomeFilesystemFull)
+        )
+    });
 
-    !wait_cancelled && process_failed(exit) && (unexplained_failure || explicit_enospc)
+    !wait_cancelled
+        && process_failed(exit)
+        && (unexplained_failure || explicit_enospc || guest_disk_full)
 }
 
 pub(in crate::executor) fn explicit_enospc_evidence<'a>(

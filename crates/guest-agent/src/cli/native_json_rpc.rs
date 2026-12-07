@@ -26,6 +26,52 @@ pub struct JsonRpcError {
     pub data: Option<Value>,
 }
 
+impl JsonRpcError {
+    /// Standard JSON-RPC rejections for a malformed request, unknown method or invalid params.
+    pub(super) fn is_request_rejection(&self) -> bool {
+        matches!(self.code, -32700 | -32602..=-32600)
+    }
+
+    /// Whether an unclassified RPC error carries explicit disk-exhaustion evidence
+    /// in its message or diagnostic data fields (excluding echoed request params).
+    pub(super) fn has_explicit_disk_full_signal(&self) -> bool {
+        crate::failure_diagnostics::is_explicit_disk_full_message(&self.message)
+            || self
+                .data
+                .as_ref()
+                .is_some_and(json_value_contains_explicit_disk_full)
+    }
+
+    pub(super) fn disk_probe_policy(&self) -> crate::error::CliDiskProbe {
+        use crate::error::CliDiskProbe;
+        if self.is_request_rejection()
+            || crate::failure_diagnostics::is_upstream_http_error_message(&self.message)
+        {
+            CliDiskProbe::Never
+        } else if self.has_explicit_disk_full_signal() {
+            CliDiskProbe::Always
+        } else {
+            CliDiskProbe::IfStderrExplicit
+        }
+    }
+}
+
+fn json_value_contains_explicit_disk_full(value: &Value) -> bool {
+    match value {
+        Value::String(text) => crate::failure_diagnostics::is_explicit_disk_full_message(text),
+        Value::Array(items) => items.iter().any(json_value_contains_explicit_disk_full),
+        // RPC data may echo request parameters, prompts, or tool output alongside
+        // the error. Only follow diagnostic fields when descending into an object.
+        Value::Object(entries) => [
+            "error", "errors", "cause", "message", "detail", "details", "code", "errno", "reason",
+        ]
+        .iter()
+        .filter_map(|key| entries.get(*key))
+        .any(json_value_contains_explicit_disk_full),
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
 impl std::fmt::Display for JsonRpcError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
