@@ -119,6 +119,7 @@ internal fun ConversationToolbarActions(
                                     action.icon(),
                                     enabled = !busy,
                                     destructive = action == ChatRowAction.Delete,
+                                    key = action.menuItemKey(),
                                 ) {
                                     menu = false
                                     when (action) {

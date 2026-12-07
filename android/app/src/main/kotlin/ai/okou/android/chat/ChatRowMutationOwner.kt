@@ -75,6 +75,7 @@ internal class ChatRowMutationOwner(
         action: ChatRowAction,
         edits: List<ChatRowEdit>,
         optimistic: Boolean,
+        publishOptimistic: () -> Unit = publishRows,
         acknowledgeRead: suspend () -> Unit,
     ): Submission {
         var submittedCount = 0
@@ -88,7 +89,7 @@ internal class ChatRowMutationOwner(
             requireCurrent()
             if (edits.isNotEmpty()) {
                 projection.addEdits(edits, optimistic)
-                if (optimistic) publishRows()
+                if (optimistic) publishOptimistic()
             }
             if (action == ChatRowAction.Unmute) acknowledgeRead()
             // Submit the tied suffix first so it keeps its order on partial failure.

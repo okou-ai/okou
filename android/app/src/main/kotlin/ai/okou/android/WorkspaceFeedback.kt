@@ -232,11 +232,11 @@ internal fun WorkspaceChatFeedback(
     if (deleteProject != null && showChatList) {
         DeleteProjectDialog(
             projectName = deleteProject.name,
-            enabled = list.canDeleteProject,
+            enabled = list.canDeleteProject(deleteProject.id),
             dismiss = dismissProjectDelete,
             confirm = { confirmProjectDelete(deleteProject.id) },
         )
-    } else if (confirmingProjectDelete != null && list.projectsPhase == ChatReadPhase.Ready) {
+    } else if (confirmingProjectDelete != null) {
         LaunchedEffect(confirmingProjectDelete) { dismissProjectDelete() }
     }
 
