@@ -19,7 +19,6 @@ const session = {
   closeReason: null,
   oldestCursor: 0,
   endCursor: 9,
-  idleRemainingSeconds: 900,
   cols: 120,
   rows: 40,
 };

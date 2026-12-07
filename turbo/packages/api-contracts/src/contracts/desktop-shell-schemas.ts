@@ -41,7 +41,8 @@ export const desktopShellSessionSchema = object({
   closeReason: string().nullable(),
   oldestCursor: number().int().nonnegative(),
   endCursor: number().int().nonnegative(),
-  idleRemainingSeconds: number().nonnegative(),
+  // Only Desktop builds that close idle sessions report this countdown.
+  idleRemainingSeconds: number().nonnegative().optional(),
   cols: number().int().positive(),
   rows: number().int().positive(),
 });

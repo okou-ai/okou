@@ -241,344 +241,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       }
     }
 
-    public struct ResultValue: Codable, Equatable, Sendable {
-      public struct Session: Codable, Equatable, Sendable {
-        /// Known wire values are constants; unknown values decode with their raw string.
-        public struct State: RawRepresentable, Codable, Hashable, Sendable {
-          public let rawValue: String
-
-          public init(rawValue: String) {
-            self.rawValue = rawValue
-          }
-
-          public static let `open` = Self(rawValue: "open")
-          public static let closed = Self(rawValue: "closed")
-
-          /// Every value the contract declared when this file was generated.
-          public static let knownValues: [State] = [
-            .`open`,
-            .closed,
-          ]
-        }
-
-        /// Known wire values are constants; unknown values decode with their raw string.
-        public struct CommandState: RawRepresentable, Codable, Hashable, Sendable {
-          public let rawValue: String
-
-          public init(rawValue: String) {
-            self.rawValue = rawValue
-          }
-
-          public static let unknown = Self(rawValue: "unknown")
-          public static let running = Self(rawValue: "running")
-          public static let completed = Self(rawValue: "completed")
-
-          /// Every value the contract declared when this file was generated.
-          public static let knownValues: [CommandState] = [
-            .unknown,
-            .running,
-            .completed,
-          ]
-        }
-
-        public let id: String
-        public let state: State
-        public let initialCwd: String
-        public let cwd: String
-        public let commandState: CommandState
-        public let exitCode: Int?
-        public let shellExitCode: Int?
-        public let shellExitSignal: Int?
-        public let closeReason: String?
-        public let oldestCursor: Int
-        public let endCursor: Int
-        public let idleRemainingSeconds: Double
-        public let cols: Int
-        public let rows: Int
-
-        public init(
-          id: String,
-          state: State,
-          initialCwd: String,
-          cwd: String,
-          commandState: CommandState,
-          exitCode: Int?,
-          shellExitCode: Int?,
-          shellExitSignal: Int?,
-          closeReason: String?,
-          oldestCursor: Int,
-          endCursor: Int,
-          idleRemainingSeconds: Double,
-          cols: Int,
-          rows: Int
-        ) {
-          self.id = id
-          self.state = state
-          self.initialCwd = initialCwd
-          self.cwd = cwd
-          self.commandState = commandState
-          self.exitCode = exitCode
-          self.shellExitCode = shellExitCode
-          self.shellExitSignal = shellExitSignal
-          self.closeReason = closeReason
-          self.oldestCursor = oldestCursor
-          self.endCursor = endCursor
-          self.idleRemainingSeconds = idleRemainingSeconds
-          self.cols = cols
-          self.rows = rows
-        }
-
-        private enum CodingKeys: String, CodingKey {
-          case id = "id"
-          case state = "state"
-          case initialCwd = "initialCwd"
-          case cwd = "cwd"
-          case commandState = "commandState"
-          case exitCode = "exitCode"
-          case shellExitCode = "shellExitCode"
-          case shellExitSignal = "shellExitSignal"
-          case closeReason = "closeReason"
-          case oldestCursor = "oldestCursor"
-          case endCursor = "endCursor"
-          case idleRemainingSeconds = "idleRemainingSeconds"
-          case cols = "cols"
-          case rows = "rows"
-        }
-
-        public init(from decoder: any Decoder) throws {
-          let container = try decoder.container(keyedBy: CodingKeys.self)
-          id = try container.decode(String.self, forKey: .id)
-          state = try container.decode(State.self, forKey: .state)
-          initialCwd = try container.decode(String.self, forKey: .initialCwd)
-          cwd = try container.decode(String.self, forKey: .cwd)
-          commandState = try container.decode(CommandState.self, forKey: .commandState)
-          guard container.contains(.exitCode) else {
-            throw DecodingError.keyNotFound(
-              CodingKeys.exitCode,
-              DecodingError.Context(
-                codingPath: container.codingPath,
-                debugDescription: "exitCode is required"))
-          }
-          exitCode = try container.decodeIfPresent(Int.self, forKey: .exitCode)
-          guard container.contains(.shellExitCode) else {
-            throw DecodingError.keyNotFound(
-              CodingKeys.shellExitCode,
-              DecodingError.Context(
-                codingPath: container.codingPath,
-                debugDescription: "shellExitCode is required"))
-          }
-          shellExitCode = try container.decodeIfPresent(Int.self, forKey: .shellExitCode)
-          guard container.contains(.shellExitSignal) else {
-            throw DecodingError.keyNotFound(
-              CodingKeys.shellExitSignal,
-              DecodingError.Context(
-                codingPath: container.codingPath,
-                debugDescription: "shellExitSignal is required"))
-          }
-          shellExitSignal = try container.decodeIfPresent(Int.self, forKey: .shellExitSignal)
-          guard container.contains(.closeReason) else {
-            throw DecodingError.keyNotFound(
-              CodingKeys.closeReason,
-              DecodingError.Context(
-                codingPath: container.codingPath,
-                debugDescription: "closeReason is required"))
-          }
-          closeReason = try container.decodeIfPresent(String.self, forKey: .closeReason)
-          oldestCursor = try container.decode(Int.self, forKey: .oldestCursor)
-          endCursor = try container.decode(Int.self, forKey: .endCursor)
-          idleRemainingSeconds = try container.decode(Double.self, forKey: .idleRemainingSeconds)
-          cols = try container.decode(Int.self, forKey: .cols)
-          rows = try container.decode(Int.self, forKey: .rows)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-          var container = encoder.container(keyedBy: CodingKeys.self)
-          try container.encode(id, forKey: .id)
-          try container.encode(state, forKey: .state)
-          try container.encode(initialCwd, forKey: .initialCwd)
-          try container.encode(cwd, forKey: .cwd)
-          try container.encode(commandState, forKey: .commandState)
-          try container.encode(exitCode, forKey: .exitCode)
-          try container.encode(shellExitCode, forKey: .shellExitCode)
-          try container.encode(shellExitSignal, forKey: .shellExitSignal)
-          try container.encode(closeReason, forKey: .closeReason)
-          try container.encode(oldestCursor, forKey: .oldestCursor)
-          try container.encode(endCursor, forKey: .endCursor)
-          try container.encode(idleRemainingSeconds, forKey: .idleRemainingSeconds)
-          try container.encode(cols, forKey: .cols)
-          try container.encode(rows, forKey: .rows)
-        }
-      }
-
-      /// Known wire values are constants; unknown values decode with their raw string.
-      public struct Reason: RawRepresentable, Codable, Hashable, Sendable {
-        public let rawValue: String
-
-        public init(rawValue: String) {
-          self.rawValue = rawValue
-        }
-
-        public static let commandCompleted = Self(rawValue: "command_completed")
-        public static let outputIdle = Self(rawValue: "output_idle")
-        public static let outputLimit = Self(rawValue: "output_limit")
-        public static let waitElapsed = Self(rawValue: "wait_elapsed")
-        public static let sessionClosed = Self(rawValue: "session_closed")
-
-        /// Every value the contract declared when this file was generated.
-        public static let knownValues: [Reason] = [
-          .commandCompleted,
-          .outputIdle,
-          .outputLimit,
-          .waitElapsed,
-          .sessionClosed,
-        ]
-      }
-
-      public let session: Session?
-      public let sessions: [Session]?
-      public let closed: Bool?
-      public let outputBase64: String?
-      public let nextCursor: Int?
-      public let lostBytes: Int?
-      public let moreAvailable: Bool?
-      public let reason: Reason?
-      public let additionalFields: [String: JSONValue]
-
-      public init(
-        session: Session? = nil,
-        sessions: [Session]? = nil,
-        closed: Bool? = nil,
-        outputBase64: String? = nil,
-        nextCursor: Int? = nil,
-        lostBytes: Int? = nil,
-        moreAvailable: Bool? = nil,
-        reason: Reason? = nil,
-        additionalFields: [String: JSONValue] = [:]
-      ) {
-        self.session = session
-        self.sessions = sessions
-        self.closed = closed
-        self.outputBase64 = outputBase64
-        self.nextCursor = nextCursor
-        self.lostBytes = lostBytes
-        self.moreAvailable = moreAvailable
-        self.reason = reason
-        self.additionalFields = additionalFields
-      }
-
-      private struct AdditionalKey: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
-        init(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { return nil }
-      }
-
-      private enum CodingKeys: String, CodingKey {
-        case session = "session"
-        case sessions = "sessions"
-        case closed = "closed"
-        case outputBase64 = "outputBase64"
-        case nextCursor = "nextCursor"
-        case lostBytes = "lostBytes"
-        case moreAvailable = "moreAvailable"
-        case reason = "reason"
-      }
-
-      public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        session = try container.decodeIfPresent(Session.self, forKey: .session)
-        sessions = try container.decodeIfPresent([Session].self, forKey: .sessions)
-        closed = try container.decodeIfPresent(Bool.self, forKey: .closed)
-        outputBase64 = try container.decodeIfPresent(String.self, forKey: .outputBase64)
-        nextCursor = try container.decodeIfPresent(Int.self, forKey: .nextCursor)
-        lostBytes = try container.decodeIfPresent(Int.self, forKey: .lostBytes)
-        moreAvailable = try container.decodeIfPresent(Bool.self, forKey: .moreAvailable)
-        reason = try container.decodeIfPresent(Reason.self, forKey: .reason)
-        let additional = try decoder.container(keyedBy: AdditionalKey.self)
-        var fields: [String: JSONValue] = [:]
-        for key in additional.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
-          fields[key.stringValue] = try additional.decode(JSONValue.self, forKey: key)
-        }
-        additionalFields = fields
-      }
-
-      public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(session, forKey: .session)
-        try container.encodeIfPresent(sessions, forKey: .sessions)
-        try container.encodeIfPresent(closed, forKey: .closed)
-        try container.encodeIfPresent(outputBase64, forKey: .outputBase64)
-        try container.encodeIfPresent(nextCursor, forKey: .nextCursor)
-        try container.encodeIfPresent(lostBytes, forKey: .lostBytes)
-        try container.encodeIfPresent(moreAvailable, forKey: .moreAvailable)
-        try container.encodeIfPresent(reason, forKey: .reason)
-        var additional = encoder.container(keyedBy: AdditionalKey.self)
-        for (key, value) in additionalFields where CodingKeys(stringValue: key) == nil {
-          try additional.encode(value, forKey: AdditionalKey(stringValue: key))
-        }
-      }
-    }
-
-    public struct ErrorValue: Codable, Equatable, Sendable {
-      /// Known wire values are constants; unknown values decode with their raw string.
-      public struct Code: RawRepresentable, Codable, Hashable, Sendable {
-        public let rawValue: String
-
-        public init(rawValue: String) {
-          self.rawValue = rawValue
-        }
-
-        public static let noHost = Self(rawValue: "no_host")
-        public static let permissionDenied = Self(rawValue: "permission_denied")
-        public static let accessibilityUnavailable = Self(rawValue: "accessibility_unavailable")
-        public static let automationPermissionDenied = Self(
-          rawValue: "automation_permission_denied")
-        public static let windowUnavailable = Self(rawValue: "window_unavailable")
-        public static let screenRecordingUnavailable = Self(
-          rawValue: "screen_recording_unavailable")
-        public static let appNotFound = Self(rawValue: "app_not_found")
-        public static let appOpenFailed = Self(rawValue: "app_open_failed")
-        public static let elementActionUnsupported = Self(rawValue: "element_action_unsupported")
-        public static let elementNotEditable = Self(rawValue: "element_not_editable")
-        public static let unsupportedCommand = Self(rawValue: "unsupported_command")
-        public static let timeout = Self(rawValue: "timeout")
-        public static let commandTimeout = Self(rawValue: "command_timeout")
-        public static let invalidArguments = Self(rawValue: "invalid_arguments")
-        public static let resultTooLarge = Self(rawValue: "result_too_large")
-        public static let shellUnavailable = Self(rawValue: "shell_unavailable")
-        public static let shellBusy = Self(rawValue: "shell_busy")
-
-        /// Every value the contract declared when this file was generated.
-        public static let knownValues: [Code] = [
-          .noHost,
-          .permissionDenied,
-          .accessibilityUnavailable,
-          .automationPermissionDenied,
-          .windowUnavailable,
-          .screenRecordingUnavailable,
-          .appNotFound,
-          .appOpenFailed,
-          .elementActionUnsupported,
-          .elementNotEditable,
-          .unsupportedCommand,
-          .timeout,
-          .commandTimeout,
-          .invalidArguments,
-          .resultTooLarge,
-          .shellUnavailable,
-          .shellBusy,
-        ]
-      }
-
-      public let code: Code
-      public let message: String
-
-      public init(code: Code, message: String) {
-        self.code = code
-        self.message = message
-      }
-    }
-
     public struct AppStateUpload: Codable, Equatable, Sendable {
       public let url: String
       public let token: String
@@ -595,8 +257,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
     public let hostId: String?
     public let hostName: String?
     public let payload: Payload
-    public let result: ResultValue?
-    public let error: ErrorValue?
     public let timeoutMs: Int?
     public let createdAt: String
     public let claimedAt: String?
@@ -610,8 +270,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       hostId: String?,
       hostName: String?,
       payload: Payload,
-      result: ResultValue? = nil,
-      error: ErrorValue? = nil,
       timeoutMs: Int?,
       createdAt: String,
       claimedAt: String?,
@@ -624,8 +282,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       self.hostId = hostId
       self.hostName = hostName
       self.payload = payload
-      self.result = result
-      self.error = error
       self.timeoutMs = timeoutMs
       self.createdAt = createdAt
       self.claimedAt = claimedAt
@@ -640,8 +296,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       case hostId = "hostId"
       case hostName = "hostName"
       case payload = "payload"
-      case result = "result"
-      case error = "error"
       case timeoutMs = "timeoutMs"
       case createdAt = "createdAt"
       case claimedAt = "claimedAt"
@@ -671,8 +325,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       }
       hostName = try container.decodeIfPresent(String.self, forKey: .hostName)
       payload = try container.decode(Payload.self, forKey: .payload)
-      result = try container.decodeIfPresent(ResultValue.self, forKey: .result)
-      error = try container.decodeIfPresent(ErrorValue.self, forKey: .error)
       guard container.contains(.timeoutMs) else {
         throw DecodingError.keyNotFound(
           CodingKeys.timeoutMs,
@@ -709,8 +361,6 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
       try container.encode(hostId, forKey: .hostId)
       try container.encode(hostName, forKey: .hostName)
       try container.encode(payload, forKey: .payload)
-      try container.encodeIfPresent(result, forKey: .result)
-      try container.encodeIfPresent(error, forKey: .error)
       try container.encode(timeoutMs, forKey: .timeoutMs)
       try container.encode(createdAt, forKey: .createdAt)
       try container.encode(claimedAt, forKey: .claimedAt)
@@ -805,7 +455,7 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
     public let closeReason: String?
     public let oldestCursor: Int
     public let endCursor: Int
-    public let idleRemainingSeconds: Double
+    public let idleRemainingSeconds: Double?
     public let cols: Int
     public let rows: Int
 
@@ -821,7 +471,7 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       closeReason: String?,
       oldestCursor: Int,
       endCursor: Int,
-      idleRemainingSeconds: Double,
+      idleRemainingSeconds: Double? = nil,
       cols: Int,
       rows: Int
     ) {
@@ -899,7 +549,8 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       closeReason = try container.decodeIfPresent(String.self, forKey: .closeReason)
       oldestCursor = try container.decode(Int.self, forKey: .oldestCursor)
       endCursor = try container.decode(Int.self, forKey: .endCursor)
-      idleRemainingSeconds = try container.decode(Double.self, forKey: .idleRemainingSeconds)
+      idleRemainingSeconds = try container.decodeIfPresent(
+        Double.self, forKey: .idleRemainingSeconds)
       cols = try container.decode(Int.self, forKey: .cols)
       rows = try container.decode(Int.self, forKey: .rows)
     }
@@ -917,7 +568,7 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       try container.encode(closeReason, forKey: .closeReason)
       try container.encode(oldestCursor, forKey: .oldestCursor)
       try container.encode(endCursor, forKey: .endCursor)
-      try container.encode(idleRemainingSeconds, forKey: .idleRemainingSeconds)
+      try container.encodeIfPresent(idleRemainingSeconds, forKey: .idleRemainingSeconds)
       try container.encode(cols, forKey: .cols)
       try container.encode(rows, forKey: .rows)
     }

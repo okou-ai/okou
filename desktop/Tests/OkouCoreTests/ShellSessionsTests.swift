@@ -24,10 +24,12 @@ final class ShellSessionsTests: XCTestCase {
       return .null
     }
   }
-  private func fixture(idle: Duration = .seconds(900)) async throws -> (ShellSessions, URL) {
+  private func fixture(
+    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+  ) async throws -> (ShellSessions, URL) {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    let owner = ShellSessions(home: home, idleTimeout: idle)
+    let owner = ShellSessions(home: home, now: now)
     await owner.configure(permissionId: permission, revision: 0)
     return (owner, home)
   }
@@ -207,7 +209,7 @@ final class ShellSessionsTests: XCTestCase {
     let claim = ComputerUseCommandClaim.Command(
       id: "operation", kind: .shellCmd, status: .running, hostId: "computer", hostName: "Mac",
       payload: .init(command: "sleep 60", waitMs: 1000, shellPermissionId: String(permission)),
-      result: nil, error: nil, timeoutMs: 25000, createdAt: time, claimedAt: time,
+      timeoutMs: 25000, createdAt: time, claimedAt: time,
       completedAt: nil)
     let first = await executor.execute(claim, claimStarted: .now)
     XCTAssertEqual(first["status"].string, "succeeded")
@@ -224,8 +226,8 @@ final class ShellSessionsTests: XCTestCase {
     await executor.stop()
   }
 
-  func testBoundedNonConsumingOutputAndIdleExpiry() async throws {
-    let (owner, home) = try await fixture(idle: .milliseconds(400))
+  func testBoundedNonConsumingOutput() async throws {
+    let (owner, home) = try await fixture()
     defer { try? FileManager.default.removeItem(at: home) }
     let first = await finish(
       owner, await request(owner, "shell.cmd", ["command": .string("yes x | head -c 1200000")]))
@@ -237,11 +239,35 @@ final class ShellSessionsTests: XCTestCase {
     XCTAssertGreaterThan(a["result"]["lostBytes"].number ?? 0, 0)
     XCTAssertLessThanOrEqual(
       Data(base64Encoded: a["result"]["outputBase64"].string ?? "")?.count ?? 0, 32768)
-    try await Task.sleep(for: .milliseconds(250))
-    _ = await request(owner, "shell.status", ["sessionId": .string(id)])
-    try await Task.sleep(for: .milliseconds(200))
-    let closed = await request(owner, "shell.status", ["sessionId": .string(id)])
-    XCTAssertEqual(closed["result"]["session"]["closeReason"].string, "idle_timeout")
     await owner.stop()
+  }
+
+  func testSessionsAndBackgroundJobsOutliveInactivity() async throws {
+    let skew = ClockSkew()
+    let (owner, home) = try await fixture(now: { .now + skew.value })
+    defer { try? FileManager.default.removeItem(at: home) }
+    let started = await finish(
+      owner, await request(owner, "shell.cmd", ["command": .string("sleep 600 & echo $! > job")]))
+    XCTAssertEqual(started["result"]["session"]["exitCode"].number, 0)
+    XCTAssertEqual(started["result"]["session"]["idleRemainingSeconds"], .null)
+    let id = try XCTUnwrap(started["result"]["session"]["id"].string)
+    let job = try XCTUnwrap(
+      pid_t(
+        String(contentsOf: home.appendingPathComponent("job"), encoding: .utf8)
+          .trimmingCharacters(in: .whitespacesAndNewlines)))
+    skew.value = .seconds(86_400)
+    let later = await request(owner, "shell.status", ["sessionId": .string(id)])
+    XCTAssertEqual(later["result"]["session"]["state"].string, "open")
+    XCTAssertEqual(kill(job, 0), 0)
+    await owner.stop()
+  }
+}
+
+private final class ClockSkew: @unchecked Sendable {
+  private let lock = NSLock()
+  private var offset = Duration.zero
+  var value: Duration {
+    get { lock.withLock { offset } }
+    set { lock.withLock { offset = newValue } }
   }
 }

@@ -507,12 +507,18 @@ export const computerUseHostCommandNextResponseSchema = discriminatedUnion(
     object({ status: literal("idle") }),
     object({
       status: literal("command"),
-      command: computerUseCommandResponseSchema.extend({
-        appStateUpload: object({
-          url: string(),
-          token: string(),
-        }).optional(),
-      }),
+      // A claimed command is running, so it never carries a result or error.
+      command: computerUseCommandResponseSchema
+        .omit({
+          result: true,
+          error: true,
+        })
+        .extend({
+          appStateUpload: object({
+            url: string(),
+            token: string(),
+          }).optional(),
+        }),
     }),
   ],
 );
