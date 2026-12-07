@@ -4313,6 +4313,13 @@
       "when": 1796592616429,
       "tag": "1694_drop_retired_compatibility_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 1695,
+      "version": "7",
+      "when": 1796616631723,
+      "tag": "1695_expanded_fal_image_usage_pricing",
+      "breakpoints": true
     }
   ]
 }

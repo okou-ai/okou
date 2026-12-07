@@ -6,7 +6,13 @@ import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-i
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
+import {
+  DEFAULT_IMAGE_MODEL,
+  isExpandedImageModel,
+} from "@okouai/core/image-model-catalog";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -236,6 +242,45 @@ const startImageProviderJob$ = command(
   },
 );
 
+const checkExpandedImageModelAccess$ = command(
+  async (
+    { set },
+    { orgId, userId }: { readonly orgId: string; readonly userId: string },
+    model: ImageOptions["model"],
+    signal: AbortSignal,
+  ) => {
+    if (!isExpandedImageModel(model)) {
+      return;
+    }
+    const context = await set(
+      loadUserFeatureSwitchContext$,
+      orgId,
+      userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.ExpandedImageModels, context)) {
+      return serviceUnavailable(
+        "This image model is unavailable in this workspace",
+        "NOT_CONFIGURED",
+      );
+    }
+    if (isImageModelRestrictedForPlan(model, null)) {
+      const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
+      if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
+        return {
+          status: 403 as const,
+          body: {
+            error: {
+              code: "FORBIDDEN",
+              message: "This image model requires a paid plan.",
+            },
+          },
+        };
+      }
+    }
+  },
+);
+
 const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const db = get(db$);
@@ -276,16 +321,16 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       ? run.selectedImageModel
       : null;
   })(signal);
-  const memberImageModel =
+  const preference =
     runImageModel === null
-      ? (
-          await get(
-            userModelPreference({ orgId: auth.orgId, userId: auth.userId }),
-          )
-        ).selectedImageModel
+      ? await get(userModelPreference({ orgId, userId }))
       : null;
   signal.throwIfAborted();
-  let model = runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
+  let model =
+    runImageModel ??
+    preference?.selectedExpandedImageModel ??
+    preference?.selectedImageModel ??
+    DEFAULT_IMAGE_MODEL;
   if (isImageModelRestrictedForPlan(model, null)) {
     const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
     if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
@@ -297,7 +342,13 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return options;
   }
 
-  return { auth, runId, options };
+  const denied = await set(
+    checkExpandedImageModelAccess$,
+    auth,
+    options.model,
+    signal,
+  );
+  return denied ?? { auth, runId, options };
 });
 
 const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {

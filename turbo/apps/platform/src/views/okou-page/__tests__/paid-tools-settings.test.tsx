@@ -2,7 +2,10 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  imageModelPreferenceFieldsFor,
+  isImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
@@ -50,7 +53,7 @@ function storedModel(selectedImageModel: ImageModel | null) {
     selectedModel: null,
     serviceTier: null,
     modelSettings: {},
-    selectedImageModel,
+    ...imageModelPreferenceFieldsFor(selectedImageModel),
     updatedAt: null,
   });
 }
@@ -397,7 +400,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: model,
+        ...imageModelPreferenceFieldsFor(model),
         updatedAt: null,
       },
     });
@@ -412,7 +415,7 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: model,
+        ...imageModelPreferenceFieldsFor(model),
         updatedAt: null,
       });
     },
@@ -541,7 +544,7 @@ async function pendingImageWrite() {
       selectedModel: null,
       serviceTier: null,
       modelSettings: {},
-      selectedImageModel: value,
+      ...imageModelPreferenceFieldsFor(value),
       updatedAt: null,
     };
   };
@@ -667,7 +670,7 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: value,
+        ...imageModelPreferenceFieldsFor(value),
         updatedAt: null,
       });
     },

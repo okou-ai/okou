@@ -20,6 +20,12 @@ internal val imageToolOptions =
         ImageToolOption("fal-ai/flux-pro/v1.1", "Flux Pro v1.1", "\$\$\$"),
         ImageToolOption("fal-ai/flux-pro/v1.1-ultra", "Flux Pro v1.1 Ultra", "\$\$\$"),
         ImageToolOption("fal-ai/bytedance/seedream/v4/text-to-image", "Seedream 4", "\$\$"),
+        ImageToolOption("recraft/recraft-v4.1-vector", "Recraft V4.1 Vector", "\$\$\$"),
+        ImageToolOption("bytedance-seed/seedream-5-5", "Seedream 5.5", "\$\$"),
+        ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$"),
+        ImageToolOption("google/gemini-nano-banana-2.1", "Nano Banana 2.1", "\$\$"),
+        ImageToolOption("black-forest-labs/flux-3-1-image", "FLUX 3.1 Image", "\$\$"),
+        ImageToolOption("openai/gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst", "\$\$\$"),
     )
 
 internal val publicImageToolOptions = imageToolOptions.take(8)

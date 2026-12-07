@@ -2,7 +2,7 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { imageModelPreferenceFieldsFor } from "@okouai/api-contracts/contracts/image-models";
 import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { nowDate } from "../../lib/time.ts";
 import { mockApi } from "../msw-contract.ts";
@@ -40,8 +40,8 @@ export const apiUserModelPreferenceHandlers = [
     return respond(200, mockUserModelPreference);
   }),
   mockApi(userModelPreferenceContract.update, ({ body, respond }) => {
-    const requestedImageModel = body.selectedImageModel;
     mockUserModelPreference = {
+      ...mockUserModelPreference,
       selectedModel: body.selectedModel,
       serviceTier: body.serviceTier,
       modelSettings:
@@ -51,12 +51,9 @@ export const apiUserModelPreferenceHandlers = [
               mockUserModelPreference.modelSettings,
               body.modelSettingsPatch,
             ),
-      selectedImageModel:
-        "selectedImageModel" in body
-          ? isImageModelId(requestedImageModel)
-            ? requestedImageModel
-            : null
-          : mockUserModelPreference.selectedImageModel,
+      ...("selectedImageModel" in body
+        ? imageModelPreferenceFieldsFor(body.selectedImageModel)
+        : {}),
       updatedAt: nowDate().toISOString(),
     };
     return respond(200, mockUserModelPreference);
@@ -64,9 +61,7 @@ export const apiUserModelPreferenceHandlers = [
   mockApi(userModelPreferenceContract.updateImageModel, ({ body, respond }) => {
     mockUserModelPreference = {
       ...mockUserModelPreference,
-      selectedImageModel: isImageModelId(body.selectedImageModel)
-        ? body.selectedImageModel
-        : null,
+      ...imageModelPreferenceFieldsFor(body.selectedImageModel),
       updatedAt: nowDate().toISOString(),
     };
     return respond(200, mockUserModelPreference);

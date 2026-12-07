@@ -3,7 +3,26 @@
  */
 import { enum as zEnum } from "zod";
 
-export const IMAGE_MODEL_IDS = [
+export const EXPANDED_IMAGE_MODELS = [
+  "recraft/recraft-v4.1-vector",
+  "bytedance-seed/seedream-5-5",
+  "krea/krea-2-large",
+  "google/gemini-nano-banana-2.1",
+  "black-forest-labs/flux-3-1-image",
+  "openai/gpt-image-2.6-sunburst",
+] as const;
+
+export type ExpandedImageModel = (typeof EXPANDED_IMAGE_MODELS)[number];
+
+export function isExpandedImageModel(
+  model: string,
+): model is ExpandedImageModel {
+  return EXPANDED_IMAGE_MODELS.some((id) => {
+    return id === model;
+  });
+}
+
+const LEGACY_IMAGE_MODEL_IDS = [
   "gpt-image-2",
   "gpt-image-2.5-flare",
   "gpt-image-2.5-sunburst",
@@ -17,7 +36,13 @@ export const IMAGE_MODEL_IDS = [
   "google/nano-banana-2-lite",
 ] as const;
 
+export const IMAGE_MODEL_IDS = [
+  ...LEGACY_IMAGE_MODEL_IDS,
+  ...EXPANDED_IMAGE_MODELS,
+] as const;
+
 export type ImageModelId = (typeof IMAGE_MODEL_IDS)[number];
+export const imageModelIdSchema = zEnum(IMAGE_MODEL_IDS);
 
 const IMAGE_MODEL_ID_SET: ReadonlySet<string> = new Set(IMAGE_MODEL_IDS);
 
@@ -28,8 +53,20 @@ export function isImageModelId(
   return typeof model === "string" && IMAGE_MODEL_ID_SET.has(model);
 }
 
-/** A canonical selectable image model id on the wire. */
-export const imageModelIdSchema = zEnum(IMAGE_MODEL_IDS);
+/** Keep the preference field readable by installed native clients. */
+export const imageModelPreferenceFields = {
+  selectedImageModel: zEnum(LEGACY_IMAGE_MODEL_IDS).nullable(),
+  selectedExpandedImageModel: zEnum(EXPANDED_IMAGE_MODELS).optional(),
+} as const;
+
+export function imageModelPreferenceFieldsFor(
+  model: string | null | undefined,
+) {
+  const selected = isImageModelId(model) ? model : null;
+  return selected !== null && isExpandedImageModel(selected)
+    ? { selectedImageModel: null, selectedExpandedImageModel: selected }
+    : { selectedImageModel: selected, selectedExpandedImageModel: undefined };
+}
 
 interface ImageModelConfig {
   /** Short, user-facing model identifier. */
@@ -39,6 +76,27 @@ interface ImageModelConfig {
 }
 
 export const IMAGE_MODEL_CONFIGS = {
+  "recraft/recraft-v4.1-vector": {
+    alias: "recraft-v4.1-vector",
+    label: "Recraft V4.1 Vector",
+  },
+  "bytedance-seed/seedream-5-5": {
+    alias: "seedream-5.5",
+    label: "Seedream 5.5",
+  },
+  "krea/krea-2-large": { alias: "krea-2-large", label: "Krea 2 Large" },
+  "google/gemini-nano-banana-2.1": {
+    alias: "nano-banana-2.1",
+    label: "Nano Banana 2.1",
+  },
+  "black-forest-labs/flux-3-1-image": {
+    alias: "flux-3.1-image",
+    label: "FLUX 3.1 Image",
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    alias: "gpt-image-2.6-sunburst",
+    label: "GPT Image 2.6 Sunburst",
+  },
   "gpt-image-2": {
     alias: "gpt-image-2",
     label: "GPT Image 2",

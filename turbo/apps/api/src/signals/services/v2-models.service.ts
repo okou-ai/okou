@@ -186,14 +186,10 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         name: "Auto",
         provider: "built-in",
       };
+      const { updatedAt, ...memberPreference } = preference;
       const preferencePayload = {
-        selectedModel: preference.selectedModel,
-        serviceTier: preference.serviceTier,
-        modelSettings: preference.modelSettings,
-        selectedImageModel: preference.selectedImageModel,
-        ...(preference.updatedAt !== null
-          ? { updatedAt: preference.updatedAt }
-          : {}),
+        ...memberPreference,
+        ...(updatedAt !== null ? { updatedAt } : {}),
       };
 
       if (member.subscriptions.length === 0) {
