@@ -255,7 +255,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.automation" -> {
                     val document = row.userMessage
                     val parts = document.messageParts()
-                    occurredAtMillis = row.timeMillis()
+                    if (row.type == "input.prompt" || row.runId != null)
+                        occurredAtMillis = row.timeMillis()
                     if (row.runId != null && row.type != "input.rejected") {
                         runModel = historyModelSelection(parts)
                         if (row.runId != previousModelRun) {
@@ -350,7 +351,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
             trigger = trigger,
             runModel = runModel,
             modelChange = modelChange,
-            inputOriginId = origin?.id ?: row.revokesId.takeIf { row.type == "input.prompt" },
+            inputOriginId = origin?.id,
         )
     }
     val endedRuns = terminals + interrupted

@@ -244,15 +244,7 @@ internal fun ConversationRoute(
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
             ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
     val incomingTimeline =
-        remember(
-            content,
-            activity,
-            activeMessage,
-            completion,
-            activeRun,
-            execution,
-            nextModelNotice,
-        ) {
+        remember(content, activity, activeMessage, completion, summarizeRun, nextModelNotice) {
             val messages = content.asReversed()
             buildList<ConversationTimelineRow> {
                 addAll(messages)
@@ -264,8 +256,8 @@ internal fun ConversationRoute(
                     // Reverse layout places the status below its owning message.
                     val anchorIndex = messages.indexOfFirst {
                         it.key == activeMessage?.key ||
-                            (execution == HistoryExecution.Running &&
-                                it.message.runId == activeRun &&
+                            (summarizeRun != null &&
+                                it.message.runId == summarizeRun &&
                                 it.message.isTurnFeedback())
                     }
                     add(
@@ -274,7 +266,7 @@ internal fun ConversationRoute(
                             activity,
                             !replying &&
                                 messages.getOrNull(anchorIndex)?.feedbackHeaderPhase == null,
-                            activeRun,
+                            summarizeRun,
                             nextModelNotice,
                         ),
                     )
