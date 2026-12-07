@@ -164,7 +164,7 @@ describe("GET /api/connector-catalog", () => {
       requested.body.connectors.map((connector) => {
         return connector.slug;
       }),
-    ).toEqual(["openai"]);
+    ).toStrictEqual(["openai"]);
     expect(requested.body.connectors[0]).toStrictEqual(
       full.body.connectors.find((connector) => {
         return connector.slug === "openai";

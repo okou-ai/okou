@@ -294,7 +294,9 @@ export const connectorCatalogContract = c.router({
           const slugs = value.split(",");
           return (
             slugs.length <= 50 &&
-            slugs.every((slug) => connectorSlugSchema.safeParse(slug).success)
+            slugs.every((slug) => {
+              return connectorSlugSchema.safeParse(slug).success;
+            })
           );
         }, "Expected up to 50 comma-separated connector slugs")
         .optional(),
