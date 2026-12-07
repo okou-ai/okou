@@ -135,7 +135,7 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-function accountResponse(args: {
+export function accountResponse(args: {
   readonly account: AccountRow;
   readonly provider: ProviderRow;
 }): ModelProviderResponse {

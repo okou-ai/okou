@@ -139,8 +139,9 @@ export const modelProviderResponseSchema = object({
   subscriptionResetPeriod: string().nullable().optional(),
   subscriptionNextResetAt: string().nullable().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
-  // ISO-8601 timestamp when the returned subscription usage snapshot was
-  // cached in the database. Null when no cached or live snapshot is available.
+  // ISO-8601 freshness timestamp of the persisted usage snapshot. A refresh
+  // uses its start time so delayed replies cannot replace newer observations.
+  // Null when no cached or live snapshot is available.
   subscriptionUsageCachedAt: string().nullable().optional(),
   // Live provider credits, separate from Okou credits and reset entitlements.
   // Omitted when unsupported; null means the live read is unavailable.

@@ -11,6 +11,7 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -374,6 +375,73 @@ describe("Google AI subscription usage", () => {
     expect(quotaRequests).toHaveLength(3);
     expect(refreshRequests).toHaveLength(2);
   });
+
+  it.each([0, 60_000])(
+    "keeps the published Google plan when an earlier quota request finishes last (requests %i ms apart)",
+    async (staggerMs) => {
+      const start = now();
+      const groups = [
+        {
+          displayName: "Gemini",
+          buckets: [
+            { bucketId: "gemini-5h", window: "5h", remainingFraction: 0.7 },
+          ],
+        },
+      ];
+      const google = mockGoogle({ tier: { id: "free", name: "Free" }, groups });
+      await connectGoogleAccount();
+
+      const quotaEntered = createDeferredPromise<void>(context.signal);
+      const releaseQuota = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.post(
+          RETRIEVE_USER_QUOTA_SUMMARY,
+          async () => {
+            quotaEntered.resolve();
+            await releaseQuota.promise;
+            return HttpResponse.json({ groups });
+          },
+          { once: true },
+        ),
+      );
+      mockNow(start + 6 * 60_000);
+      google.setTier({ id: "pro", name: "Pro" });
+      const earlier = listGoogleAccount();
+      await Promise.race([
+        quotaEntered.promise,
+        earlier.then(() => {
+          throw new Error(
+            "The first refresh completed before requesting quota",
+          );
+        }),
+      ]);
+      const newerAt = start + 6 * 60_000 + staggerMs;
+      mockNow(newerAt);
+      google.setTier({ id: "ultra", name: "Ultra" });
+      const newer = await settleIncludingAbort(listGoogleAccount());
+      releaseQuota.resolve();
+      const superseded = await earlier;
+      if (!newer.ok) {
+        throw newer.error;
+      }
+      const published = {
+        planType: "ultra",
+        subscriptionUsageCachedAt: new Date(newerAt).toISOString(),
+      };
+      expect(newer.value).toMatchObject(published);
+      expect(superseded).toMatchObject(published);
+
+      const cached = await listGoogleAccount();
+      mockNow(start + 13 * 60_000);
+      google.setCloudCodeErrorStatus(503);
+      const afterExpiry = await listGoogleAccount();
+      expect(cached).toMatchObject(published);
+      expect(afterExpiry).toMatchObject({
+        planType: "ultra",
+        subscriptionUsageCachedAt: null,
+      });
+    },
+  );
 
   it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {
     const baseTimeMs = Math.floor(now() / 1000) * 1000;
