@@ -143,6 +143,14 @@ function parseFormElicitationParams(
   };
 }
 
+const MAX_MODERN_REQUEST_KEY_LENGTH = 128;
+const MAX_MODERN_REQUEST_STATE_LENGTH = 64 * 1024;
+const RESERVED_REQUEST_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 function extractPendingModernElicitation(
   result: InputRequiredResult,
 ): McpPendingFormElicitation {
@@ -157,6 +165,29 @@ function extractPendingModernElicitation(
   }
 
   const [requestKey, entry] = entries[0]!;
+  if (
+    requestKey.trim().length === 0 ||
+    requestKey.length > MAX_MODERN_REQUEST_KEY_LENGTH ||
+    RESERVED_REQUEST_KEYS.has(requestKey)
+  ) {
+    throw new McpCallFailure(
+      "protocol",
+      "invalid_elicitation",
+      "MCP server returned an invalid elicitation request key",
+      false,
+    );
+  }
+  if (
+    result.requestState !== undefined &&
+    result.requestState.length > MAX_MODERN_REQUEST_STATE_LENGTH
+  ) {
+    throw new McpCallFailure(
+      "protocol",
+      "invalid_elicitation",
+      "MCP server returned an oversized elicitation requestState",
+      false,
+    );
+  }
   if (entry.method !== "elicitation/create") {
     throw new McpCallFailure(
       "protocol",

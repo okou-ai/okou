@@ -23,7 +23,13 @@ import {
 type McpConnectorTarget = McpConnector["target"];
 
 const MAX_ELICITATION_STATE_BYTES = 256 * 1024;
+const MAX_REQUEST_STATE_LENGTH = 64 * 1024;
 const ELICITATION_ID_SCHEMA = uuid();
+const RESERVED_REQUEST_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 const storedConnectorTargetSchema = discriminatedUnion("kind", [
   object({
@@ -44,10 +50,17 @@ const storedMcpElicitationSchema = object({
   toolName: string().min(1).max(256),
   arguments: record(string(), json()),
   protocolEra: zEnum(["modern", "legacy"]),
-  requestKey: string().min(1).max(128),
-  requestState: string()
-    .max(64 * 1024)
-    .optional(),
+  requestKey: string()
+    .trim()
+    .min(1)
+    .max(128)
+    .refine(
+      (key) => {
+        return !RESERVED_REQUEST_KEYS.has(key);
+      },
+      { message: "Reserved request key is not allowed" },
+    ),
+  requestState: string().max(MAX_REQUEST_STATE_LENGTH).optional(),
   message: string().trim().min(1).max(MCP_ELICITATION_MAX_MESSAGE_LENGTH),
   requestedSchema: mcpElicitationRequestedSchema,
 }).strict();
@@ -115,12 +128,16 @@ export function connectorTargetsMatch(
 export async function savePendingMcpElicitation(
   recordData: StoredMcpElicitationRecord,
 ): Promise<void> {
+  const validated = storedMcpElicitationSchema.safeParse(recordData);
+  if (!validated.success) {
+    throw new Error("MCP elicitation state has an invalid schema");
+  }
   const dir = resolveStoreDir();
-  const filePath = elicitationRecordPath(recordData.requestId);
+  const filePath = elicitationRecordPath(validated.data.requestId);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await assertSafeOwnedDir(dir);
   await chmod(dir, 0o700);
-  const serialized = JSON.stringify(recordData);
+  const serialized = JSON.stringify(validated.data);
   if (Buffer.byteLength(serialized, "utf8") > MAX_ELICITATION_STATE_BYTES) {
     throw new Error("MCP elicitation state exceeds the 256 KiB limit");
   }

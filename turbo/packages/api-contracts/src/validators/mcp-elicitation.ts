@@ -36,7 +36,7 @@ for (let index = 0; index < BASE64URL_ALPHABET.length; index += 1) {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const DATE_TIME_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/u;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|([+-])(\d{2}):(\d{2}))$/u;
 const LOWERCASE_UUID_SCHEMA = uuid();
 
 const RESERVED_PROPERTY_KEYS = new Set([
@@ -59,7 +59,13 @@ const propertyKeySchema = boundedNonblank(
 );
 
 const optionalBoundedText = (maxLength: number) => {
-  return string().trim().min(1).max(maxLength).optional();
+  return string()
+    .max(maxLength)
+    .transform((value) => {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    })
+    .optional();
 };
 
 const baseFieldMetadataShape = {
@@ -168,6 +174,7 @@ const multiSelectItemsEnumSchema = object({
   });
 
 const multiSelectItemsAnyOfSchema = object({
+  type: literal("string").optional(),
   anyOf: array(titledOptionSchema).min(1).max(MCP_ELICITATION_MAX_OPTIONS),
 })
   .strict()
@@ -187,6 +194,7 @@ const multiSelectItemsAnyOfSchema = object({
 const multiSelectEnumFieldSchema = object({
   type: literal("array"),
   ...baseFieldMetadataShape,
+  uniqueItems: literal(true).optional(),
   minItems: number().int().min(0).max(MCP_ELICITATION_MAX_OPTIONS).optional(),
   maxItems: number().int().min(1).max(MCP_ELICITATION_MAX_OPTIONS).optional(),
   items: union([multiSelectItemsEnumSchema, multiSelectItemsAnyOfSchema]),
@@ -465,14 +473,44 @@ export function truncateUtf16Safe(value: string, maxLength: number): string {
     : value.slice(0, maxLength);
 }
 
+function omitUndefinedProperties<T extends Record<string, unknown>>(obj: T): T {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => {
+      return value !== undefined;
+    }),
+  ) as T;
+}
+
+function normalizeElicitationField(
+  field: McpElicitationField,
+): McpElicitationField {
+  if (field.type === "array") {
+    const { uniqueItems: _uniqueItems, items, ...rest } = field;
+    const normalizedItems =
+      "anyOf" in items
+        ? { anyOf: items.anyOf }
+        : { type: items.type, enum: items.enum };
+    return omitUndefinedProperties({
+      ...rest,
+      items: normalizedItems,
+    }) as McpElicitationField;
+  }
+  return omitUndefinedProperties(field);
+}
+
 export function normalizeRequestedSchema(
   schema: McpElicitationRequestedSchema,
 ): McpElicitationRequestedSchema {
   // Strip optional top-level JSON Schema metadata ($schema, title, description,
-  // additionalProperties) to keep encoded URL payloads compact and canonical.
+  // additionalProperties) and redundant array schema hints to keep encoded URL
+  // payloads compact and canonical.
+  const properties: Record<string, McpElicitationField> = {};
+  for (const [key, field] of Object.entries(schema.properties)) {
+    properties[key] = normalizeElicitationField(field);
+  }
   return {
     type: "object",
-    properties: schema.properties,
+    properties,
     ...(schema.required && schema.required.length > 0
       ? { required: schema.required }
       : {}),
@@ -750,11 +788,15 @@ function isValidStringFormat(
   const hour = Number(match[4]);
   const minute = Number(match[5]);
   const second = match[6] === undefined ? 0 : Number(match[6]);
+  const tzHour = match[8] === undefined ? 0 : Number(match[8]);
+  const tzMinute = match[9] === undefined ? 0 : Number(match[9]);
   return (
     isValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3])) &&
     hour <= 23 &&
     minute <= 59 &&
-    second <= 59
+    second <= 59 &&
+    tzHour <= 23 &&
+    tzMinute <= 59
   );
 }
 

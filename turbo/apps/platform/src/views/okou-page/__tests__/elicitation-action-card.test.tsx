@@ -383,22 +383,17 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
   });
 
   const receiptGate = context.mocks.deferred<void>();
-  let answered = false;
+  let statusCheckCount = 0;
   context.mocks.api(
     chatInputStatusContract.get,
     async ({ params, respond }) => {
+      statusCheckCount += 1;
       await receiptGate.promise;
       return respond(200, {
         threadId: params.threadId,
         eventId: params.eventId,
-        status: answered ? "queued" : "unavailable",
-        input: answered
-          ? {
-              eventId: requestId,
-              seqId: 3,
-              createdAt: new Date(0).toISOString(),
-            }
-          : null,
+        status: "unavailable",
+        input: null,
         replacement: null,
         runId: null,
         terminal: null,
@@ -408,7 +403,6 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
 
   const sent = context.mocks.deferred<CallbackReceipt>();
   await openChatWithAssistantText(actionUrl, (body) => {
-    answered = true;
     sent.resolve(body);
   });
 
@@ -426,6 +420,8 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
   await sent.promise;
   await view.findByText("Response submitted");
   expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
+  // 1 initial load check + 1 pre-submit guard check; no redundant post-submit refetch.
+  expect(statusCheckCount).toBe(2);
 });
 
 test("duplicate inline confirmation-only elicitation cards share in-flight guard and synchronize submitted state", async () => {

@@ -710,6 +710,93 @@ describe("okou mcp form elicitation", () => {
     expect(callCount).toBe(1);
   });
 
+  it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
+    server.use(
+      stubRunMcpConnectors([
+        runMcpConnector({
+          slug: "gmail",
+          displayName: "Gmail",
+          endpoint: MCP_ENDPOINT,
+        }),
+      ]),
+      http.all(MCP_ENDPOINT, async ({ request }) => {
+        if (request.method === "DELETE") {
+          return new HttpResponse(null, { status: 204 });
+        }
+        const message: unknown = await request.json();
+        if (isJSONRPCNotification(message)) {
+          return new HttpResponse(null, { status: 204 });
+        }
+        if (!isJSONRPCRequest(message)) {
+          return new HttpResponse(null, { status: 400 });
+        }
+        if (message.method === "server/discover") {
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              supportedVersions: ["2026-07-28"],
+              capabilities: { tools: {} },
+            },
+          });
+        }
+        if (message.method === "tools/list") {
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              resultType: "complete",
+              ttlMs: 0,
+              cacheScope: "private",
+              tools: [
+                { name: "search_threads", inputSchema: { type: "object" } },
+              ],
+            },
+          });
+        }
+        if (message.method === "tools/call") {
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              resultType: "input_required",
+              content: [],
+              requestState: "x".repeat(65 * 1024),
+              inputRequests: {
+                approval_choice: {
+                  method: "elicitation/create",
+                  params: {
+                    mode: "form",
+                    message: "Allow?",
+                    requestedSchema: {
+                      type: "object",
+                      properties: {},
+                    },
+                  },
+                },
+              },
+            },
+          });
+        }
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Method not found" },
+        });
+      }),
+    );
+
+    await mcpCommand.parseAsync(
+      ["call", "gmail", "search_threads", "--input", "{}", "--json"],
+      { from: "user" },
+    );
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "protocol", code: "invalid_elicitation" },
+    });
+  });
+
   it("generates validated elicitation URLs via okou mcp elicitation-url for external CLIs", async () => {
     const schemaPath = join(tempDir, "schema.json");
     await writeFile(

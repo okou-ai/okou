@@ -203,14 +203,13 @@ function createElicitationReceiptSignals(
   threadId: string,
   requestId: string,
   answeredInTranscript$: Computed<boolean>,
+  submittedOutcomeState$: Computed<ElicitationSubmittedOutcome>,
 ) {
-  const receiptRevision$ = state(0);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
-      if (get(answeredInTranscript$)) {
+      if (get(submittedOutcomeState$) !== null || get(answeredInTranscript$)) {
         return "submitted";
       }
-      get(receiptRevision$);
       const client = get(apiClient$);
       const result = await accept(
         client(chatInputStatusContract).get({
@@ -221,7 +220,7 @@ function createElicitationReceiptSignals(
       return result.body.status === "unavailable" ? "pending" : "submitted";
     },
   );
-  return { receiptRevision$, receipt$ };
+  return { receipt$ };
 }
 
 export function createElicitationActionSignals(
@@ -233,15 +232,19 @@ export function createElicitationActionSignals(
   const answeredInTranscript$ = computed((get): boolean => {
     return answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false;
   });
-  const { receiptRevision$, receipt$ } = createElicitationReceiptSignals(
-    threadId,
-    requestId,
-    answeredInTranscript$,
-  );
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
   const submittedOutcomeState$ = state<ElicitationSubmittedOutcome>(null);
+  const submittedOutcome$ = computed((get) => {
+    return get(submittedOutcomeState$);
+  });
+  const { receipt$ } = createElicitationReceiptSignals(
+    threadId,
+    requestId,
+    answeredInTranscript$,
+    submittedOutcome$,
+  );
 
   const performSendOutcome$ = command(
     async (
@@ -262,9 +265,6 @@ export function createElicitationActionSignals(
       signal.throwIfAborted();
       if (receipt.body.status !== "unavailable") {
         set(submittedOutcomeState$, "already_answered");
-        set(receiptRevision$, (revision) => {
-          return revision + 1;
-        });
         return;
       }
 
@@ -293,9 +293,6 @@ export function createElicitationActionSignals(
         submittedOutcomeState$,
         action === "accept" ? "accepted" : "declined",
       );
-      set(receiptRevision$, (revision) => {
-        return revision + 1;
-      });
     },
   );
 
@@ -343,9 +340,7 @@ export function createElicitationActionSignals(
     inFlightAction$: computed((get) => {
       return get(inFlightActionState$);
     }),
-    submittedOutcome$: computed((get) => {
-      return get(submittedOutcomeState$);
-    }),
+    submittedOutcome$,
     submit$: command(async ({ set }, signal: AbortSignal) => {
       await set(sendOutcome$, "accept", signal);
     }),
