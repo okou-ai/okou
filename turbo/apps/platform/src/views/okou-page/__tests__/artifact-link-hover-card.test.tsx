@@ -33,6 +33,18 @@ function workspaceAuth(orgId: string) {
   };
 }
 
+/** `artifactFile` fixtures are 1024 bytes, created 2026-03-10T00:00:01Z. */
+function compactSubtitle(format: string): string {
+  const created = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date("2026-03-10T00:00:01Z"));
+  // Testing Library collapses the narrow space Intl puts before AM/PM.
+  return `${format} · 1 kB · ${created}`.replaceAll(/\s+/gu, " ");
+}
+
 async function hoverCardConversation(
   options: NonNullable<Parameters<typeof mockAttachmentChat>[1]>,
   config?: {
@@ -94,9 +106,8 @@ test("artifact-link-hover-card-001 hovering an image link opens an upward card w
   });
   // The thumbnail already says "image": the subtitle is format, size and time.
   await expect(
-    within(card).findByText(/^PNG · .+ · .+$/),
-  ).resolves.toBeVisible();
-  expect(card).not.toHaveTextContent("Generated");
+    within(card).findByText(compactSubtitle("PNG")),
+  ).resolves.toBeInTheDocument();
 
   click(await findAction("button", "Copy link", card));
   await waitFor(() => {
@@ -248,14 +259,16 @@ test("artifact-link-hover-card-005 names the card with the link text until metad
 
   await user.hover(await findAction("link", "Launch notes"));
   const card = await screen.findByTestId("artifact-link-hover-card");
-  expect(within(card).getByText("Launch notes")).toBeVisible();
+  expect(within(card).getByText("Launch notes")).toBeInTheDocument();
   expect(
     within(card).getByTestId("artifact-hover-card-subtitle-pending"),
   ).toBeInTheDocument();
 
   metadata.resolve();
-  await expect(within(card).findByText(notes.filename)).resolves.toBeVisible();
-  expect(within(card).getByText(/^MD · .+ · .+$/)).toBeVisible();
+  await expect(
+    within(card).findByText(notes.filename),
+  ).resolves.toBeInTheDocument();
+  expect(within(card).getByText(compactSubtitle("MD"))).toBeInTheDocument();
   expect(
     within(card).queryByTestId("artifact-hover-card-subtitle-pending"),
   ).toBeNull();

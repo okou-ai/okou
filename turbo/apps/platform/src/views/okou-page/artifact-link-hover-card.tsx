@@ -520,8 +520,7 @@ export function ArtifactLinkHoverCard({
         side="top"
         align="start"
         sideOffset={8}
-        // The shared popup shadow has no dark variant; this is DropdownMenu's.
-        className="w-[304px] p-0 dark:shadow-[0_8px_40px_-8px_rgba(0,0,0,0.6)]"
+        className="w-[304px] p-0"
       >
         {isOpen && (
           <ArtifactLinkHoverCardBody
