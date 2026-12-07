@@ -1,4 +1,5 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   MCP_ELICITATION_PATH_PREFIX,
   formatElicitationIntentMessage,
@@ -14,6 +15,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
@@ -34,9 +36,11 @@ export interface ElicitationActionDescriptor {
   readonly originalUrl: string;
 }
 
-export type ElicitationCardReceiptState = "pending" | "submitted";
-export type ElicitationSubmittedOutcome =
-  "accepted" | "declined" | "already_answered" | null;
+export type ElicitationCardReceiptState =
+  "pending" | "submitted" | "unavailable";
+export const mcpFormElicitationEnabled$ = computed(async (get) => {
+  return (await get(featureSwitches$))[FeatureSwitchKey.McpFormElicitation];
+});
 export type ElicitationInFlightAction = "accept" | "decline" | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
@@ -49,7 +53,6 @@ export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   readonly validation$: Computed<ElicitationContentValidationResult>;
   readonly showValidation$: Computed<boolean>;
   readonly inFlightAction$: Computed<ElicitationInFlightAction>;
-  readonly submittedOutcome$: Computed<ElicitationSubmittedOutcome>;
   readonly setFieldValue$: Command<
     void,
     [key: string, value: McpElicitationContentValue | undefined]
@@ -78,6 +81,9 @@ export function parseElicitationActionUrl(
   value: string,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<ElicitationActionDescriptor> {
+  if (!value.includes(`${MCP_ELICITATION_PATH_PREFIX}/`)) {
+    return { status: "unrelated" };
+  }
   const url = parseTrustedPlatformUrl(value);
   if (!url) {
     return { status: "unrelated" };
@@ -199,30 +205,6 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
-function createElicitationReceiptSignals(
-  threadId: string,
-  requestId: string,
-  answeredInTranscript$: Computed<boolean>,
-  submittedOutcomeState$: Computed<ElicitationSubmittedOutcome>,
-) {
-  const receipt$ = computed(
-    async (get): Promise<ElicitationCardReceiptState> => {
-      if (get(submittedOutcomeState$) !== null || get(answeredInTranscript$)) {
-        return "submitted";
-      }
-      const client = get(apiClient$);
-      const result = await accept(
-        client(chatInputStatusContract).get({
-          params: { threadId, eventId: requestId },
-        }),
-        [200],
-      );
-      return result.body.status === "unavailable" ? "pending" : "submitted";
-    },
-  );
-  return { receipt$ };
-}
-
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   answeredEventIds$?: Computed<ReadonlySet<string>>,
@@ -235,15 +217,25 @@ export function createElicitationActionSignals(
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
-  const submittedOutcomeState$ = state<ElicitationSubmittedOutcome>(null);
-  const submittedOutcome$ = computed((get) => {
-    return get(submittedOutcomeState$);
-  });
-  const { receipt$ } = createElicitationReceiptSignals(
-    threadId,
-    requestId,
-    answeredInTranscript$,
-    submittedOutcome$,
+  const submitted$ = state(false);
+  const receipt$ = computed(
+    async (get): Promise<ElicitationCardReceiptState> => {
+      const answered = get(submitted$) || get(answeredInTranscript$);
+      const client = get(apiClient$);
+      if (!(await get(mcpFormElicitationEnabled$))) {
+        return "unavailable";
+      }
+      if (answered) {
+        return "submitted";
+      }
+      const result = await accept(
+        client(chatInputStatusContract).get({
+          params: { threadId, eventId: requestId },
+        }),
+        [200],
+      );
+      return result.body.status === "unavailable" ? "pending" : "submitted";
+    },
   );
 
   const performSendOutcome$ = command(
@@ -253,20 +245,10 @@ export function createElicitationActionSignals(
       validatedContent: McpElicitationContent | undefined,
       signal: AbortSignal,
     ): Promise<void> => {
-      const client = get(apiClient$);
-      const receipt = await accept(
-        client(chatInputStatusContract).get({
-          params: { threadId, eventId: requestId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      if (receipt.body.status !== "unavailable") {
-        set(submittedOutcomeState$, "already_answered");
+      if (!(await get(mcpFormElicitationEnabled$))) {
         return;
       }
+      signal.throwIfAborted();
 
       const callbackPrompt = formatElicitationIntentMessage({
         elicitationId: requestId,
@@ -289,10 +271,9 @@ export function createElicitationActionSignals(
         },
         signal,
       );
-      set(
-        submittedOutcomeState$,
-        action === "accept" ? "accepted" : "declined",
-      );
+      // The send API also acknowledges duplicate event IDs. Only the chat
+      // message records which answer won a race between tabs.
+      set(submitted$, true);
     },
   );
 
@@ -303,7 +284,7 @@ export function createElicitationActionSignals(
       signal: AbortSignal,
     ): Promise<void> => {
       if (
-        get(submittedOutcomeState$) !== null ||
+        get(submitted$) ||
         get(inFlightActionState$) !== null ||
         get(answeredInTranscript$)
       ) {
@@ -340,7 +321,6 @@ export function createElicitationActionSignals(
     inFlightAction$: computed((get) => {
       return get(inFlightActionState$);
     }),
-    submittedOutcome$,
     submit$: command(async ({ set }, signal: AbortSignal) => {
       await set(sendOutcome$, "accept", signal);
     }),

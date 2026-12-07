@@ -22,18 +22,13 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  AlertCircle,
-  CheckCircle2,
-  ClipboardList,
-  XCircle,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, ClipboardList } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
   ElicitationActionSignals,
-  ElicitationSubmittedOutcome,
+  ElicitationCardReceiptState,
 } from "../../signals/chat-page/elicitation-action-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -74,11 +69,11 @@ export function ElicitationActionCard({
 }
 
 type ElicitationReceiptViewState =
-  "loading" | "error" | "pending" | "submitted";
+  "loading" | "error" | ElicitationCardReceiptState;
 
 function resolveReceiptViewState(
-  receiptLoadable: ReturnType<typeof useLoadable<"pending" | "submitted">>,
-  lastReceipt: ReturnType<typeof useLastLoadable<"pending" | "submitted">>,
+  receiptLoadable: ReturnType<typeof useLoadable<ElicitationCardReceiptState>>,
+  lastReceipt: ReturnType<typeof useLastLoadable<ElicitationCardReceiptState>>,
 ): ElicitationReceiptViewState {
   if (receiptLoadable.state === "hasData") {
     return receiptLoadable.data;
@@ -96,9 +91,19 @@ function ElicitationActionCardBody({
   readonly signals: ElicitationActionSignals;
   readonly variant: ElicitationActionCardVariant;
 }) {
+  const { t } = useTranslation();
   const receiptLoadable = useLoadable(signals.receipt$);
   const lastReceipt = useLastLoadable(signals.receipt$);
   const receiptState = resolveReceiptViewState(receiptLoadable, lastReceipt);
+  if (receiptState === "unavailable") {
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        {t(($) => {
+          return $.chat.actionUnavailable.title;
+        })}
+      </p>
+    );
+  }
 
   return (
     <ElicitationCardContent
@@ -150,23 +155,13 @@ function ElicitationCardHeader({
 }
 
 function ElicitationSubmittedFooter({
-  outcome,
   threadId,
   variant,
 }: {
-  readonly outcome: ElicitationSubmittedOutcome;
   readonly threadId: string;
   readonly variant: ElicitationActionCardVariant;
 }) {
   const { t } = useTranslation();
-  const isDeclined = outcome === "declined";
-  const label = isDeclined
-    ? t(($) => {
-        return $.chat.elicitation.declined;
-      })
-    : t(($) => {
-        return $.chat.elicitation.submitted;
-      });
 
   return (
     <div
@@ -175,18 +170,15 @@ function ElicitationSubmittedFooter({
       role="status"
     >
       <div className="flex items-center gap-2 text-sm text-foreground">
-        {isDeclined ? (
-          <XCircle
-            className="h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-        ) : (
-          <CheckCircle2
-            className="h-4 w-4 shrink-0 text-primary"
-            aria-hidden="true"
-          />
-        )}
-        <span>{label}</span>
+        <CheckCircle2
+          className="h-4 w-4 shrink-0 text-primary"
+          aria-hidden="true"
+        />
+        <span>
+          {t(($) => {
+            return $.chat.elicitation.submitted;
+          })}
+        </span>
       </div>
       {variant === "standalone" && (
         <Link
@@ -259,138 +251,49 @@ function ElicitationFormActions({
   );
 }
 
-function ElicitationFormatErrorText({
-  format,
-}: {
-  readonly format: McpElicitationStringFormat;
-}) {
-  const { t } = useTranslation();
-  switch (format) {
-    case "email": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidEmail;
-      });
-    }
-    case "uri": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidUrl;
-      });
-    }
-    case "date": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidDate;
-      });
-    }
-    case "date-time": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidDateTime;
-      });
-    }
-  }
-}
+const FORMAT_ERROR_KEYS = {
+  email: "invalidEmail",
+  uri: "invalidUrl",
+  date: "invalidDate",
+  "date-time": "invalidDateTime",
+} as const satisfies Record<McpElicitationStringFormat, string>;
 
-function ElicitationFieldErrorText({
-  issue,
-}: {
-  readonly issue: McpElicitationFieldIssue;
-}) {
-  const { t } = useTranslation();
-  switch (issue.code) {
-    case "required": {
-      return t(($) => {
-        return $.chat.elicitation.validation.required;
-      });
-    }
-    case "invalid_number": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidNumber;
-      });
-    }
-    case "invalid_integer": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidInteger;
-      });
-    }
-    case "number_too_small": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.minNumber;
-        },
-        { min: issue.minimum },
-      );
-    }
-    case "number_too_large": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.maxNumber;
-        },
-        { max: issue.maximum },
-      );
-    }
-    case "string_too_short": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.minLength;
-        },
-        { min: issue.minLength },
-      );
-    }
-    case "string_too_long": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.maxLength;
-        },
-        { max: issue.maxLength },
-      );
-    }
-    case "invalid_format": {
-      return <ElicitationFormatErrorText format={issue.format} />;
-    }
-    case "invalid_option": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidOption;
-      });
-    }
-    case "too_few_options": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.minItems;
-        },
-        { min: issue.minItems },
-      );
-    }
-    case "select_at_least_one": {
-      return t(($) => {
-        return $.chat.elicitation.validation.selectAtLeastOne;
-      });
-    }
-    case "too_many_options": {
-      return t(
-        ($) => {
-          return $.chat.elicitation.validation.maxItems;
-        },
-        { max: issue.maxItems },
-      );
-    }
-    case "invalid_boolean":
-    case "invalid_text":
-    case "invalid_option_list":
-    case "duplicate_options": {
-      return t(($) => {
-        return $.chat.elicitation.validation.invalidValue;
-      });
-    }
-  }
-}
+const FIELD_ERROR_KEYS = {
+  required: "required",
+  invalid_number: "invalidNumber",
+  invalid_integer: "invalidInteger",
+  number_too_small: "minNumber",
+  number_too_large: "maxNumber",
+  string_too_short: "minLength",
+  string_too_long: "maxLength",
+  invalid_option: "invalidOption",
+  too_few_options: "minItems",
+  select_at_least_one: "selectAtLeastOne",
+  too_many_options: "maxItems",
+  invalid_boolean: "invalidValue",
+  invalid_text: "invalidValue",
+  invalid_option_list: "invalidValue",
+  duplicate_options: "invalidValue",
+} as const satisfies Record<
+  Exclude<McpElicitationFieldIssue["code"], "invalid_format">,
+  string
+>;
 
 function ElicitationFieldError({
   issue,
 }: {
   readonly issue: McpElicitationFieldIssue;
 }) {
+  const { t } = useTranslation();
+  const key =
+    issue.code === "invalid_format"
+      ? FORMAT_ERROR_KEYS[issue.format]
+      : FIELD_ERROR_KEYS[issue.code];
   return (
     <p className="text-xs text-destructive" role="alert">
-      <ElicitationFieldErrorText issue={issue} />
+      {t(($) => {
+        return $.chat.elicitation.validation[key];
+      }, issue)}
     </p>
   );
 }
@@ -426,6 +329,15 @@ function mutationFailed(mutation: {
   return mutation.state === "hasError" && !isAbortError(mutation.error);
 }
 
+function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
+  if (
+    event.key === "Enter" &&
+    (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+  ) {
+    event.preventDefault();
+  }
+}
+
 function ElicitationCardContent({
   signals,
   variant,
@@ -433,7 +345,7 @@ function ElicitationCardContent({
 }: {
   readonly signals: ElicitationActionSignals;
   readonly variant: ElicitationActionCardVariant;
-  readonly receiptState: ElicitationReceiptViewState;
+  readonly receiptState: Exclude<ElicitationReceiptViewState, "unavailable">;
 }) {
   const pageSignal = useGet(pageSignal$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
@@ -442,7 +354,6 @@ function ElicitationCardContent({
   const validation = useGet(signals.validation$);
   const showValidation = useGet(signals.showValidation$);
   const inFlightAction = useGet(signals.inFlightAction$);
-  const submittedOutcome = useGet(signals.submittedOutcome$);
   const setFieldValue = useSet(signals.setFieldValue$);
   const setNumericText = useSet(signals.setNumericText$);
   const toggleMultiOption = useSet(signals.toggleMultiOption$);
@@ -455,10 +366,7 @@ function ElicitationCardContent({
     inFlightAction !== null ||
     submitOp.state === "loading" ||
     declineOp.state === "loading";
-  const isAnswered =
-    submittedOutcome !== null ||
-    answeredInTranscript ||
-    receiptState === "submitted";
+  const isAnswered = answeredInTranscript || receiptState === "submitted";
   const controlsDisabled = busy || isAnswered || receiptState === "loading";
   const failed = mutationFailed(submitOp) || mutationFailed(declineOp);
   const alertKind = failed
@@ -470,10 +378,10 @@ function ElicitationCardContent({
   const { payload } = signals;
   const propertyEntries = Object.entries(payload.requestedSchema.properties);
   const requiredSet = new Set(payload.requestedSchema.required ?? []);
-  const fieldIssues: Readonly<Record<string, McpElicitationFieldIssue>> =
+  const fieldIssues =
     !isAnswered && showValidation && !validation.valid
       ? validation.fieldIssues
-      : {};
+      : undefined;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -488,15 +396,6 @@ function ElicitationCardContent({
     }
   };
 
-  const handleFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (
-      event.key === "Enter" &&
-      (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
-    ) {
-      event.preventDefault();
-    }
-  };
-
   return (
     <div className="space-y-4">
       <ElicitationCardHeader
@@ -507,7 +406,7 @@ function ElicitationCardContent({
 
       <form
         onSubmit={handleSubmit}
-        onKeyDown={handleFormKeyDown}
+        onKeyDown={preventComposingEnter}
         noValidate
         className="space-y-4"
       >
@@ -520,9 +419,18 @@ function ElicitationCardContent({
                   fieldKey={key}
                   field={field}
                   required={requiredSet.has(key)}
-                  value={draft[key]}
-                  numericText={numericText[key] ?? ""}
-                  issue={fieldIssues[key]}
+                  value={isAnswered ? undefined : draft[key]}
+                  answered={isAnswered}
+                  numericText={
+                    !isAnswered && Object.hasOwn(numericText, key)
+                      ? numericText[key]!
+                      : ""
+                  }
+                  issue={
+                    fieldIssues && Object.hasOwn(fieldIssues, key)
+                      ? fieldIssues[key]
+                      : undefined
+                  }
                   disabled={controlsDisabled}
                   onValueChange={(nextValue) => {
                     setFieldValue(key, nextValue);
@@ -541,7 +449,6 @@ function ElicitationCardContent({
 
         {isAnswered ? (
           <ElicitationSubmittedFooter
-            outcome={submittedOutcome ?? "already_answered"}
             threadId={signals.threadId}
             variant={variant}
           />
@@ -566,6 +473,7 @@ function ElicitationBooleanField({
   issue,
   required,
   checked,
+  indeterminate,
   disabled,
   onCheckedChange,
 }: {
@@ -574,6 +482,7 @@ function ElicitationBooleanField({
   readonly issue?: McpElicitationFieldIssue;
   readonly required: boolean;
   readonly checked: boolean;
+  readonly indeterminate: boolean;
   readonly disabled: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
@@ -582,6 +491,7 @@ function ElicitationBooleanField({
       <label className="flex items-start gap-2.5 text-sm text-foreground">
         <Checkbox
           checked={checked}
+          indeterminate={indeterminate}
           disabled={disabled}
           aria-label={label}
           aria-description={description}
@@ -619,6 +529,7 @@ function ElicitationFormField({
   field,
   required,
   value,
+  answered,
   numericText,
   issue,
   disabled,
@@ -630,6 +541,7 @@ function ElicitationFormField({
   readonly field: McpElicitationField;
   readonly required: boolean;
   readonly value: McpElicitationContentValue | undefined;
+  readonly answered: boolean;
   readonly numericText: string;
   readonly issue?: McpElicitationFieldIssue;
   readonly disabled: boolean;
@@ -649,6 +561,7 @@ function ElicitationFormField({
         issue={issue}
         required={required}
         checked={value === true}
+        indeterminate={answered}
         disabled={disabled}
         onCheckedChange={(checked) => {
           onValueChange(checked);

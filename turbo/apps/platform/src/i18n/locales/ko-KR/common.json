@@ -2691,7 +2691,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "거절",
-      "declined": "요청을 거절했습니다",
       "defaultTitle": "조치 필요",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
       "openConversation": "대화 열기",

@@ -2700,7 +2700,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Decline",
-      "declined": "Request declined",
       "defaultTitle": "Action required",
       "loadFailed": "Could not load this request.",
       "openConversation": "Open conversation",

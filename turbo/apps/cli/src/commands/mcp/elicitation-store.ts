@@ -1,16 +1,21 @@
-import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import type { JSONObject } from "@modelcontextprotocol/client";
-import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { connectorAccountTargetSchema } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   MCP_ELICITATION_MAX_MESSAGE_LENGTH,
+  MCP_ELICITATION_MAX_TITLE_LENGTH,
   mcpElicitationRequestedSchema,
-  type McpElicitationRequestedSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
-  discriminatedUnion,
   json,
   literal,
   object,
@@ -18,9 +23,8 @@ import {
   string,
   uuid,
   enum as zEnum,
+  type infer as zInfer,
 } from "zod";
-
-type McpConnectorTarget = McpConnector["target"];
 
 const MAX_ELICITATION_STATE_BYTES = 256 * 1024;
 const MAX_REQUEST_STATE_LENGTH = 64 * 1024;
@@ -31,53 +35,33 @@ const RESERVED_REQUEST_KEYS = new Set([
   "prototype",
 ]);
 
-const storedConnectorTargetSchema = discriminatedUnion("kind", [
-  object({
-    kind: literal("builtin"),
-    connectorSlug: string().min(1).max(128),
-  }).strict(),
-  object({
-    kind: literal("custom"),
-    customConnectorId: uuid(),
-  }).strict(),
-]);
+export const elicitationRequestKeySchema = string()
+  .max(128)
+  .refine((key) => {
+    return key.trim().length > 0 && !RESERVED_REQUEST_KEYS.has(key);
+  });
+export const elicitationRequestStateSchema = string().max(
+  MAX_REQUEST_STATE_LENGTH,
+);
 
 const storedMcpElicitationSchema = object({
   version: literal(1),
   requestId: uuid(),
-  createdAt: string().min(1).max(64),
-  connectorTarget: storedConnectorTargetSchema,
+  threadId: uuid(),
+  connectionId: uuid(),
+  endpoint: string().min(1),
+  connectorTarget: connectorAccountTargetSchema,
   toolName: string().min(1).max(256),
   arguments: record(string(), json()),
   protocolEra: zEnum(["modern", "legacy"]),
-  requestKey: string()
-    .trim()
-    .min(1)
-    .max(128)
-    .refine(
-      (key) => {
-        return !RESERVED_REQUEST_KEYS.has(key);
-      },
-      { message: "Reserved request key is not allowed" },
-    ),
-  requestState: string().max(MAX_REQUEST_STATE_LENGTH).optional(),
+  requestKey: elicitationRequestKeySchema,
+  requestState: elicitationRequestStateSchema.optional(),
+  title: string().min(1).max(MCP_ELICITATION_MAX_TITLE_LENGTH).optional(),
   message: string().trim().min(1).max(MCP_ELICITATION_MAX_MESSAGE_LENGTH),
   requestedSchema: mcpElicitationRequestedSchema,
 }).strict();
 
-export interface StoredMcpElicitationRecord {
-  readonly version: 1;
-  readonly requestId: string;
-  readonly createdAt: string;
-  readonly connectorTarget: McpConnectorTarget;
-  readonly toolName: string;
-  readonly arguments: JSONObject;
-  readonly protocolEra: "modern" | "legacy";
-  readonly requestKey: string;
-  readonly requestState?: string;
-  readonly message: string;
-  readonly requestedSchema: McpElicitationRequestedSchema;
-}
+type StoredMcpElicitationRecord = zInfer<typeof storedMcpElicitationSchema>;
 
 function resolveStoreDir(): string {
   const cacheHome =
@@ -87,7 +71,7 @@ function resolveStoreDir(): string {
 
 async function assertSafeOwnedDir(dir: string): Promise<void> {
   const stats = await lstat(dir);
-  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+  if (!stats.isDirectory()) {
     throw new Error("MCP elicitation store directory is invalid");
   }
   const uid = process.getuid?.();
@@ -106,25 +90,6 @@ function elicitationRecordPath(requestId: string): string {
   return join(resolveStoreDir(), `${parsed.data.toLowerCase()}.json`);
 }
 
-export function connectorTargetsMatch(
-  stored: McpConnectorTarget,
-  actual: McpConnectorTarget,
-): boolean {
-  if (stored.kind !== actual.kind) {
-    return false;
-  }
-  if (stored.kind === "builtin" && actual.kind === "builtin") {
-    return stored.connectorSlug === actual.connectorSlug;
-  }
-  if (stored.kind === "custom" && actual.kind === "custom") {
-    return (
-      stored.customConnectorId.toLowerCase() ===
-      actual.customConnectorId.toLowerCase()
-    );
-  }
-  return false;
-}
-
 export async function savePendingMcpElicitation(
   recordData: StoredMcpElicitationRecord,
 ): Promise<void> {
@@ -141,28 +106,22 @@ export async function savePendingMcpElicitation(
   if (Buffer.byteLength(serialized, "utf8") > MAX_ELICITATION_STATE_BYTES) {
     throw new Error("MCP elicitation state exceeds the 256 KiB limit");
   }
-  await rm(filePath, { force: true });
   await writeFile(filePath, serialized, {
     encoding: "utf8",
     mode: 0o600,
     flag: "wx",
   });
-  await chmod(filePath, 0o600);
 }
 
 export async function loadPendingMcpElicitation(
   requestId: string,
 ): Promise<StoredMcpElicitationRecord> {
   const filePath = elicitationRecordPath(requestId);
-  await assertSafeOwnedDir(resolveStoreDir()).catch(() => {
-    throw new Error(
-      `Pending MCP elicitation "${requestId}" was not found. Start a fresh tool call if the previous prompt expired.`,
-    );
-  });
   let size: number;
   try {
+    await assertSafeOwnedDir(resolveStoreDir());
     const fileStats = await lstat(filePath);
-    if (fileStats.isSymbolicLink() || !fileStats.isFile()) {
+    if (!fileStats.isFile()) {
       throw new Error("Invalid state file");
     }
     const uid = process.getuid?.();
@@ -172,7 +131,7 @@ export async function loadPendingMcpElicitation(
     size = fileStats.size;
   } catch {
     throw new Error(
-      `Pending MCP elicitation "${requestId}" was not found. Start a fresh tool call if the previous prompt expired.`,
+      `MCP elicitation "${requestId}" is unavailable. Check the previous tool outcome before starting a new call.`,
     );
   }
   if (size > MAX_ELICITATION_STATE_BYTES) {
@@ -187,19 +146,20 @@ export async function loadPendingMcpElicitation(
   }
 
   const parsed = storedMcpElicitationSchema.safeParse(raw);
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    parsed.data.requestId !== requestId.trim().toLowerCase()
+  ) {
     throw new Error("Stored MCP elicitation state has an invalid schema");
   }
   return parsed.data;
 }
 
-export async function deletePendingMcpElicitation(
+export async function consumePendingMcpElicitation(
   requestId: string,
 ): Promise<void> {
-  try {
-    await assertSafeOwnedDir(resolveStoreDir());
-    await rm(elicitationRecordPath(requestId), { force: true });
-  } catch {
-    // Cleanup is best-effort after tool execution completes.
-  }
+  await assertSafeOwnedDir(resolveStoreDir());
+  // Only one process can remove this record. A transport failure after dispatch
+  // leaves the provider outcome uncertain, so the answer must stay consumed.
+  await unlink(elicitationRecordPath(requestId));
 }

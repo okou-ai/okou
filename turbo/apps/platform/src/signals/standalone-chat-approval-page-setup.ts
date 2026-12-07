@@ -19,6 +19,7 @@ import {
 } from "./chat-page/connector-account-action-block.ts";
 import {
   createElicitationActionSignals,
+  mcpFormElicitationEnabled$,
   parseElicitationActionUrl,
 } from "./chat-page/elicitation-action-block.ts";
 import { updatePage$ } from "./react-router.ts";
@@ -54,6 +55,9 @@ const loadApprovalCard$ = command(
     }
     const elicitation = parseElicitationActionUrl(href, context);
     if (elicitation.status === "valid") {
+      if (!(await get(mcpFormElicitationEnabled$))) {
+        return null;
+      }
       return createElement(ElicitationActionCard, {
         signals: createElicitationActionSignals(elicitation.descriptor),
         variant: "standalone",

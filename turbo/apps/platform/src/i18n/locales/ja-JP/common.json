@@ -2691,7 +2691,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
-      "declined": "リクエストを拒否しました",
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "openConversation": "会話を開く",

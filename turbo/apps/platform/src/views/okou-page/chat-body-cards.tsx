@@ -344,18 +344,6 @@ type AuthorizationActionCardRef = Extract<
   }
 >;
 
-function isAuthorizationActionCard(
-  card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
-): card is AuthorizationActionCardRef {
-  return (
-    card.kind === "computer-use-authorization" ||
-    card.kind === "browser-authorization" ||
-    card.kind === "vnc-authorization" ||
-    card.kind === "ssh-authorization" ||
-    card.kind === "desktop-shell-authorization"
-  );
-}
-
 function renderAuthorizationActionCard(
   card: AuthorizationActionCardRef,
 ): ReactElement {
@@ -379,9 +367,6 @@ function renderAuthorizationActionCard(
 function renderMarkdownActionCard(
   card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
 ): ReactElement {
-  if (isAuthorizationActionCard(card)) {
-    return renderAuthorizationActionCard(card);
-  }
   switch (card.kind) {
     case "subscription-reset": {
       return <SubscriptionResetCard signals={card.signals} />;
@@ -437,6 +422,9 @@ function renderMarkdownActionCard(
     }
     case "elicitation-action": {
       return <ElicitationActionCard signals={card.signals} />;
+    }
+    default: {
+      return renderAuthorizationActionCard(card);
     }
   }
 }

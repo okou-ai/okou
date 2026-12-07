@@ -2691,7 +2691,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒絕",
-      "declined": "已拒絕請求",
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
       "openConversation": "開啟對話",

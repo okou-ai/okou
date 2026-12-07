@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
   MailBatchSend = "mailBatchSend",
+  McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatThreadFork = "chatThreadFork",
   DailyCheckins = "dailyCheckins",

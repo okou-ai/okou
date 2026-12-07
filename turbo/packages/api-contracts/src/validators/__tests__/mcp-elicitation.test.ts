@@ -340,7 +340,7 @@ describe("mcp-elicitation validators and URL codec", () => {
     });
     expect(invalid.valid).toBe(false);
     if (!invalid.valid) {
-      expect(Object.keys(invalid.fieldErrors).sort()).toEqual([
+      expect(Object.keys(invalid.fieldIssues).sort()).toEqual([
         "color",
         "count",
         "date",
@@ -382,8 +382,46 @@ describe("mcp-elicitation validators and URL codec", () => {
       ),
     ).toEqual({
       valid: false,
-      fieldErrors: { tags: "Select at least 2" },
-      fieldIssues: { tags: { code: "too_few_options", minItems: 2 } },
+      fieldIssues: { tags: { code: "too_few_options", min: 2 } },
+    });
+  });
+
+  it("preserves wire identifiers and validates JSON Schema lengths and formats", () => {
+    const schema = mcpElicitationPayloadSchema.parse({
+      v: 1,
+      message: "Enter a character and a reference",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          " label ": { type: "string", minLength: 1, maxLength: 1 },
+          toString: { type: "boolean" },
+          ref: { type: "string", format: "uri" },
+          time: { type: "string", format: "date-time" },
+        },
+        required: [" label "],
+      },
+    }).requestedSchema;
+    const content = {
+      " label ": "😀",
+      ref: "urn:isbn:9780140327243",
+      time: "2026-12-07T12:00:00+08:00",
+    };
+    expect(validateElicitationContent(schema, content)).toEqual({
+      valid: true,
+      content,
+    });
+    expect(
+      validateElicitationContent(schema, {
+        ...content,
+        " label ": "😀😀",
+        time: "2026-01-01T12:00Z",
+      }),
+    ).toMatchObject({
+      valid: false,
+      fieldIssues: {
+        " label ": { code: "string_too_long" },
+        time: { code: "invalid_format" },
+      },
     });
   });
 
@@ -431,7 +469,7 @@ describe("mcp-elicitation validators and URL codec", () => {
       'Submitted response for "Provide snippet": line1 ```js alert(1) ```.',
     );
     expect(fenced).toContain(
-      '\n\n````json\n{"elicitationId":"75000000-0000-4000-8000-000000000001","action":"accept","content":{"snippet":"line1\\n```js\\nalert(1)\\n```"}}\n````',
+      '\n\n```json\n{"elicitationId":"75000000-0000-4000-8000-000000000001","action":"accept","content":{"snippet":"line1\\n```js\\nalert(1)\\n```"}}\n```',
     );
   });
 });

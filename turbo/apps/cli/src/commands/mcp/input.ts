@@ -21,6 +21,7 @@ class InputTooLargeError extends Error {}
 
 async function readBoundedUtf8(
   source: AsyncIterable<Buffer | string>,
+  maxBytes = MAX_TOOL_INPUT_BYTES,
 ): Promise<string> {
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -28,7 +29,7 @@ async function readBoundedUtf8(
   for await (const chunk of source) {
     const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
     bytes += buffer.byteLength;
-    if (bytes > MAX_TOOL_INPUT_BYTES) {
+    if (bytes > maxBytes) {
       throw new InputTooLargeError();
     }
     chunks.push(buffer);
@@ -37,14 +38,20 @@ async function readBoundedUtf8(
   return Buffer.concat(chunks, bytes).toString("utf8");
 }
 
-async function readInputFile(path: string): Promise<string> {
+export async function readMcpInputFile(
+  path: string,
+  maxBytes = MAX_TOOL_INPUT_BYTES,
+  label = "MCP tool input",
+): Promise<string> {
   try {
-    return await readBoundedUtf8(createReadStream(path));
+    return await readBoundedUtf8(createReadStream(path), maxBytes);
   } catch (error) {
     if (error instanceof InputTooLargeError) {
-      throw error;
+      throw new InputTooLargeError(
+        `${label} file exceeds the ${maxBytes}-byte limit`,
+      );
     }
-    throw new Error(`Unable to read MCP tool input file "${path}"`);
+    throw new Error(`Unable to read ${label} file "${path}"`);
   }
 }
 
@@ -80,7 +87,7 @@ export async function resolveMcpToolInput(
       return parseToolInput(options.input);
     }
     if (options.inputFile !== undefined) {
-      return parseToolInput(await readInputFile(options.inputFile));
+      return parseToolInput(await readMcpInputFile(options.inputFile));
     }
     if (!process.stdin.isTTY) {
       return parseToolInput(await readBoundedUtf8(process.stdin));

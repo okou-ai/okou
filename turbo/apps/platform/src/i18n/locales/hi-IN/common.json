@@ -2700,7 +2700,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "अस्वीकार करें",
-      "declined": "अनुरोध अस्वीकार किया गया",
       "defaultTitle": "कार्रवाई आवश्यक है",
       "loadFailed": "यह अनुरोध लोड नहीं हो सका।",
       "openConversation": "वार्तालाप खोलें",

@@ -2700,7 +2700,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Ablehnen",
-      "declined": "Anfrage abgelehnt",
       "defaultTitle": "Eingabe erforderlich",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "openConversation": "Unterhaltung öffnen",

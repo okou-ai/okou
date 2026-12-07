@@ -1,7 +1,9 @@
 import {
   array,
   boolean,
-  discriminatedUnion,
+  email,
+  iso,
+  url,
   literal,
   number,
   object,
@@ -26,18 +28,13 @@ export const MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH = 256;
 export const MCP_ELICITATION_MAX_OPTION_TITLE_LENGTH = 128;
 export const MCP_ELICITATION_MAX_STRING_VALUE_LENGTH = 2000;
 
-const BASE64URL_ALPHABET =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const BASE64URL_LOOKUP = new Int16Array(128).fill(-1);
-for (let index = 0; index < BASE64URL_ALPHABET.length; index += 1) {
-  BASE64URL_LOOKUP[BASE64URL_ALPHABET.charCodeAt(index)] = index;
-}
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
-const DATE_TIME_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|([+-])(\d{2}):(\d{2}))$/u;
-const LOWERCASE_UUID_SCHEMA = uuid();
+const stringFormats = {
+  email: email(),
+  uri: url(),
+  date: iso.date(),
+  "date-time": iso.datetime({ offset: true }),
+};
+const idSchema = uuid();
 
 const RESERVED_PROPERTY_KEYS = new Set([
   "__proto__",
@@ -49,13 +46,27 @@ const boundedNonblank = (maxLength: number) => {
   return string().trim().min(1).max(maxLength);
 };
 
-const propertyKeySchema = boundedNonblank(
-  MCP_ELICITATION_MAX_KEY_LENGTH,
-).refine(
-  (key) => {
-    return !RESERVED_PROPERTY_KEYS.has(key);
+// Property names are wire identifiers; changing whitespace changes the field.
+const propertyKeySchema = string()
+  .max(MCP_ELICITATION_MAX_KEY_LENGTH)
+  .refine(
+    (key) => {
+      return key.trim().length > 0 && !RESERVED_PROPERTY_KEYS.has(key);
+    },
+    {
+      message: "Blank or reserved object property name is not allowed",
+    },
+  );
+
+function stringValueLength(value: string): number {
+  return [...value].length;
+}
+
+const stringValueSchema = string().refine(
+  (value) => {
+    return stringValueLength(value) <= MCP_ELICITATION_MAX_STRING_VALUE_LENGTH;
   },
-  { message: "Reserved object property name is not allowed" },
+  { message: "Elicitation string value is too long" },
 );
 
 const optionalBoundedText = (maxLength: number) => {
@@ -82,6 +93,24 @@ function hasUniqueStrings(values: readonly string[]): boolean {
   return new Set(values).size === values.length;
 }
 
+const enumValuesSchema = array(
+  string().min(1).max(MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH),
+)
+  .min(1)
+  .max(MCP_ELICITATION_MAX_OPTIONS)
+  .refine(hasUniqueStrings, "Enum option values must be unique");
+
+const titledOptionsSchema = array(titledOptionSchema)
+  .min(1)
+  .max(MCP_ELICITATION_MAX_OPTIONS)
+  .refine((options) => {
+    return hasUniqueStrings(
+      options.map((option) => {
+        return option.const;
+      }),
+    );
+  }, "Enum option values must be unique");
+
 export const mcpElicitationStringFormatSchema = zEnum([
   "email",
   "uri",
@@ -92,7 +121,7 @@ export const mcpElicitationStringFormatSchema = zEnum([
 const singleSelectOneOfFieldSchema = object({
   type: literal("string"),
   ...baseFieldMetadataShape,
-  oneOf: array(titledOptionSchema).min(1).max(MCP_ELICITATION_MAX_OPTIONS),
+  oneOf: titledOptionsSchema,
   default: string().max(MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH).optional(),
 })
   .strict()
@@ -100,13 +129,6 @@ const singleSelectOneOfFieldSchema = object({
     const values = field.oneOf.map((option) => {
       return option.const;
     });
-    if (!hasUniqueStrings(values)) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enum option values must be unique",
-        path: ["oneOf"],
-      });
-    }
     if (field.default !== undefined && !values.includes(field.default)) {
       ctx.addIssue({
         code: "custom",
@@ -119,9 +141,7 @@ const singleSelectOneOfFieldSchema = object({
 const singleSelectEnumFieldSchema = object({
   type: literal("string"),
   ...baseFieldMetadataShape,
-  enum: array(string().min(1).max(MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH))
-    .min(1)
-    .max(MCP_ELICITATION_MAX_OPTIONS),
+  enum: enumValuesSchema,
   enumNames: array(boundedNonblank(MCP_ELICITATION_MAX_OPTION_TITLE_LENGTH))
     .min(1)
     .max(MCP_ELICITATION_MAX_OPTIONS)
@@ -130,13 +150,6 @@ const singleSelectEnumFieldSchema = object({
 })
   .strict()
   .superRefine((field, ctx) => {
-    if (!hasUniqueStrings(field.enum)) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enum option values must be unique",
-        path: ["enum"],
-      });
-    }
     if (
       field.enumNames !== undefined &&
       field.enumNames.length !== field.enum.length
@@ -158,9 +171,7 @@ const singleSelectEnumFieldSchema = object({
 
 const multiSelectItemsEnumSchema = object({
   type: literal("string"),
-  enum: array(string().min(1).max(MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH))
-    .min(1)
-    .max(MCP_ELICITATION_MAX_OPTIONS),
+  enum: enumValuesSchema,
 })
   .strict()
   .superRefine((items, ctx) => {
@@ -175,7 +186,7 @@ const multiSelectItemsEnumSchema = object({
 
 const multiSelectItemsAnyOfSchema = object({
   type: literal("string").optional(),
-  anyOf: array(titledOptionSchema).min(1).max(MCP_ELICITATION_MAX_OPTIONS),
+  anyOf: titledOptionsSchema,
 })
   .strict()
   .superRefine((items, ctx) => {
@@ -307,7 +318,7 @@ const plainStringFieldSchema = object({
     .max(MCP_ELICITATION_MAX_STRING_VALUE_LENGTH)
     .optional(),
   format: mcpElicitationStringFormatSchema.optional(),
-  default: string().max(MCP_ELICITATION_MAX_STRING_VALUE_LENGTH).optional(),
+  default: stringValueSchema.optional(),
 })
   .strict()
   .superRefine((field, ctx) => {
@@ -386,44 +397,17 @@ export const mcpElicitationActionSchema = zEnum([
   "cancel",
 ]);
 
-export const mcpElicitationContentValueSchema = union([
-  string().max(MCP_ELICITATION_MAX_STRING_VALUE_LENGTH),
-  number().finite(),
-  boolean(),
-  array(string().max(MCP_ELICITATION_MAX_OPTION_VALUE_LENGTH)).max(
-    MCP_ELICITATION_MAX_OPTIONS,
-  ),
-]);
-
-export const mcpElicitationContentSchema = record(
-  propertyKeySchema,
-  mcpElicitationContentValueSchema,
-);
-
-export const mcpElicitationResultSchema = discriminatedUnion("action", [
-  object({
-    action: literal("accept"),
-    content: mcpElicitationContentSchema,
-  }).strict(),
-  object({
-    action: literal("decline"),
-  }).strict(),
-  object({
-    action: literal("cancel"),
-  }).strict(),
-]);
-
 export type McpElicitationField = zInfer<typeof mcpElicitationFieldSchema>;
 export type McpElicitationRequestedSchema = zInfer<
   typeof mcpElicitationRequestedSchema
 >;
 export type McpElicitationPayload = zInfer<typeof mcpElicitationPayloadSchema>;
 export type McpElicitationAction = zInfer<typeof mcpElicitationActionSchema>;
-export type McpElicitationContentValue = zInfer<
-  typeof mcpElicitationContentValueSchema
->;
-export type McpElicitationContent = zInfer<typeof mcpElicitationContentSchema>;
-export type McpElicitationResult = zInfer<typeof mcpElicitationResultSchema>;
+export type McpElicitationContentValue = string | number | boolean | string[];
+export type McpElicitationContent = Record<string, McpElicitationContentValue>;
+export type McpElicitationResult =
+  | { action: "accept"; content: McpElicitationContent }
+  | { action: "decline" | "cancel" };
 
 export interface McpElicitationOption {
   readonly value: string;
@@ -517,97 +501,34 @@ export function normalizeRequestedSchema(
   };
 }
 
+function base64Url(binary: string): string {
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
 export function encodeBase64UrlUtf8(text: string): string {
   const bytes = new TextEncoder().encode(text);
-  let output = "";
-  let index = 0;
-
-  while (index + 2 < bytes.length) {
-    const chunk =
-      ((bytes[index] ?? 0) << 16) |
-      ((bytes[index + 1] ?? 0) << 8) |
-      (bytes[index + 2] ?? 0);
-    output +=
-      BASE64URL_ALPHABET.charAt((chunk >> 18) & 0x3f) +
-      BASE64URL_ALPHABET.charAt((chunk >> 12) & 0x3f) +
-      BASE64URL_ALPHABET.charAt((chunk >> 6) & 0x3f) +
-      BASE64URL_ALPHABET.charAt(chunk & 0x3f);
-    index += 3;
-  }
-
-  const remaining = bytes.length - index;
-  if (remaining === 1) {
-    const byte0 = bytes[index] ?? 0;
-    output +=
-      BASE64URL_ALPHABET.charAt((byte0 >> 2) & 0x3f) +
-      BASE64URL_ALPHABET.charAt((byte0 << 4) & 0x3f);
-  } else if (remaining === 2) {
-    const byte0 = bytes[index] ?? 0;
-    const byte1 = bytes[index + 1] ?? 0;
-    output +=
-      BASE64URL_ALPHABET.charAt((byte0 >> 2) & 0x3f) +
-      BASE64URL_ALPHABET.charAt(((byte0 << 4) | (byte1 >> 4)) & 0x3f) +
-      BASE64URL_ALPHABET.charAt((byte1 << 2) & 0x3f);
-  }
-
-  return output;
+  return base64Url(
+    Array.from(bytes, (byte) => {
+      return String.fromCharCode(byte);
+    }).join(""),
+  );
 }
 
 export function decodeBase64UrlUtf8(encoded: string): string | null {
-  if (encoded.length === 0 || encoded.length % 4 === 1) {
+  if (!/^[A-Za-z0-9_-]+$/u.test(encoded)) {
     return null;
   }
-
-  const outLength = Math.floor((encoded.length * 3) / 4);
-  const bytes = new Uint8Array(outLength);
-  let byteOffset = 0;
-  let index = 0;
-
-  const sextet = (charIndex: number): number => {
-    const code = encoded.charCodeAt(charIndex);
-    if (code >= 128) {
-      return -1;
-    }
-    return BASE64URL_LOOKUP[code] ?? -1;
-  };
-
-  while (index + 3 < encoded.length) {
-    const a = sextet(index);
-    const b = sextet(index + 1);
-    const c = sextet(index + 2);
-    const d = sextet(index + 3);
-    if (a < 0 || b < 0 || c < 0 || d < 0) {
-      return null;
-    }
-    const chunk = (a << 18) | (b << 12) | (c << 6) | d;
-    bytes[byteOffset] = (chunk >> 16) & 0xff;
-    bytes[byteOffset + 1] = (chunk >> 8) & 0xff;
-    bytes[byteOffset + 2] = chunk & 0xff;
-    byteOffset += 3;
-    index += 4;
-  }
-
-  const remaining = encoded.length - index;
-  if (remaining === 2) {
-    const a = sextet(index);
-    const b = sextet(index + 1);
-    // Reject non-canonical trailing padding bits.
-    if (a < 0 || b < 0 || (b & 0x0f) !== 0) {
-      return null;
-    }
-    bytes[byteOffset] = (a << 2) | (b >> 4);
-  } else if (remaining === 3) {
-    const a = sextet(index);
-    const b = sextet(index + 1);
-    const c = sextet(index + 2);
-    if (a < 0 || b < 0 || c < 0 || (c & 0x03) !== 0) {
-      return null;
-    }
-    bytes[byteOffset] = (a << 2) | (b >> 4);
-    bytes[byteOffset + 1] = ((b & 0x0f) << 4) | (c >> 2);
-  }
-
   try {
+    const binary = atob(encoded.replaceAll("-", "+").replaceAll("_", "/"));
+    if (base64Url(binary) !== encoded) {
+      return null;
+    }
+    const bytes = Uint8Array.from(binary, (char) => {
+      return char.charCodeAt(0);
+    });
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
@@ -624,8 +545,8 @@ export interface BuildElicitationActionUrlArgs {
 export function buildElicitationActionUrl(
   args: BuildElicitationActionUrlArgs,
 ): string {
-  const parsedRequestId = LOWERCASE_UUID_SCHEMA.parse(args.requestId);
-  const parsedThreadId = LOWERCASE_UUID_SCHEMA.parse(args.threadId);
+  const parsedRequestId = idSchema.parse(args.requestId);
+  const parsedThreadId = idSchema.parse(args.threadId);
   const parsedPayload = mcpElicitationPayloadSchema.parse({
     ...args.payload,
     requestedSchema: normalizeRequestedSchema(args.payload.requestedSchema),
@@ -680,32 +601,22 @@ export function parseElicitationActionUrlParts(
     hasControlChars(rawValue) ||
     url.hash !== "" ||
     url.username !== "" ||
-    url.password !== ""
+    url.password !== "" ||
+    url.searchParams.size !== 2 ||
+    !url.pathname.startsWith(`${MCP_ELICITATION_PATH_PREFIX}/`)
   ) {
     return null;
   }
 
-  const pathMatch = url.pathname.match(/^\/elicitation\/([^/]+)$/u);
-  const rawRequestId = pathMatch?.[1];
-  if (!rawRequestId) {
-    return null;
-  }
-  const parsedRequestId = LOWERCASE_UUID_SCHEMA.safeParse(rawRequestId);
+  const parsedRequestId = idSchema.safeParse(
+    url.pathname.slice(MCP_ELICITATION_PATH_PREFIX.length + 1),
+  );
   if (!parsedRequestId.success) {
     return null;
   }
 
-  const keys = [...url.searchParams.keys()];
-  if (
-    keys.length !== 2 ||
-    url.searchParams.getAll("payload").length !== 1 ||
-    url.searchParams.getAll("threadId").length !== 1
-  ) {
-    return null;
-  }
-
   const rawThreadId = url.searchParams.get("threadId");
-  const parsedThreadId = LOWERCASE_UUID_SCHEMA.safeParse(rawThreadId);
+  const parsedThreadId = idSchema.safeParse(rawThreadId);
   if (!parsedThreadId.success) {
     return null;
   }
@@ -740,66 +651,6 @@ export function parseElicitationActionUrlParts(
   };
 }
 
-function isValidCalendarDate(
-  year: number,
-  month: number,
-  day: number,
-): boolean {
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
-}
-
-function isValidStringFormat(
-  format: zInfer<typeof mcpElicitationStringFormatSchema>,
-  value: string,
-): boolean {
-  if (format === "email") {
-    return EMAIL_PATTERN.test(value);
-  }
-  if (format === "uri") {
-    if (!URL.canParse(value)) {
-      return false;
-    }
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  }
-  if (format === "date") {
-    const match = DATE_PATTERN.exec(value);
-    if (!match) {
-      return false;
-    }
-    return isValidCalendarDate(
-      Number(match[1]),
-      Number(match[2]),
-      Number(match[3]),
-    );
-  }
-  const match = DATE_TIME_PATTERN.exec(value);
-  if (!match) {
-    return false;
-  }
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = match[6] === undefined ? 0 : Number(match[6]);
-  const tzHour = match[8] === undefined ? 0 : Number(match[8]);
-  const tzMinute = match[9] === undefined ? 0 : Number(match[9]);
-  return (
-    isValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3])) &&
-    hour <= 23 &&
-    minute <= 59 &&
-    second <= 59 &&
-    tzHour <= 23 &&
-    tzMinute <= 59
-  );
-}
-
 export type McpElicitationStringFormat = zInfer<
   typeof mcpElicitationStringFormatSchema
 >;
@@ -810,10 +661,10 @@ export type McpElicitationFieldIssue =
   | { readonly code: "invalid_text" }
   | { readonly code: "invalid_number" }
   | { readonly code: "invalid_integer" }
-  | { readonly code: "number_too_small"; readonly minimum: number }
-  | { readonly code: "number_too_large"; readonly maximum: number }
-  | { readonly code: "string_too_short"; readonly minLength: number }
-  | { readonly code: "string_too_long"; readonly maxLength: number }
+  | { readonly code: "number_too_small"; readonly min: number }
+  | { readonly code: "number_too_large"; readonly max: number }
+  | { readonly code: "string_too_short"; readonly min: number }
+  | { readonly code: "string_too_long"; readonly max: number }
   | {
       readonly code: "invalid_format";
       readonly format: McpElicitationStringFormat;
@@ -821,11 +672,13 @@ export type McpElicitationFieldIssue =
   | { readonly code: "invalid_option"; readonly required: boolean }
   | { readonly code: "invalid_option_list" }
   | { readonly code: "duplicate_options" }
-  | { readonly code: "too_few_options"; readonly minItems: number }
+  | { readonly code: "too_few_options"; readonly min: number }
   | { readonly code: "select_at_least_one" }
-  | { readonly code: "too_many_options"; readonly maxItems: number };
+  | { readonly code: "too_many_options"; readonly max: number };
 
-function formatElicitationFieldIssue(issue: McpElicitationFieldIssue): string {
+export function formatElicitationFieldIssue(
+  issue: McpElicitationFieldIssue,
+): string {
   switch (issue.code) {
     case "required": {
       return "This field is required";
@@ -843,16 +696,16 @@ function formatElicitationFieldIssue(issue: McpElicitationFieldIssue): string {
       return "Must be a whole number";
     }
     case "number_too_small": {
-      return `Must be at least ${issue.minimum}`;
+      return `Must be at least ${issue.min}`;
     }
     case "number_too_large": {
-      return `Must be at most ${issue.maximum}`;
+      return `Must be at most ${issue.max}`;
     }
     case "string_too_short": {
-      return `Must be at least ${issue.minLength} characters`;
+      return `Must be at least ${issue.min} characters`;
     }
     case "string_too_long": {
-      return `Must be at most ${issue.maxLength} characters`;
+      return `Must be at most ${issue.max} characters`;
     }
     case "invalid_format": {
       return `Must be a valid ${issue.format}`;
@@ -867,13 +720,13 @@ function formatElicitationFieldIssue(issue: McpElicitationFieldIssue): string {
       return "Selections must be unique";
     }
     case "too_few_options": {
-      return `Select at least ${issue.minItems}`;
+      return `Select at least ${issue.min}`;
     }
     case "select_at_least_one": {
       return "Select at least one option";
     }
     case "too_many_options": {
-      return `Select at most ${issue.maxItems}`;
+      return `Select at most ${issue.max}`;
     }
   }
 }
@@ -882,7 +735,6 @@ export type ElicitationContentValidationResult =
   | { readonly valid: true; readonly content: McpElicitationContent }
   | {
       readonly valid: false;
-      readonly fieldErrors: Readonly<Record<string, string>>;
       readonly fieldIssues: Readonly<Record<string, McpElicitationFieldIssue>>;
       readonly formError?: string;
     };
@@ -905,13 +757,13 @@ function validateNumberField(
   if (field.minimum !== undefined && rawValue < field.minimum) {
     return {
       kind: "error",
-      issue: { code: "number_too_small", minimum: field.minimum },
+      issue: { code: "number_too_small", min: field.minimum },
     };
   }
   if (field.maximum !== undefined && rawValue > field.maximum) {
     return {
       kind: "error",
-      issue: { code: "number_too_large", maximum: field.maximum },
+      issue: { code: "number_too_large", max: field.maximum },
     };
   }
   return { kind: "ok", value: rawValue };
@@ -955,7 +807,7 @@ function validateArrayField(
   if (field.minItems !== undefined && values.length < field.minItems) {
     return {
       kind: "error",
-      issue: { code: "too_few_options", minItems: field.minItems },
+      issue: { code: "too_few_options", min: field.minItems },
     };
   }
   if (isRequired && field.minItems === undefined && values.length === 0) {
@@ -964,7 +816,7 @@ function validateArrayField(
   if (field.maxItems !== undefined && values.length > field.maxItems) {
     return {
       kind: "error",
-      issue: { code: "too_many_options", maxItems: field.maxItems },
+      issue: { code: "too_many_options", max: field.maxItems },
     };
   }
   return { kind: "ok", value: values };
@@ -975,12 +827,13 @@ function validatePlainStringField(
   rawValue: string,
   isRequired: boolean,
 ): FieldValidationOutcome {
-  if (rawValue.length > MCP_ELICITATION_MAX_STRING_VALUE_LENGTH) {
+  const length = stringValueLength(rawValue);
+  if (length > MCP_ELICITATION_MAX_STRING_VALUE_LENGTH) {
     return {
       kind: "error",
       issue: {
         code: "string_too_long",
-        maxLength: MCP_ELICITATION_MAX_STRING_VALUE_LENGTH,
+        max: MCP_ELICITATION_MAX_STRING_VALUE_LENGTH,
       },
     };
   }
@@ -994,21 +847,21 @@ function validatePlainStringField(
   ) {
     return { kind: "error", issue: { code: "required" } };
   }
-  if (field.minLength !== undefined && rawValue.length < field.minLength) {
+  if (field.minLength !== undefined && length < field.minLength) {
     return {
       kind: "error",
-      issue: { code: "string_too_short", minLength: field.minLength },
+      issue: { code: "string_too_short", min: field.minLength },
     };
   }
-  if (field.maxLength !== undefined && rawValue.length > field.maxLength) {
+  if (field.maxLength !== undefined && length > field.maxLength) {
     return {
       kind: "error",
-      issue: { code: "string_too_long", maxLength: field.maxLength },
+      issue: { code: "string_too_long", max: field.maxLength },
     };
   }
   if (
     field.format !== undefined &&
-    !isValidStringFormat(field.format, rawValue)
+    !stringFormats[field.format].safeParse(rawValue).success
   ) {
     return {
       kind: "error",
@@ -1073,7 +926,6 @@ export function validateElicitationContent(
   rawContent: Readonly<Record<string, unknown>>,
 ): ElicitationContentValidationResult {
   const requiredSet = new Set(schema.required ?? []);
-  const fieldErrors: Record<string, string> = {};
   const fieldIssues: Record<string, McpElicitationFieldIssue> = {};
   const validated: Record<string, McpElicitationContentValue> = {};
 
@@ -1084,7 +936,6 @@ export function validateElicitationContent(
     ) {
       return {
         valid: false,
-        fieldErrors,
         fieldIssues,
         formError: `Unexpected field "${key}"`,
       };
@@ -1095,26 +946,24 @@ export function validateElicitationContent(
     if (RESERVED_PROPERTY_KEYS.has(key)) {
       return {
         valid: false,
-        fieldErrors,
         fieldIssues,
         formError: `Unexpected field "${key}"`,
       };
     }
     const outcome = validateSingleField(
       field,
-      rawContent[key],
+      Object.hasOwn(rawContent, key) ? rawContent[key] : undefined,
       requiredSet.has(key),
     );
     if (outcome.kind === "error") {
       fieldIssues[key] = outcome.issue;
-      fieldErrors[key] = formatElicitationFieldIssue(outcome.issue);
     } else if (outcome.kind === "ok") {
       validated[key] = outcome.value;
     }
   }
 
-  if (Object.keys(fieldErrors).length > 0) {
-    return { valid: false, fieldErrors, fieldIssues };
+  if (Object.keys(fieldIssues).length > 0) {
+    return { valid: false, fieldIssues };
   }
   return { valid: true, content: validated };
 }
@@ -1177,22 +1026,6 @@ function summarizeFieldValue(
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
 
-function markdownFenceFor(text: string): string {
-  let maxBackticks = 2;
-  let current = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text.charCodeAt(index) === 0x60) {
-      current += 1;
-      if (current > maxBackticks) {
-        maxBackticks = current;
-      }
-    } else {
-      current = 0;
-    }
-  }
-  return "`".repeat(maxBackticks + 1);
-}
-
 export function formatElicitationIntentMessage(
   args: FormatElicitationIntentMessageArgs,
 ): string {
@@ -1203,8 +1036,7 @@ export function formatElicitationIntentMessage(
       elicitationId: args.elicitationId,
       action: "decline",
     });
-    const fence = markdownFenceFor(payload);
-    return `Declined "${subject}".\n\n${fence}json\n${payload}\n${fence}`;
+    return `Declined "${subject}".\n\n\`\`\`json\n${payload}\n\`\`\``;
   }
 
   const content = args.content ?? {};
@@ -1227,6 +1059,5 @@ export function formatElicitationIntentMessage(
     action: "accept",
     content,
   });
-  const fence = markdownFenceFor(payload);
-  return `Submitted response for "${subject}"${summary}.\n\n${fence}json\n${payload}\n${fence}`;
+  return `Submitted response for "${subject}"${summary}.\n\n\`\`\`json\n${payload}\n\`\`\``;
 }

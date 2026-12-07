@@ -2691,7 +2691,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
-      "declined": "Permintaan ditolak",
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "openConversation": "Buka percakapan",

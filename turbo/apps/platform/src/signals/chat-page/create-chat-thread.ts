@@ -1674,17 +1674,6 @@ function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
   );
 }
 
-function isUserActionCardDescriptor(
-  descriptor: CardDescriptorBlock,
-): descriptor is UserActionCardDescriptorBlock {
-  return (
-    descriptor.type === "banking-action" ||
-    descriptor.type === "wallet-action" ||
-    descriptor.type === "browser-user-action" ||
-    descriptor.type === "elicitation-action"
-  );
-}
-
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
@@ -1695,9 +1684,6 @@ function createCardRefRegistrar(
   const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
     ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
-      if (isUserActionCardDescriptor(descriptor)) {
-        return set(registerUserActionCardRef$, descriptor);
-      }
       switch (descriptor.type) {
         case "subscription-reset": {
           return {
@@ -1780,9 +1766,10 @@ function createCardRefRegistrar(
             signals: cards.browserSessionSignals,
           };
         }
+        default: {
+          return set(registerUserActionCardRef$, descriptor);
+        }
       }
-      const exhaustive: never = descriptor;
-      return exhaustive;
     },
   );
 }

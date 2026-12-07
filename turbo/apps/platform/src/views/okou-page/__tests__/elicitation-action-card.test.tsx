@@ -1,11 +1,13 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -25,6 +27,12 @@ import {
 
 const context = testContext();
 const ORIGIN = "https://app.okou.ai";
+
+beforeEach(() => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.McpFormElicitation] });
+  });
+});
 
 type CallbackReceipt = {
   threadId?: string;
@@ -165,7 +173,7 @@ test("inline elicitation card submits decline intent without requiring form inpu
   expect(receipt.prompt).toContain(`"elicitationId":"${requestId}"`);
   expect(receipt.prompt).toContain('"action":"decline"');
 
-  await view.findByText("Request declined");
+  await view.findByText("Response submitted");
 });
 
 test("inline elicitation card supports multi-select, boolean, and integer validation", async () => {
@@ -304,14 +312,63 @@ test("standalone elicitation page renders interactive card with conversation lin
   );
 });
 
+test("a disabled inline form cannot submit an answer", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [] });
+  });
+  const url = new URL(
+    buildElicitationActionUrl({
+      origin: ORIGIN,
+      requestId: crypto.randomUUID(),
+      threadId: RUN_THREAD_ID,
+      payload: googleApprovalPayload(),
+    }),
+  );
+  await openChatWithAssistantText(url.href, () => {
+    throw new Error("A disabled card should not submit a response");
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  await within(card).findByText("Action unavailable");
+  expect(queryButton("Submit", card)).toBeNull();
+  expect(queryButton("Decline", card)).toBeNull();
+});
+
+test("a disabled standalone form is unavailable even for its thread owner", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [] });
+  });
+  const url = new URL(
+    buildElicitationActionUrl({
+      origin: ORIGIN,
+      requestId: crypto.randomUUID(),
+      threadId: RUN_THREAD_ID,
+      payload: googleApprovalPayload(),
+    }),
+  );
+  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: url.pathname + url.search,
+  });
+  await screen.findByText("That page isn't here.");
+  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+});
+
 test("standalone elicitation page renders read-only answered state when request was already answered", async () => {
   const requestId = crypto.randomUUID();
+  const payload = googleApprovalPayload();
+  payload.requestedSchema.properties.decision = {
+    type: "string",
+    enum: ["allow", "deny"],
+    default: "allow",
+  };
   const actionUrl = new URL(
     buildElicitationActionUrl({
       origin: ORIGIN,
       requestId,
       threadId: RUN_THREAD_ID,
-      payload: googleApprovalPayload(),
+      payload,
     }),
   );
 
@@ -327,6 +384,8 @@ test("standalone elicitation page renders read-only answered state when request 
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
   await view.findByText("Response submitted");
+  expect(view.getAllByRole("radio")).toHaveLength(2);
+  expect(view.queryByRole("radio", { checked: true })).toBeNull();
   expect(queryButton("Submit", card)).toBeNull();
   expect(queryButton("Decline", card)).toBeNull();
 });
@@ -420,8 +479,8 @@ test("inline elicitation card keeps the same outer frame mounted across loading,
   await sent.promise;
   await view.findByText("Response submitted");
   expect(screen.getByTestId("elicitation-action-card")).toBe(frame);
-  // 1 initial load check + 1 pre-submit guard check; no redundant post-submit refetch.
-  expect(statusCheckCount).toBe(2);
+  // Submission uses the same event ID, so the opening lookup is the only receipt request.
+  expect(statusCheckCount).toBe(1);
 });
 
 test("duplicate inline confirmation-only elicitation cards share in-flight guard and synchronize submitted state", async () => {
@@ -569,28 +628,11 @@ test("inline elicitation card recovers from initial receipt load failure, ignore
     payload: googleApprovalPayload(),
   });
 
-  let failReceiptCheck = true;
-  let answered = false;
-  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
-    if (failReceiptCheck) {
-      return respond(500, { error: "Temporary failure" });
-    }
-    return respond(200, {
-      threadId: params.threadId,
-      eventId: params.eventId,
-      status: answered ? "queued" : "unavailable",
-      input: answered
-        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
-        : null,
-      replacement: null,
-      runId: null,
-      terminal: null,
-    });
+  context.mocks.api(chatInputStatusContract.get, ({ respond }) => {
+    return respond(500, { error: "Temporary failure" });
   });
-
   const sent = context.mocks.deferred<CallbackReceipt>();
   await openChatWithAssistantText(actionUrl, (body) => {
-    answered = true;
     sent.resolve(body);
   });
 
@@ -605,7 +647,6 @@ test("inline elicitation card recovers from initial receipt load failure, ignore
   fireEvent.keyDown(noteInput, { key: "Enter", keyCode: 229 });
   expect(sent.settled()).toBeFalsy();
 
-  failReceiptCheck = false;
   click(await findEnabledButton("Submit", card));
 
   const receipt = await sent.promise;

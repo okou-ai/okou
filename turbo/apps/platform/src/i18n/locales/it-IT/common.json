@@ -2733,7 +2733,6 @@
     "elicitation": {
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Rifiuta",
-      "declined": "Richiesta rifiutata",
       "defaultTitle": "Azione richiesta",
       "loadFailed": "Impossibile caricare questa richiesta.",
       "openConversation": "Apri conversazione",

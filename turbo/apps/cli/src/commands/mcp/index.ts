@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import chalk from "chalk";
 import type { CallToolResult, JSONObject } from "@modelcontextprotocol/client";
 import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mcpToolErrorContentSchema,
   type McpToolErrorIssue,
@@ -16,6 +19,7 @@ import {
   normalizeRequestedSchema,
   truncateUtf16Safe,
   validateElicitationContent,
+  formatElicitationFieldIssue,
   type McpElicitationRequestedSchema,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -24,6 +28,10 @@ import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
 import { uuid } from "zod";
 
 import { withErrorHandler } from "../../lib/command/with-error-handler";
+import {
+  getClientConfig,
+  handleError,
+} from "../../lib/api/core/client-factory";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
@@ -34,8 +42,6 @@ import {
   type McpPendingFormElicitation,
 } from "./client";
 import {
-  connectorTargetsMatch,
-  deletePendingMcpElicitation,
   loadPendingMcpElicitation,
   savePendingMcpElicitation,
 } from "./elicitation-store";
@@ -43,6 +49,7 @@ import {
   DEFAULT_TIMEOUT_SECONDS,
   parseMcpTimeoutSeconds,
   resolveMcpToolInput,
+  readMcpInputFile,
 } from "./input";
 import { listRunMcpConnectors, resolveRunMcpConnector } from "./run-connectors";
 
@@ -152,6 +159,22 @@ function resolveCurrentChatThreadId(): string {
   return parsed.data.toLowerCase();
 }
 
+async function requireFormElicitationEnabled(): Promise<void> {
+  const client = initClient(featureSwitchesContract, await getClientConfig());
+  const features = await client.enabled({});
+  if (features.status !== 200) {
+    handleError(features, "Unable to verify MCP form availability");
+  }
+  if (!features.body.enabled.includes(FeatureSwitchKey.McpFormElicitation)) {
+    throw new McpCallFailure(
+      "client",
+      "elicitation_disabled",
+      "MCP forms are not enabled for this account",
+      false,
+    );
+  }
+}
+
 function parseJsonObjectArg(
   raw: string,
   flagName: string,
@@ -175,7 +198,6 @@ async function resolveCallReplayOrInput(
 ): Promise<{
   readonly input: JSONObject;
   readonly replay?: McpElicitationReplay;
-  readonly storedRequestId?: string;
 }> {
   const hasAnyElicitationOption =
     options.elicitationId !== undefined ||
@@ -212,9 +234,22 @@ async function resolveCallReplayOrInput(
   }
 
   const record = await loadPendingMcpElicitation(options.elicitationId);
-  if (!connectorTargetsMatch(record.connectorTarget, connector.target)) {
+  if (record.threadId !== resolveCurrentChatThreadId()) {
+    throw new Error("Pending elicitation belongs to a different chat thread");
+  }
+  if (!isDeepStrictEqual(record.connectorTarget, connector.target)) {
     throw new Error(
       `Pending elicitation "${record.requestId}" belongs to a different MCP connector`,
+    );
+  }
+  if (record.connectionId !== connector.connectionId) {
+    throw new Error(
+      "Pending elicitation belongs to a different connector account",
+    );
+  }
+  if (record.endpoint !== connector.endpoint) {
+    throw new Error(
+      "The MCP connector endpoint changed since this elicitation was issued",
     );
   }
   if (record.toolName !== toolName) {
@@ -239,9 +274,9 @@ async function resolveCallReplayOrInput(
     if (!validated.valid) {
       const detail =
         validated.formError ??
-        Object.entries(validated.fieldErrors)
-          .map(([key, msg]) => {
-            return `${key}: ${msg}`;
+        Object.entries(validated.fieldIssues)
+          .map(([key, issue]) => {
+            return `${key}: ${formatElicitationFieldIssue(issue)}`;
           })
           .join("; ");
       throw new Error(`Invalid --elicitation-content: ${detail}`);
@@ -254,16 +289,17 @@ async function resolveCallReplayOrInput(
   return {
     input: record.arguments,
     replay: {
+      requestId: record.requestId,
       protocolEra: record.protocolEra,
       requestKey: record.requestKey,
       ...(record.requestState !== undefined
         ? { requestState: record.requestState }
         : {}),
       expectedMessage: record.message,
+      expectedTitle: record.title,
       expectedSchema: record.requestedSchema,
       response,
     },
-    storedRequestId: record.requestId,
   };
 }
 
@@ -279,7 +315,6 @@ async function emitPendingElicitation(args: {
   readonly toolName: string;
   readonly input: JSONObject;
   readonly elicitation: McpPendingFormElicitation;
-  readonly previousStoredRequestId?: string;
   readonly jsonOutput: boolean;
 }): Promise<void> {
   const threadId = resolveCurrentChatThreadId();
@@ -311,7 +346,9 @@ async function emitPendingElicitation(args: {
   await savePendingMcpElicitation({
     version: 1,
     requestId,
-    createdAt: new Date().toISOString(),
+    threadId,
+    connectionId: args.connector.connectionId,
+    endpoint: args.connector.endpoint,
     connectorTarget: args.connector.target,
     toolName: args.toolName,
     arguments: args.input,
@@ -321,11 +358,9 @@ async function emitPendingElicitation(args: {
       ? { requestState: args.elicitation.requestState }
       : {}),
     message: args.elicitation.message,
+    title: args.elicitation.title,
     requestedSchema: normalizedSchema,
   });
-  if (args.previousStoredRequestId !== undefined) {
-    await deletePendingMcpElicitation(args.previousStoredRequestId);
-  }
 
   const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
   const nextStep =
@@ -361,31 +396,6 @@ async function emitPendingElicitation(args: {
   console.log(`When the user responds, resume with: ${resumeCommand}`);
 }
 
-class SchemaFileTooLargeError extends Error {}
-
-async function readBoundedSchemaFile(filePath: string): Promise<string> {
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  try {
-    for await (const chunk of createReadStream(filePath)) {
-      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-      totalBytes += buffer.byteLength;
-      if (totalBytes > MAX_SCHEMA_FILE_BYTES) {
-        throw new SchemaFileTooLargeError(
-          `Schema file exceeds the ${MAX_SCHEMA_FILE_BYTES}-byte limit`,
-        );
-      }
-      chunks.push(buffer);
-    }
-  } catch (error) {
-    if (error instanceof SchemaFileTooLargeError) {
-      throw error;
-    }
-    throw new Error(`Unable to read schema file "${filePath}"`);
-  }
-  return Buffer.concat(chunks, totalBytes).toString("utf8");
-}
-
 async function readRawSchemaOption(
   options: ElicitationUrlOptions,
 ): Promise<unknown> {
@@ -395,7 +405,11 @@ async function readRawSchemaOption(
   const rawText =
     options.schema !== undefined
       ? options.schema
-      : await readBoundedSchemaFile(options.schemaFile!);
+      : await readMcpInputFile(
+          options.schemaFile!,
+          MAX_SCHEMA_FILE_BYTES,
+          "schema",
+        );
   return parseJsonObjectArg(
     rawText,
     options.schema !== undefined ? "--schema" : "--schema-file",
@@ -567,6 +581,9 @@ const callCommand = new Command()
             options,
           );
           clientFailureCode = "command_failed";
+          if (execution.replay) {
+            await requireFormElicitationEnabled();
+          }
           const result = await callMcpTool(
             connector,
             toolName,
@@ -576,18 +593,17 @@ const callCommand = new Command()
           );
           printCleanupWarning(result.cleanupWarning);
           if (result.value.kind === "elicitation_required") {
+            if (!execution.replay) {
+              await requireFormElicitationEnabled();
+            }
             await emitPendingElicitation({
               connector,
               toolName,
               input: execution.input,
               elicitation: result.value.elicitation,
-              previousStoredRequestId: execution.storedRequestId,
               jsonOutput: Boolean(options.json),
             });
             return;
-          }
-          if (execution.storedRequestId !== undefined) {
-            await deletePendingMcpElicitation(execution.storedRequestId);
           }
           if (result.value.result.isError === true) {
             console.log(
@@ -655,6 +671,7 @@ const elicitationUrlCommand = new Command()
   .action(
     withErrorHandler(async (options: ElicitationUrlOptions) => {
       const threadId = resolveCurrentChatThreadId();
+      await requireFormElicitationEnabled();
       const rawSchema = await readRawSchemaOption(options);
       const parsedPayload = mcpElicitationPayloadSchema.safeParse({
         v: 1,

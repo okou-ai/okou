@@ -9,6 +9,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/client";
 import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import {
@@ -23,6 +24,7 @@ import {
 } from "vitest";
 
 import { server } from "../../../mocks/server";
+import { deferred } from "../../../test-fixtures/ably-realtime";
 import {
   runMcpConnector,
   stubRunMcpConnectors,
@@ -35,6 +37,59 @@ const THREAD_ID = "75000000-0000-4000-8000-000000000099";
 
 function processExit(): never {
   throw new Error("process.exit called");
+}
+
+function modernMcpEndpoint(
+  tools: Tool[],
+  call: (
+    params: RequestParams,
+    headers: Headers,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>,
+) {
+  return http.all(MCP_ENDPOINT, async ({ request }) => {
+    if (request.method === "DELETE") {
+      return new HttpResponse(null, { status: 204 });
+    }
+    const message: unknown = await request.json();
+    if (isJSONRPCNotification(message)) {
+      return new HttpResponse(null, { status: 204 });
+    }
+    if (!isJSONRPCRequest(message)) {
+      return new HttpResponse(null, { status: 400 });
+    }
+    const reply = (result: Record<string, unknown>) => {
+      return HttpResponse.json(
+        { jsonrpc: "2.0", id: message.id, result },
+        { headers: { "mcp-session-id": SESSION_ID } },
+      );
+    };
+    switch (message.method) {
+      case "server/discover": {
+        return reply({
+          supportedVersions: ["2026-07-28"],
+          capabilities: { tools: {} },
+        });
+      }
+      case "tools/list": {
+        return reply({
+          resultType: "complete",
+          ttlMs: 0,
+          cacheScope: "private",
+          tools,
+        });
+      }
+      case "tools/call": {
+        return reply(await call(message.params ?? {}, request.headers));
+      }
+      default: {
+        return HttpResponse.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Method not found" },
+        });
+      }
+    }
+  });
 }
 
 function outputText(spy: ReturnType<typeof vi.spyOn>): string {
@@ -59,6 +114,13 @@ describe("okou mcp form elicitation", () => {
     vi.stubEnv("OKOU_TOKEN", "test-token");
     vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
     vi.stubEnv("XDG_CACHE_HOME", tempDir);
+    server.use(
+      http.get("http://localhost:3000/api/feature-switches/enabled", () => {
+        return HttpResponse.json({
+          enabled: [FeatureSwitchKey.McpFormElicitation],
+        });
+      }),
+    );
   });
 
   afterEach(() => {
@@ -111,106 +173,49 @@ describe("okou mcp form elicitation", () => {
           endpoint: MCP_ENDPOINT,
         }),
       ]),
-      http.all(MCP_ENDPOINT, async ({ request }) => {
-        if (request.method === "DELETE") {
-          return new HttpResponse(null, { status: 204 });
+      modernMcpEndpoint(tools, (params, headers) => {
+        seenToolCallParams.push(params);
+        seenMcpParamQueryHeaders.push(headers.get("mcp-param-query"));
+        if ("inputResponses" in params) {
+          return {
+            resultType: "complete",
+            content: [{ type: "text", text: "5 threads found" }],
+            structuredContent: returnInvalidStructuredContent
+              ? { threads: "not-an-array" }
+              : { threads: ["t1", "t2"] },
+          };
         }
-        const message: unknown = await request.json();
-        if (isJSONRPCNotification(message)) {
-          return new HttpResponse(null, { status: 204 });
-        }
-        if (!isJSONRPCRequest(message)) {
-          return new HttpResponse(null, { status: 400 });
-        }
-
-        if (message.method === "server/discover") {
-          return HttpResponse.json(
-            {
-              jsonrpc: "2.0",
-              id: message.id,
-              result: {
-                supportedVersions: ["2026-07-28"],
-                capabilities: { tools: {} },
-              },
-            },
-            { headers: { "mcp-session-id": SESSION_ID } },
-          );
-        }
-        if (message.method === "tools/list") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "complete",
-              ttlMs: 0,
-              cacheScope: "private",
-              tools,
-            },
-          });
-        }
-        if (message.method === "tools/call") {
-          const params = message.params ?? {};
-          seenToolCallParams.push(params);
-          seenMcpParamQueryHeaders.push(request.headers.get("mcp-param-query"));
-          if ("inputResponses" in params) {
-            return HttpResponse.json({
-              jsonrpc: "2.0",
-              id: message.id,
-              result: {
-                resultType: "complete",
-                content: [{ type: "text", text: "5 threads found" }],
-                structuredContent: returnInvalidStructuredContent
-                  ? { threads: "not-an-array" }
-                  : { threads: ["t1", "t2"] },
-              },
-            });
-          }
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "input_required",
-              _meta: { title: "Use this data?", isConfirmation: true },
-              content: [],
-              requestState,
-              inputRequests: {
-                approval_choice: {
-                  method: "elicitation/create",
-                  params: {
-                    mode: "form",
-                    message:
-                      'Allow reading 4 external items: "你好" and 3 more?',
-                    requestedSchema: {
-                      type: "object",
-                      properties: {
-                        approval_choice: {
-                          type: "string",
-                          title: "Allow okou-cli to use search_threads?",
-                          enum: [
-                            "ALLOW_ONCE",
-                            "ALLOW_TOOL_ALWAYS",
-                            "DENY_ONCE",
-                          ],
-                          enumNames: [
-                            "Allow once",
-                            "Always allow this tool",
-                            "Don't allow",
-                          ],
-                        },
-                      },
-                      required: ["approval_choice"],
+        return {
+          resultType: "input_required",
+          _meta: { title: "Use this data?", isConfirmation: true },
+          content: [],
+          requestState,
+          inputRequests: {
+            " approval_choice ": {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: 'Allow reading 4 external items: "你好" and 3 more?',
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      title: "Allow okou-cli to use search_threads?",
+                      enum: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+                      enumNames: [
+                        "Allow once",
+                        "Always allow this tool",
+                        "Don't allow",
+                      ],
                     },
                   },
+                  required: ["approval_choice"],
                 },
               },
             },
-          });
-        }
-        return HttpResponse.json({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: -32601, message: "Method not found" },
-        });
+          },
+        };
       }),
     );
 
@@ -295,7 +300,7 @@ describe("okou mcp form elicitation", () => {
       arguments: { query: "你好" },
       requestState,
       inputResponses: {
-        approval_choice: {
+        " approval_choice ": {
           action: "accept",
           content: { approval_choice: "ALLOW_ONCE" },
         },
@@ -341,6 +346,10 @@ describe("okou mcp form elicitation", () => {
       status: "error",
       error: { kind: "protocol" },
     });
+    // Output validation runs after dispatch; the original request may have succeeded.
+    await expect(
+      stat(join(stateDir, `${secondPrompt.elicitationId}.json`)),
+    ).rejects.toThrow();
   });
 
   it("handles legacy 2025-11-25 SSE elicitation/create capture and replay", async () => {
@@ -360,6 +369,9 @@ describe("okou mcp form elicitation", () => {
         }) => void)
       | null = null;
     let currentPromptMessage = "Confirm assignee handle";
+    let currentTitle = "Assign issue";
+    let afterCancel: "cancelled" | "complete" | "rpc_error" | "another_form" =
+      "cancelled";
     let reverseSchemaKeys = false;
     const seenElicitResponses: unknown[] = [];
 
@@ -387,7 +399,6 @@ describe("okou mcp form elicitation", () => {
               content?: Record<string, unknown>;
             },
           );
-          pendingCallResolver = null;
           return new HttpResponse(null, { status: 202 });
         }
         if (!isJSONRPCRequest(message)) {
@@ -442,10 +453,10 @@ describe("okou mcp form elicitation", () => {
                         },
                         type: "object",
                         additionalProperties: false,
-                        title: "Assign issue",
+                        title: currentTitle,
                       }
                     : {
-                        title: "Assign issue",
+                        title: currentTitle,
                         additionalProperties: false,
                         type: "object",
                         properties: {
@@ -456,12 +467,31 @@ describe("okou mcp form elicitation", () => {
                       },
                 },
               };
-              controller.enqueue(
-                encoder.encode(
-                  `event: message\ndata: ${JSON.stringify(elicitRequest)}\n\n`,
-                ),
-              );
+              const sendEvent = (body: unknown) => {
+                controller.enqueue(
+                  encoder.encode(
+                    `event: message\ndata: ${JSON.stringify(body)}\n\n`,
+                  ),
+                );
+              };
+              sendEvent(elicitRequest);
+              let sentSecondForm = false;
               pendingCallResolver = (elicitResult) => {
+                if (afterCancel === "another_form" && !sentSecondForm) {
+                  sentSecondForm = true;
+                  sendEvent({ ...elicitRequest, id: 100 });
+                  return;
+                }
+                pendingCallResolver = null;
+                if (afterCancel === "rpc_error") {
+                  sendEvent({
+                    jsonrpc: "2.0",
+                    id: message.id,
+                    error: { code: -32603, message: "Tool failed" },
+                  });
+                  controller.close();
+                  return;
+                }
                 const finalResponse = {
                   jsonrpc: "2.0",
                   id: message.id,
@@ -476,15 +506,19 @@ describe("okou mcp form elicitation", () => {
                           ],
                         }
                       : {
-                          isError: true,
-                          content: [{ type: "text", text: "Cancelled" }],
+                          isError: afterCancel !== "complete",
+                          content: [
+                            {
+                              type: "text",
+                              text:
+                                afterCancel === "complete"
+                                  ? "Completed without input"
+                                  : "Cancelled",
+                            },
+                          ],
                         },
                 };
-                controller.enqueue(
-                  encoder.encode(
-                    `event: message\ndata: ${JSON.stringify(finalResponse)}\n\n`,
-                  ),
-                );
+                sendEvent(finalResponse);
                 controller.close();
               };
             },
@@ -558,25 +592,40 @@ describe("okou mcp form elicitation", () => {
       { action: "cancel" },
     ]);
 
-    // Key-order differences alone (e.g. randomized HashMap serialization) must still match on replay.
-    reverseSchemaKeys = true;
-    consoleLog.mockClear();
-    await mcpCommand.parseAsync(
-      [
-        "call",
-        "acme-mcp",
-        "create_issue",
-        "--elicitation-id",
-        drifted.elicitationId,
-        "--elicitation-action",
-        "accept",
-        "--elicitation-content",
-        '{"handle":"octocat","notify":true}',
-        "--json",
-      ],
-      { from: "user" },
-    );
+    const resume = async (id: string) => {
+      consoleLog.mockClear();
+      await mcpCommand.parseAsync(
+        [
+          "call",
+          "acme-mcp",
+          "create_issue",
+          "--elicitation-id",
+          id,
+          "--elicitation-action",
+          "accept",
+          "--elicitation-content",
+          '{"handle":"octocat","notify":true}',
+          "--json",
+        ],
+        { from: "user" },
+      );
+    };
+    currentTitle = "Reassign existing issues";
+    await resume(drifted.elicitationId);
+    const retitled = JSON.parse(outputText(consoleLog)) as {
+      status: string;
+      elicitationId: string;
+      title: string;
+    };
+    expect(retitled).toMatchObject({
+      status: "elicitation_required",
+      title: currentTitle,
+    });
+    expect(seenElicitResponses.at(-1)).toEqual({ action: "cancel" });
 
+    // Reordering otherwise identical JSON object keys and required fields is harmless.
+    reverseSchemaKeys = true;
+    await resume(retitled.elicitationId);
     expect(process.exitCode).toBeUndefined();
     expect(JSON.parse(outputText(consoleLog))).toEqual({
       content: [{ type: "text", text: "Assigned to octocat" }],
@@ -584,93 +633,85 @@ describe("okou mcp form elicitation", () => {
     expect(seenElicitResponses).toEqual([
       { action: "cancel" },
       { action: "cancel" },
+      { action: "cancel" },
       { action: "accept", content: { handle: "octocat", notify: true } },
     ]);
+
+    // The server can finish the tool despite the form being cancelled.
+    afterCancel = "complete";
+    consoleLog.mockClear();
+    await mcpCommand.parseAsync(
+      ["call", "acme-mcp", "create_issue", "--input", "{}", "--json"],
+      { from: "user" },
+    );
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      content: [{ type: "text", text: "Completed without input" }],
+    });
+    for (const [behavior, errorCode] of [
+      ["rpc_error", "internal_error"],
+      ["another_form", "unsupported_input_required"],
+    ] as const) {
+      afterCancel = behavior;
+      consoleLog.mockClear();
+      await mcpCommand.parseAsync(
+        ["call", "acme-mcp", "create_issue", "--input", "{}", "--json"],
+        { from: "user" },
+      );
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        status: "error",
+        error: { kind: "protocol", code: errorCode },
+      });
+    }
   });
 
-  it("rejects mismatched tool replay and invalid elicitation content locally", async () => {
+  it("dispatches a validated answer once, only in the original chat and connector account", async () => {
     const tools: Tool[] = [
       { name: "search_threads", inputSchema: { type: "object" } },
       { name: "other_tool", inputSchema: { type: "object" } },
     ];
     let callCount = 0;
+    const replayStarted = deferred<void>();
+    const finishReplay = deferred<void>();
+    const connector = runMcpConnector({
+      slug: "gmail",
+      displayName: "Gmail",
+      endpoint: MCP_ENDPOINT,
+    });
 
     server.use(
-      stubRunMcpConnectors([
-        runMcpConnector({
-          slug: "gmail",
-          displayName: "Gmail",
-          endpoint: MCP_ENDPOINT,
-        }),
-      ]),
-      http.all(MCP_ENDPOINT, async ({ request }) => {
-        if (request.method === "DELETE") {
-          return new HttpResponse(null, { status: 204 });
+      stubRunMcpConnectors([connector]),
+      modernMcpEndpoint(tools, async (params) => {
+        callCount += 1;
+        if ("inputResponses" in params) {
+          if (callCount === 2) {
+            replayStarted.resolve();
+            await finishReplay.promise;
+          }
+          return { resultType: "complete", content: [] };
         }
-        const message: unknown = await request.json();
-        if (isJSONRPCNotification(message)) {
-          return new HttpResponse(null, { status: 204 });
-        }
-        if (!isJSONRPCRequest(message)) {
-          return new HttpResponse(null, { status: 400 });
-        }
-        if (message.method === "server/discover") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              supportedVersions: ["2026-07-28"],
-              capabilities: { tools: {} },
-            },
-          });
-        }
-        if (message.method === "tools/list") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "complete",
-              ttlMs: 0,
-              cacheScope: "private",
-              tools,
-            },
-          });
-        }
-        if (message.method === "tools/call") {
-          callCount += 1;
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "input_required",
-              content: [],
-              inputRequests: {
-                approval_choice: {
-                  method: "elicitation/create",
-                  params: {
-                    mode: "form",
-                    message: "Allow?",
-                    requestedSchema: {
-                      type: "object",
-                      properties: {
-                        approval_choice: {
-                          type: "string",
-                          enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                        },
-                      },
-                      required: ["approval_choice"],
+        return {
+          resultType: "input_required",
+          content: [],
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Allow?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
                     },
                   },
+                  required: ["approval_choice"],
                 },
               },
             },
-          });
-        }
-        return HttpResponse.json({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: -32601, message: "Method not found" },
-        });
+          },
+        };
       }),
     );
 
@@ -683,46 +724,72 @@ describe("okou mcp form elicitation", () => {
     };
     expect(callCount).toBe(1);
 
-    // Wrong tool name must fail without calling MCP server
-    consoleLog.mockClear();
-    await mcpCommand.parseAsync(
-      [
-        "call",
-        "gmail",
-        "other_tool",
-        "--elicitation-id",
-        elicitationId,
-        "--elicitation-action",
-        "accept",
-        "--elicitation-content",
-        '{"approval_choice":"ALLOW_ONCE"}',
-        "--json",
-      ],
-      { from: "user" },
+    const resume = (tool = "search_threads", choice = "ALLOW_ONCE") => {
+      return mcpCommand.parseAsync(
+        [
+          "call",
+          "gmail",
+          tool,
+          "--elicitation-id",
+          elicitationId,
+          "--elicitation-action",
+          "accept",
+          "--elicitation-content",
+          JSON.stringify({ approval_choice: choice }),
+          "--json",
+        ],
+        { from: "user" },
+      );
+    };
+    const expectRejected = async (
+      reason: string,
+      tool?: string,
+      choice?: string,
+    ) => {
+      consoleLog.mockClear();
+      await resume(tool, choice);
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        status: "error",
+        error: { message: expect.stringContaining(reason) },
+      });
+      expect(callCount).toBe(1);
+    };
+    await expectRejected("belongs to tool", "other_tool");
+    await expectRejected(
+      "Invalid --elicitation-content",
+      "search_threads",
+      "INVALID",
     );
-    expect(process.exitCode).toBe(1);
-    expect(callCount).toBe(1);
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", crypto.randomUUID());
+    await expectRejected("different chat thread");
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
+    server.use(
+      stubRunMcpConnectors([
+        { ...connector, connectionId: crypto.randomUUID() },
+      ]),
+    );
+    await expectRejected("different connector account");
+    server.use(
+      stubRunMcpConnectors([
+        { ...connector, endpoint: "https://other.example.test/mcp" },
+      ]),
+    );
+    await expectRejected("endpoint changed");
+    server.use(stubRunMcpConnectors([connector]));
 
-    // Invalid enum value must fail without calling MCP server
-    process.exitCode = undefined;
     consoleLog.mockClear();
-    await mcpCommand.parseAsync(
-      [
-        "call",
-        "gmail",
-        "search_threads",
-        "--elicitation-id",
-        elicitationId,
-        "--elicitation-action",
-        "accept",
-        "--elicitation-content",
-        '{"approval_choice":"INVALID"}',
-        "--json",
-      ],
-      { from: "user" },
-    );
-    expect(process.exitCode).toBe(1);
-    expect(callCount).toBe(1);
+    const first = resume();
+    await replayStarted.promise;
+    try {
+      await resume();
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        status: "error",
+      });
+    } finally {
+      finishReplay.resolve();
+      await first;
+    }
+    expect(callCount).toBe(2);
   });
 
   it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
@@ -734,71 +801,29 @@ describe("okou mcp form elicitation", () => {
           endpoint: MCP_ENDPOINT,
         }),
       ]),
-      http.all(MCP_ENDPOINT, async ({ request }) => {
-        if (request.method === "DELETE") {
-          return new HttpResponse(null, { status: 204 });
-        }
-        const message: unknown = await request.json();
-        if (isJSONRPCNotification(message)) {
-          return new HttpResponse(null, { status: 204 });
-        }
-        if (!isJSONRPCRequest(message)) {
-          return new HttpResponse(null, { status: 400 });
-        }
-        if (message.method === "server/discover") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              supportedVersions: ["2026-07-28"],
-              capabilities: { tools: {} },
-            },
-          });
-        }
-        if (message.method === "tools/list") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "complete",
-              ttlMs: 0,
-              cacheScope: "private",
-              tools: [
-                { name: "search_threads", inputSchema: { type: "object" } },
-              ],
-            },
-          });
-        }
-        if (message.method === "tools/call") {
-          return HttpResponse.json({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: {
-              resultType: "input_required",
-              content: [],
-              requestState: "x".repeat(65 * 1024),
-              inputRequests: {
-                approval_choice: {
-                  method: "elicitation/create",
-                  params: {
-                    mode: "form",
-                    message: "Allow?",
-                    requestedSchema: {
-                      type: "object",
-                      properties: {},
-                    },
+      modernMcpEndpoint(
+        [{ name: "search_threads", inputSchema: { type: "object" } }],
+        () => {
+          return {
+            resultType: "input_required",
+            content: [],
+            requestState: "x".repeat(65 * 1024),
+            inputRequests: {
+              approval_choice: {
+                method: "elicitation/create",
+                params: {
+                  mode: "form",
+                  message: "Allow?",
+                  requestedSchema: {
+                    type: "object",
+                    properties: {},
                   },
                 },
               },
             },
-          });
-        }
-        return HttpResponse.json({
-          jsonrpc: "2.0",
-          id: message.id,
-          error: { code: -32601, message: "Method not found" },
-        });
-      }),
+          };
+        },
+      ),
     );
 
     await mcpCommand.parseAsync(
@@ -863,5 +888,20 @@ describe("okou mcp form elicitation", () => {
     expect(parsed?.threadId).toBe(THREAD_ID);
     expect(parsed?.payload.source).toBe("gwscli");
     expect(parsed?.payload.title).toBe("Gmail approval");
+
+    server.use(
+      http.get("http://localhost:3000/api/feature-switches/enabled", () => {
+        return HttpResponse.json({ enabled: [] });
+      }),
+    );
+    consoleLog.mockClear();
+    await expect(
+      mcpCommand.parseAsync(
+        ["elicitation-url", "--message", "Allow?", "--schema-file", schemaPath],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(consoleLog).not.toHaveBeenCalled();
+    expect(outputText(consoleError)).toContain("MCP forms are not enabled");
   });
 });
