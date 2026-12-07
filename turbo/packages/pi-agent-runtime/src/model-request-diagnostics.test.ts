@@ -399,6 +399,107 @@ describe("Pi model request diagnostics", () => {
     expect(recovered.diagnostics).toBeUndefined();
     expect(requests).toBe(3);
   });
+
+  it.each([
+    { recover: false, followUp: false },
+    { recover: true, followUp: false },
+    { recover: false, followUp: true },
+  ])(
+    "preserves native session retry behavior (recover=$recover, followUp=$followUp)",
+    async ({ recover, followUp }) => {
+      const directory = await mkdtemp(join(tmpdir(), "pi-rate-limit-"));
+      onTestFinished(() => {
+        return rm(directory, { recursive: true, force: true });
+      });
+      await writeFile(
+        join(directory, "settings.json"),
+        JSON.stringify({
+          retry: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+        }),
+      );
+      let requests = 0;
+      server.use(
+        http.post(endpoint, () => {
+          requests++;
+          return recover && requests === 2
+            ? successResponse()
+            : HttpResponse.json(
+                { detail: "Rate limit exceeded" },
+                { status: 429 },
+              );
+        }),
+      );
+      const created = await createPiAgentSessionForRuntime({
+        cwd: directory,
+        agentDir: directory,
+        sessionManager: SessionManager.inMemory(directory),
+        model: route,
+        appendSystemPrompt: null,
+      });
+      onTestFinished(() => {
+        return created.session.dispose();
+      });
+      const retries: unknown[] = [];
+      const failures: unknown[] = [];
+      let settlements = 0;
+      let queuedFollowUp = false;
+      created.session.agent.subscribe(async (event) => {
+        if (
+          followUp &&
+          !queuedFollowUp &&
+          event.type === "agent_end" &&
+          requests === 3
+        ) {
+          queuedFollowUp = true;
+          await created.session.followUp("next input after exhausted retries");
+        }
+      });
+      created.session.subscribe((event) => {
+        if (event.type === "auto_retry_start") retries.push(event);
+        if (event.type === "agent_settled") settlements++;
+        if (
+          event.type === "message_end" &&
+          event.message.role === "assistant" &&
+          event.message.stopReason === "error"
+        )
+          failures.push(event.message);
+      });
+      const rateLimited = {
+        role: "assistant",
+        stopReason: "error",
+        errorMessage: expect.stringContaining("Rate limit exceeded"),
+        diagnostics: [
+          {
+            type: "okou_model_request",
+            details: {
+              httpStatus: 429,
+              transportAttempts: 1,
+              failureReason: "provider_rate_limited",
+            },
+          },
+        ],
+      };
+
+      await created.session.prompt("hello");
+
+      expect(requests).toBe(followUp ? 6 : recover ? 2 : 3);
+      expect(settlements).toBe(1);
+      expect(retries).toMatchObject(
+        (followUp ? [1, 2, 1, 2] : recover ? [1] : [1, 2]).map((attempt) => {
+          return { attempt, maxAttempts: 2 };
+        }),
+      );
+      for (const failure of failures)
+        expect(failure).toMatchObject(rateLimited);
+      const final = created.session.messages.at(-1);
+      if (recover) {
+        expect(final).toMatchObject({ role: "assistant", stopReason: "stop" });
+        expect(final).not.toHaveProperty("diagnostics");
+      } else {
+        expect(final).toMatchObject(rateLimited);
+      }
+    },
+  );
 });
 
 describe("OpenRouter image input rejection", () => {
