@@ -70,6 +70,61 @@ export function shouldUseUserMessage(
   return document !== null && document !== undefined;
 }
 
+/** Identity of an inline reference chip, or null for every other part. */
+function inlineReferenceKey(part: UserMessagePart): string | null {
+  if (part.type === "chat_thread" && !isChatRunReference(part)) {
+    return `chat_thread:${part.threadId}`;
+  }
+  if (part.type === "artifact") {
+    return `artifact:${part.artifactId.toLowerCase()}`;
+  }
+  if (part.type === "project") {
+    return `project:${part.projectId}`;
+  }
+  return null;
+}
+
+function isReferenceOrBlank(part: UserMessagePart): boolean {
+  return (
+    inlineReferenceKey(part) !== null ||
+    (part.type === "text" && part.text.trim().length === 0)
+  );
+}
+
+/**
+ * A prefix made only of reference chips (Fork, "Use in chat") sits on the line
+ * above the current draft instead of a paragraph away, and a reference the
+ * draft already holds is not repeated. Prefixes with their own text keep the
+ * paragraph break that separates two prompts.
+ */
+function prependReferences(
+  prefix: readonly UserMessagePart[],
+  current: UserMessageDocument,
+): UserMessageDocument {
+  const currentReferences = new Set(
+    current.parts.map(inlineReferenceKey).filter((key) => {
+      return key !== null;
+    }),
+  );
+  const added = prefix.filter((part) => {
+    const key = inlineReferenceKey(part);
+    return key === null || !currentReferences.has(key);
+  });
+  const addsReference = added.some((part) => {
+    return inlineReferenceKey(part) !== null;
+  });
+  return withoutPresentationPreferenceContext(
+    userMessageDocumentSchema.parse(
+      addsReference
+        ? {
+            version: 1,
+            parts: [...added, { type: "text", text: "\n" }, ...current.parts],
+          }
+        : current,
+    ),
+  );
+}
+
 /** Preserve editable parts while keeping the current draft's source envelope. */
 export function prependMessageDocument(
   prefix: UserMessageDocument,
@@ -79,6 +134,9 @@ export function prependMessageDocument(
     return withoutPresentationPreferenceContext(
       userMessageDocumentSchema.parse(prefix),
     );
+  }
+  if (prefix.parts.every(isReferenceOrBlank)) {
+    return prependReferences(prefix.parts, current);
   }
   const hasCurrentSource = current.parts.some((part) => {
     return (
