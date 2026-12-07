@@ -150,7 +150,6 @@ describe("/api/feature-switches", () => {
       presentationOutputFormat: true,
       giftRedemptionPage: true,
       emailIntegration: true,
-      desktopShell: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
       [
@@ -161,7 +160,6 @@ describe("/api/feature-switches", () => {
         "presentationOutputFormat",
         "giftRedemptionPage",
         "emailIntegration",
-        "desktopShell",
       ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
@@ -278,7 +276,6 @@ describe("/api/feature-switches", () => {
     const initial = await accept(api().enabled({ headers }), [200]);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
     expect(initial.body.enabled).toContain(dummy);
-    expect(initial.body.enabled).toContain("desktopShell");
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).not.toContain("giftRedemptionPage");
     expect(initial.body.enabled).not.toContain("emailIntegration");
