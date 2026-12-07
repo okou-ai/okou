@@ -52,19 +52,22 @@ internal class ConversationMarkdownLinks(private val source: String) : InlineCon
         }
         val previous = scanner.peekPreviousCodePoint()
         val boundaryPrefix =
-            if (previous > 127 || previous == '*'.code || previous == '_'.code) {
+            if (needsUrlBoundaryContext(previous)) {
                 if (scanner.findPrev('\n', inlineStart) >= 0) scanner.next()
                 val prefix = scanner.getSource(scanner.position(), start).content
                 scanner.setPosition(start)
                 prefix.trimEnd('*', '_')
-            } else if (previous > 0) previous.toChar().toString() else ""
+            } else if (previous > 0) String(Character.toChars(previous)) else ""
         if (
             !BareUrlSource(boundaryPrefix)
                 .hasTokenBoundary(boundaryPrefix.length, checkHtml = false)
         ) {
             return ParsedInline.none()
         }
-        while (isBareUrlCharacter(scanner.peek())) scanner.next()
+        val brackets = BareUrlBrackets()
+        while (isBareUrlCharacter(scanner.peek()) && brackets.accept(scanner.peek())) {
+            scanner.next()
+        }
         val scanned = scanner.getSource(start, scanner.position())
         val raw = scanned.content
         val token = BareUrlSource(raw).tokenAtStart() ?: return ParsedInline.none()

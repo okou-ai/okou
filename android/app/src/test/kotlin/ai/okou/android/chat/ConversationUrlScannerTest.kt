@@ -65,6 +65,20 @@ class ConversationUrlScannerTest {
     }
 
     @Test
+    fun adjacentWrappedUrlsKeepInternalBracketsAndIndependentBoundaries() {
+        val url = "https://[2001:db8::1]/report.md?filter=items[0]"
+        val inputs = listOf("[$url]", "{$url}", "【$url】", "「$url」")
+        val source = inputs.joinToString("").repeat(32)
+        val document = parseConversationMarkdownWithLinks(source)
+        val destinations =
+            generateSequence(document.firstChild.firstChild) { it.next }
+                .filterIsInstance<BareConversationLink>()
+                .toList()
+        assertEquals(List(128) { url }, destinations.map { it.destination })
+        assertTrue(destinations.all { it.terminated })
+    }
+
+    @Test
     fun trustedPlatformOriginsMatchConfiguredVariantsAndPreviewHosts() {
         val web = "https://staging-app.example.test"
         val api = "https://staging-api.example.test"

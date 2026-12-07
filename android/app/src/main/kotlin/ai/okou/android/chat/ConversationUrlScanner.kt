@@ -200,6 +200,27 @@ internal fun isBareUrlCharacter(value: Char): Boolean =
         !value.isWhitespace() &&
         value !in BareUrlExcludedDelimiters
 
+internal class BareUrlBrackets {
+    private var squareDepth = 0
+    private var braceDepth = 0
+
+    fun accept(character: Char): Boolean {
+        when (character) {
+            '[' -> squareDepth++
+            '{' -> braceDepth++
+            ']' -> {
+                if (squareDepth == 0) return false
+                squareDepth--
+            }
+            '}' -> {
+                if (braceDepth == 0) return false
+                braceDepth--
+            }
+        }
+        return true
+    }
+}
+
 private val bareUrlStartRegex =
     Regex(
         "(?:[Hh][Tt][Tt][Pp][Ss]?://|/(?:chats|agents|connectors|f|artifacts|browsers|computer-use)/|$escapedChatUploadedFilePath\\?|/(?:browser/(?:actions|authorize)|ssh/authorize|vnc/authorize)/|/subscriptions/|/mail/drafts/|/\\?settings=billing&billingView=)(?=$BareUrlCharacter)|/banking/access\\?|(/banking/access)(?![A-Za-z0-9_/-])",
@@ -218,6 +239,21 @@ private val artifactHintRegex =
 private const val EmbeddingDelimiters = "-./\\_*;~=&%+@#?"
 internal const val TrailingSentencePunctuation = ")）]}>.,，。；;:：!！?？"
 private const val TrailingMarkdownMarks = "*_~`"
+
+internal fun needsUrlBoundaryContext(codePoint: Int): Boolean =
+    codePoint == '*'.code ||
+        codePoint == '_'.code ||
+        codePoint == 0xE007F ||
+        isUrlGraphemeModifier(codePoint)
+
+private fun isUrlGraphemeModifier(codePoint: Int): Boolean =
+    when (Character.getType(codePoint).toByte()) {
+        Character.NON_SPACING_MARK,
+        Character.COMBINING_SPACING_MARK,
+        Character.ENCLOSING_MARK,
+        Character.MODIFIER_SYMBOL -> true
+        else -> false
+    }
 
 internal val bareUrlWrappers =
     mapOf(
@@ -295,27 +331,13 @@ internal class BareUrlSource(val text: String) {
     }
 
     private fun readToken(start: Int, prefixEnd: Int, limit: Int): Token {
-        var squareDepth = 0
-        var braceDepth = 0
+        val brackets = BareUrlBrackets()
         var pairedEnd = start
         var end = prefixEnd
         while (end < limit) {
             val ch = text[end]
-            if (!isBareUrlCharacter(ch)) break
-            when (ch) {
-                '[' -> squareDepth++
-                '{' -> braceDepth++
-                ']' ->
-                    if (squareDepth > 0) {
-                        squareDepth--
-                        pairedEnd = end + 1
-                    } else break
-                '}' ->
-                    if (braceDepth > 0) {
-                        braceDepth--
-                        pairedEnd = end + 1
-                    } else break
-            }
+            if (!isBareUrlCharacter(ch) || !brackets.accept(ch)) break
+            if (ch == ']' || ch == '}') pairedEnd = end + 1
             end++
         }
         return Token(start, end, pairedEnd)
@@ -330,17 +352,7 @@ internal class BareUrlSource(val text: String) {
         while (cursor > 0) {
             val cp = Character.codePointBefore(text, cursor)
             cursor -= Character.charCount(cp)
-            val type = Character.getType(cp)
-            if (
-                cp == 0xFE0E ||
-                    cp == 0xFE0F ||
-                    type == Character.NON_SPACING_MARK.toInt() ||
-                    type == Character.COMBINING_SPACING_MARK.toInt() ||
-                    type == Character.ENCLOSING_MARK.toInt() ||
-                    type == Character.MODIFIER_SYMBOL.toInt()
-            ) {
-                continue
-            }
+            if (isUrlGraphemeModifier(cp)) continue
             baseCodePoint = cp
             break
         }
