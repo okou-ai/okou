@@ -694,7 +694,7 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
       command,
       inputMode: "paste-token",
     });
-    expect(await findFastControl("button", tab, matches)).toBeInTheDocument();
+    await findFastControl("button", tab, matches);
     await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(queryFastControl("radio", tab)).toHaveAttribute(
@@ -711,7 +711,7 @@ test("Create command prefixes offer their tabs and preserve the draft on selecti
   ).toBeInTheDocument();
   await user.keyboard("{Enter}");
   await waitFor(() => {
-    expect(chat.sentMessages.at(-1)?.parts).toEqual(
+    expect(chat.sentMessages.at(-1)?.parts).toStrictEqual(
       expect.arrayContaining([
         { type: "additional_info", text: "Create a report." },
         { type: "text", text: expect.stringMatching(/Plan the offsite/u) },
