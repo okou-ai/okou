@@ -229,12 +229,6 @@ internal val bareUrlWrappers =
     )
 private val streamingUrlClosingWrappers = bareUrlWrappers.values.toSet()
 
-internal fun isBareUrlTokenTerminator(ch: Char?): Boolean =
-    ch == null ||
-        ch.isWhitespace() ||
-        ch in TrailingSentencePunctuation ||
-        ch in BareUrlExcludedDelimiters
-
 internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
 
 internal fun mayContainArtifactCandidate(source: String): Boolean =

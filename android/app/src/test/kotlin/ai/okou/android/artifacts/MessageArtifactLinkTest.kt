@@ -237,6 +237,18 @@ class MessageArtifactLinkTest {
             inlineImageSource("/api/web/file-url?file_id=file-1"),
         )
         assertEquals(
+            "/api/web/file-url?file_id=file-1&filename=Fig.%201",
+            inlineImageSource("/api/web/file-url?file_id=file-1&filename=Fig.+1"),
+        )
+        assertEquals(
+            "/api/web/file-url?file_id=file-1&filename=Release%20v1.2",
+            inlineImageSource("/api/web/file-url?file_id=file-1&filename=Release+v1.2"),
+        )
+        assertEquals(
+            "/api/web/file-url?file_id=file-1&filename=clip.3gp",
+            inlineImageSource("/api/web/file-url?file_id=file-1&filename=clip.3gp"),
+        )
+        assertEquals(
             "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f",
             inlineImageSource("/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f"),
         )

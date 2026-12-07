@@ -40,7 +40,7 @@ internal sealed interface MessageArtifact {
         override val defaultTitle: String,
     ) : MessageArtifact {
         val filenameWithExtension: String?
-            get() = filename?.takeIf { it.substringAfterLast('.', "").isNotEmpty() }
+            get() = filename?.takeIf(String::hasFileExtension)
     }
 
     data class PublishedFile(
@@ -92,6 +92,16 @@ internal sealed interface MessageArtifact {
 }
 
 private val explicitSchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+\\-.]*://")
+private val fileExtensionPattern = Regex("^[A-Za-z0-9]{1,16}$")
+
+internal fun String.hasFileExtension(): Boolean {
+    val name = substringAfterLast('/')
+    val dot = name.lastIndexOf('.')
+    if (dot <= 0 || dot == name.lastIndex) return false
+    val ext = name.substring(dot + 1)
+    return fileExtensionPattern.matches(ext) && ext.any(Char::isLetter)
+}
+
 private val canonicalArtifactReferencePath =
     Regex("^/artifacts/([a-f0-9]{32}|[a-z0-9]{10})(\\.[a-z0-9]{1,12})?$")
 private val legacyPlatformFilePath = Regex("^/(?:f|artifacts)/[^/]+/[^/]+/[^/]+$")

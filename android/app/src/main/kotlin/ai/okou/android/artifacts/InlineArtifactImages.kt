@@ -259,16 +259,27 @@ internal class InlineArtifactImages(
             }
         }
 
+    fun knownVisualKind(source: String, threadId: String? = null): ArtifactKind? {
+        if (
+            isExternalVideoSource(source) ||
+                isChatAttachmentVideo(source) ||
+                parseMessageArtifact(source)?.kind == ArtifactKind.Video
+        ) {
+            return ArtifactKind.Video
+        }
+        val grant =
+            entries.firstNotNullOfOrNull { (request, slot) ->
+                slot.value?.state?.grant?.takeIf {
+                    (threadId == null || request.threadId == threadId) &&
+                        request.source == source &&
+                        source !in denied.value
+                }
+            } ?: return null
+        return if (grant.isVideo) ArtifactKind.Video else ArtifactKind.Image
+    }
+
     fun isKnownVideo(threadId: String, source: String): Boolean =
-        isExternalVideoSource(source) ||
-            isChatAttachmentVideo(source) ||
-            parseMessageArtifact(source)?.kind == ArtifactKind.Video ||
-            entries.any { (request, slot) ->
-                request.threadId == threadId &&
-                    request.source == source &&
-                    source !in denied.value &&
-                    slot.value?.state?.grant?.isVideo == true
-            }
+        knownVisualKind(source, threadId) == ArtifactKind.Video
 
     fun names(threadId: String) =
         entryChanges.map { authorizedNames(threadId) }.distinctUntilChanged()

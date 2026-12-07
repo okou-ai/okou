@@ -1011,7 +1011,7 @@ internal fun isExternalVideoSource(source: String): Boolean {
 private fun String.fileExtension(): String = substringAfterLast('.', "").lowercase(Locale.ROOT)
 
 private fun HttpUrl.filenameWithExtension(): String? =
-    pathSegments.lastOrNull()?.takeIf { it.fileExtension().isNotEmpty() }
+    pathSegments.lastOrNull()?.takeIf(String::hasFileExtension)
 
 internal fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)

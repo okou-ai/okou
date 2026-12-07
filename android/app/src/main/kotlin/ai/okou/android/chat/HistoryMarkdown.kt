@@ -1814,20 +1814,24 @@ private fun renderHistoryMarkdownNode(
                 ) {
                     return false
                 }
+                val candidate =
+                    source
+                        .tokens(runStart, probeRange.last + 1)
+                        .lastOrNull { it.start < runEnd }
+                        ?.takeIf { it.end > runEnd } ?: return false
+                val pendingUrl = rawSource.substring(candidate.start, runEnd)
                 val prevChar = rawSource[runEnd - 1]
                 val probeStart = rawSource[probeRange.first]
-                if (!isBareUrlTokenTerminator(rawSource.getOrNull(probeRange.last + 1))) return true
                 val trailingAsteriskEmphasis =
                     probeStart == '*' &&
                         (prevChar in TrailingSentencePunctuation || prevChar.isLetterOrDigit())
                 val trailingUnderscoreEmphasis =
-                    probeStart == '_' && prevChar in TrailingSentencePunctuation
+                    probeStart == '_' &&
+                        prevChar in TrailingSentencePunctuation &&
+                        !pendingUrl.endsWith("/.")
                 if (!trailingAsteriskEmphasis && !trailingUnderscoreEmphasis) return true
 
-                val pendingUrl =
-                    source.tokens(runStart, runEnd).lastOrNull()?.takeIf { it.end == runEnd }?.raw
-                        ?: return true
-                return isMailDraftBatchUrl(pendingUrl + probeSlice) ||
+                return isMailDraftBatchUrl(rawSource.substring(candidate.start, candidate.end)) ||
                     (trailingUnderscoreEmphasis &&
                         isWalletActionUrl(pendingUrl.trimEnd { it in TrailingSentencePunctuation }))
             }

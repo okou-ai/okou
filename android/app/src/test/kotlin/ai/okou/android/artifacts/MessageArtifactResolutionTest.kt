@@ -112,6 +112,12 @@ class MessageArtifactResolutionTest {
             )
             assertEquals("Blueprint", grantedFilename)
 
+            val dottedLabelImage = "/api/web/file-url?file_id=file-bare-img&filename=Fig.+1"
+            val dottedLabelInfo = api.service.artifacts.info(dottedLabelImage)
+            assertEquals("Fig. 1", dottedLabelInfo.item.title)
+            assertEquals(ArtifactKind.Image, dottedLabelInfo.item.kind)
+            assertEquals("image/png", dottedLabelInfo.resolvedAccess?.type)
+
             val labeledText =
                 api.service.artifacts.info("/api/web/file-url?file_id=file-42&filename=Quarterly")
             val content =
@@ -343,6 +349,53 @@ class MessageArtifactResolutionTest {
                         CHAT_PERSONAL,
                     ),
                 )
+
+                val pngBytes =
+                    ByteArrayOutputStream()
+                        .also {
+                            Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                                .compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        .toByteArray()
+                val imageEndpoint = api.server.url("/downloads/chart.png").toString()
+                var revokeUpload = false
+                api.commandResponse = { request ->
+                    when (request.path) {
+                        "/api/web/file-url?file_id=file-labeled" ->
+                            if (revokeUpload) {
+                                MockResponse().setResponseCode(403)
+                            } else {
+                                MockResponse()
+                                    .setHeader("Content-Type", "application/json")
+                                    .setBody(
+                                        """{"url":"$imageEndpoint","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$imageEndpoint","publicUrl":null,"previewImageUrl":null}""",
+                                    )
+                            }
+                        "/downloads/chart.png" ->
+                            MockResponse()
+                                .setHeader("Content-Type", "image/png")
+                                .setBody(Buffer().write(pngBytes))
+                        else -> null
+                    }
+                }
+                val labeledUpload = "/api/web/file-url?file_id=file-labeled&filename=Blueprint"
+                val readyInline =
+                    model.inlineImages
+                        .observe(InlineImageRequest(CHAT_PERSONAL, labeledUpload, 120))
+                        .first { it?.status == InlineImageStatus.Ready }
+                assertEquals("Blueprint", readyInline?.grant?.filename)
+                assertEquals(
+                    ArtifactKind.Image,
+                    model.knownArtifactKind(labeledUpload, CHAT_PERSONAL),
+                )
+                assertEquals(ArtifactKind.Image, model.knownArtifactKind(labeledUpload))
+
+                revokeUpload = true
+                model.select(labeledUpload)
+                model.state.first {
+                    it.preview?.id == labeledUpload && it.preview.problem == ArtifactProblem.Denied
+                }
+                assertTrue(labeledUpload in model.inlineImages.unavailableSources(CHAT_PERSONAL))
             }
         } finally {
             owners.clear()

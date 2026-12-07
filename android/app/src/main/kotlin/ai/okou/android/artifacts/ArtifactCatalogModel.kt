@@ -584,11 +584,8 @@ internal constructor(
         previews[value]?.state?.info?.item?.kind?.let {
             return it
         }
-        if (threadId != null) {
-            if (inlineImages.isKnownVideo(threadId, value)) return ArtifactKind.Video
-            inlineImages.authorizedNames(threadId)[value]?.let { name ->
-                return fileArtifactKind("", name)
-            }
+        inlineImages.knownVisualKind(value, threadId)?.let {
+            return it
         }
         return parseArtifactKind(value)
     }
