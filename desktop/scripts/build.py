@@ -13,7 +13,6 @@ import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.request import Request, urlopen
 
 from debug_symbols import verify_symbols
 
@@ -28,6 +27,10 @@ AGENT_DESKTOP_SHA256 = (
     "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
 )
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
+
+
+def run(*args, **kwargs):
+    subprocess.run([str(arg) for arg in args], check=True, **kwargs)
 
 
 def verify_sha256(path, expected):
@@ -55,10 +58,20 @@ def resolve_agent_desktop_archive():
         except ValueError:
             archive.unlink()
     temp = cache_dir / f"{AGENT_DESKTOP_ARCHIVE}.tmp.{os.getpid()}"
-    request = Request(AGENT_DESKTOP_URL, headers={"User-Agent": "okou-desktop-build"})
     try:
-        with urlopen(request, timeout=120) as response, temp.open("wb") as output:
-            shutil.copyfileobj(response, output)
+        run(
+            "curl",
+            "-fsSL",
+            "--retry",
+            "3",
+            "--max-time",
+            "120",
+            "-A",
+            "okou-desktop-build",
+            "-o",
+            temp,
+            AGENT_DESKTOP_URL,
+        )
         verify_sha256(temp, AGENT_DESKTOP_SHA256)
         temp.replace(archive)
     finally:
@@ -70,7 +83,7 @@ def stage_agent_desktop(app):
     archive_path = resolve_agent_desktop_archive()
     helpers_dir = app / "Contents/Helpers"
     helpers_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(helpers_dir, 0o755)
+    run("chmod", "755", helpers_dir)
     extracted = set()
     with tarfile.open(archive_path, "r:gz") as archive:
         for member in archive.getmembers():
@@ -86,15 +99,11 @@ def stage_agent_desktop(app):
             destination.unlink(missing_ok=True)
             with source, destination.open("wb") as target:
                 shutil.copyfileobj(source, target)
-            os.chmod(destination, 0o755)
+            run("chmod", "755", destination)
             extracted.add(name)
     missing = set(AGENT_DESKTOP_BINARIES) - extracted
     if missing:
         raise ValueError(f"Missing binaries in {archive_path.name}: {sorted(missing)}")
-
-
-def run(*args, **kwargs):
-    subprocess.run([str(arg) for arg in args], check=True, **kwargs)
 
 
 def build(version, development, output):
