@@ -49,6 +49,7 @@ class ScreenshotScenario {
         val auth = app.authentication as TestAuthentication
         val savedAuth = auth.state.value
         val savedService = app.chatService
+        val savedRecovery = app.recoveryService
         val savedPreferences = app.initialPreferences
         val savedApiPreferences = app.snapshotApiPreferences()
         val savedRole = app.workspaceRole
@@ -84,6 +85,7 @@ class ScreenshotScenario {
                 settings.resetExpiryByAccount[SettingsApiFixture.primaryAccount] =
                     (Clock.System.now() + 4.days).toString()
                 app.chatService = fixture.service
+                app.recoveryService = fixture.service
                 auth.state.value = fixtureState
                 val suffix = if (dark) "dark" else "light"
                 openPage(R.string.settings_developer_options, large) {
@@ -154,6 +156,7 @@ class ScreenshotScenario {
             }
             restore { auth.state.value = savedAuth }
             restore { app.chatService = savedService }
+            restore { app.recoveryService = savedRecovery }
             restore { app.initialPreferences = savedPreferences }
             restore { app.restoreApiPreferences(savedApiPreferences) }
             restore { app.workspaceRole = savedRole }
@@ -190,9 +193,18 @@ class ScreenshotScenario {
                 check(it.resources.configuration.screenWidthDp <= 360)
                 check(it.resources.configuration.fontScale >= if (large) 2f else 1f)
             }
-            device.openChatListSettings(app)
-            reveal(label(title)).click()
-            body()
+            try {
+                device.openChatListSettings(app)
+                reveal(label(title)).click()
+                body()
+            } catch (failure: Throwable) {
+                try {
+                    ScreenshotCapture.capture("page-failure-${UUID.randomUUID()}.png")
+                } catch (diagnostic: Throwable) {
+                    failure.addSuppressed(diagnostic)
+                }
+                throw failure
+            }
         }
     }
 
