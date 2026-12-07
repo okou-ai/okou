@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import json
 import uuid
 
 import batch_replacement_report as replacement
@@ -22,8 +21,8 @@ from progress_report_fixture import (
 def prepare_status_failure(test):
     report_test.prepare_native_report_fixture(test)
     test.policy = report_test.pressure_policy_fixture()
-    raw = json.dumps(test.policy)
-    test.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+    raw, digest = report_test.serialize_pressure_policy_fixture(test.policy)
+    test.artifacts["policy_sha256"] = digest
     test.collector["metadata"]["native_status_failure_policy_json"] = raw
     originals, sample = test.events, test.samples[0]
     test.events, test.samples, test.witnesses = [], [], []

@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import json
 import struct
 import subprocess
 import uuid
@@ -21,8 +20,8 @@ def prepare(test):
     """Build fresh original data and select the common bootstrap case."""
     report_test.prepare_native_report_fixture(test, cases={_BOOTSTRAP_CASE})
     test.policy = report_test.pressure_policy_fixture()
-    raw = json.dumps(test.policy)
-    test.artifacts["policy_sha256"] = hashlib.sha256(raw.encode()).hexdigest()
+    raw, digest = report_test.serialize_pressure_policy_fixture(test.policy)
+    test.artifacts["policy_sha256"] = digest
     test.collector["metadata"]["native_fixed_restore_policy_json"] = raw
     test.collector.update(success=False, driver_exit_code=101, cleanup_intervened=True)
     test.ident, test.backing, test.history, test.run, test.runner = [
