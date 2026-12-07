@@ -5046,48 +5046,6 @@
       "stepThree": "Conferma che il nome sia {{assistantName}} e tocca Aggiungi.",
       "stepTwo": "Scegli Aggiungi alla schermata principale.",
       "title": "Installa {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Torna a {{brandName}}",
-        "redeem": "Riscattare i crediti"
-      },
-      "documentTitle": "Richiedi i tuoi crediti",
-      "organizationFallback": "la tua organizzazione",
-      "states": {
-        "adminRequired": {
-          "body": "Solo gli amministratori dell'organizzazione possono riscattare i crediti della campagna per {{orgName}}. Chiedi invece a un amministratore della tua organizzazione di aprire il collegamento.",
-          "title": "È richiesto l'accesso amministrativo"
-        },
-        "alreadyGranted": {
-          "body": "I tuoi crediti sono già nell'account di {{orgName}}. Torna all'app per iniziare a usarli.",
-          "title": "Hai già utilizzato questa offerta"
-        },
-        "billingUnavailable": {
-          "body": "Il nostro sistema di pagamento non è disponibile al momento.",
-          "title": "La fatturazione è temporaneamente non disponibile"
-        },
-        "broken": {
-          "body": "Non è stato possibile completare il riscatto. Contatta l'assistenza.",
-          "title": "Qualcosa è andato storto"
-        },
-        "campaignUnavailable": {
-          "body": "Il codice promozionale potrebbe essere scaduto, aver raggiunto il limite di riscatto o essere stato rimosso. Se ritieni che si tratti di un errore, contatta l'assistenza.",
-          "title": "Questa offerta non è disponibile"
-        },
-        "paymentSuccessful": {
-          "body": "I tuoi crediti sono in arrivo a {{orgName}}. Apri la dashboard per vedere il tuo nuovo saldo.",
-          "title": "Pagamento riuscito"
-        },
-        "processing": {
-          "body": "Stiamo applicando i tuoi crediti a {{orgName}}. Di solito bastano pochi secondi.",
-          "title": "Pagamento ricevuto"
-        },
-        "ready": {
-          "body": "Completa il pagamento per aggiungere questi crediti al saldo di {{orgName}}.",
-          "title": "Richiedi i tuoi crediti"
-        }
-      }
     }
   },
   "markdown": {
@@ -6320,7 +6278,8 @@
     "actions": {
       "addCredits": "Aggiungi crediti",
       "openModelSettings": "Apri le impostazioni dei modelli",
-      "reconnectClaude": "Ricollega Claude Code"
+      "reconnectClaude": "Ricollega Claude Code",
+      "reconnectGoogleAi": "Ricollega Google AI"
     },
     "askAdmin": "Chiedi a un amministratore dello spazio di lavoro di aggiungere crediti o passare a un piano superiore.",
     "claudeReconnect": "L’autenticazione dell’abbonamento Claude Code non è riuscita. Ricollega Claude Code in Impostazioni > Modelli, poi riprova.",
@@ -6330,6 +6289,7 @@
     "contentPolicyRejected": "Il fornitore del modello ha rifiutato questa richiesta in base alla sua politica sulla sicurezza dei contenuti. Riprovare con lo stesso input non risolverà il problema. Riformula la richiesta, avvia una nuova conversazione o cambia modello.",
     "executionTimeout": "Questa esecuzione ha raggiunto il limite di tempo.",
     "failed": "Esecuzione non riuscita",
+    "googleAiReconnect": "La sessione Google AI deve essere ricollegata. Ricollega Google AI in Impostazioni > Modelli, poi riprova.",
     "modelRoutesUnavailable": "Tutti i percorsi integrati per questo modello sono temporaneamente non disponibili.",
     "modelTemporarilyUnavailable": "Modello temporaneamente non disponibile",
     "modelUnavailable": "Il modello attuale non è disponibile.",

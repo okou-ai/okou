@@ -100,19 +100,17 @@ function newcomer() {
     onboardingComplete: false,
   });
 }
-test("onboarding-progress-001 resuming sources keeps redemption through a trip back to the work question", async () => {
+test("onboarding-progress-001 a member can revisit the work question after resuming sources", async () => {
   newcomer();
   savedProgress("sources");
-  await setupPage({ context, path: "/?redeemCode=RESUME" });
+  await setupPage({ context, path: "/" });
   await screen.findByRole("heading", { name: "Connect a work tool" });
-  expect(new URL(location.href).searchParams.get("redeemCode")).toBe("RESUME");
   click(getAction("button", "Back"));
   await screen.findByRole("heading", { name: "What kind of work do you do?" });
   click(await findAction("button", "Continue"));
   await expect(
     screen.findByRole("heading", { name: "Connect a work tool" }),
   ).resolves.toBeVisible();
-  expect(new URL(location.href).searchParams.get("redeemCode")).toBe("RESUME");
 });
 test("onboarding-progress-003 a clean browser restores the task saved on another device", async () => {
   newcomer();

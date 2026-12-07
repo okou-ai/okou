@@ -4982,48 +4982,6 @@
       "stepThree": "Confirm the name is {{assistantName}} and tap Add.",
       "stepTwo": "Choose Add to Home Screen.",
       "title": "Install {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Back to {{brandName}}",
-        "redeem": "Redeem credits"
-      },
-      "documentTitle": "Claim your credits",
-      "organizationFallback": "your organization",
-      "states": {
-        "adminRequired": {
-          "body": "Only organization admins can redeem campaign credits for {{orgName}}. Ask an admin in your org to open the link instead.",
-          "title": "Admin access required"
-        },
-        "alreadyGranted": {
-          "body": "Your credits are already in {{orgName}}'s account. Head back to the app to start using them.",
-          "title": "You've already redeemed this offer"
-        },
-        "billingUnavailable": {
-          "body": "Our payment system isn't available right now.",
-          "title": "Billing is temporarily unavailable"
-        },
-        "broken": {
-          "body": "We couldn't complete your redemption. Please contact support.",
-          "title": "Something went wrong"
-        },
-        "campaignUnavailable": {
-          "body": "The promo code may have expired, reached its redemption limit, or been removed. If you believe this is a mistake, contact support.",
-          "title": "This offer isn't available"
-        },
-        "paymentSuccessful": {
-          "body": "Your credits are on the way to {{orgName}}. Open the dashboard to see your new balance.",
-          "title": "Payment successful"
-        },
-        "processing": {
-          "body": "We're applying your credits to {{orgName}} now. This usually takes a few seconds.",
-          "title": "Payment received"
-        },
-        "ready": {
-          "body": "Complete checkout to add these credits to {{orgName}}'s balance.",
-          "title": "Claim your credits"
-        }
-      }
     }
   },
   "markdown": {
@@ -6246,7 +6204,8 @@
     "actions": {
       "addCredits": "Add credits",
       "openModelSettings": "Open model settings",
-      "reconnectClaude": "Reconnect Claude Code"
+      "reconnectClaude": "Reconnect Claude Code",
+      "reconnectGoogleAi": "Reconnect Google AI"
     },
     "askAdmin": "Ask a workspace admin to add credits or upgrade the workspace plan.",
     "claudeReconnect": "Claude Code subscription authentication failed. Reconnect Claude Code in Settings > Models, then retry.",
@@ -6256,6 +6215,7 @@
     "contentPolicyRejected": "The model provider rejected this request under its content safety policy. Retrying the same input will fail again. Try rephrasing the request, starting a new chat, or switching to a different model.",
     "executionTimeout": "This run reached its execution time limit.",
     "failed": "Run failed",
+    "googleAiReconnect": "Google AI session needs reconnection. Reconnect Google AI in Settings > Models, then retry.",
     "modelRoutesUnavailable": "Every built-in model route for this model is temporarily unavailable.",
     "modelTemporarilyUnavailable": "Model temporarily unavailable",
     "modelUnavailable": "The current model is unavailable.",

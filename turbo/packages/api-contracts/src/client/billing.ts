@@ -11,8 +11,6 @@ import type {
   billingFeedbackRewardContract as OriginalBillingFeedbackRewardContract,
   billingInvoicesContract as OriginalBillingInvoicesContract,
   billingPortalContract as OriginalBillingPortalContract,
-  billingRedeemCodeContract as OriginalBillingRedeemCodeContract,
-  billingRedeemContract as OriginalBillingRedeemContract,
   billingRestoreContract as OriginalBillingRestoreContract,
   billingStatusContract as OriginalBillingStatusContract,
   billingUsagePackCatalogContract as OriginalBillingUsagePackCatalogContract,
@@ -245,38 +243,6 @@ export const billingPortalContract: ClientDescriptor<
       403: true,
       500: true,
       503: true,
-    },
-  },
-};
-
-export const billingRedeemCodeContract: ClientDescriptor<
-  typeof OriginalBillingRedeemCodeContract
-> = {
-  create: {
-    method: "POST",
-    path: "/api/billing/redeem-code",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      500: true,
-      503: true,
-    },
-  },
-};
-
-export const billingRedeemContract: ClientDescriptor<
-  typeof OriginalBillingRedeemContract
-> = {
-  create: {
-    method: "POST",
-    path: "/api/billing/redeem/:campaign",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      500: true,
     },
   },
 };

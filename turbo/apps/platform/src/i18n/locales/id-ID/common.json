@@ -4962,48 +4962,6 @@
       "stepThree": "Pastikan namanya {{assistantName}} lalu ketuk Tambahkan.",
       "stepTwo": "Pilih Tambahkan ke Layar Utama.",
       "title": "Instal {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "Kembali ke {{brandName}}",
-        "redeem": "Tukarkan kredit"
-      },
-      "documentTitle": "Klaim kredit Anda",
-      "organizationFallback": "organisasi Anda",
-      "states": {
-        "adminRequired": {
-          "body": "Hanya admin organisasi yang dapat menukarkan kredit kampanye untuk {{orgName}}. Minta admin di organisasi Anda untuk membuka tautan ini.",
-          "title": "Diperlukan akses admin"
-        },
-        "alreadyGranted": {
-          "body": "Kredit Anda sudah ada di akun {{orgName}}. Kembali ke aplikasi untuk mulai menggunakannya.",
-          "title": "Anda sudah menukarkan penawaran ini"
-        },
-        "billingUnavailable": {
-          "body": "Sistem pembayaran kami sedang tidak tersedia saat ini.",
-          "title": "Penagihan sementara tidak tersedia"
-        },
-        "broken": {
-          "body": "Kami tidak dapat menyelesaikan penukaran Anda. Silakan hubungi dukungan.",
-          "title": "Terjadi kesalahan"
-        },
-        "campaignUnavailable": {
-          "body": "Kode promo mungkin sudah kedaluwarsa, mencapai batas penukaran, atau telah dihapus. Jika Anda yakin ini kesalahan, hubungi dukungan.",
-          "title": "Penawaran ini tidak tersedia"
-        },
-        "paymentSuccessful": {
-          "body": "Kredit Anda sedang menuju ke {{orgName}}. Buka dasbor untuk melihat saldo baru Anda.",
-          "title": "Pembayaran berhasil"
-        },
-        "processing": {
-          "body": "Kredit Anda sedang diterapkan ke {{orgName}}. Biasanya proses ini hanya membutuhkan beberapa detik.",
-          "title": "Pembayaran diterima"
-        },
-        "ready": {
-          "body": "Selesaikan checkout untuk menambahkan kredit ini ke saldo {{orgName}}.",
-          "title": "Klaim kredit Anda"
-        }
-      }
     }
   },
   "markdown": {
@@ -6221,7 +6179,8 @@
     "actions": {
       "addCredits": "Tambah kredit",
       "openModelSettings": "Buka setelan model",
-      "reconnectClaude": "Hubungkan kembali Claude Code"
+      "reconnectClaude": "Hubungkan kembali Claude Code",
+      "reconnectGoogleAi": "Hubungkan kembali Google AI"
     },
     "askAdmin": "Minta admin ruang kerja untuk menambah kredit atau meningkatkan paket ruang kerja.",
     "claudeReconnect": "Autentikasi langganan Claude Code gagal. Hubungkan kembali Claude Code di Setelan > Model, lalu coba lagi.",
@@ -6231,6 +6190,7 @@
     "contentPolicyRejected": "Penyedia model menolak permintaan ini berdasarkan kebijakan keamanan kontennya. Mencoba lagi dengan masukan yang sama akan tetap gagal. Ubah kalimat permintaan, mulai percakapan baru, atau beralih ke model lain.",
     "executionTimeout": "Proses ini mencapai batas waktu eksekusi.",
     "failed": "Eksekusi gagal",
+    "googleAiReconnect": "Sesi Google AI perlu dihubungkan kembali. Hubungkan kembali Google AI di Setelan > Model, lalu coba lagi.",
     "modelRoutesUnavailable": "Semua rute bawaan untuk model ini sementara tidak tersedia.",
     "modelTemporarilyUnavailable": "Model sementara tidak tersedia",
     "modelUnavailable": "Model saat ini tidak tersedia.",

@@ -228,7 +228,6 @@ runs:
           user_artifacts_secret_access_key="$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)"
           public_artifacts_base_url="$(repo_var PUBLIC_ARTIFACTS_BASE_URL)"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_PROD)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.okou.io")"
-          atom_url="$(repo_var ATOM_URL)"
         else
           app_url="$INPUT_APP_URL"
           axiom_dataset_suffix="dev"
@@ -247,7 +246,6 @@ runs:
           user_artifacts_secret_access_key="$(first_non_empty "$(repo_secret R2_USER_ARTIFACTS_SECRET_ACCESS_KEY)" "$(repo_secret R2_SECRET_ACCESS_KEY)")"
           public_artifacts_base_url="$(first_non_empty "$(repo_var PUBLIC_ARTIFACTS_BASE_URL_DEV)" "$(repo_var PUBLIC_ARTIFACTS_BASE_URL)" "https://cdn.vm7.io")"
           static_assets_base_url="$(first_non_empty "$(repo_var STATIC_ASSETS_BASE_URL_DEV)" "$(repo_var STATIC_ASSETS_BASE_URL)" "https://static.vm7.io")"
-          atom_url="https://tunnel-yuma-atom-api.vm7.ai"
         fi
 
         if [[ -n "$api_backend_url" ]]; then
@@ -298,9 +296,6 @@ runs:
           add_env ENV "$deploy_env"
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
-          fi
-          if [[ -n "$atom_url" ]]; then
-            add_env ATOM_URL "$atom_url"
           fi
           if [[ -n "$machine_secret_key" ]]; then
             add_env OKOU_MACHINE_SECRET_KEY "$machine_secret_key"

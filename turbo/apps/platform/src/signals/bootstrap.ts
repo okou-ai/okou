@@ -107,7 +107,6 @@ import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
 import { setupSkeletonPage$, setupErrorPage$ } from "./skeleton-page-setup.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
-import { setupRedeemCampaignPage$ } from "./redeem-campaign/redeem-campaign-page-setup.ts";
 import { updatePage$ } from "./react-router.ts";
 import {
   setupBillingSettingsRedirect$,
@@ -538,10 +537,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.signInToken,
     setup: setupSignInTokenPage$,
-  },
-  {
-    path: ROUTES.redeemCampaign,
-    setup: setupAuthPageWrapper(setupRedeemCampaignPage$),
   },
   {
     path: ROUTES.skeleton,

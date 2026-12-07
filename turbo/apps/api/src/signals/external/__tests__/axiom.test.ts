@@ -64,7 +64,7 @@ import { createChatCallbacksApi } from "../../routes/__tests__/helpers/api-bdd-c
 import { createRunsApi } from "../../routes/__tests__/helpers/api-bdd-runs";
 import { mockClerkUsers } from "../../routes/__tests__/helpers/clerk-users";
 import { createRouteMocks } from "../../routes/__tests__/helpers/route-test";
-import { settleIncludingAbort } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 
 type DispatchEnvelope = zInfer<typeof runnerDispatchEnvelopeSchema>;
 type RunnerHeartbeatBody = zInfer<
@@ -565,7 +565,7 @@ function captureDirectAxiomIngest(
     readonly respond?: (
       dataset: string,
       events: readonly Record<string, unknown>[],
-    ) => Response;
+    ) => Response | Promise<Response>;
   } = {},
 ) {
   const deliveries: {
@@ -587,7 +587,7 @@ function captureDirectAxiomIngest(
         deliveries.push({ dataset, events: parsed });
       }
       if (options.respond) {
-        return options.respond(dataset, parsed);
+        return await options.respond(dataset, parsed);
       }
       return HttpResponse.json({
         ingested: parsed.length,
@@ -598,6 +598,13 @@ function captureDirectAxiomIngest(
   );
 
   return deliveries;
+}
+
+function settleRetryDelaysImmediately(): void {
+  context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+    options?.signal?.throwIfAborted();
+    return Promise.resolve();
+  });
 }
 
 describe("Axiom telemetry and run observation transport", () => {
@@ -973,6 +980,404 @@ describe("Axiom telemetry and run observation transport", () => {
       expect(launched.execution.appendSystemPrompt ?? "").toContain(
         "Selected document template:",
       );
+    },
+  );
+
+  it(
+    "retries transient Axiom 502/503/504 responses per telemetry batch without duplicating succeeded siblings",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+      settleRetryDelaysImmediately();
+      const launched = await setup.launchChatRun({
+        prompt: "Recover transient Axiom availability errors in telemetry",
+      });
+      const headers = bearerHeaders(launched.execution.sandboxToken);
+      const sampleTs = nowDate().toISOString();
+
+      let metricsAttempts = 0;
+      const metricsDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: (dataset, events) => {
+          if (dataset === "sandbox-telemetry-metrics") {
+            metricsAttempts += 1;
+            if (metricsAttempts <= 2) {
+              return new HttpResponse(null, { status: 503 });
+            }
+          }
+          return HttpResponse.json({
+            ingested: events.length,
+            failed: 0,
+            processedBytes: 256,
+          });
+        },
+      });
+
+      const recoveredMetrics = await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 12,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(recoveredMetrics.body).toStrictEqual({
+        success: true,
+        id: launched.runId,
+      });
+      expect(metricsDeliveries).toHaveLength(3);
+
+      const operationId = randomUUID();
+      const emptyEvents = {
+        high: 0,
+        max: 0,
+        oom: 0,
+        oom_kill: 0,
+        oom_group_kill: 0,
+      };
+      const memoryGroup = (
+        role: "workload" | "runtime" | "tools",
+        cgroup: string,
+      ) => {
+        return {
+          role,
+          cgroup,
+          inode: 1,
+          status: "available" as const,
+          current: 1024,
+          peak: 2048,
+          limit: "4096",
+          initial_limit: "4096",
+          anon: 512,
+          file: 512,
+          kernel: 128,
+          baseline: emptyEvents,
+          events: emptyEvents,
+          delta: emptyEvents,
+          local_baseline: emptyEvents,
+          local_events: emptyEvents,
+          local_delta: emptyEvents,
+        };
+      };
+      let oomAttempts = 0;
+      const oomDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: (dataset, events) => {
+          if (dataset === "sandbox-telemetry-metrics") {
+            oomAttempts += 1;
+            if (oomAttempts === 1) {
+              return new HttpResponse(null, { status: 502 });
+            }
+          }
+          return HttpResponse.json({
+            ingested: events.length,
+            failed: 0,
+            processedBytes: 256,
+          });
+        },
+      });
+
+      const recoveredOom = await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            oomEvidence: {
+              operation_id: operationId,
+              guest_boot_id: randomUUID(),
+              started_boottime_us: 1000,
+              sampled_at: sampleTs,
+              kernel_cursor: 0,
+              kernel_status: "available",
+              groups: [
+                memoryGroup("workload", "/vm0-exec/exec-1/workload"),
+                memoryGroup("runtime", "/vm0-exec/exec-1/workload/runtime"),
+                memoryGroup("tools", "/vm0-exec/exec-1/workload/tools"),
+              ],
+              incidents: [],
+              dropped_incidents: 0,
+            },
+          },
+        }),
+        [200],
+      );
+      expect(recoveredOom.body).toStrictEqual({
+        success: true,
+        id: launched.runId,
+        oomEvidenceVersion: 1,
+      });
+      expect(oomDeliveries).toHaveLength(2);
+
+      let multiMetricsAttempts = 0;
+      const multiDeliveries = captureDirectAxiomIngest({
+        respond: (dataset, events) => {
+          if (dataset === "sandbox-telemetry-metrics") {
+            multiMetricsAttempts += 1;
+            if (multiMetricsAttempts === 1) {
+              return new HttpResponse(null, { status: 504 });
+            }
+          }
+          return HttpResponse.json({
+            ingested: events.length,
+            failed: 0,
+            processedBytes: 256,
+          });
+        },
+      });
+
+      const recoveredMulti = await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            systemLog: "single system log line",
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 25,
+                mem_used: 256,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(recoveredMulti.body).toStrictEqual({
+        success: true,
+        id: launched.runId,
+      });
+      expect(
+        multiDeliveries.filter((delivery) => {
+          return delivery.dataset === "sandbox-telemetry-system";
+        }),
+      ).toHaveLength(1);
+      expect(
+        multiDeliveries.filter((delivery) => {
+          return delivery.dataset === "sandbox-telemetry-metrics";
+        }),
+      ).toHaveLength(2);
+    },
+  );
+
+  it(
+    "bounds Axiom telemetry retries on exhaustion, Retry-After budget, non-retryable errors, and sibling failure",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+      settleRetryDelaysImmediately();
+      const launched = await setup.launchChatRun({
+        prompt: "Verify bounded failure outcomes for Axiom telemetry retries",
+      });
+      const headers = bearerHeaders(launched.execution.sandboxToken);
+      const sampleTs = nowDate().toISOString();
+
+      const exhaustedDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: () => {
+          return new HttpResponse(null, { status: 503 });
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 10,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(exhaustedDeliveries).toHaveLength(3);
+
+      let budgetAttempts = 0;
+      const budgetExhaustedDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: () => {
+          budgetAttempts += 1;
+          return new HttpResponse(null, {
+            status: 503,
+            headers: { "Retry-After": budgetAttempts === 1 ? "1" : "0" },
+          });
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 12,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(budgetExhaustedDeliveries).toHaveLength(2);
+
+      const retryAfterExceededDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: () => {
+          return new HttpResponse(null, {
+            status: 503,
+            headers: { "Retry-After": "5" },
+          });
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 15,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(retryAfterExceededDeliveries).toHaveLength(1);
+
+      const nonRetryableDeliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: () => {
+          return HttpResponse.json(
+            { message: "invalid dataset payload" },
+            { status: 400 },
+          );
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 20,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(nonRetryableDeliveries).toHaveLength(1);
+
+      let transportAfter503Attempts = 0;
+      const transportAfter503Deliveries = captureDirectAxiomIngest({
+        targetDataset: "sandbox-telemetry-metrics",
+        respond: () => {
+          transportAfter503Attempts += 1;
+          return transportAfter503Attempts === 1
+            ? new HttpResponse(null, { status: 503 })
+            : HttpResponse.error();
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 22,
+                mem_used: 128,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(transportAfter503Deliveries).toHaveLength(2);
+
+      const retryBackoffStarted = createDeferredPromise<void>(context.signal);
+      context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+        if (!retryBackoffStarted.settled()) {
+          retryBackoffStarted.resolve();
+        }
+        const pendingDelay = createDeferredPromise<void>(
+          options?.signal ?? context.signal,
+        );
+        return pendingDelay.promise;
+      });
+      const cancelledSiblingDeliveries = captureDirectAxiomIngest({
+        respond: async (dataset, events) => {
+          if (dataset === "sandbox-telemetry-metrics") {
+            return new HttpResponse(null, { status: 503 });
+          }
+          if (dataset === "sandbox-telemetry-system") {
+            await retryBackoffStarted.promise;
+            return HttpResponse.json(
+              { message: "invalid system log" },
+              { status: 400 },
+            );
+          }
+          return HttpResponse.json({
+            ingested: events.length,
+            failed: 0,
+            processedBytes: 256,
+          });
+        },
+      });
+      await accept(
+        webhooksAgentTelemetryApi.send({
+          headers,
+          body: {
+            runId: launched.runId,
+            systemLog: "fatal sibling failure",
+            metrics: [
+              {
+                ts: sampleTs,
+                cpu: 30,
+                mem_used: 256,
+                mem_total: 1024,
+              },
+            ],
+          },
+        }),
+        [500],
+      );
+      expect(
+        cancelledSiblingDeliveries.filter((delivery) => {
+          return delivery.dataset === "sandbox-telemetry-system";
+        }),
+      ).toHaveLength(1);
+      expect(
+        cancelledSiblingDeliveries.filter((delivery) => {
+          return delivery.dataset === "sandbox-telemetry-metrics";
+        }),
+      ).toHaveLength(1);
     },
   );
 });

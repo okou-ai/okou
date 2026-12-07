@@ -2294,14 +2294,10 @@ def _drain_addon_workers() -> None:
     platform_http_transport.close_transport()
     managed_upload.close_all()
     try:
-        runner_flush_lifecycle.drain_and_close()
+        runner_flush_lifecycle.shutdown()
     finally:
         try:
-            try:
-                usage.webhook.shutdown_delivery_executor(wait=True)
-                runner_flush_lifecycle.drain_delivery_work_after_executor_shutdown()
-            finally:
-                auth_base_forwarder.shutdown_forward_request_workers(wait=False)
+            auth_base_forwarder.shutdown_forward_request_workers(wait=False)
         finally:
             try:
                 codex_model_catalog_cache.shutdown()

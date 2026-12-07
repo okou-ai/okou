@@ -1,14 +1,6 @@
 import { pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
-/**
- * org_promo_redemption — serializes concurrent redemption attempts
- * for the same (org, campaign) pair. The UNIQUE index is the race-safe dedup
- * mechanism: only one concurrent insert wins, so two admins in the same org
- * can't both kick off a fresh Stripe Checkout.
- *
- * The `stripeSessionId` is writable so the route can refresh it when an
- * abandoned Stripe session has expired (24h) and the user retries.
- */
+/** Stripe Checkout sessions reserved by the retired one-time campaign flow. */
 export const orgPromoRedemption = pgTable(
   "org_promo_redemption",
   {

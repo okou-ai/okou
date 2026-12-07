@@ -1,8 +1,9 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { initSentry } from "../../../lib/sentry.ts";
 import userEvent from "@testing-library/user-event";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -17,6 +18,12 @@ const context = testContext();
 
 async function sidebar() {
   const { cdp, viewer } = arrangeNativePage(context);
+  context.mocks.api(browserContract.open, ({ respond }) => {
+    return respond(200, { browser: viewer.browser, viewer });
+  });
+  context.mocks.api(browserContract.close, ({ respond }) => {
+    return respond(200, {});
+  });
   const threadId = viewer.browser.threadId;
   mockChatLifecycle(context, {
     threadId,
@@ -200,4 +207,215 @@ test("Hiding and restoring the open browser sidebar keeps typing on the original
     });
     expect(typed?.connectionId).toBe(down.connectionId);
   });
+});
+
+test("Closing the sidebar with an unacknowledged neutral hover disconnects cleanly and allows immediate reopen without replay", async () => {
+  initSentry();
+  const { cdp, errors, close } = await sidebar();
+  const image = screen.getByRole("img", {
+    name: "Live browser view",
+  }) as HTMLCanvasElement;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  const hover = cdp.holdNext("Input.dispatchMouseEvent");
+  fireEvent.pointerMove(image, {
+    pointerType: "mouse",
+    pointerId: 1,
+    buttons: 0,
+    clientX: 320,
+    clientY: 180,
+  });
+  await hover.received;
+  const originalHover = [...cdp.requests].reverse().find((r) => {
+    return (
+      r.method === "Input.dispatchMouseEvent" && r.params?.type === "mouseMoved"
+    );
+  });
+  expect(originalHover?.params).toMatchObject({
+    type: "mouseMoved",
+    button: "none",
+    buttons: 0,
+    modifiers: 0,
+  });
+  await act(() => {
+    click(close);
+    return Promise.resolve();
+  });
+  expect(cdp.activeConnections()).toBe(0);
+  await act(() => {
+    return hover.release();
+  });
+  click(await findFastControl("button", /Open .*browser/i));
+  const field = await screen.findByLabelText("Remote browser input");
+  await waitFor(() => {
+    return expect(field).toBeEnabled();
+  });
+  const user = userEvent.setup({ delay: null });
+  await user.click(field);
+  await user.keyboard("k");
+  await waitFor(() => {
+    const typed = [...cdp.requests].reverse().find((r) => {
+      return r.params?.key === "k" || r.params?.text === "k";
+    });
+    expect(typed?.connectionId).toBeDefined();
+    expect(typed?.connectionId).not.toBe(originalHover?.connectionId);
+  });
+  expect(
+    cdp.requests.filter((r) => {
+      return (
+        r.connectionId !== originalHover?.connectionId &&
+        r.method === "Input.dispatchMouseEvent" &&
+        r.params?.type === "mouseMoved"
+      );
+    }),
+  ).toStrictEqual([]);
+  expect(errors.reports).toStrictEqual([]);
+});
+
+test("Closing the sidebar with both a pending neutral hover and a held Shift key still drains the Shift release", async () => {
+  initSentry();
+  const { cdp, errors, close } = await sidebar();
+  const image = screen.getByRole("img", {
+    name: "Live browser view",
+  }) as HTMLCanvasElement;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(screen.getByLabelText("Remote browser input"));
+  await user.keyboard("{Shift>}");
+  const down = await waitFor(() => {
+    const request = [...cdp.requests].reverse().find((r) => {
+      return r.method === "Input.dispatchKeyEvent" && r.params?.key === "Shift";
+    });
+    expect(request?.params?.type).toMatch(/keyDown/i);
+    return request!;
+  });
+  const hover = cdp.holdNext("Input.dispatchMouseEvent");
+  fireEvent.pointerMove(image, {
+    pointerType: "mouse",
+    pointerId: 1,
+    buttons: 0,
+    clientX: 320,
+    clientY: 180,
+  });
+  await hover.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params).toMatchObject({
+    type: "mouseMoved",
+    button: "none",
+    buttons: 0,
+    modifiers: 0,
+  });
+  const keyup = cdp.holdNext("Input.dispatchKeyEvent");
+  click(close);
+  await keyup.received;
+  expect(cdp.activeConnections()).toBe(1);
+  await act(async () => {
+    await keyup.release();
+  });
+  expect(cdp.activeConnections()).toBe(0);
+  await act(() => {
+    return hover.release();
+  });
+  expect(cdp.requests).toContainEqual(
+    expect.objectContaining({
+      connectionId: down.connectionId,
+      method: "Input.dispatchKeyEvent",
+      params: expect.objectContaining({ key: "Shift", type: "keyUp" }),
+    }),
+  );
+  expect(errors.reports).toStrictEqual([]);
+});
+
+test("Closing the sidebar with an unacknowledged drag move still waits for the drag receipt before closing", async () => {
+  initSentry();
+  const { cdp, errors, close } = await sidebar();
+  const image = screen.getByRole("img", {
+    name: "Live browser view",
+  }) as HTMLCanvasElement;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  const press = {
+    pointerType: "mouse",
+    pointerId: 1,
+    button: 0,
+    buttons: 1,
+    clientX: 200,
+    clientY: 225,
+    detail: 1,
+  };
+  fireEvent.pointerDown(image, press);
+  fireEvent.mouseDown(image, press);
+  await waitFor(() => {
+    return expect(cdp.inputForTarget("example-page").at(-1)?.params?.type).toBe(
+      "mousePressed",
+    );
+  });
+  const drag = cdp.holdNext("Input.dispatchMouseEvent");
+  fireEvent.pointerMove(image, {
+    pointerType: "mouse",
+    pointerId: 1,
+    buttons: 1,
+    clientX: 360,
+    clientY: 225,
+  });
+  await drag.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params).toMatchObject({
+    type: "mouseMoved",
+    buttons: 1,
+  });
+  const release = cdp.holdNext("Input.dispatchMouseEvent");
+  click(close);
+  await release.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params?.type).toBe(
+    "mouseReleased",
+  );
+  await act(async () => {
+    await release.release();
+  });
+  expect(cdp.activeConnections()).toBe(1);
+  await act(async () => {
+    await drag.release();
+  });
+  expect(cdp.activeConnections()).toBe(0);
+  expect(errors.reports).toStrictEqual([]);
+});
+
+test("Closing the sidebar with an unacknowledged modified hover still waits for its receipt before closing", async () => {
+  initSentry();
+  const { cdp, errors, close } = await sidebar();
+  const image = screen.getByRole("img", {
+    name: "Live browser view",
+  }) as HTMLCanvasElement;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 800, 600),
+  );
+  const modifiedHover = cdp.holdNext("Input.dispatchMouseEvent");
+  fireEvent.pointerMove(image, {
+    pointerType: "mouse",
+    pointerId: 1,
+    buttons: 0,
+    shiftKey: true,
+    clientX: 360,
+    clientY: 225,
+  });
+  await modifiedHover.received;
+  expect(cdp.inputForTarget("example-page").at(-1)?.params).toMatchObject({
+    type: "mouseMoved",
+    button: "none",
+    buttons: 0,
+    modifiers: 8,
+  });
+  await act(() => {
+    click(close);
+    return Promise.resolve();
+  });
+  expect(cdp.activeConnections()).toBe(1);
+  await act(async () => {
+    await modifiedHover.release();
+  });
+  expect(cdp.activeConnections()).toBe(0);
+  expect(errors.reports).toStrictEqual([]);
 });

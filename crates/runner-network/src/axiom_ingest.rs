@@ -4,8 +4,14 @@ use std::time::Duration;
 
 use reqwest::{Client, StatusCode, redirect::Policy};
 use serde::{Deserialize, de::IgnoredAny};
+use tokio::{
+    sync::mpsc,
+    time::{MissedTickBehavior, interval, timeout},
+};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 const RECEIPT_BYTES: usize = 64 * 1024;
 
 /// Safe metadata for reporting an unsuccessful diagnostic batch.
@@ -34,6 +40,26 @@ pub enum IngestFailure {
         /// Number of entries in the failure details array.
         failure_details: usize,
     },
+}
+
+/// An accepted diagnostic item that the worker owns through all its event pushes.
+pub trait IngestItem: Send + 'static {
+    /// Yield the item's serialized events in delivery order.
+    fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send;
+}
+
+/// Owns a direct diagnostic worker and aborts it on drop.
+pub struct IngestGuard {
+    close: CancellationToken,
+    worker: AbortOnDropHandle<()>,
+}
+
+impl IngestGuard {
+    /// Close admission and attempt to drain and flush for up to 15 seconds.
+    pub async fn shutdown(mut self) {
+        self.close.cancel();
+        let _ = timeout(SHUTDOWN_TIMEOUT, &mut self.worker).await;
+    }
 }
 
 /// Sends pre-serialized JSON events in bounded, best-effort batches.
@@ -75,6 +101,57 @@ impl AxiomIngest {
             body: Vec::new(),
             events: 0,
         })
+    }
+
+    /// Start a bounded queue that flushes using the sink's positive interval.
+    ///
+    /// # Panics
+    /// Panics outside a Tokio runtime or for an invalid channel capacity.
+    pub fn spawn<T: IngestItem>(
+        self,
+        capacity: usize,
+        flush_interval: Duration,
+    ) -> (mpsc::Sender<T>, IngestGuard) {
+        let (queue, receiver) = mpsc::channel(capacity);
+        let close = CancellationToken::new();
+        let worker = AbortOnDropHandle::new(tokio::spawn(self.dispatch(
+            receiver,
+            close.clone(),
+            flush_interval,
+        )));
+        (queue, IngestGuard { close, worker })
+    }
+
+    async fn dispatch<T: IngestItem>(
+        mut self,
+        mut queue: mpsc::Receiver<T>,
+        close: CancellationToken,
+        flush_interval: Duration,
+    ) {
+        let mut tick = interval(flush_interval);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut draining = false;
+        loop {
+            let item = tokio::select! {
+                () = close.cancelled(), if !draining => {
+                    queue.close();
+                    draining = true;
+                    continue;
+                }
+                _ = tick.tick(), if !draining => {
+                    self.flush().await;
+                    continue;
+                }
+                item = queue.recv() => item,
+            };
+            let Some(mut item) = item else {
+                self.flush().await;
+                return;
+            };
+            for event in item.events() {
+                self.push(event).await;
+            }
+        }
     }
 
     /// Append one serialized event, flushing the current batch at the configured limits.

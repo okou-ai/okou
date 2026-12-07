@@ -4962,48 +4962,6 @@
       "stepThree": "確認名稱是 {{assistantName}}，然後點按「新增」。",
       "stepTwo": "選擇「新增到主螢幕」。",
       "title": "安裝 {{assistantName}}"
-    },
-    "redeemCampaign": {
-      "actions": {
-        "back": "返回 {{brandName}}",
-        "redeem": "兌換積分"
-      },
-      "documentTitle": "領取你的積分",
-      "organizationFallback": "你的組織",
-      "states": {
-        "adminRequired": {
-          "body": "只有組織管理員可以為{{orgName}}兌換活動積分。請讓組織裡的管理員開啟這個連結。",
-          "title": "需要管理員權限"
-        },
-        "alreadyGranted": {
-          "body": "積分已經在{{orgName}}的帳戶裡了，回到應用就能開始使用。",
-          "title": "你已經兌換過這個優惠"
-        },
-        "billingUnavailable": {
-          "body": "支付系統暫時不可用。",
-          "title": "帳單服務暫時不可用"
-        },
-        "broken": {
-          "body": "兌換沒有完成。請聯絡客服。",
-          "title": "出了點問題"
-        },
-        "campaignUnavailable": {
-          "body": "這個優惠碼可能已過期、達到兌換上限，或已被下線。如果你認為這是誤判，請聯絡客服。",
-          "title": "該優惠不可用"
-        },
-        "paymentSuccessful": {
-          "body": "積分正在發放到{{orgName}}。開啟儀表板即可檢視新的餘額。",
-          "title": "支付成功"
-        },
-        "processing": {
-          "body": "正在將額度套用至 {{orgName}}，通常只需幾秒鐘。",
-          "title": "已收到付款"
-        },
-        "ready": {
-          "body": "完成結賬，即可把這些積分加入{{orgName}}的餘額。",
-          "title": "領取你的積分"
-        }
-      }
     }
   },
   "markdown": {
@@ -6221,7 +6179,8 @@
     "actions": {
       "addCredits": "充值積分",
       "openModelSettings": "開啟模型設定",
-      "reconnectClaude": "重新連線 Claude Code"
+      "reconnectClaude": "重新連線 Claude Code",
+      "reconnectGoogleAi": "重新連線 Google AI"
     },
     "askAdmin": "請聯絡工作區管理員充值積分或升級工作區套餐。",
     "claudeReconnect": "Claude Code 訂閱驗證失敗。請在「設定 > 模型」中重新連線 Claude Code，然後重試。",
@@ -6231,6 +6190,7 @@
     "contentPolicyRejected": "模型服務商依據內容安全政策拒絕了這次請求。用相同內容重試仍會失敗。可以換一種說法、開啟新對話，或改用其他模型。",
     "executionTimeout": "本次執行已達到執行時長上限。",
     "failed": "執行失敗",
+    "googleAiReconnect": "Google AI 會話需要重新連線。請在「設定 > 模型」中重新連線 Google AI，然後重試。",
     "modelRoutesUnavailable": "該模型的所有內建線路都暫時不可用。",
     "modelTemporarilyUnavailable": "模型暫時不可用",
     "modelUnavailable": "當前模型不可用。",

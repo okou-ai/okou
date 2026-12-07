@@ -7,6 +7,7 @@ import {
   check,
   uuid,
   varchar,
+  text,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -24,6 +25,7 @@ const migrationColumns = {
   modelProviderAccountIdentity: varchar("model_provider_account_identity", {
     length: 64,
   }),
+  summary: text("summary"),
 };
 
 /**

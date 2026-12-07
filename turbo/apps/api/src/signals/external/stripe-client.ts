@@ -388,13 +388,6 @@ export interface StripeCheckoutSession {
   readonly expires_at?: number;
 }
 
-export interface StripeCoupon {
-  readonly id: string;
-  readonly valid?: boolean;
-  readonly percent_off?: number | null;
-  readonly amount_off?: number | null;
-}
-
 export interface StripeBillingPortalSession {
   readonly id: string;
   readonly url: string;
@@ -514,10 +507,6 @@ export interface StripeProductsApi {
 
 export interface StripePricesApi {
   retrieve(id: string, params?: { expand?: string[] }): Promise<StripePrice>;
-}
-
-export interface StripeCouponsApi {
-  retrieve(id: string): Promise<StripeCoupon>;
 }
 
 export interface StripeInvoicesApi {
@@ -753,7 +742,6 @@ export interface StripeClient {
   readonly customers: StripeCustomersApi;
   readonly prices: StripePricesApi;
   readonly products: StripeProductsApi;
-  readonly coupons: StripeCouponsApi;
   readonly invoices: StripeInvoicesApi;
   readonly invoiceItems: StripeInvoiceItemsApi;
   readonly checkout: { readonly sessions: StripeCheckoutSessionsApi };
@@ -1273,19 +1261,6 @@ export function stripeErrorInfo(error: unknown): StripeErrorInfo | null {
     code: error.code ?? null,
     message: error.message,
   };
-}
-
-/**
- * Raises the same `resource_missing` failure Stripe itself would raise, so a
- * campaign that drifted out of configuration is reported to callers exactly
- * like a deleted Stripe resource.
- */
-export function stripeResourceMissingError(message: string): Error {
-  return new StripeSDK.errors.StripeInvalidRequestError({
-    type: "invalid_request_error",
-    code: "resource_missing",
-    message,
-  });
 }
 
 /** `resource_missing` is the only Stripe error code callers branch on. */

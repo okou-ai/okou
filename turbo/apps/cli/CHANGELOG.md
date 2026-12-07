@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.57.1](https://github.com/okou-ai/okou/compare/cli-v10.57.0...cli-v10.57.1) (2026-12-07)
+
+
+### Refactoring
+
+* remove the pi codex subscription reader path ([#54730](https://github.com/okou-ai/okou/issues/54730)) ([a572280](https://github.com/okou-ai/okou/commit/a572280454bacbd13488eeb5645d77803da9f75b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.170.1
+    * @okouai/core bumped to 8.917.1
+    * @okouai/pi-agent-runtime bumped to 1.53.1
+
 ## [10.57.0](https://github.com/okou-ai/okou/compare/cli-v10.56.8...cli-v10.57.0) (2026-12-07)
 
 
