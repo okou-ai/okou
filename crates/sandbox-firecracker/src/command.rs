@@ -190,25 +190,14 @@ pub async fn exec_with_timeout(
 ) -> Result<String, CommandError> {
     let cmd_display = format_command_display(program, args);
 
-    let output = command_output_with_timeout(program, args, timeout)
-        .await
-        .map_err(|e| CommandError {
-            command: cmd_display.clone(),
-            exit_code: None,
-            detail: e.to_string(),
-        })?;
-
-    if output.status.success() {
-        let stdout = output.stdout.to_lossy_trimmed_string();
-        Ok(stdout)
-    } else {
-        let stderr = output.stderr.to_lossy_trimmed_string();
-        Err(CommandError {
-            command: cmd_display,
-            exit_code: output.status.code(),
-            detail: stderr,
-        })
-    }
+    let result = command_output_with_policy(
+        program,
+        args,
+        timeout,
+        CommandOutputPolicy::capture_semantic_stdout(),
+    )
+    .await;
+    check_command_result(cmd_display, result).map(|output| output.stdout.to_lossy_trimmed_string())
 }
 
 /// Execute a command with bounded runtime, discarding stdout.
@@ -236,24 +225,28 @@ where
 {
     let cmd_display = format_command_display(&program, args);
 
-    let output =
+    let result =
         command_output_with_policy(program, args, timeout, CommandOutputPolicy::status_only())
-            .await
-            .map_err(|e| CommandError {
-                command: cmd_display.clone(),
-                exit_code: None,
-                detail: e.to_string(),
-            })?;
+            .await;
+    check_command_result(cmd_display, result).map(|_| ())
+}
 
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = output.stderr.to_lossy_trimmed_string();
-        Err(CommandError {
-            command: cmd_display,
+fn check_command_result(
+    command: String,
+    result: Result<CommandOutput, CommandRunError>,
+) -> Result<CommandOutput, CommandError> {
+    match result {
+        Ok(output) if output.status.success() => Ok(output),
+        Ok(output) => Err(CommandError {
+            command,
             exit_code: output.status.code(),
-            detail: stderr,
-        })
+            detail: output.stderr.to_lossy_trimmed_string(),
+        }),
+        Err(error) => Err(CommandError {
+            command,
+            exit_code: None,
+            detail: error.to_string(),
+        }),
     }
 }
 
@@ -282,20 +275,6 @@ pub async fn exec_ignore_errors_with_timeout(
         }
         Err(CommandRunError::Spawn(_)) => IgnoredCommandOutcome::SpawnError,
     }
-}
-
-async fn command_output_with_timeout(
-    program: &str,
-    args: &[&str],
-    timeout: Duration,
-) -> std::result::Result<CommandOutput, CommandRunError> {
-    command_output_with_policy(
-        program,
-        args,
-        timeout,
-        CommandOutputPolicy::capture_semantic_stdout(),
-    )
-    .await
 }
 
 async fn command_output_with_policy<P, A>(
