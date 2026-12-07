@@ -245,6 +245,7 @@ pub(super) async fn start(
         .await
         {
             Ok(ingress) => {
+                ingress.enable_memory_warm(ctx.exec_config);
                 if let Some(receiver) = ctx
                     .exec_config
                     .guest_rpc

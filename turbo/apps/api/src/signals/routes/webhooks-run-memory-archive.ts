@@ -18,6 +18,7 @@ import {
   memberMemoryOwnerCondition,
   memberMemoryRevisionCondition,
 } from "../services/member-memory-head.service";
+import { scheduleCommittedMemoryFanout$ } from "../services/runner-memory-warm.service";
 
 const readPublishedMemoryArchive$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -38,6 +39,8 @@ const readPublishedMemoryArchive$ = command(
         versionId: memoryVersions.id,
         archiveSize: memoryVersions.archiveSize,
         objectPrefix: memoryVersions.objectPrefix,
+        runnerGroup: agentRuns.runnerGroup,
+        runnerHostname: agentRuns.runnerHostname,
       })
       .from(memberMemories)
       .innerJoin(memoryVersions, memberMemoryRevisionCondition)
@@ -75,14 +78,18 @@ const readPublishedMemoryArchive$ = command(
       ),
     );
     signal.throwIfAborted();
+    const { runnerGroup, runnerHostname, versionId, archiveSize } = archive;
+    if (runnerGroup && runnerHostname) {
+      set(scheduleCommittedMemoryFanout$, runnerGroup, runnerHostname, {
+        versionId,
+        archiveSize,
+        archiveUrl,
+      });
+    }
     return {
       status: 200 as const,
       body: {
-        archive: {
-          versionId: archive.versionId,
-          archiveSize: archive.archiveSize,
-          archiveUrl,
-        },
+        archive: { versionId, archiveSize, archiveUrl },
       },
     };
   },

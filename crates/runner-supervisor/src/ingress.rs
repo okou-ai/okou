@@ -5,6 +5,7 @@
 
 mod app_state;
 pub(crate) mod dispatch;
+mod memory_warm;
 mod run_activity;
 mod run_wss;
 
@@ -50,6 +51,7 @@ struct IngressHandler {
     token: String,
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
+    memory_warm: OnceLock<memory_warm::MemoryWarm>,
     app_state: OnceLock<runner_remote::app_state::Runtime>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
@@ -68,6 +70,7 @@ impl IngressHandler {
             token: token.to_owned(),
             runner_version,
             dispatch: OnceLock::new(),
+            memory_warm: OnceLock::new(),
             app_state: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
@@ -123,6 +126,9 @@ impl IngressHandler {
 
     async fn handle(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
         let path = format!("/runners/{}/control/health", self.identity.runner_id());
+        let memory_warm = request.uri().path().ends_with("/control/memory-warm")
+            && request.uri().path()
+                == format!("/runners/{}/control/memory-warm", self.identity.runner_id());
         let dispatch_run = request
             .uri()
             .path()
@@ -150,6 +156,7 @@ impl IngressHandler {
         if request.uri().path() != path
             && dispatch_run.is_none()
             && activity_run.is_none()
+            && !memory_warm
             && upload.is_none()
         {
             return self.handle_run_wss(request).await;
@@ -162,6 +169,9 @@ impl IngressHandler {
         }
         if !self.has_service_auth(&request) {
             return response(StatusCode::UNAUTHORIZED, "");
+        }
+        if memory_warm {
+            return self.handle_memory_warm(request).await;
         }
         if let Some(run_id) = activity_run {
             return self.handle_run_activity(request, run_id).await;
@@ -481,6 +491,16 @@ impl IngressRuntime {
         assert!(
             self.handler.dispatch.set(intake).is_ok(),
             "dispatch intake configured once"
+        );
+    }
+
+    pub(crate) fn enable_memory_warm(&self, config: &runner_executor::executor::ExecutorConfig) {
+        assert!(
+            self.handler
+                .memory_warm
+                .set(memory_warm::MemoryWarm::new(config))
+                .is_ok(),
+            "memory warm configured once"
         );
     }
 

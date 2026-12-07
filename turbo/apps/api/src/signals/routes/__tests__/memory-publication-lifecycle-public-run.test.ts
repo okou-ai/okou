@@ -3,6 +3,7 @@ import {
   runWebhookContract,
   webhookMemoryArchiveContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -11,6 +12,8 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { env, optionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksRunMemoryArchiveRoutes } from "../webhooks-run-memory-archive";
 import {
@@ -19,6 +22,7 @@ import {
   memoryFilesArchive,
 } from "./helpers/public-runner-memory";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
+import { createRunsApi } from "./helpers/api-bdd-runs";
 
 const context = testContext();
 const storage = setupApp({ context, routes: webhooksAgentStorageRoutes })(
@@ -87,7 +91,49 @@ test(
       expect(pending.body).toStrictEqual({});
       await owner.completePublication(run, prepared.versionId);
       await flushWaitUntilForTest();
+      const runners = createRunsApi(context);
+      const group = optionalEnv("RUNNER_DEFAULT_GROUP");
+      if (!group) {
+        throw new Error("Expected the publishing Runner group");
+      }
+      const hostnames = [
+        "peer-a.example.com",
+        "peer-b.example.com",
+        "peer-c.example.com",
+      ];
+      const peers = await Promise.all(
+        hostnames.map((hostname) => {
+          return runners.registerDirectRunner(group, { hostname });
+        }),
+      );
+      await runners.registerDirectRunner(`${group}-other`, {
+        hostname: "other-group.example.com",
+      });
+      const requests: {
+        host: string;
+        path: string;
+        authorization: string | null;
+        generation: string | null;
+        archive: unknown;
+      }[] = [];
+      server.use(
+        http.post(/\/control\/memory-warm$/, async ({ request }) => {
+          const url = new URL(request.url);
+          requests.push({
+            host: url.hostname,
+            path: url.pathname,
+            authorization: request.headers.get("authorization"),
+            generation: request.headers.get(
+              "x-okou-runner-heartbeat-generation",
+            ),
+            archive: await request.json(),
+          });
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
       await accept(archive.read({ headers: run.headers }), [401]);
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([]);
       const published = await readPublished(run);
       expect(published.headers.get("cache-control")).toBe("private, no-store");
       const expectedArchive = memoryArchive(filename, content);
@@ -98,6 +144,22 @@ test(
       if (!published.body.archive) {
         throw new Error("Expected the publication’s archive URL");
       }
+      await flushWaitUntilForTest();
+      expect(
+        requests.sort((a, b) => {
+          return a.host.localeCompare(b.host);
+        }),
+      ).toStrictEqual(
+        peers.slice(0, 2).map((peer, index) => {
+          return {
+            host: hostnames[index],
+            path: `/runners/${peer.runnerId}/control/memory-warm`,
+            authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+            generation: String(peer.heartbeatGeneration),
+            archive: published.body.archive,
+          };
+        }),
+      );
       await expect(
         archiveContents(published.body.archive.archiveUrl),
       ).resolves.toStrictEqual(expectedArchive);
