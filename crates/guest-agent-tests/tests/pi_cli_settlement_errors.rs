@@ -544,7 +544,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         run_settlement_case(
             &format!("00000000-0000-4000-8000-{:012}", 180 + index),
             &[serde_json::json!({
-                "role": "assistant", "stopReason": "error", "api": "openai-codex-responses",
+                "role": "assistant", "stopReason": "error", "api": "openai-responses",
                 "content": [], "errorMessage": text,
                 "diagnostics": [{"type": "okou_model_request", "details": {
                     "httpStatus": 401, "transportAttempts": 1
@@ -638,7 +638,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         (
             "00000000-0000-4000-8000-000000000142",
             serde_json::json!({
-                "role": "assistant", "stopReason": "error", "api": "openai-codex-responses", "content": [],
+                "role": "assistant", "stopReason": "error", "api": "openai-responses", "content": [],
                 "errorMessage": "You have hit your ChatGPT usage limit.",
                 "diagnostics": [{"type": "okou_model_request", "details": {"httpStatus": 429, "transportAttempts": 1, "failureReason": "provider_rate_limited"}}]
             }),
@@ -660,7 +660,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         (
             "00000000-0000-4000-8000-000000000144",
             serde_json::json!({
-                "role": "assistant", "stopReason": "error", "api": "openai-codex-responses", "content": [],
+                "role": "assistant", "stopReason": "error", "api": "openai-responses", "content": [],
                 "errorMessage": "You have hit your ChatGPT usage limit.",
                 "diagnostics": [{"type": "okou_model_request", "details": {"httpStatus": 429, "transportAttempts": 1, "failureReason": "provider_insufficient_credits"}}]
             }),
@@ -700,7 +700,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     .await?;
 
     let processing_failure: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-request-processing-error.json"
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-request-processing-error.json"
     ))?;
     let processing_text = processing_failure["errorMessage"]
         .as_str()
@@ -729,7 +729,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         .await?;
     }
     let verification_failure: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-model-access-verification.json"
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-model-access-verification.json"
     ))?;
     let verification_text = verification_failure["errorMessage"]
         .as_str()
@@ -758,7 +758,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         .await?;
     }
     let cyber_refusal: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-cyber-safety-refusal.json"
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-cyber-safety-refusal.json"
     ))?;
     let cyber_refusal_text = cyber_refusal["errorMessage"]
         .as_str()
@@ -865,7 +865,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     // Shared with the real TypeScript provider-boundary regression. No status
     // is inferred from the detail text by this guest entry point.
     let rate_limit: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-rate-limit.json"
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-rate-limit.json"
     ))?;
     run_settlement_case(
         "00000000-0000-4000-8000-000000000130",
@@ -878,7 +878,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     )
     .await?;
     let terminated: Value = serde_json::from_str(include_str!(
-        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-stream-terminated.json"
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
     ))?;
     run_settlement_case(
         "00000000-0000-4000-8000-000000000145",

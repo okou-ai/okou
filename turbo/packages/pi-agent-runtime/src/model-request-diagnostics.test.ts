@@ -18,24 +18,19 @@ import {
 import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
-import rateLimitMessage from "./test/fixtures/codex-rate-limit.json";
-import cyberSafetyRefusal from "./test/fixtures/codex-cyber-safety-refusal.json";
-import requestProcessingError from "./test/fixtures/codex-request-processing-error.json";
 import { piModelFailureReason } from "./model-request-diagnostics";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { retryAssistantCall } from "@earendil-works/pi-ai/utils/retry";
 
 const route = {
-  provider: "openai-codex",
-  baseUrl: "https://chatgpt.com/backend-api",
-  model: "gpt-6-luna",
+  provider: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  model: "openai/gpt-6-luna",
   apiKey: "synthetic-token",
-  accountId: "synthetic-account",
-  dialect: "openai-codex-responses",
+  dialect: "openai-responses",
   transport: "sse",
 } as const;
 const server = setupServer();
-const endpoint = "https://chatgpt.com/backend-api/codex/responses";
+const endpoint = "https://openrouter.ai/api/v1/responses";
 beforeAll(() => {
   return server.listen({ onUnhandledRequest: "error" });
 });
@@ -48,14 +43,15 @@ afterAll(() => {
 
 function stream(signal?: AbortSignal) {
   const model = resolvePiAgentModel(route);
-  if (!model) throw new Error("Codex model is required");
+  if (!model) throw new Error("Responses model is required");
   return piAgentStreamForConfig(route)(
     model,
     normalizeContext({
       messages: [{ role: "user", content: "hello", timestamp: 1 }],
       tools: [],
     }),
-    { apiKey: route.apiKey, signal },
+    // One attempt keeps each observation attributable to a single request.
+    { apiKey: route.apiKey, signal, maxRetries: 0 },
   );
 }
 
@@ -112,52 +108,7 @@ function successResponse(text?: string) {
   );
 }
 
-describe("Codex model request diagnostics", () => {
-  it.each(["result", "iterator"] as const)(
-    "classifies an opaque HTTP 400 through %s without changing the error or retrying",
-    async (consumption) => {
-      const error = '{"detail":"Bad Request"}';
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return new HttpResponse(error, {
-            status: 400,
-            headers: { "content-type": "application/json" },
-          });
-        }),
-      );
-
-      const result = await retryAssistantCall(
-        async () => {
-          const response = stream();
-          if (consumption === "result") return response.result();
-          for await (const event of response) {
-            if (event.type === "error") return event.error;
-          }
-          throw new Error("Expected the failed Codex model result");
-        },
-        { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-        undefined,
-      );
-
-      expect(result.stopReason).toBe("error");
-      expect(result.errorMessage).toBe(error);
-      expect(piModelFailureReason(result)).toBe("provider_bad_request");
-      expect(result.diagnostics).toContainEqual(
-        expect.objectContaining({
-          type: "okou_model_request",
-          details: {
-            httpStatus: 400,
-            transportAttempts: 1,
-            failureReason: "provider_bad_request",
-          },
-        }),
-      );
-      expect(requests).toBe(1);
-    },
-  );
-
+describe("Pi model request diagnostics", () => {
   it.each([
     {
       evidence: "the non-400 status",
@@ -202,7 +153,7 @@ describe("Codex model request diagnostics", () => {
     expect(piModelFailureReason(result)).toBe(reason);
   });
 
-  it("requires the Codex adapter for the opaque HTTP 400 classification", async () => {
+  it("leaves an opaque HTTP 400 unclassified on a public route", async () => {
     const publicRoute = {
       provider: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",
@@ -375,66 +326,9 @@ describe("Codex model request diagnostics", () => {
   );
 
   it.each([
-    {
-      message: requestProcessingError.errorMessage.slice(
-        "Codex error: ".length,
-      ),
-      reason: "provider_server_error",
-    },
-    {
-      message: "Our servers are currently overloaded. Please try again later.",
-      reason: "provider_overloaded",
-    },
-    {
-      message:
-        "Invalid prompt: your prompt was flagged as potentially violating our usage policy. Please try again with a different prompt: https://example.invalid/policy",
-      reason: "safety_policy_refusal",
-    },
-    {
-      message: cyberSafetyRefusal.errorMessage.slice("Codex error: ".length),
-      reason: "safety_policy_refusal",
-    },
-    {
-      message: "Invalid prompt: messages must contain a user message",
-      reason: undefined,
-    },
-    { message: "Unrecognized provider error", reason: undefined },
-  ])(
-    "preserves HTTP-200 semantic failure: $message",
-    async ({ message, reason }) => {
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return new HttpResponse(
-            `data: ${JSON.stringify({ type: "error", message })}`,
-            { headers: { "content-type": "text/event-stream" } },
-          );
-        }),
-      );
-      const result = await stream().result();
-      expect(result.errorMessage).toBe(`Codex error: ${message}`);
-      expect(result.stopReason).toBe("error");
-      expect(result.diagnostics).toMatchObject([
-        {
-          type: "okou_model_request",
-          details: {
-            httpStatus: 200,
-            transportAttempts: 1,
-            ...(reason ? { failureReason: reason } : {}),
-          },
-        },
-      ]);
-      expect(piModelFailureReason(result)).toBe(reason);
-      expect(JSON.stringify(result.diagnostics)).not.toContain(message);
-      expect(requests).toBe(1);
-    },
-  );
-
-  it.each([
     "Downloaded image content cannot exceed 30MB",
-    cyberSafetyRefusal.errorMessage,
-    requestProcessingError.errorMessage,
+    "This content was flagged for possible cybersecurity risk.",
+    "An error occurred while processing your request. You can retry your request.",
   ])(
     "does not classify successful assistant text as a terminal failure: %s",
     async (message) => {
@@ -450,36 +344,6 @@ describe("Codex model request diagnostics", () => {
       expect(result.content).toMatchObject([{ type: "text", text: message }]);
       expect(result.diagnostics).toBeUndefined();
       expect(piModelFailureReason(result)).toBeUndefined();
-      expect(requests).toBe(1);
-    },
-  );
-
-  it.each(["events", "result"])(
-    "preserves the shared rate-limit fixture via %s",
-    async (consumer) => {
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return HttpResponse.json(
-            { detail: "Rate limit exceeded" },
-            { status: 429 },
-          );
-        }),
-      );
-      const response = stream();
-      if (consumer === "result") {
-        await expect(response.result()).resolves.toMatchObject(
-          rateLimitMessage,
-        );
-      }
-      const terminal = [];
-      for await (const event of response) {
-        if (event.type === "error") terminal.push(event.error);
-      }
-      expect(terminal).toHaveLength(1);
-      expect(terminal[0]).toMatchObject(rateLimitMessage);
-      expect((await response.result()).diagnostics).toHaveLength(1);
       expect(requests).toBe(1);
     },
   );
@@ -535,90 +399,6 @@ describe("Codex model request diagnostics", () => {
     expect(recovered.diagnostics).toBeUndefined();
     expect(requests).toBe(3);
   });
-
-  it.each([
-    { recover: false, followUp: false },
-    { recover: true, followUp: false },
-    { recover: false, followUp: true },
-  ])(
-    "preserves native session retry behavior (recover=$recover, followUp=$followUp)",
-    async ({ recover, followUp }) => {
-      const directory = await mkdtemp(join(tmpdir(), "pi-rate-limit-"));
-      onTestFinished(() => {
-        return rm(directory, { recursive: true, force: true });
-      });
-      await writeFile(
-        join(directory, "settings.json"),
-        JSON.stringify({
-          retry: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
-        }),
-      );
-      let requests = 0;
-      server.use(
-        http.post(endpoint, () => {
-          requests++;
-          return recover && requests === 2
-            ? successResponse()
-            : HttpResponse.json(
-                { detail: "Rate limit exceeded" },
-                { status: 429 },
-              );
-        }),
-      );
-      const created = await createPiAgentSessionForRuntime({
-        cwd: directory,
-        agentDir: directory,
-        sessionManager: SessionManager.inMemory(directory),
-        model: route,
-        appendSystemPrompt: null,
-      });
-      onTestFinished(() => {
-        return created.session.dispose();
-      });
-      const retries: unknown[] = [];
-      const failures: unknown[] = [];
-      let settlements = 0;
-      let queuedFollowUp = false;
-      created.session.agent.subscribe(async (event) => {
-        if (
-          followUp &&
-          !queuedFollowUp &&
-          event.type === "agent_end" &&
-          requests === 3
-        ) {
-          queuedFollowUp = true;
-          await created.session.followUp("next input after exhausted retries");
-        }
-      });
-      created.session.subscribe((event) => {
-        if (event.type === "auto_retry_start") retries.push(event);
-        if (event.type === "agent_settled") settlements++;
-        if (
-          event.type === "message_end" &&
-          event.message.role === "assistant" &&
-          event.message.stopReason === "error"
-        )
-          failures.push(event.message);
-      });
-      await created.session.prompt("hello");
-      expect(requests).toBe(followUp ? 6 : recover ? 2 : 3);
-      expect(settlements).toBe(1);
-      expect(retries).toMatchObject(
-        (followUp ? [1, 2, 1, 2] : recover ? [1] : [1, 2]).map((attempt) => {
-          return { attempt, maxAttempts: 2 };
-        }),
-      );
-      for (const failure of failures)
-        expect(failure).toMatchObject(rateLimitMessage);
-      const final = created.session.messages.at(-1);
-      if (recover) {
-        expect(final).toMatchObject({ role: "assistant", stopReason: "stop" });
-        expect(final).not.toHaveProperty("diagnostics");
-      } else {
-        expect(final).toMatchObject(rateLimitMessage);
-      }
-    },
-  );
 });
 
 describe("OpenRouter image input rejection", () => {

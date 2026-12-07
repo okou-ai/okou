@@ -33,7 +33,7 @@ test("model-catalog-authority-001 exposes canonical Auto first without a provide
   expect(autoRoutes[0]?.subscriptionType).toBeNull();
 });
 
-test("model-catalog-authority-002 exposes Sol Fast usage and Pi capability per subscription route", async () => {
+test("model-catalog-authority-002 exposes Sol Fast usage and keeps subscription routes off Pi", async () => {
   createRouteMocks(context).clerk.session(
     `user_${randomUUID()}`,
     `org_${randomUUID()}`,
@@ -53,10 +53,12 @@ test("model-catalog-authority-002 exposes Sol Fast usage and Pi capability per s
   });
   expect(solRoutes.length).toBeGreaterThan(0);
   for (const route of solRoutes) {
-    expect(route).toMatchObject({ piRuntimeCapable: true });
+    // Codex subscriptions run only on native Codex since #54688.
+    expect(route).toMatchObject({ piRuntimeCapable: false });
     const model = response.body.models.find((row) => {
       return row.model === route.model;
     });
+    expect(model?.piRouteClass).toBeNull();
     expect(model?.displayName).toMatch(/ Sol$/);
     expect(model?.runOptions).toStrictEqual({
       fast: { chatGptUsageMultiplier: 2.5 },

@@ -596,7 +596,7 @@ fn pi_provider_failures_log_info_with_observed_request_and_retry_evidence() {
 #[test]
 fn pi_disconnection_keeps_causal_evidence_in_the_existing_log_contract() {
     let message: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/codex-stream-terminated.json"
+            "../../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/provider-stream-terminated.json"
         )).unwrap();
     let mut diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,

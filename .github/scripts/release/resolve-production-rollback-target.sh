@@ -171,6 +171,7 @@ readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-onl
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
 readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
+readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1039,6 +1040,22 @@ if ! git merge-base --is-ancestor "$retired_billing_issuance_commit" origin/main
 fi
 if ! git merge-base --is-ancestor "$retired_billing_issuance_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates Custom/Atom issuance retirement: ${retired_billing_issuance_commit}."
+fi
+
+# #54685 stopped writing the Pi Codex subscription route; Runners from #54688
+# Release 2 no longer read it. Runner and API rollbacks run concurrently, so an
+# older API could hand that route to a Runner that rejects it.
+if ! pi_codex_writer_retired_commit=$(git show "origin/main:${PI_CODEX_WRITER_RETIRED_PATH}"); then
+  fail "Cannot read the Pi Codex writer retirement rollback floor from main."
+fi
+if [[ ! "$pi_codex_writer_retired_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Pi Codex writer retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" origin/main; then
+  fail "Pi Codex writer retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$pi_codex_writer_retired_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Pi Codex writer retirement: ${pi_codex_writer_retired_commit}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

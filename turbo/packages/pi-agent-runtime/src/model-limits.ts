@@ -11,11 +11,8 @@ interface PiModelLimits {
 const LIMITS_BY_PROVIDER: Readonly<
   Record<string, Readonly<Record<string, PiModelLimits>>>
 > = {
-  "openai-codex": {
-    // Subscription runtime defaults are not the public API's total context.
-    "gpt-6.1-sol": { contextWindow: 500_000, maxTokens: 128_000 },
-    "gpt-6.1-terra": { contextWindow: 500_000, maxTokens: 128_000 },
-  },
+  // The Codex subscription corrections were retired with the Pi Codex route
+  // (#54688); no pinned catalog entry currently needs a correction.
 };
 
 export function piModelLimitOverride(

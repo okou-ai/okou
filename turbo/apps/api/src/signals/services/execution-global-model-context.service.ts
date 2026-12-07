@@ -43,7 +43,6 @@ const models = Object.freeze({
   displayName: runModelCatalog.displayName,
   replacedBy: runModelCatalog.replacedBy,
   builtInOnRestrictedPlans: runModelCatalog.builtInOnRestrictedPlans,
-  piRouteClass: runModelCatalog.piRouteClass,
 });
 
 const keys = Object.freeze({

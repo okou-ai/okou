@@ -325,7 +325,6 @@ export const rustTypeBindings = [
         rustDoc: ["Native Pi request dialects supported by this generation."],
         variants: {
           "openai-responses": ["Public OpenAI Responses dialect."],
-          "openai-codex-responses": ["ChatGPT Codex Responses dialect."],
         },
       },
       {
@@ -333,7 +332,6 @@ export const rustTypeBindings = [
         rustDoc: ["Native Pi catalog providers supported by this generation."],
         variants: {
           openrouter: ["OpenRouter provider."],
-          "openai-codex": ["OpenAI Codex subscription provider."],
         },
       },
       {
@@ -365,8 +363,6 @@ export const rustTypeBindings = [
         },
         variants: {
           "api-key": ["Public Responses API-key binding."],
-          "access-token": ["ChatGPT access-token binding."],
-          "account-id": ["ChatGPT account-ID binding."],
         },
       },
     ],
@@ -388,9 +384,6 @@ export const rustTypeBindings = [
           "openai-responses": [
             "Public Responses route with optional priority tier.",
           ],
-          "openai-codex-responses": [
-            "Native Codex Responses route with optional fast tier.",
-          ],
         },
         fields: {
           schemaVersion: ["Pi model configuration generation."],
@@ -408,72 +401,49 @@ export const rustTypeBindings = [
           ],
         },
       },
-      ...(["OpenaiResponses", "OpenaiCodexResponses"] as const).flatMap(
-        (dialect): RustTypeDeclarationDoc[] => {
-          return [
-            {
-              rustTypeName: `PiModelConfigV3${dialect}Transport`,
-              rustDoc: ["Required Responses streaming transport."],
-              variants: { sse: ["Server-sent events only."] },
-            },
-            {
-              rustTypeName: `PiModelConfigV3${dialect}Provider`,
-              rustDoc: ["Native Pi catalog providers for this dialect."],
-              variants:
-                dialect === "OpenaiResponses"
-                  ? {
-                      openrouter: ["OpenRouter provider."],
-                    }
-                  : { "openai-codex": ["OpenAI Codex subscription provider."] },
-            },
-            {
-              rustTypeName: `PiModelConfigV3${dialect}ThinkingLevel`,
-              rustDoc: ["Thinking levels supported by Pi sessions."],
-              variants: {
-                off: ["Disable model thinking."],
-                minimal: ["Minimal thinking."],
-                low: ["Low thinking."],
-                medium: ["Medium thinking."],
-                high: ["High thinking."],
-                xhigh: ["Extra-high thinking."],
-                max: ["Maximum thinking."],
-              },
-            },
-            {
-              rustTypeName: `PiModelConfigV3${dialect}ServiceTier`,
-              rustDoc: ["Dialect-constrained request service tiers."],
-              variants:
-                dialect === "OpenaiResponses"
-                  ? {
-                      priority: ["Public Responses priority service tier."],
-                    }
-                  : {
-                      fast: ["Native Codex Responses fast service tier."],
-                      ultrafast: [
-                        "Native Codex Responses ultrafast service tier.",
-                      ],
-                    },
-            },
-            {
-              rustTypeName: `PiModelConfigV3${dialect}CredentialBinding`,
-              rustDoc: ["One non-secret execution-edge credential binding."],
-              fields: {
-                environment: [
-                  "Sandbox environment entry containing the value.",
-                ],
-                secretName: [
-                  "API-owned encrypted secret containing the value.",
-                ],
-              },
-              variants: {
-                "api-key": ["Public Responses API-key binding."],
-                "access-token": ["ChatGPT access-token binding."],
-                "account-id": ["ChatGPT account-ID binding."],
-              },
-            },
-          ];
+      {
+        rustTypeName: "PiModelConfigV3OpenaiResponsesTransport",
+        rustDoc: ["Required Responses streaming transport."],
+        variants: { sse: ["Server-sent events only."] },
+      },
+      {
+        rustTypeName: "PiModelConfigV3OpenaiResponsesProvider",
+        rustDoc: ["Native Pi catalog providers for this dialect."],
+        variants: {
+          openrouter: ["OpenRouter provider."],
         },
-      ),
+      },
+      {
+        rustTypeName: "PiModelConfigV3OpenaiResponsesThinkingLevel",
+        rustDoc: ["Thinking levels supported by Pi sessions."],
+        variants: {
+          off: ["Disable model thinking."],
+          minimal: ["Minimal thinking."],
+          low: ["Low thinking."],
+          medium: ["Medium thinking."],
+          high: ["High thinking."],
+          xhigh: ["Extra-high thinking."],
+          max: ["Maximum thinking."],
+        },
+      },
+      {
+        rustTypeName: "PiModelConfigV3OpenaiResponsesServiceTier",
+        rustDoc: ["Dialect-constrained request service tiers."],
+        variants: {
+          priority: ["Public Responses priority service tier."],
+        },
+      },
+      {
+        rustTypeName: "PiModelConfigV3OpenaiResponsesCredentialBinding",
+        rustDoc: ["One non-secret execution-edge credential binding."],
+        fields: {
+          environment: ["Sandbox environment entry containing the value."],
+          secretName: ["API-owned encrypted secret containing the value."],
+        },
+        variants: {
+          "api-key": ["Public Responses API-key binding."],
+        },
+      },
     ],
   },
   {
@@ -527,8 +497,6 @@ export const rustTypeBindings = [
         },
         variants: {
           "api-key": ["Chat Completions API-key binding."],
-          "access-token": ["ChatGPT access-token binding."],
-          "account-id": ["ChatGPT account-ID binding."],
         },
       },
     ],

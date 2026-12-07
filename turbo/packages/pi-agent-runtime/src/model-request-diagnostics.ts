@@ -76,40 +76,16 @@ export class ModelRequestEventStream extends AssistantMessageEventStream {
         message.errorMessage ?? "",
         this.observation.httpStatus,
       );
-      // Codex SSE errors can lose their code when the SDK formats the message.
-      // Its failed-result owner preserves only known codes, without payloads.
-      const providerCode = message.diagnostics
-        ?.slice()
-        .reverse()
-        .find((diagnostic) => {
-          return diagnostic.type === "okou_codex_provider_error";
-        })?.details?.code;
-      const codeReason =
-        typeof providerCode === "string"
-          ? classifyProviderFailure(
-              JSON.stringify({ error: { code: providerCode } }),
-              this.observation.httpStatus,
-            )
-          : undefined;
       // Opaque request rejection must not outrank any semantic failure evidence.
       const observedReason =
-        codeReason ??
-        (responseReason === "provider_bad_request"
-          ? undefined
-          : responseReason);
-      const specificReason =
+        responseReason === "provider_bad_request" ? undefined : responseReason;
+      const failureReason =
         terminalReason === "provider_queue_timeout" &&
         (observedReason === undefined ||
           observedReason === "provider_server_error" ||
           observedReason === "provider_overloaded")
           ? terminalReason
           : (observedReason ?? terminalReason);
-      const failureReason =
-        specificReason ??
-        (responseReason === "provider_bad_request" &&
-        message.api === "openai-codex-responses"
-          ? responseReason
-          : undefined);
       applyFirewallAuthFailure(message, this.observation.firewallAuthFailure);
       message.diagnostics = [
         ...(message.diagnostics ?? []),

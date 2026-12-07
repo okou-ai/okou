@@ -1,7 +1,7 @@
 {
   "role": "assistant",
-  "api": "openai-codex-responses",
-  "provider": "openai-codex",
+  "api": "openai-responses",
+  "provider": "openrouter",
   "model": "gpt-6-luna",
   "content": [],
   "stopReason": "error",

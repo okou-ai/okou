@@ -5,18 +5,13 @@ import type {
   TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { stream as streamCodexResponses } from "@earendil-works/pi-ai/api/openai-codex-responses";
 import { streamSimple as streamSimpleCompletions } from "@earendil-works/pi-ai/api/openai-completions";
 import {
   stream as streamResponses,
   streamSimple as streamSimpleResponses,
 } from "@earendil-works/pi-ai/api/openai-responses";
 import { buildBaseOptions } from "@earendil-works/pi-ai/api/simple-options";
-import {
-  isCodexResponsesModel,
-  isCompletionsModel,
-  isResponsesModel,
-} from "./model-catalog";
+import { isCompletionsModel, isResponsesModel } from "./model-catalog";
 import { streamWithModelRequestDiagnostics } from "./model-request-diagnostics";
 import { PiImageHistory } from "./image-history";
 import {
@@ -58,38 +53,6 @@ const piAgentStream = (
   }
   return streamSimpleResponsesWithPolicy(model, context, options);
 };
-
-function piAgentCodexStream(
-  model: Model<"openai-codex-responses">,
-  context: TranscriptContext,
-  accountId: string,
-  options?: PiAgentStreamOptions,
-): AssistantMessageEventStream {
-  const serviceTier = options?.serviceTier;
-  if (serviceTier === "priority") {
-    throw new Error(
-      "Pi Codex Responses does not accept a public API service tier",
-    );
-  }
-  const base = buildBaseOptions(model, context, options, options?.apiKey);
-  const clampedReasoning =
-    options?.reasoning === undefined
-      ? undefined
-      : clampThinkingLevel(model, options.reasoning);
-  return streamCodexResponses(model, context, {
-    ...base,
-    reasoningEffort: clampedReasoning === "off" ? undefined : clampedReasoning,
-    // Codex keeps fast in config but sends priority on Responses requests.
-    serviceTier: serviceTier === "fast" ? "priority" : serviceTier,
-    accountId,
-    // Transport retries stay off here: the Codex adapter replaces a capped
-    // Retry-After with a bare delay error, which would discard the friendly
-    // usage-limit message the failure classifiers depend on. Recovery for a
-    // transient answer belongs to the session retry budget instead.
-    maxRetries: 0,
-    transport: "sse",
-  });
-}
 
 /** Type bridge for Pi's API-generic provider registration callback. */
 export const piAgentRegisteredStream = (
@@ -144,29 +107,12 @@ export function piAgentStreamForConfig(
             : { sessionId: config.sessionAffinityKey }),
         });
       }
-      if (config.dialect === "openai-responses") {
-        if (!isResponsesModel(model)) {
-          throw new Error(
-            `Pi public Responses route received unexpected ${model.api} model`,
-          );
-        }
-        return piAgentStream(model, boundedContext, responseOptions);
-      }
-      if (!isCodexResponsesModel(model)) {
+      if (!isResponsesModel(model)) {
         throw new Error(
-          `Pi Codex Responses route received unexpected ${model.api} model`,
+          `Pi public Responses route received unexpected ${model.api} model`,
         );
       }
-      if (config.transport !== "sse")
-        throw new Error("Pi Codex Responses requires SSE transport");
-      if (!config.accountId?.trim())
-        throw new Error("Pi Codex Responses requires an explicit account ID");
-      return piAgentCodexStream(
-        model,
-        boundedContext,
-        config.accountId,
-        responseOptions,
-      );
+      return piAgentStream(model, boundedContext, responseOptions);
     };
     const fetch = observePiResponseStatus(
       configuredOptions.fetch ?? globalThis.fetch,

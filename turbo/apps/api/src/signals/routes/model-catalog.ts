@@ -4,10 +4,7 @@ import {
   isPiRouteRuntimeCapable,
   piCatalogModel,
 } from "@okouai/core/pi-execution";
-import {
-  isPiRouteClass,
-  modelCatalogContract,
-} from "@okouai/api-contracts/contracts/model-catalog";
+import { modelCatalogContract } from "@okouai/api-contracts/contracts/model-catalog";
 import {
   AUTO_SELECTED_MODEL,
   AUTO_RUN_PROVIDER,
@@ -45,6 +42,7 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
           replacedBy: null,
           resolvedModel: AUTO_SELECTED_MODEL,
           builtInOnRestrictedPlans: true,
+          // Required by the shipped contract; Auto is the only Pi route.
           piRouteClass: "gpt-codex" as const,
         },
         ...catalog.models
@@ -66,9 +64,8 @@ const getModelCatalog$ = command(async ({ get, set }, signal: AbortSignal) => {
               replacedBy: row.replacedBy,
               resolvedModel: resolution.resolvedModel,
               builtInOnRestrictedPlans: false,
-              piRouteClass: isPiRouteClass(row.piRouteClass)
-                ? row.piRouteClass
-                : null,
+              // Personal subscriptions run on their native harness, never Pi.
+              piRouteClass: null,
             };
           }),
       ],

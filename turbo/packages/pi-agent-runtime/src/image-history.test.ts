@@ -233,14 +233,6 @@ describe("Pi image history at provider and native-session boundaries", () => {
       dialect: "openai-responses",
       transport: "sse",
     },
-    {
-      provider: "openai-codex",
-      baseUrl: "https://chatgpt.com/backend-api",
-      model: "gpt-6-luna",
-      accountId: "synthetic-account",
-      dialect: "openai-codex-responses",
-      transport: "sse",
-    },
   ] as const)(
     "bounds serialized $dialect images and keeps retirements on the next request",
     async (route) => {

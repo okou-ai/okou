@@ -8,7 +8,6 @@ import type {
 export const MODEL_PROVIDER_PI_APIS = [
   "openai-completions",
   "openai-responses",
-  "openai-codex-responses",
 ] as const;
 
 export type ModelProviderPiApi = (typeof MODEL_PROVIDER_PI_APIS)[number];
@@ -34,10 +33,7 @@ interface SingleSecretFirewallProviderConfig {
    * Runtime base URLs and exact firewall credential-injection paths are both
    * derived from this declaration so a transport change cannot make them drift.
    */
-  readonly piApis?: readonly Exclude<
-    ModelProviderPiApi,
-    "openai-codex-responses"
-  >[];
+  readonly piApis?: readonly ModelProviderPiApi[];
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
@@ -253,17 +249,6 @@ export function getModelProviderPiEndpoint(
   type: ModelProviderType,
   api: ModelProviderPiApi,
 ): ModelProviderPiEndpoint | undefined {
-  if (type === "codex-oauth-token") {
-    return api === "openai-codex-responses"
-      ? {
-          baseUrl: "https://chatgpt.com/backend-api",
-          inferenceUrl: "https://chatgpt.com/backend-api/codex/responses",
-        }
-      : undefined;
-  }
-  if (api === "openai-codex-responses") {
-    return undefined;
-  }
   const config = (
     MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS as Partial<
       Record<ModelProviderType, SingleSecretFirewallProviderConfig>

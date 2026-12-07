@@ -29,14 +29,7 @@ describe("Auto-only platform admission", () => {
       SEEDED_MODEL_CATALOG.routes
         .filter((route) => {
           return (
-            route.enabled &&
-            route.subscriptionType === "codex-oauth-token" &&
-            SEEDED_MODEL_CATALOG.models.some((model) => {
-              return (
-                model.model === route.model &&
-                model.piRouteClass === "gpt-codex"
-              );
-            })
+            route.enabled && route.subscriptionType === "codex-oauth-token"
           );
         })
         .map((route) => {

@@ -1,28 +1,41 @@
 import type { PiCatalogSource } from "../pi-execution";
 
+interface SeededRoute {
+  readonly model: string;
+  readonly providerType: string;
+  readonly concreteProviderType: string;
+  readonly subscriptionType: string | null;
+  readonly upstreamModel: string;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly serviceTiers: readonly string[];
+}
+
 /**
  * Active rows of `run_model_catalog` and every `model_routes` row remaining
  * after memory route retirement (Auto on `openrouter-codex` plus personal
  * Claude Code and Codex subscriptions), so admission tests read
  * the same catalog data the API serves.
  */
-export const SEEDED_MODEL_CATALOG: PiCatalogSource = {
+export const SEEDED_MODEL_CATALOG: PiCatalogSource & {
+  readonly routes: readonly SeededRoute[];
+} = {
   models: [
-    { model: "okou-1.0", piRouteClass: "gpt-codex" },
-    { model: "claude-fable-5-1", piRouteClass: null },
-    { model: "claude-opus-5-5", piRouteClass: null },
-    { model: "claude-opus-5", piRouteClass: null },
-    { model: "claude-sonnet-5-5", piRouteClass: null },
-    { model: "claude-sonnet-5", piRouteClass: null },
-    { model: "gpt-6-astra", piRouteClass: null },
-    { model: "gpt-6.1-sol", piRouteClass: "gpt-codex" },
-    { model: "gpt-6.1-terra", piRouteClass: "gpt-codex" },
-    { model: "gpt-6-sol", piRouteClass: "gpt-codex" },
-    { model: "gpt-6-luna", piRouteClass: "gpt-codex" },
-    { model: "gpt-5.6-sol", piRouteClass: "gpt-codex" },
-    { model: "gpt-5.6-luna", piRouteClass: "gpt-codex" },
-    { model: "deepseek-v4.1-flash", piRouteClass: null },
-    { model: "deepseek-v4-flash", piRouteClass: null },
+    { model: "okou-1.0" },
+    { model: "claude-fable-5-1" },
+    { model: "claude-opus-5-5" },
+    { model: "claude-opus-5" },
+    { model: "claude-sonnet-5-5" },
+    { model: "claude-sonnet-5" },
+    { model: "gpt-6-astra" },
+    { model: "gpt-6.1-sol" },
+    { model: "gpt-6.1-terra" },
+    { model: "gpt-6-sol" },
+    { model: "gpt-6-luna" },
+    { model: "gpt-5.6-sol" },
+    { model: "gpt-5.6-luna" },
+    { model: "deepseek-v4.1-flash" },
+    { model: "deepseek-v4-flash" },
   ],
   routes: [
     {

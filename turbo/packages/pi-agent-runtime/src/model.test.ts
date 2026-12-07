@@ -3,51 +3,12 @@ import { createServer, type IncomingHttpHeaders } from "node:http";
 import { zstdDecompressSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Message, Tool } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { Type } from "typebox";
-import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { piModelConfigSchema } from "@okouai/api-contracts/contracts/runners";
 import { materializePiAgentModelConfig } from "./credential";
 
 import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
-
-const CODEX_ROUTE = {
-  provider: "openai-codex",
-  baseUrl: "https://chatgpt.com/backend-api",
-  model: "gpt-6-luna",
-  apiKey: "opaque-not-a-jwt",
-  accountId: "account-id-from-binding",
-  dialect: "openai-codex-responses",
-  transport: "sse",
-} as const;
-
-async function codexFailureResult(response: () => Response) {
-  const model = resolvePiAgentModel(CODEX_ROUTE);
-  if (!model || model.api !== "openai-codex-responses") {
-    throw new Error("Expected a native Codex Responses model");
-  }
-  const providerFetch = vi.fn(() => {
-    return Promise.resolve(response());
-  });
-  const stream = piAgentStreamForConfig(CODEX_ROUTE)(
-    model,
-    normalizeContext({
-      messages: [{ role: "user", content: "hello", timestamp: 1 }],
-      tools: [],
-    }),
-    {
-      apiKey: CODEX_ROUTE.apiKey,
-      fetch: providerFetch,
-      signal: AbortSignal.timeout(5_000),
-    },
-  );
-  for await (const _event of stream) {
-    // Drain the failing provider answer before inspecting its canonical result.
-  }
-  return { providerFetch, result: await stream.result() };
-}
 
 const OKOU_AUTO = {
   provider: "openrouter",
@@ -59,7 +20,7 @@ const OKOU_AUTO = {
   transport: "sse",
 } as const;
 
-async function retryableCodexProvider() {
+async function retryableProvider() {
   const requests: Array<{
     url: string | undefined;
     headers: IncomingHttpHeaders;
@@ -110,111 +71,6 @@ async function retryableCodexProvider() {
   };
 }
 
-/** Resolve CODEX_ROUTE narrowed to its Codex Responses variant. */
-function codexModel() {
-  const model = resolvePiAgentModel(CODEX_ROUTE);
-  if (!model || model.api !== "openai-codex-responses") {
-    throw new Error("Expected a native Codex Responses model");
-  }
-  return model;
-}
-
-/** Capture the exact Codex request body the adapter puts on the wire. */
-async function codexRequestBody(
-  messages: readonly Message[],
-  tools: readonly Tool[],
-): Promise<Record<string, unknown>> {
-  const model = resolvePiAgentModel(CODEX_ROUTE);
-  if (!model || model.api !== "openai-codex-responses") {
-    throw new Error("Expected a native Codex Responses model");
-  }
-  let captured: Record<string, unknown> | undefined;
-  const providerFetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
-    const raw = init?.body;
-    const bytes = Buffer.isBuffer(raw)
-      ? raw
-      : Buffer.from(raw as unknown as Uint8Array);
-    const encoding = new Headers(init?.headers).get("content-encoding");
-    captured = JSON.parse(
-      (encoding === "zstd" ? zstdDecompressSync(bytes) : bytes).toString(
-        "utf8",
-      ),
-    ) as Record<string, unknown>;
-    return new Response(JSON.stringify({ error: { message: "stop" } }), {
-      status: 429,
-      headers: { "content-type": "application/json" },
-    });
-  });
-  const stream = piAgentStreamForConfig(CODEX_ROUTE)(
-    model,
-    normalizeContext({ messages: [...messages], tools: [...tools] }),
-    {
-      apiKey: CODEX_ROUTE.apiKey,
-      fetch: providerFetch as unknown as typeof globalThis.fetch,
-      signal: AbortSignal.timeout(5_000),
-    },
-  );
-  for await (const _event of stream) {
-    // Drain the failing provider answer before inspecting the captured request.
-  }
-  await stream.result();
-  if (!captured) throw new Error("Expected a captured Codex request body");
-  return captured;
-}
-
-describe("Pi Codex wire pinning", () => {
-  const readTool: Tool = {
-    name: "read",
-    description: "Read a file",
-    parameters: Type.Object({ path: Type.String() }),
-  };
-
-  it("sends no strict field in Codex tool definitions", async () => {
-    // Keep our non-strict policy when the catalog uses mid-conversation tools.
-    expect(codexModel().compat?.supportsStrictMode).toBe(false);
-
-    const body = await codexRequestBody(
-      [{ role: "user", content: "hello", timestamp: 1 }],
-      [readTool],
-    );
-    const input = body.input as Array<Record<string, unknown>>;
-    const tools = input
-      .filter((item) => {
-        return item.type === "additional_tools";
-      })
-      .flatMap((item) => {
-        return item.tools as Array<Record<string, unknown>>;
-      });
-    expect(tools).toContainEqual(
-      expect.objectContaining({ type: "function", name: "read" }),
-    );
-    expect(tools).not.toHaveLength(0);
-    for (const tool of tools) {
-      expect(tool).not.toHaveProperty("strict");
-    }
-    expect(JSON.stringify(tools)).not.toContain("strict");
-  });
-
-  it("delivers mid-conversation system messages the 0.86.1 catalog enables", async () => {
-    // The Codex catalog adds `supportsMidConvoSystemMessages: true` and
-    // resolvePiAgentModel copies `source.compat` wholesale. The upgrade
-    // deliberately lets that through, so prove it reaches the wire.
-    expect(codexModel().compat?.supportsMidConvoSystemMessages).toBe(true);
-
-    const body = await codexRequestBody(
-      [
-        { role: "user", content: "first", timestamp: 1 },
-        { role: "system", content: "MID_CONVO_MARKER", timestamp: 2 },
-        { role: "user", content: "second", timestamp: 3 },
-      ],
-      [readTool],
-    );
-    // The leading system message becomes `instructions`; a later one must
-    // survive as its own transcript entry rather than being dropped.
-    expect(JSON.stringify(body.input)).toContain("MID_CONVO_MARKER");
-  });
-});
-
 describe("Pi agent model adapter", () => {
   it.each([
     { catalogModel: "okou-1.0", runtimeModel: "@preset/okou-1-0" },
@@ -223,7 +79,7 @@ describe("Pi agent model adapter", () => {
   ])(
     "sends captured $catalogModel / $runtimeModel to Responses with its bound credential",
     async ({ catalogModel, runtimeModel }) => {
-      const provider = await retryableCodexProvider();
+      const provider = await retryableProvider();
       try {
         const config = await materializePiAgentModelConfig({
           config: {
@@ -325,7 +181,7 @@ describe("Pi agent model adapter", () => {
   );
 
   it("leaves Okou reasoning entirely to the OpenRouter Preset", async () => {
-    const provider = await retryableCodexProvider();
+    const provider = await retryableProvider();
     try {
       const config = {
         provider: "openrouter",
@@ -366,7 +222,7 @@ describe("Pi agent model adapter", () => {
   ])(
     "sends captured $catalogModel / $runtimeModel to Gen5 Chat Completions with Preset-owned policy",
     async ({ catalogModel, runtimeModel }) => {
-      const provider = await retryableCodexProvider();
+      const provider = await retryableProvider();
       try {
         const materialized = await materializePiAgentModelConfig({
           config: {
@@ -486,76 +342,10 @@ describe("Pi agent model adapter", () => {
     },
   );
 
-  it("pins the official 6.1 Sol identity and prices for Codex", () => {
-    const model = resolvePiAgentModel({
-      provider: "openai-codex",
-      baseUrl: "https://chatgpt.com/backend-api",
-      apiKey: "test-key",
-      model: "gpt-6.1-sol",
-      dialect: "openai-codex-responses",
-      accountId: "test",
-      transport: "sse",
-    });
-    expect(model).toMatchObject({
-      id: "gpt-6.1-sol",
-      name: "GPT 6.1 Sol",
-      contextWindow: 500_000,
-      maxTokens: 128_000,
-      cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-    });
-  });
-
-  it("pins the official 6.1 Terra identity and prices for Codex", () => {
-    const model = resolvePiAgentModel({
-      provider: "openai-codex",
-      baseUrl: "https://chatgpt.com/backend-api",
-      apiKey: "test-key",
-      model: "gpt-6.1-terra",
-      dialect: "openai-codex-responses",
-      accountId: "test",
-      transport: "sse",
-    });
-    expect(model).toMatchObject({
-      id: "gpt-6.1-terra",
-      name: "GPT 6.1 Terra",
-      api: "openai-codex-responses",
-      reasoning: true,
-      contextWindow: 500_000,
-      maxTokens: 128_000,
-      cost: {
-        input: 1,
-        output: 5,
-        cacheRead: 0.05,
-        cacheWrite: 1.25,
-        tiers: [
-          {
-            inputTokensAbove: 272_000,
-            input: 2,
-            output: 7.5,
-            cacheRead: 0.1,
-            cacheWrite: 2.5,
-          },
-        ],
-      },
-    });
-  });
-
   it.each([
     {
       name: "public Responses",
       config: OKOU_AUTO,
-    },
-    {
-      name: "Codex Responses",
-      config: {
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api",
-        apiKey: "opaque-not-a-jwt",
-        accountId: "account-id-from-binding",
-        model: "gpt-6-luna",
-        dialect: "openai-codex-responses",
-        transport: "sse",
-      } as const,
     },
   ])(
     "reports transport evidence instead of an upstream $name error page",
@@ -638,38 +428,13 @@ describe("Pi agent model adapter", () => {
     ).toBeNull();
   });
 
-  it("selects the native OpenAI Codex catalog only from the Codex dialect", () => {
-    expect(
-      resolvePiAgentModel({
-        provider: "openai-codex",
-        baseUrl: "https://chatgpt.com/backend-api",
-        model: "gpt-6-luna",
-        apiKey: "opaque-access-token",
-        accountId: "account-id",
-        dialect: "openai-codex-responses",
-        transport: "sse",
-      }),
-    ).toMatchObject({
-      id: "gpt-6-luna",
-      provider: "openai-codex",
-      baseUrl: "https://chatgpt.com/backend-api",
-      api: "openai-codex-responses",
-    });
-    const invalid = { ...CODEX_ROUTE };
-    Object.defineProperty(invalid, "provider", { value: "openrouter" });
-    expect(resolvePiAgentModel(invalid)).toBeNull();
-  });
-
   it.each([
     { dialect: "openai-responses", serviceTier: "fast" },
-    { dialect: "openai-codex-responses", serviceTier: "priority" },
+    { dialect: "openai-responses", serviceTier: "ultrafast" },
   ] as const)(
     "rejects $serviceTier on $dialect before a provider request",
     (policy) => {
-      const config =
-        policy.dialect === "openai-codex-responses"
-          ? { ...CODEX_ROUTE }
-          : { ...OKOU_AUTO };
+      const config = { ...OKOU_AUTO };
       const model = resolvePiAgentModel(config);
       if (!model) throw new Error("Expected a supported standard model");
       // Untyped callers can still tamper with an otherwise valid config. The
@@ -689,195 +454,4 @@ describe("Pi agent model adapter", () => {
       }).toThrow("service tier");
     },
   );
-
-  it.each([undefined, "fast", "ultrafast"] as const)(
-    "normalizes native config tier %s with exact credentials and no retry over SSE",
-    async (serviceTier) => {
-      const provider = await retryableCodexProvider();
-      try {
-        const config = {
-          provider: "openai-codex",
-          baseUrl: provider.baseUrl,
-          model: "gpt-6-luna",
-          apiKey: "opaque-not-a-jwt",
-          accountId: "account-id-from-binding",
-          dialect: "openai-codex-responses",
-          transport: "sse",
-          serviceTier,
-        } as const;
-        const model = resolvePiAgentModel(config);
-        if (!model || model.api !== "openai-codex-responses") {
-          throw new Error("Expected a native Codex Responses model");
-        }
-        const stream = piAgentStreamForConfig(config)(
-          model,
-          normalizeContext({
-            messages: [{ role: "user", content: "hello", timestamp: 1 }],
-            tools: [],
-          }),
-          { apiKey: config.apiKey, serviceTier: "priority" },
-        );
-        for await (const _event of stream) {
-          // Drain the retryable provider error so the adapter completes its task.
-        }
-        expect(provider.requests).toHaveLength(1);
-        const request = provider.requests[0];
-        if (serviceTier === undefined) {
-          expect(request?.body).not.toHaveProperty("service_tier");
-        } else {
-          expect(request?.body).toMatchObject({
-            service_tier: serviceTier === "fast" ? "priority" : serviceTier,
-          });
-        }
-        expect(request?.body).toMatchObject({
-          model: "gpt-6-luna",
-          store: false,
-          stream: true,
-        });
-        expect(request?.body).not.toHaveProperty("previous_response_id");
-        expect(request?.headers.authorization).toBe("Bearer opaque-not-a-jwt");
-        expect(request?.headers["chatgpt-account-id"]).toBe(
-          "account-id-from-binding",
-        );
-      } finally {
-        await provider.close();
-      }
-    },
-  );
-
-  it("preserves a native Codex Responses tool call over forced SSE", async () => {
-    const config = {
-      provider: "openai-codex",
-      baseUrl: "https://chatgpt.com/backend-api",
-      model: "gpt-6-luna",
-      apiKey: "opaque-not-a-jwt",
-      accountId: "account-id-from-binding",
-      dialect: "openai-codex-responses",
-      transport: "sse",
-    } as const;
-    const model = resolvePiAgentModel(config);
-    if (!model || model.api !== "openai-codex-responses") {
-      throw new Error("Expected a native Codex Responses model");
-    }
-    const call = {
-      type: "function_call",
-      id: "fc_native_tool",
-      call_id: "call_native_tool",
-      name: "bash",
-      arguments: '{"command":"okou --help"}',
-      status: "completed",
-    };
-    const response = {
-      id: "resp_native_tool",
-      object: "response",
-      status: "completed",
-      output: [call],
-      usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8 },
-    };
-    const providerEvents = [
-      {
-        type: "response.created",
-        response: {
-          ...response,
-          status: "in_progress",
-          output: [],
-          usage: null,
-        },
-      },
-      {
-        type: "response.output_item.added",
-        output_index: 0,
-        item: { ...call, arguments: "", status: "in_progress" },
-      },
-      {
-        type: "response.function_call_arguments.delta",
-        output_index: 0,
-        item_id: call.id,
-        delta: call.arguments,
-      },
-      {
-        type: "response.function_call_arguments.done",
-        output_index: 0,
-        item_id: call.id,
-        arguments: call.arguments,
-      },
-      { type: "response.output_item.done", output_index: 0, item: call },
-      { type: "response.completed", response },
-    ]
-      .map((event) => {
-        return `data: ${JSON.stringify(event)}\n\n`;
-      })
-      .join("");
-    const providerFetch = vi.fn(async () => {
-      return new Response(providerEvents, {
-        status: 200,
-        headers: { "content-type": "text/event-stream" },
-      });
-    });
-
-    const stream = piAgentStreamForConfig(config)(
-      model,
-      normalizeContext({
-        messages: [{ role: "user", content: "use a tool", timestamp: 1 }],
-        tools: [],
-      }),
-      {
-        apiKey: config.apiKey,
-        fetch: providerFetch,
-        signal: AbortSignal.timeout(5_000),
-      },
-    );
-    for await (const _event of stream) {
-      // Drain the native event stream before inspecting its canonical result.
-    }
-
-    expect(providerFetch).toHaveBeenCalledOnce();
-    await expect(stream.result()).resolves.toMatchObject({
-      stopReason: "toolUse",
-      content: [
-        {
-          type: "toolCall",
-          id: "call_native_tool|fc_native_tool",
-          name: "bash",
-          arguments: { command: "okou --help" },
-        },
-      ],
-    });
-  });
-
-  it("keeps a gateway status in an opaque Codex Responses failure", async () => {
-    const { providerFetch, result } = await codexFailureResult(() => {
-      return new Response("no healthy upstream", {
-        status: 503,
-        headers: { "content-type": "text/plain" },
-      });
-    });
-
-    expect(providerFetch).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({
-      stopReason: "error",
-      errorMessage: "provider HTTP 503: no healthy upstream",
-    });
-    // The recorded status is what lets the session retry budget recover a
-    // transient gateway answer instead of ending the run on its first hit.
-    expect(isRetryableAssistantError(result)).toBe(true);
-  });
-
-  it("leaves a provider-authored usage limit terminal and unchanged", async () => {
-    const { providerFetch, result } = await codexFailureResult(() => {
-      return new Response(
-        JSON.stringify({
-          error: { code: "usage_limit_reached", plan_type: "Plus" },
-        }),
-        { status: 429, headers: { "content-type": "application/json" } },
-      );
-    });
-
-    expect(providerFetch).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({
-      stopReason: "error",
-      errorMessage: "You have hit your ChatGPT usage limit (plus plan).",
-    });
-    expect(isRetryableAssistantError(result)).toBe(false);
-  });
 });

@@ -1,9 +1,5 @@
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import {
-  isPiRouteClass,
-  type PiRouteClass,
-} from "@okouai/api-contracts/validators/model-catalog";
-import {
   AUTO_SELECTED_MODEL,
   AUTO_RUN_PROVIDER,
   isAutoSelectedModel,
@@ -13,36 +9,17 @@ import {
   type PiRuntimeIdentity,
 } from "./pi-runtime-capability";
 
-export type { PiRouteClass };
-
-export interface PiCatalogRoute {
-  readonly concreteProviderType: string;
-  readonly upstreamModel: string;
-  readonly serviceTiers: readonly string[];
-}
-
-/** Auto is fixed; only personal subscriptions use catalog capabilities. */
+/**
+ * The selected model as Pi admission sees it. Auto is the only Pi route and its
+ * capabilities are platform-owned, so no catalog column feeds this projection.
+ */
 export interface PiCatalogModel {
   readonly model: string;
-  readonly piRouteClass: PiRouteClass | null;
-  readonly own: ReadonlyMap<string, PiCatalogRoute>;
 }
 
+/** Any catalog projection whose rows carry model IDs. */
 export interface PiCatalogSource {
-  readonly models: readonly {
-    readonly model: string;
-    readonly piRouteClass: string | null;
-  }[];
-  readonly routes: readonly {
-    readonly model: string;
-    readonly providerType: string;
-    readonly concreteProviderType: string;
-    readonly subscriptionType: string | null;
-    readonly upstreamModel: string;
-    readonly enabled: boolean;
-    readonly priority: number;
-    readonly serviceTiers: readonly string[];
-  }[];
+  readonly models: readonly { readonly model: string }[];
 }
 
 export function piCatalogModel(
@@ -50,42 +27,12 @@ export function piCatalogModel(
   model: string | null | undefined,
 ): PiCatalogModel | null {
   if (isAutoSelectedModel(model)) {
-    return {
-      model: AUTO_SELECTED_MODEL,
-      piRouteClass: "gpt-codex",
-      own: new Map(),
-    };
+    return { model: AUTO_SELECTED_MODEL };
   }
   const row = catalog?.models.find((entry) => {
     return entry.model === model;
   });
-  if (!row || !catalog) {
-    return null;
-  }
-  const own = new Map<string, PiCatalogRoute>();
-  for (const route of [...catalog.routes].sort((left, right) => {
-    return left.priority - right.priority;
-  })) {
-    if (
-      route.enabled &&
-      route.model === row.model &&
-      // Pi runtime capability is tracked only for Codex subscription routes.
-      route.subscriptionType === "codex-oauth-token" &&
-      route.providerType === route.subscriptionType &&
-      !own.has(route.providerType)
-    ) {
-      own.set(route.providerType, {
-        concreteProviderType: route.concreteProviderType,
-        upstreamModel: route.upstreamModel,
-        serviceTiers: route.serviceTiers,
-      });
-    }
-  }
-  return {
-    model: row.model,
-    piRouteClass: isPiRouteClass(row.piRouteClass) ? row.piRouteClass : null,
-    own,
-  };
+  return row ? { model: row.model } : null;
 }
 
 export function isPresetUpstreamModel(
@@ -125,20 +72,9 @@ export function isPiAdmittedRoute(args: PiExecutionRouteArgs): boolean {
 export function piRouteCatalogIdentities(
   args: PiRouteArgs,
 ): readonly PiRuntimeIdentity[] {
-  if (isAutoRoute(args)) {
-    return [{ provider: "openrouter", model: AUTO_SELECTED_MODEL }];
-  }
-  const model = args.catalogModel;
-  if (
-    model?.piRouteClass === "gpt-codex" &&
-    args.modelProviderType === "codex-oauth-token" &&
-    model.own.has("codex-oauth-token") &&
-    (args.runtimeProviderType == null ||
-      args.runtimeProviderType === "codex-oauth-token")
-  ) {
-    return [{ provider: "openai-codex", model: model.model }];
-  }
-  return [];
+  return isAutoRoute(args)
+    ? [{ provider: "openrouter", model: AUTO_SELECTED_MODEL }]
+    : [];
 }
 
 export function isPiRouteRuntimeCapable(args: PiRouteArgs): boolean {

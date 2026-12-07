@@ -10,15 +10,14 @@ export const PI_AGENT_THINKING_LEVELS = [
 
 export type PiAgentThinkingLevel = (typeof PI_AGENT_THINKING_LEVELS)[number];
 
-export type PiAgentServiceTier = "priority" | "fast" | "ultrafast";
+export type PiAgentServiceTier = "priority";
 
-export type PiAgentDialect =
-  "openai-responses" | "openai-completions" | "openai-codex-responses";
+export type PiAgentDialect = "openai-responses" | "openai-completions";
 
 export type PiAgentTransport = "sse";
 
 export interface PiAgentCredentialReference {
-  readonly kind: "api-key" | "access-token" | "account-id";
+  readonly kind: "api-key";
   readonly environment: string;
   readonly secretName: string;
 }
@@ -50,22 +49,12 @@ export type PiAgentModelConfig = PiAgentModelCommon &
         readonly dialect: "openai-responses";
         readonly transport: "sse";
         readonly serviceTier?: "priority";
-        readonly accountId?: never;
       }
     | {
         readonly dialect: "openai-completions";
         readonly provider: "openrouter";
         readonly transport: "sse";
         readonly serviceTier?: never;
-        readonly accountId?: never;
-      }
-    | {
-        readonly dialect: "openai-codex-responses";
-        readonly provider: "openai-codex";
-        readonly catalogModel?: never;
-        readonly transport: "sse";
-        readonly accountId: string;
-        readonly serviceTier?: "fast" | "ultrafast";
       }
   );
 
@@ -74,7 +63,6 @@ export type PiAgentStreamConfig<T = PiAgentModelConfig> =
   T extends PiAgentModelConfig
     ? Pick<
         T,
-        | "accountId"
         | "dialect"
         | "serviceTier"
         | "transport"

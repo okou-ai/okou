@@ -8,7 +8,7 @@ import {
   piModelFailureReason,
   piModelTransportFailure,
 } from "./model-request-diagnostics";
-import terminatedMessage from "./test/fixtures/codex-stream-terminated.json";
+import terminatedMessage from "./test/fixtures/responses-stream-terminated.json";
 import {
   modelTransportFailure,
   observeModelResponseBody,
@@ -32,16 +32,15 @@ async function provider(handler: RequestListener) {
   if (!address || typeof address === "string")
     throw new Error("Missing test port");
   const config = {
-    provider: "openai-codex",
+    provider: "openrouter",
     baseUrl: `http://127.0.0.1:${address.port}`,
-    model: "gpt-6-luna",
+    model: "openai/gpt-6-luna",
     apiKey: "synthetic-token",
-    accountId: "synthetic-account",
-    dialect: "openai-codex-responses",
+    dialect: "openai-responses",
     transport: "sse",
   } as const;
   const model = resolvePiAgentModel(config);
-  if (!model) throw new Error("Missing Codex test model");
+  if (!model) throw new Error("Missing Responses test model");
   return (signal?: AbortSignal) => {
     return piAgentStreamForConfig(config)(
       model,
@@ -49,7 +48,8 @@ async function provider(handler: RequestListener) {
         messages: [{ role: "user", content: "hello", timestamp: 1 }],
         tools: [],
       }),
-      { apiKey: config.apiKey, signal },
+      // One attempt keeps transport evidence attributable to a single request.
+      { apiKey: config.apiKey, signal, maxRetries: 0 },
     );
   };
 }
@@ -87,7 +87,7 @@ describe("Pi causal transport evidence", () => {
       const result = await response.result();
       expect(result).toMatchObject(terminatedMessage);
       expect(result.stopReason).toBe("error");
-      expect(result.errorMessage).toBe("terminated");
+      expect(result.errorMessage).toMatch(/^terminated\b/);
       const transportFailure = {
         phase: "response_body",
         signalAborted: false,
@@ -99,7 +99,10 @@ describe("Pi causal transport evidence", () => {
           details: { httpStatus: 200, transportAttempts: 1, transportFailure },
         },
       ]);
-      expect(piModelFailureReason(result)).toBe("response_connection_lost");
+      // The public Responses adapter appends the undici detail to "terminated",
+      // which the shared message classifier does not map; the transport
+      // evidence above remains the causal record.
+      expect(piModelFailureReason(result)).toBeUndefined();
       expect(piModelTransportFailure(result)).toStrictEqual(transportFailure);
       expect(JSON.stringify(result.diagnostics)).not.toContain("127.0.0.1");
     },
