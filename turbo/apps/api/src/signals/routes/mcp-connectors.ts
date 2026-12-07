@@ -1,5 +1,8 @@
 import { command, computed } from "ccstate";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type McpConnector,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
   connectorAccountTargetKey,
   type ConnectorAccountTarget,
@@ -7,6 +10,8 @@ import {
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { agentRuns } from "@okouai/db/runtime/agent-run";
+import { and, eq } from "drizzle-orm";
 
 import { conflict, notFound, resourceUnavailable } from "../../lib/error";
 import { env } from "../../lib/env";
@@ -22,11 +27,10 @@ import {
   chatConnectorExecutionFromRows,
 } from "../services/chat-connector-execution";
 import { runMcpConnectorList } from "../services/run-mcp-connectors.service";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   consumeMcpElicitation$,
   createMcpElicitation$,
-  mcpElicitationRunThread$,
 } from "../services/mcp-elicitation.service";
 
 const runMcpAuth$ = computed((get) => {
@@ -87,51 +91,54 @@ const builtinMcpScope$ = computed(async (get) => {
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
 
-const mcpElicitationEnabled$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { orgId, userId } = get(runMcpAuth$);
-    const context = await set(
-      loadUserFeatureSwitchContext$,
-      orgId,
-      userId,
-      signal,
-    );
-    return isFeatureEnabled(FeatureSwitchKey.McpFormElicitation, context);
-  },
-);
+const mcpElicitationFeatureContext$ =
+  createUserFeatureSwitchContext(runMcpAuth$);
+const mcpElicitationAccess$ = computed(async (get) => {
+  const context = await get(mcpElicitationFeatureContext$);
+  if (!isFeatureEnabled(FeatureSwitchKey.McpFormElicitation, context)) {
+    return { kind: "disabled" as const };
+  }
+  const { orgId, userId, runId } = get(runMcpAuth$);
+  const [run] = await get(db$)
+    .select({ chatThreadId: agentRuns.chatThreadId })
+    .from(agentRuns)
+    .where(
+      and(
+        eq(agentRuns.id, runId),
+        eq(agentRuns.orgId, orgId),
+        eq(agentRuns.userId, userId),
+        eq(agentRuns.status, "running"),
+      ),
+    )
+    .limit(1);
+  if (!run?.chatThreadId) {
+    return { kind: "unavailable" as const };
+  }
+  return {
+    kind: "available" as const,
+    owner: { orgId, userId, chatThreadId: run.chatThreadId },
+    connectors: await get(runMcpConnectors$),
+  };
+});
 
-const mcpElicitationOwner$ = command(
-  async (
-    { get, set },
-    binding: {
-      readonly connectorTarget: ConnectorAccountTarget;
-      readonly connectionId: string;
-      readonly endpoint: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const auth = get(runMcpAuth$);
-    const chatThreadId = await set(mcpElicitationRunThread$, auth);
-    signal.throwIfAborted();
-    if (!chatThreadId) {
-      return null;
-    }
-    const connectors = await get(runMcpConnectors$);
-    signal.throwIfAborted();
-    const targetKey = connectorAccountTargetKey(binding.connectorTarget);
-    const available = connectors.some((connector) => {
-      return (
-        connector.runtimeAvailable &&
-        connector.connectionId === binding.connectionId &&
-        connector.endpoint === binding.endpoint &&
-        connectorAccountTargetKey(connector.target) === targetKey
-      );
-    });
-    return available
-      ? { orgId: auth.orgId, userId: auth.userId, chatThreadId }
-      : null;
+function canUseElicitationConnector(
+  connectors: readonly McpConnector[],
+  binding: {
+    readonly connectorTarget: ConnectorAccountTarget;
+    readonly connectionId: string;
+    readonly endpoint: string;
   },
-);
+) {
+  const targetKey = connectorAccountTargetKey(binding.connectorTarget);
+  return connectors.some((connector) => {
+    return (
+      connector.runtimeAvailable &&
+      connector.connectionId === binding.connectionId &&
+      connector.endpoint === binding.endpoint &&
+      connectorAccountTargetKey(connector.target) === targetKey
+    );
+  });
+}
 
 const saveMcpElicitationInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -142,12 +149,14 @@ const saveMcpElicitationInner$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!(await set(mcpElicitationEnabled$, signal))) {
+    const access = await get(mcpElicitationAccess$);
+    signal.throwIfAborted();
+    if (access.kind === "disabled") {
       return resourceUnavailable("MCP forms are not enabled for this account");
     }
-    const owner = await set(mcpElicitationOwner$, body.data.invocation, signal);
-    return owner
-      ? set(createMcpElicitation$, owner, body.data, signal)
+    return access.kind === "available" &&
+      canUseElicitationConnector(access.connectors, body.data.invocation)
+      ? set(createMcpElicitation$, access.owner, body.data, signal)
       : notFound("MCP tool is unavailable in this Chat");
   },
 );
@@ -162,12 +171,14 @@ const consumeMcpElicitationInner$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!(await set(mcpElicitationEnabled$, signal))) {
+    const access = await get(mcpElicitationAccess$);
+    signal.throwIfAborted();
+    if (access.kind === "disabled") {
       return resourceUnavailable("MCP forms are not enabled for this account");
     }
-    const owner = await set(mcpElicitationOwner$, body.data.binding, signal);
-    return owner
-      ? set(consumeMcpElicitation$, owner, body.data, signal)
+    return access.kind === "available" &&
+      canUseElicitationConnector(access.connectors, body.data.binding)
+      ? set(consumeMcpElicitation$, access.owner, body.data, signal)
       : notFound("MCP elicitation is unavailable in this Chat");
   },
 );

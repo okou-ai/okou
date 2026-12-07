@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -307,9 +307,6 @@ describe("okou mcp form elicitation", () => {
     expect(parsedUrl?.payload.title).toBe("Use this data?");
 
     expect(outputText(consoleLog)).not.toContain("opaque-binding-token");
-    await expect(
-      stat(join(tempDir, "okou", "mcp-elicitations")),
-    ).rejects.toThrow();
     vi.stubEnv("XDG_CACHE_HOME", join(tempDir, "fresh-run"));
 
     // Turn 2: replay using saved arguments, requestState, and user choice

@@ -12,41 +12,16 @@ import {
   validateElicitationContent,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 import {
   decryptPersistentSecretValue,
   encryptPersistentSecretValue,
 } from "./crypto.utils";
 
 const ELICITATION_TTL_MS = 60 * 60 * 1000;
-
-interface RunOwner {
-  readonly runId: string;
-  readonly orgId: string;
-  readonly userId: string;
-}
-
-export const mcpElicitationRunThread$ = command(
-  async ({ get }, owner: RunOwner): Promise<string | null> => {
-    const [run] = await get(db$)
-      .select({ chatThreadId: agentRuns.chatThreadId })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, owner.runId),
-          eq(agentRuns.orgId, owner.orgId),
-          eq(agentRuns.userId, owner.userId),
-          eq(agentRuns.status, "running"),
-        ),
-      )
-      .limit(1);
-    return run?.chatThreadId ?? null;
-  },
-);
 
 interface ChatOwner {
   readonly orgId: string;

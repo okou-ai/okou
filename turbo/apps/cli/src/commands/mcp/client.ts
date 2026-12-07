@@ -30,13 +30,13 @@ import {
   type McpElicitationRequestedSchema,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-
-import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
-import { ApiRequestError } from "../../lib/api/core/client-factory";
 import {
   elicitationRequestKeySchema,
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+
+import { reauthorizeRunMcpConnectorOAuth } from "../../lib/api/domains/connectors";
+import { ApiRequestError } from "../../lib/api/core/client-factory";
 
 declare const __CLI_VERSION__: string;
 
