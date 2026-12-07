@@ -304,7 +304,7 @@ internal fun ArtifactPreviewSequence(
                         linkSource,
                         current?.item?.title.orEmpty(),
                         model,
-                        export.snackbar,
+                        export.onLinkCopied,
                     ) { links ->
                         ImageViewerToolbar(
                             backLabel,

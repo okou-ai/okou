@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">Dismiss</string>
     <string name="chat_list_first_load_failed">Couldn’t load</string>
     <string name="chat_list_title">Chats</string>
-    <string name="chat_refresh">Refresh chats</string>
     <string name="chat_loading">Loading chats…</string>
     <string name="chat_refresh_failed">Couldn’t refresh unread status. Showing the last loaded status.</string>
     <string name="chat_cache_unavailable">Offline storage is unavailable. These chats may not be available after restarting.</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">Archive</string>
     <string name="chat_swipe_restore">Restore</string>
     <string name="chat_row_action_pending">Updating chat…</string>
-    <string name="chat_row_action_failed">Couldn’t confirm the chat change.</string>
     <string name="chat_row_action_rejected">Couldn’t finish changing the chat.</string>
     <string name="chat_rename">Rename chat</string>
     <string name="chat_pin">Pin chat</string>

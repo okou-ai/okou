@@ -169,6 +169,7 @@ internal class ChatRowMutationOwner(
         rollback: Rollback?,
         conversationId: String?,
         feedbackWorkflowId: String?,
+        feedbackInSearch: Boolean,
     ): Confirmation {
         requireCurrent()
         val edits = submission.edits.takeLast(submission.submittedCount)
@@ -190,9 +191,9 @@ internal class ChatRowMutationOwner(
                 if (projection.hasConfirmedThread(missingDeleteTarget))
                     ChatRowActionFailure(
                         submission.action,
-                        rejected = true,
                         conversationId = conversationId,
                         feedbackWorkflowId = feedbackWorkflowId,
+                        feedbackInSearch = feedbackInSearch,
                     )
                 else null,
                 false,
@@ -210,9 +211,9 @@ internal class ChatRowMutationOwner(
             Confirmation(
                 ChatRowActionFailure(
                     submission.action,
-                    rejected = true,
                     conversationId = conversationId,
                     feedbackWorkflowId = feedbackWorkflowId,
+                    feedbackInSearch = feedbackInSearch,
                 ),
                 false,
             )

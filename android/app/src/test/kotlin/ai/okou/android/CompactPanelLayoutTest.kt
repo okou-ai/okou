@@ -7,7 +7,6 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.connectors.ConnectorCloseAction
-import ai.okou.android.connectors.ConnectorSheet
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.ModelPickerSheet
@@ -15,13 +14,18 @@ import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets as PlatformInsets
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -297,9 +301,11 @@ class CompactPanelLayoutTest {
                             onDismiss = { dismissedStep = 3 },
                         )
                     4 ->
-                        ConnectorSheet(
+                        SettingsSheet(
                             title = "Google Calendar",
-                            dismiss = { dismissedStep = 4 },
+                            onDismiss = { dismissedStep = 4 },
+                            pinActions = true,
+                            fullScreenInShortWindow = true,
                         ) {}
                 }
             }
@@ -331,13 +337,17 @@ class CompactPanelLayoutTest {
                         CompactPanelTopAppBar("Queue (0)", back = {})
                     }
                 } else {
-                    ConnectorSheet(
+                    SettingsSheet(
                         title = "Permissions",
-                        dismiss = {},
+                        onDismiss = {},
+                        modifier = Modifier.testTag("compact-panel"),
                         actions = { ConnectorCloseAction({}) },
+                        pinActions = true,
+                        fullScreenInShortWindow = true,
                     ) {
                         val view = LocalView.current
                         SideEffect { panelView = view }
+                        Box(Modifier.fillMaxWidth().height(24.dp).testTag("compact-panel-body"))
                     }
                 }
             }
@@ -359,12 +369,25 @@ class CompactPanelLayoutTest {
             compose.runOnIdle { mode.intValue = current }
             compose.runOnIdle { panelView.dispatchApplyWindowInsets(insets) }
             val window = compose.onNode(isDialog()).getUnclippedBoundsInRoot()
-            val panel = if (current == 0) bar else compose.onNodeWithTag("connector-sheet")
-            val bounds = panel.getUnclippedBoundsInRoot()
-            assertEquals(window.top + 24.dp, bar.getUnclippedBoundsInRoot().top)
-            assertEquals(window.left + 36.dp, bounds.left)
+            val barBounds = bar.getUnclippedBoundsInRoot()
+            assertEquals(window.top + 24.dp, barBounds.top)
+            assertEquals(window.left + 36.dp, barBounds.left)
+            assertEquals(window.right, barBounds.right)
+            val divider =
+                compose
+                    .onNodeWithTag("compact-panel-divider")
+                    .assertHeightIsEqualTo(1.dp)
+                    .getUnclippedBoundsInRoot()
+            assertEquals(barBounds.bottom, divider.top)
+            assertEquals(barBounds.left, divider.left)
+            assertEquals(barBounds.right, divider.right)
             compose.onNodeWithContentDescription("Back").assertIsDisplayed()
             if (current == 1) {
+                val bounds = compose.onNodeWithTag("compact-panel").getUnclippedBoundsInRoot()
+                val body = compose.onNodeWithTag("compact-panel-body").getUnclippedBoundsInRoot()
+                assertEquals(barBounds.left + 16.dp, body.left)
+                assertEquals(barBounds.right - 16.dp, body.right)
+                assertTrue(body.top >= divider.bottom)
                 val close =
                     compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
                 assertEquals(window.bottom - 32.dp, bounds.bottom)

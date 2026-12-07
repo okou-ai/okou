@@ -1,5 +1,9 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
@@ -342,6 +346,37 @@ private fun ArtifactSourceAction(
                 Modifier.size(16.dp),
                 tint = color,
             )
+        }
+    }
+}
+
+@Composable
+internal fun ArtifactExportFeedback(
+    snackbar: SnackbarHostState,
+    failure: FeedbackReceipt<Int>?,
+    dismissFailure: (FeedbackReceipt<Int>) -> Unit,
+    saveResult: Pair<String, ArtifactSaveResult>?,
+    dismissSaved: (Pair<String, ArtifactSaveResult>) -> Unit,
+    copyResult: FeedbackReceipt<Int>?,
+    dismissCopied: (FeedbackReceipt<Int>) -> Unit,
+) {
+    PaneFeedback(
+        listOf(
+            failure?.let {
+                PaneFeedbackError(it.order) {
+                    PaneFeedbackFailure(snackbar, it, stringResource(it.value)) {
+                        dismissFailure(it)
+                    }
+                }
+            },
+        ),
+    ) {
+        if (saveResult?.second == ArtifactSaveResult.Saved) {
+            ArtifactSavedFeedback(snackbar, saveResult, dismissSaved)
+        } else if (copyResult != null) {
+            PaneFeedbackResult(snackbar, copyResult, stringResource(copyResult.value)) {
+                dismissCopied(copyResult)
+            }
         }
     }
 }

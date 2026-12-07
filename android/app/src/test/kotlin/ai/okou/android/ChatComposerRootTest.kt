@@ -275,7 +275,6 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             messageDelivery(pending.eventId, "Sending…").assertDoesNotExist()
             messageText(pending.eventId, first).assertIsDisplayed()
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
-            compose.onNodeWithText(app.getString(R.string.chat_refresh)).assertDoesNotExist()
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
             assertEquals(
@@ -1704,7 +1703,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
         actions.performClick()
         compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
-        awaitConversation { ready.chats.uiState.value.rowActionFailures.any { it.rejected } }
+        awaitConversation {
+            ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }
+        }
         val secondError = hasText("Couldn’t update the read status.") and conversationHost
         compose.onNode(failure).assertIsDisplayed()
         compose.onNode(secondError).assertDoesNotExist()

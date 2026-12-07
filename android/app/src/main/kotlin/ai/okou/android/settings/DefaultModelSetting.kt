@@ -6,6 +6,7 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.rememberContentReadSkeleton
@@ -204,8 +205,7 @@ internal fun ModelPickerSheet(
         fullScreenInShortWindow = true,
         showBack = true,
         backFocus = backFocus,
-        snackbar = snackbar,
-        manageSnackbarTimeout = false,
+        feedback = snackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
     ) {
         ModelPickerContent(
             choices = choices,

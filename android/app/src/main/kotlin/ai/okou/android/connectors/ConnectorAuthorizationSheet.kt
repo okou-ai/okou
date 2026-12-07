@@ -8,6 +8,9 @@ import ai.okou.android.R
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsRadioRow
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
@@ -108,11 +111,15 @@ internal fun ConnectorRenameSheet(
         }
     val saveLabel = stringResource(R.string.instructions_save)
     val savingLabel = stringResource(R.string.settings_saving)
-    ConnectorSheet(
+    SettingsSheet(
         stringResource(R.string.connector_rename_title),
         cancel,
+        modifier = Modifier.testTag("connector-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
         dismissible = action?.busy != true,
-        feedback = readFeedback,
+        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
         actions = {
             OkouFormActions(
                 cancelLabel = stringResource(R.string.settings_cancel),
@@ -286,11 +293,15 @@ internal fun ConnectorAuthorizationSheet(
                     method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
             else -> canContinue
         }
-    ConnectorSheet(
+    SettingsSheet(
         title,
         cancel,
+        modifier = Modifier.testTag("connector-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
         dismissible = canDismiss,
-        feedback = readFeedback,
+        feedback = SettingsSheetFeedback(readFeedback, SettingsSheetFeedbackPlacement.OutsidePanel),
         actions = {
             Column(
                 Modifier.padding(top = OkouFormLayout.ActionGap)

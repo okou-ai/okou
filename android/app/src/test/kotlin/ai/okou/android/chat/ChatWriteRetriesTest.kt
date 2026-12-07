@@ -231,7 +231,7 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
             assertEquals(readsBefore, listReads)
             assertFalse(model.uiState.value.threads.single().archived)
             val failure = model.uiState.value.rowActionFailures.single()
-            assertTrue(failure.rejected)
+            assertEquals(ChatRowAction.Archive, failure.action)
             assertFalse(failure.connectionFailed)
         }
     }
@@ -298,7 +298,6 @@ internal class ChatWriteRetriesTest : ChatListModelTestFixture() {
             assertEquals(listOf(0L, 1_000L, 2_000L), unreadWrites.map { it - unreadStarted })
             val failure = model.uiState.value.rowActionFailures.single()
             assertEquals(ChatRowAction.MarkUnread, failure.action)
-            assertTrue(failure.rejected)
             assertFalse(failure.connectionFailed)
         }
     }

@@ -290,7 +290,10 @@ confirmation explaining loss of messages and draft, stopping running work,
 and pausing associated automations. On confirmation project the removal.
 Leave an open deleted chat for the list and preserve any other selected
 chat. On failed or unknown result restore the row and show
-`Couldn’t delete the chat.` in the list. Continue normal sync.
+`Couldn’t delete the chat.` in the list. Leaving the Inbox ends that visit's
+feedback, including a failure confirmed after leaving. A deletion from the
+active conversation can still report in the pane it returns to. Continue
+normal sync even after feedback retires.
 
 ## Workspace search
 
@@ -382,4 +385,7 @@ position and focus.
   Verify one Project in each case.
 - Search with local and remote results, a failed group and no results.
   Navigate to chat, highlighted message, workflow and artifact, and
-  verify the source route, focus and scroll on Back.
+  verify the source route, focus and scroll on Back. With a conversation
+  visible in two panes, open search while an Inbox deletion is pending.
+  Reject the deletion and check that the restored row has no stale
+  Snackbar in search or on returning to the Inbox.

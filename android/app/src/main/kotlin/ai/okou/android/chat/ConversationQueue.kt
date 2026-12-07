@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
@@ -133,9 +134,14 @@ internal fun ConversationQueueModal(
         fullScreenInShortWindow = true,
         showBack = true,
         titleFocus = titleFocus,
-        snackbar = snackbar,
-        snackbarModifier = Modifier.testTag("queue_control_feedback"),
-        manageSnackbarTimeout = false,
+        feedback =
+            snackbar?.let {
+                SettingsSheetFeedback(
+                    it,
+                    modifier = Modifier.testTag("queue_control_feedback"),
+                    manageTimeout = false,
+                )
+            },
     ) {
         if (entries.isEmpty()) {
             Text(

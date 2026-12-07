@@ -323,8 +323,10 @@ for its two-line variant.
 - A wide centered panel has 28dp corners and a 460dp width cap. It has no
   drag handle. Use shared side padding of 16dp, bottom padding of 22dp
   (12dp in a short window) and separate system insets. A reading or editing
-  panel at compact height fills the available window with square corners
-  and the small `TopAppBar`. Use `titleLarge` (22/28sp) for panel titles.
+  panel below 480dp of window height fills the available window with square
+  corners. Its small `TopAppBar` and 1dp `OutlineVariant` bottom divider span
+  the safe width. The body and footer have their own 16dp side padding.
+  Use `titleLarge` (22/28sp) for panel titles.
   Panel option and action rows align with Material 3 `ListItem` geometry:
   56dp one-line or 72dp two-line minimum height, 12dp corners, 16dp
   horizontal padding, 12dp element spacing, `bodyLarge` (16/24sp) titles,

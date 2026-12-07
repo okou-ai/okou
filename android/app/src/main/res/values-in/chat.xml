@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">Tutup</string>
     <string name="chat_list_first_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="chat_list_title">Chat</string>
-    <string name="chat_refresh">Muat ulang chat</string>
     <string name="chat_loading">Memuat chat…</string>
     <string name="chat_refresh_failed">Status belum dibaca tidak dapat diperbarui.</string>
     <string name="chat_cache_unavailable">Penyimpanan offline tidak tersedia. Chat ini mungkin tidak tersedia setelah aplikasi dimulai ulang.</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">Arsipkan</string>
     <string name="chat_swipe_restore">Pulihkan</string>
     <string name="chat_row_action_pending">Memperbarui chat…</string>
-    <string name="chat_row_action_failed">Perubahan chat tidak dapat dikonfirmasi.</string>
     <string name="chat_row_action_rejected">Perubahan chat tidak dapat diselesaikan.</string>
     <string name="chat_rename">Ganti nama chat</string>
     <string name="chat_pin">Sematkan chat</string>

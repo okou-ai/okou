@@ -2,8 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.isShortWindowHeight
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import android.content.ActivityNotFoundException
@@ -577,8 +580,12 @@ private fun DraftAttachmentPreview(
         titleMaxLines = 1,
         pinActions = true,
         fullScreenInShortWindow = true,
-        outsideSnackbar = snackbar,
-        popupSnackbarInBody = true,
+        feedback =
+            SettingsSheetFeedback(
+                snackbar,
+                if (isShortWindowHeight()) SettingsSheetFeedbackPlacement.BodyOverlay
+                else SettingsSheetFeedbackPlacement.OutsidePanel,
+            ),
         actions = {
             FlowRow(
                 Modifier.fillMaxWidth(),

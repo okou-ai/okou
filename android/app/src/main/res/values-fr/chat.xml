@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">Fermer</string>
     <string name="chat_list_first_load_failed">Chargement temporairement indisponible</string>
     <string name="chat_list_title">Discussions</string>
-    <string name="chat_refresh">Actualiser les discussions</string>
     <string name="chat_loading">Chargement des discussions…</string>
     <string name="chat_refresh_failed">Impossible d’actualiser le statut de lecture.</string>
     <string name="chat_cache_unavailable">Le stockage hors ligne est indisponible. Ces discussions pourraient être indisponibles après un redémarrage.</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">Archiver</string>
     <string name="chat_swipe_restore">Restaurer</string>
     <string name="chat_row_action_pending">Mise à jour de la discussion…</string>
-    <string name="chat_row_action_failed">Impossible de confirmer la modification de la discussion.</string>
     <string name="chat_row_action_rejected">Impossible de terminer la modification de la discussion.</string>
     <string name="chat_rename">Renommer la discussion</string>
     <string name="chat_pin">Épingler la discussion</string>

@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceFeedbackHost
@@ -19,7 +20,7 @@ import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
-import ai.okou.android.rememberReadFailureFeedback
+import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
@@ -47,6 +48,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -122,6 +124,7 @@ internal fun WorkspaceSearchScreen(
     onMoreArtifacts: (String, String) -> Unit = { _, _ -> },
     onInputFocusGained: () -> Unit = {},
     workflowReadStartedAt: TimeMark? = null,
+    actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ) {
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
@@ -212,6 +215,7 @@ internal fun WorkspaceSearchScreen(
             resolveMessageChats,
             restoreResultFocus,
             resultWorkflowStart,
+            actionErrors,
             onSelectType = { type ->
                 selectType(type)
                 typeFocus.getValue(type).requestFocus()
@@ -348,6 +352,7 @@ private fun SearchResults(
     resolveMessageChats: suspend (Set<String>) -> Set<String>,
     restoreResultFocus: Boolean,
     workflowReadStartedAt: TimeMark?,
+    actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
     val keyword = search.keyword
@@ -607,19 +612,17 @@ private fun SearchResults(
                 R.string.chat_search_artifacts_failed
             else -> null
         }
-    val notice =
-        if (readFailed && !pending && !showFailure) {
-            val message =
-                if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
-                else R.string.chat_search_unavailable
-            stringResource(message)
-        } else null
+    val showReadNotice = readFailed && !pending && !showFailure
+    val readNotice =
+        if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
+        else R.string.chat_search_unavailable
+    SideEffect { search.updateReadFailure(showReadNotice) }
     val snackbar =
-        rememberReadFailureFeedback(
-            scope = keyword to type,
-            failureRound = Unit.takeIf { notice != null },
-            message = notice,
-            announcement = search.readFailureAnnouncement,
+        rememberPaneReadFeedback(
+            search.readAnnouncements,
+            search.readFailureRound.takeIf { showReadNotice },
+            readNotice,
+            extraErrors = actionErrors,
         )
     val resultFocus = remember { FocusRequester() }
     val anchor = search.pendingAnchor

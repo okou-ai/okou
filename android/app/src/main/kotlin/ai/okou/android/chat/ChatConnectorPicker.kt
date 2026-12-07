@@ -6,6 +6,8 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
@@ -455,9 +457,11 @@ internal fun ChatConnectorOptionsButton(
         fullScreenInShortWindow = true,
         onBack = if (showingSubpage) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
-        snackbar = actionFeedback ?: sheetFeedback,
-        popupSnackbarInBody = actionFeedback == null,
-        manageSnackbarTimeout = actionFeedback == null,
+        feedback =
+            actionFeedback?.let { SettingsSheetFeedback(it, manageTimeout = false) }
+                ?: sheetFeedback?.let {
+                    SettingsSheetFeedback(it, SettingsSheetFeedbackPlacement.BodyOverlay)
+                },
     ) {
         if (showingWorkflow) {
             ComposerWorkflowPickerContent(

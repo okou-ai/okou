@@ -180,8 +180,9 @@ hides, or the editor closes.
 
 ## Feedback
 
-Open the shared panel over the current card with `Feedback`, as a phone
-`ModalBottomSheet` or wide centered panel. Use a single-line Material 3
+Open the shared panel over the current card with `Feedback`. Use the
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs),
+including full-screen at compact height. Use a single-line Material 3
 `ListItem` with a 24dp Material Symbols Outlined leading icon for each
 reason. Use `check_circle`, `block`, `schedule`, `thumb_down`, and
 `close` for already done, unplanned, later, fewer similar suggestions,
@@ -196,6 +197,8 @@ overlay would leave less than a 48dp touch target in the body, let the
 notice scroll with the reasons. When Cancel cannot be pinned, scroll the
 entire panel.
 Cancel, Back, or scrim dismissal restores the card scroll and Feedback focus.
+When the direction editor's Options or Model panel takes over Snackbar
+feedback, show the notice in that panel until it closes or the notice ends.
 
 `Later` and `Dismiss this reminder` update the card list on confirmation. For an
 automation pause, name the affected rule and reason, and use a filled
@@ -283,5 +286,7 @@ or the whole card when the card itself becomes inaccessible.
   Try paging while the panel or editor is active. Fail a submission and
   scroll the original row clear of the visible Snackbar to resubmit it.
   On a regular-height phone, verify Cancel stays in place. At compact
-  height and large text sizes, scroll to the notice and the original row.
+  height and large text sizes, check the full-width header and scroll to
+  the notice and the original row. With a direction error visible, open
+  Options and close it again. Verify a single notice follows that handoff.
   Repeat credit acknowledgement failure and recovery from `Got it`.

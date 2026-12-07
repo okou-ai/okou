@@ -170,7 +170,9 @@ internal fun SessionRoot(
                             ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer,
                         ready?.controls,
                         workflows = entries?.workflows,
-                        workflowReadAnnouncements = entries?.workflowReadAnnouncements,
+                        workflowDirectoryReadAnnouncements =
+                            entries?.workflowDirectoryReadAnnouncements,
+                        workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
                         workflowTimezone =
                             ready
                                 ?.preferences

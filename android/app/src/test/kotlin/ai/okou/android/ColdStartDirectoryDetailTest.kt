@@ -4,7 +4,6 @@ import ai.okou.android.connectors.ConnectorsPage
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.rememberChatSearchState
-import ai.okou.android.workflows.WorkflowReadAnnouncements
 import ai.okou.android.workflows.WorkflowScreen
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -82,7 +81,8 @@ class ColdStartDirectoryDetailTest {
                     handoffPending = false,
                     createError = null,
                     useError = null,
-                    readAnnouncements = remember { WorkflowReadAnnouncements() },
+                    directoryReadAnnouncements = remember { PaneReadAnnouncements() },
+                    detailReadAnnouncements = remember { PaneReadAnnouncements() },
                     detailPaneFeedback = { _, _ -> },
                     onClose = {},
                     onCreate = {},

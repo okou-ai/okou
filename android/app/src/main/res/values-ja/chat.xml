@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">閉じる</string>
     <string name="chat_list_first_load_failed">一時的に読み込めません</string>
     <string name="chat_list_title">チャット</string>
-    <string name="chat_refresh">チャットを更新</string>
     <string name="chat_loading">チャットを読み込み中…</string>
     <string name="chat_refresh_failed">未読状態を更新できませんでした。</string>
     <string name="chat_cache_unavailable">オフライン保存を利用できません。再起動後にこれらのチャットを表示できない場合があります。</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">アーカイブ</string>
     <string name="chat_swipe_restore">復元</string>
     <string name="chat_row_action_pending">チャットを更新しています…</string>
-    <string name="chat_row_action_failed">チャットの変更を確認できませんでした。</string>
     <string name="chat_row_action_rejected">チャットの変更を完了できませんでした。</string>
     <string name="chat_rename">チャットの名前を変更する</string>
     <string name="chat_pin">チャットをピン留めする</string>

@@ -9,6 +9,8 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
@@ -19,7 +21,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -430,16 +431,23 @@ internal fun ConnectorDetails(
         )
     } else if (panel != null && entry != null) {
         if (panel != ConnectorPanel.Permissions && accountId != null && account == null) {
-            ConnectorSheet(
+            SettingsSheet(
                 entry.name,
                 ::dismissPanel,
+                modifier = Modifier.testTag("connector-sheet"),
+                pinActions = true,
+                animateSize = true,
+                fullScreenInShortWindow = true,
                 dismissible = !busy,
                 actions = { ConnectorCloseAction(::dismissPanel, enabled = !busy) },
                 feedback =
-                    rememberConnectorReadFeedback(
-                        accountNotice,
-                        announcements,
-                        policyFailureErrors,
+                    SettingsSheetFeedback(
+                        rememberConnectorReadFeedback(
+                            accountNotice,
+                            announcements,
+                            policyFailureErrors,
+                        ),
+                        SettingsSheetFeedbackPlacement.OutsidePanel,
                     ),
             ) {
                 ConnectorStatusBanner(R.string.connector_account_unavailable)
@@ -457,20 +465,27 @@ internal fun ConnectorDetails(
                     )
                 ConnectorPanel.Account ->
                     if (displayedAccount != null) {
-                        ConnectorSheet(
+                        SettingsSheet(
                             displayedAccount.label(),
                             ::dismissPanel,
+                            modifier = Modifier.testTag("connector-sheet"),
+                            pinActions = true,
+                            animateSize = true,
+                            fullScreenInShortWindow = true,
                             dismissible = !busy,
-                            back =
+                            onBack =
                                 if (displayedAccount.id == initialAccountId) ::dismissPanel
                                 else null,
                             feedback =
                                 if (confirmingDisconnect) null
                                 else
-                                    rememberConnectorReadFeedback(
-                                        accountNotice,
-                                        announcements,
-                                        policyFailureErrors,
+                                    SettingsSheetFeedback(
+                                        rememberConnectorReadFeedback(
+                                            accountNotice,
+                                            announcements,
+                                            policyFailureErrors,
+                                        ),
+                                        SettingsSheetFeedbackPlacement.OutsidePanel,
                                     ),
                         ) {
                             ConnectorAccountActions(
@@ -615,31 +630,6 @@ private fun ConnectorSectionDivider() {
 }
 
 @Composable
-internal fun ConnectorSheet(
-    title: String,
-    dismiss: () -> Unit,
-    dismissible: Boolean = true,
-    back: (() -> Unit)? = null,
-    actions: (@Composable () -> Unit)? = null,
-    feedback: SnackbarHostState? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    SettingsSheet(
-        title = title,
-        onDismiss = dismiss,
-        modifier = Modifier.testTag("connector-sheet"),
-        actions = actions,
-        pinActions = true,
-        animateSize = true,
-        dismissible = dismissible,
-        fullScreenInShortWindow = true,
-        onBack = back,
-        outsideSnackbar = feedback,
-        content = content,
-    )
-}
-
-@Composable
 private fun ConnectorPermissionSheet(
     service: String,
     permissions: ConnectorRead<List<ConnectorPermission>>,
@@ -649,15 +639,22 @@ private fun ConnectorPermissionSheet(
 ) {
     val pendingHeight = if (isShortWindowHeight()) 160.dp else 208.dp
     val pendingBody = Modifier.fillMaxWidth().heightIn(min = pendingHeight)
-    ConnectorSheet(
+    SettingsSheet(
         stringResource(R.string.connector_permissions_title, service),
         close,
+        modifier = Modifier.testTag("connector-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
         actions = { ConnectorCloseAction(close) },
         feedback =
-            rememberConnectorReadFeedback(
-                permissions.notice().takeIf { permissions.data != null },
-                announcements,
-                extraErrors,
+            SettingsSheetFeedback(
+                rememberConnectorReadFeedback(
+                    permissions.notice().takeIf { permissions.data != null },
+                    announcements,
+                    extraErrors,
+                ),
+                SettingsSheetFeedbackPlacement.OutsidePanel,
             ),
     ) {
         Text(stringResource(R.string.connector_permissions_copy), style = connectorBodyType())

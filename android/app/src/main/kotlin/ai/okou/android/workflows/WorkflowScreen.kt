@@ -146,7 +146,8 @@ internal fun WorkflowScreen(
     handoffPending: Boolean,
     createError: Int?,
     useError: Int?,
-    readAnnouncements: WorkflowReadAnnouncements,
+    directoryReadAnnouncements: PaneReadAnnouncements,
+    detailReadAnnouncements: PaneReadAnnouncements,
     detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
     onClose: () -> Unit,
     onCreate: (Boolean) -> Unit,
@@ -178,12 +179,12 @@ internal fun WorkflowScreen(
                 )
             }
     SideEffect {
-        readAnnouncements.directory.retainWorkflowReads(
+        directoryReadAnnouncements.retainWorkflowReads(
             state.catalogFailure,
             state.rulesFailure,
             state.connectionsFailure,
         )
-        readAnnouncements.detail.retainWorkflowReads(
+        detailReadAnnouncements.retainWorkflowReads(
             state.detailFailure,
             state.connectionsFailure,
         )
@@ -203,9 +204,9 @@ internal fun WorkflowScreen(
     val detailSnackbar = remember(route.id) { SnackbarHostState() }
     if (route.id != null) {
         key(route.id) {
-            readAnnouncements.detail.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
+            detailReadAnnouncements.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
             if (connectionNotice != null) {
-                readAnnouncements.detail.RetireOnExit(
+                detailReadAnnouncements.RetireOnExit(
                     listOf(connectionNotice.failure.feedbackOrder),
                 )
             }
@@ -213,7 +214,7 @@ internal fun WorkflowScreen(
         val notices =
             if (connectionNotice == null) detailNotices else detailNotices + connectionNotice
         detailPaneFeedback(
-            workflowReadErrors(notices, readAnnouncements.detail, detailSnackbar),
+            workflowReadErrors(notices, detailReadAnnouncements, detailSnackbar),
             detailSnackbar,
         )
         WorkspaceFeedbackTimeout(detailSnackbar)
@@ -293,7 +294,7 @@ internal fun WorkflowScreen(
                     state = state,
                     route = route,
                     query = query,
-                    announced = readAnnouncements.directory,
+                    announced = directoryReadAnnouncements,
                     modifier = listModifier,
                     onBack = onClose,
                     onCreate = onCreate,

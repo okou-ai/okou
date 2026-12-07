@@ -272,6 +272,9 @@ Undo timer and the remaining time resumes after dismissal. An ordinary
 result can be omitted while an error or Undo is present. Other local
 status and refresh overlays can coexist. Leaving the originating pane's
 view dismisses its hint, while a visible pane in two-pane layout keeps it.
+When a modal takes over a pane's Snackbar, keep a single host and continue
+the same timeout. When search replaces the Inbox in the left pane, retire
+Inbox feedback and show search-owned feedback within the new left pane.
 A definitive [new-chat first-send rejection](../features/composer.md#first-send-confirmation)
 belongs to its originating detail pane through the transition from the pending
 transcript back to the editor. Announce each rejection once while that pane

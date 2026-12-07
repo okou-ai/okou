@@ -12,7 +12,6 @@
     <string name="chat_feedback_dismiss">關閉提示</string>
     <string name="chat_list_first_load_failed">暫時無法載入</string>
     <string name="chat_list_title">聊天</string>
-    <string name="chat_refresh">重新整理聊天</string>
     <string name="chat_loading">正在載入聊天…</string>
     <string name="chat_refresh_failed">暫時無法重新整理未讀狀態。</string>
     <string name="chat_cache_unavailable">離線儲存空間無法使用，重新啟動後可能無法查看這些聊天。</string>
@@ -49,7 +48,6 @@
     <string name="chat_swipe_archive">歸檔</string>
     <string name="chat_swipe_restore">恢復</string>
     <string name="chat_row_action_pending">正在更新聊天…</string>
-    <string name="chat_row_action_failed">無法確認聊天變更。</string>
     <string name="chat_row_action_rejected">未能完成聊天變更。</string>
     <string name="chat_rename">重新命名聊天</string>
     <string name="chat_pin">置頂聊天</string>

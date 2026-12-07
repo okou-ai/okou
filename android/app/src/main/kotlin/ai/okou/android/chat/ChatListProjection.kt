@@ -248,13 +248,6 @@ internal class ChatListProjection {
 
     fun hasConfirmedThread(threadId: String) = confirmedRows.byRecency.any { it.id == threadId }
 
-    fun retryEvents(): Set<String> =
-        rowEdits
-            .asSequence()
-            .filter { it.unconfirmed && !it.canRecoverByTarget }
-            .map { it.edit.eventId }
-            .toSet()
-
     fun confirmEdits(edits: List<ChatRowEdit>): Boolean {
         val unresolved = rowEdits.filter { it.edit in edits }
         unresolved.forEach { it.unconfirmed = true }
@@ -336,7 +329,6 @@ internal class ChatListProjection {
         read: ChatListSync.Result,
         checkpoint: ChatCheckpoint,
         rows: ReplayedChats,
-        discarded: Set<String>,
         completedAttempts: Map<String, OutgoingAttempt>,
         acknowledgedBeforeRead: Set<String>,
     ): Boolean {
@@ -385,7 +377,7 @@ internal class ChatListProjection {
         if (hasPendingMutations) {
             settleRowEdits(
                 observed,
-                discarded + supersededRenames(checkpoint, rows, observed, acknowledgedBeforeRead),
+                supersededRenames(checkpoint, rows, observed, acknowledgedBeforeRead),
             )
             val settledThreads = mutableSetOf<String>()
             for ((id, attempt) in outgoingActivity.entries.toList().asReversed()) {

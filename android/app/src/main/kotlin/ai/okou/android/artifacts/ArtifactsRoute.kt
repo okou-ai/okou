@@ -1,14 +1,14 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
-import ai.okou.android.ReadFailureAnnouncement
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.committedSearchText
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,7 +55,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -126,7 +126,7 @@ internal fun ArtifactsRoute(
         ArtifactQuery(filter, input.committedSearchText()?.trim() ?: previousKeyword)
 
     val visibleQuery = catalogQuery(page.filter, state.query.keyword)
-    val refreshAnnouncements = remember(model) { ReadFailureAnnouncement() }
+    val refreshAnnouncements = remember(model) { PaneReadAnnouncements() }
     LifecycleStartEffect(model, searchArtifactId) {
         model?.setActive(
             true,
@@ -198,7 +198,6 @@ internal fun ArtifactsRoute(
         list = { listModifier ->
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
-                    model,
                     visibleQuery,
                     state.takeIf { searchArtifactId == null },
                     refreshAnnouncements,
@@ -439,7 +438,7 @@ internal fun ArtifactSelectionPreview(
             preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
             preview?.item?.title.orEmpty(),
             model,
-            export.snackbar,
+            export.onLinkCopied,
         ) { links ->
             if (
                 imagePreview.isImage ||
@@ -575,6 +574,7 @@ internal data class ArtifactExportControls(
     val result: ArtifactSaveResult?,
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
+    val onLinkCopied: (Int) -> Unit,
     val leavePreview: () -> Unit,
 )
 
@@ -589,13 +589,22 @@ internal fun rememberArtifactExportControls(
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
-        val resources = LocalResources.current
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
         var sharing by remember { mutableStateOf(false) }
         var pickerFailed by remember { mutableStateOf(false) }
+        val shareFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
+        var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         val saveResult = state.saveResult?.takeIf { it.first == id }
-        ArtifactSavedFeedback(snackbar, saveResult, model::dismissSaveSuccess)
+        ArtifactExportFeedback(
+            snackbar,
+            shareFailures.firstOrNull(),
+            dismissFailure = { shareFailures.remove(it) },
+            saveResult = saveResult,
+            dismissSaved = model::dismissSaveSuccess,
+            copyResult = copyResult,
+            dismissCopied = { if (copyResult === it) copyResult = null },
+        )
         fun beginExport(): Boolean {
             val current = model.state.value
             if (sharing || page.pickerArtifactId != null || current.saving) return false
@@ -624,7 +633,7 @@ internal fun rememberArtifactExportControls(
                                 else -> null
                             }
                         if (message != null) {
-                            snackbar.showFeedbackFailure(resources.getString(message))
+                            shareFailures.add(FeedbackReceipt(message))
                         }
                     }
                 }
@@ -658,9 +667,12 @@ internal fun rememberArtifactExportControls(
                 }
             },
             share = share,
+            onLinkCopied = { copyResult = FeedbackReceipt(it) },
             leavePreview = {
                 model.clearSaveConfirmation()
                 scope.coroutineContext.cancelChildren()
+                shareFailures.clear()
+                copyResult = null
             },
         )
     }

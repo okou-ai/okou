@@ -9,7 +9,9 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatAttachmentPicker
@@ -174,6 +176,8 @@ internal fun ForYouScreen(
     val state = stateInput.value
     val card = state.current
     val snackbar = remember { SnackbarHostState() }
+    var feedbackInOptions by remember(model) { mutableStateOf(false) }
+    WorkspaceFeedbackTimeout(snackbar)
     val inset = if (wide) 32.dp else 20.dp
     val cardWidth = Modifier.padding(horizontal = inset).widthIn(max = 560.dp).fillMaxWidth()
     val resumed =
@@ -229,8 +233,10 @@ internal fun ForYouScreen(
                     visible = state.busy && !(state.feedbackOpen && card is ForYouCard.Suggestion),
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    WorkspaceFeedbackHost(snackbar, Modifier)
+                if (!feedbackInOptions) {
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
+                    }
                 }
             }
             val direction = state.direction?.takeIf { it.cardId == card?.id }
@@ -245,6 +251,7 @@ internal fun ForYouScreen(
                         Modifier.widthIn(max = ConversationContentMaxWidth)
                             .heightIn(max = editorHeight),
                         snackbar,
+                        { feedbackInOptions = it },
                         compactEditor,
                         stopPlacement,
                         appBarHeight,
@@ -645,6 +652,7 @@ private fun ForYouDirectionEditor(
     direction: ForYouDirection,
     modifier: Modifier,
     snackbar: SnackbarHostState,
+    onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     compact: Boolean,
     stopPlacement: ConversationStopPlacement,
     appBarHeight: Dp,
@@ -694,6 +702,7 @@ private fun ForYouDirectionEditor(
             stopPlacement = stopPlacement,
             appBarHeight = appBarHeight,
             conversationSnackbar = snackbar,
+            onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
             inputLabel = R.string.for_you_note,
             focusOnOpen = true,
             editAvailable = !state.busy && !pending,
@@ -817,8 +826,9 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         title = stringResource(R.string.for_you_feedback_title),
         onDismiss = dismiss,
         pinActions = true,
+        fullScreenInShortWindow = true,
         dismissible = !state.busy,
-        snackbar = snackbar,
+        feedback = SettingsSheetFeedback(snackbar),
         progress = {
             ContentReadProgress(R.string.for_you_action_processing, visible = state.busy)
         },
