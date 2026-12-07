@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{
     EventDeliveryDiagnostic, EventDeliveryResponseState, HttpAttemptFailureKind,
 };
@@ -117,11 +116,7 @@ async fn run_connect_failure() -> Result<EventDeliveryDiagnostic, Box<dyn std::e
 
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .map_err(|_| io::Error::other("connect-failure delivery exceeded its retry budget"))??;
@@ -168,12 +163,7 @@ async fn run_response_failures(
     let system_log_file = tmp.path().join("system.log");
     let _system_log = common::SystemLogOverrideGuard::set(&system_log_file);
     let execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
 
     let mut request_ids = Vec::new();
@@ -271,12 +261,7 @@ async fn run_connect_timeout_failure() -> Result<EventDeliveryDiagnostic, Box<dy
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
     let mut execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        )
-        .await
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
     });
 
     let bounded_execution = tokio::time::timeout(Duration::from_secs(5), async {

@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -47,11 +46,7 @@ async fn codex_app_server_event_delivery_count_overload_keeps_recent_events()
     let mut execution = tokio::spawn(async move {
         tokio::time::timeout(
             Duration::from_secs(5),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
     });

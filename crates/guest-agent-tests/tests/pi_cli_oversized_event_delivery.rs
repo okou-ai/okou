@@ -2,10 +2,8 @@
 use common::delivery_image;
 use guest_agent_tests as common;
 
-use base64::Engine as _;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use serde_json::{Value, json};
@@ -14,7 +12,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 const LIMIT: usize = 4 * 1024 * 1024;
-const SECRET: &str = "delivery-secret-value";
 const NOTICE: &str = "[event content truncated for delivery]";
 
 fn message_end(message: serde_json::Map<String, Value>) -> Value {
@@ -159,11 +156,8 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
     let large_image = delivery_image::png_base64(1024, 1024)?;
     assert!(large_image.len() > LIMIT);
     assert!(half_image.len() < LIMIT && half_image.len() * 2 > LIMIT);
-    let text = format!(
-        "text-head-{SECRET}-{}-text-tail",
-        "你好\"\\\n".repeat(450_000)
-    );
-    let input = format!("input-head-{SECRET}-{}-input-tail", "x".repeat(LIMIT));
+    let text = format!("text-head-{}-text-tail", "你好\"\\\n".repeat(450_000));
+    let input = format!("input-head-{}-input-tail", "x".repeat(LIMIT));
     // Numeric values reach the traversal bound without becoming reduction
     // candidates. The final string makes the event oversized after that bound.
     let mut structure_values = vec![json!(0); 4_100];
@@ -250,7 +244,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             debug_events,
             webhook_sequences,
             log,
-        } = deliver_pi_rpc(messages, &[SECRET], &[]).await?;
+        } = deliver_pi_rpc(messages, &[]).await?;
         assert!(result.control_error.is_none(), "{:?}", result.control_error);
         assert_eq!(result.exit_code, if failed { 1 } else { 0 });
         let expected_webhook_sequences: &[u32] = if failed {
@@ -262,11 +256,6 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         let terminal = debug_events.last().ok_or("missing terminal")?;
         assert_eq!(terminal["type"], "result");
         assert_eq!(terminal["is_error"], failed);
-        assert!(
-            !debug_events
-                .iter()
-                .any(|event| common::contains_json_text(event, SECRET))
-        );
         let reductions = log
             .lines()
             .filter(|line| line.contains("Pi event reduced for delivery"))
@@ -281,7 +270,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
         assert!(reductions.iter().all(|line| line.contains("[INFO]")
             && !line.contains("[WARN]")
             && !line.contains("[ERROR]")));
-        for sentinel in [SECRET, "text-head", "input-head", "base64", "image/png"] {
+        for sentinel in ["text-head", "input-head", "base64", "image/png"] {
             assert!(reductions.iter().all(|line| !line.contains(sentinel)));
         }
         if failed {
@@ -321,7 +310,7 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
             .as_str()
             .ok_or("missing text")?;
         assert!(
-            large_text.starts_with("text-head-***-")
+            large_text.starts_with("text-head-")
                 && large_text.ends_with("-text-tail")
                 && large_text.contains("bytes truncated for delivery")
         );
@@ -376,10 +365,11 @@ async fn pi_rpc_bounds_delivery_and_preserves_truth_and_originals()
 #[tokio::test]
 async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
 -> Result<(), Box<dyn std::error::Error>> {
+    // Delivery reduction keeps tool identities, so an oversized id cannot be reduced.
     let messages = vec![
         assistant(
             "large",
-            json!([{"type":"text","text":"x".repeat(LIMIT)}]),
+            tool_call_content(&"x".repeat(LIMIT), json!({})),
             false,
         ),
         assistant(
@@ -388,14 +378,14 @@ async fn pi_rpc_skips_irreducible_events_and_delivers_later_output()
             false,
         ),
     ];
-    let delivery = deliver_pi_rpc(messages, &["message"], &[2]).await?;
+    let delivery = deliver_pi_rpc(messages, &[2]).await?;
     assert_eq!(delivery.result.exit_code, common::CLEAN_EXIT);
     assert!(delivery.result.control_error.is_none());
     assert_eq!(
-        delivery.debug_events[1]["***"]["content"][0]["text"],
+        delivery.debug_events[1]["message"]["content"][0]["text"],
         "later output"
     );
-    assert_eq!(delivery.webhook_sequences, [1, 4]);
+    assert_eq!(delivery.webhook_sequences, [1, 3, 4]);
     assert_eq!(delivery.result.last_event_sequence, Some(4));
     assert!(
         delivery
@@ -524,7 +514,6 @@ static DELIVERY_FIXTURE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 
 async fn deliver_pi_rpc(
     messages: Vec<Value>,
-    secrets: &[&str],
     skipped: &[u32],
 ) -> Result<PiDelivery, Box<dyn std::error::Error>> {
     let _fixture_lock = DELIVERY_FIXTURE_LOCK.lock().await;
@@ -582,11 +571,6 @@ async fn deliver_pi_rpc(
             pi_launch_config: r#"{"schemaVersion":2}"#.into(),
             pi_model_config: "{}".into(),
             pi_session_id: session_id.clone(),
-            secret_values: secrets
-                .iter()
-                .map(|secret| base64::engine::general_purpose::STANDARD.encode(secret))
-                .collect::<Vec<_>>()
-                .join(","),
             ..Default::default()
         },
     )?;
@@ -632,10 +616,9 @@ async fn deliver_pi_rpc(
     };
     let _system_log = common::SystemLogOverrideGuard::set(runtime.paths.system_log_file());
     common::ensure_canonical_workspace_for_test()?;
-    let masker = SecretMasker::from_config(&runtime.config);
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
-        common::execute_cli_for_runtime(&runtime, &masker, None),
+        common::execute_cli_for_runtime(&runtime, None),
     ))
     .await;
     let result = result??;

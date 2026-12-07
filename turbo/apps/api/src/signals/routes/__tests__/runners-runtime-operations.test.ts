@@ -1648,7 +1648,6 @@ describe("Runner runtime operations", () => {
         expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
           sent.body.threadId,
         );
-        expect(execution.secretValues).toContain(issuedToken);
 
         const agentEnvKeys = Object.keys(execution.environment ?? {});
         for (const platformKey of Object.keys(execution.platformEnvironment)) {

@@ -4,16 +4,8 @@
 //! it never allocates a public event sequence, never retries an uncertain HTTP
 //! result, and never reports failure into the Run lifecycle. A failed block is
 //! abandoned until its authoritative `message_end` event reconciles the UI.
-//!
-//! The assistant stream applies the configured normal secret policy before
-//! admitting chunks here. Each native text source
-//! holds back at most the longest configured variant minus one bytes (plus UTF-8
-//! boundary rounding) so a secret split across provider deltas cannot escape.
-//! Completed messages flush their masked tail; interrupted/abandoned streams
-//! discard it. With no eligible configured secrets, previews remain immediate.
-//! The session-output and durable event wire formats are unchanged.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -23,7 +15,6 @@ use tokio::sync::mpsc;
 
 use crate::error::AgentError;
 use crate::http::HttpClient;
-use crate::masker::{SecretMasker, StreamingSecretMasker};
 use crate::timing;
 use guest_telemetry::log_warn;
 use guest_telemetry::telemetry::record_sandbox_op;
@@ -299,21 +290,17 @@ async fn run_worker(
     }
 }
 
-pub(super) struct AssistantTextStream<'a> {
+pub(super) struct AssistantTextStream {
     event_id_prefix: String,
-    masker: &'a SecretMasker,
-    masking: BTreeMap<usize, StreamingSecretMasker<'a>>,
     started_sources: HashSet<usize>,
     closed_sources: HashSet<usize>,
     output: SessionOutputSender,
 }
 
-impl<'a> AssistantTextStream<'a> {
-    pub(super) fn new(output: SessionOutputSender, masker: &'a SecretMasker) -> Self {
+impl AssistantTextStream {
+    pub(super) fn new(output: SessionOutputSender) -> Self {
         Self {
             event_id_prefix: format!("sandbox:{}", uuid::Uuid::new_v4()),
-            masker,
-            masking: BTreeMap::new(),
             started_sources: HashSet::new(),
             closed_sources: HashSet::new(),
             output,
@@ -324,19 +311,6 @@ impl<'a> AssistantTextStream<'a> {
         if source > MAX_STREAM_CONTENT_INDEX || text.is_empty() {
             return;
         }
-        if self.closed_sources.contains(&source) {
-            return;
-        }
-        // Mask each source before trimming or transport chunk boundaries.
-        let masked = self
-            .masking
-            .entry(source)
-            .or_insert_with(|| self.masker.stream())
-            .push(text);
-        self.emit_masked(source, &masked);
-    }
-
-    fn emit_masked(&mut self, source: usize, text: &str) {
         if self.closed_sources.contains(&source) {
             return;
         }
@@ -353,7 +327,6 @@ impl<'a> AssistantTextStream<'a> {
             let delta = remaining[..end].to_string();
             if !self.output.try_send(&run_event_id, delta) {
                 self.closed_sources.insert(source);
-                self.masking.remove(&source);
                 break;
             }
             self.started_sources.insert(source);
@@ -361,10 +334,7 @@ impl<'a> AssistantTextStream<'a> {
         }
     }
 
-    pub(super) fn finish(mut self) -> String {
-        for (source, masking) in std::mem::take(&mut self.masking) {
-            self.emit_masked(source, &masking.finish());
-        }
+    pub(super) fn finish(self) -> String {
         self.event_id_prefix
     }
 }

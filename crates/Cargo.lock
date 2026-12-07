@@ -2044,7 +2044,6 @@ dependencies = [
 name = "guest-agent"
 version = "0.117.7"
 dependencies = [
- "aho-corasick",
  "api-contracts",
  "base64 0.23.1",
  "bytes",
@@ -4242,7 +4241,6 @@ dependencies = [
  "api-contracts",
  "async-trait",
  "aws-sdk-s3",
- "base64 0.23.1",
  "bytes",
  "chrono",
  "flate2",

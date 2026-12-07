@@ -3,7 +3,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason};
 use std::time::Duration;
 
@@ -30,7 +29,6 @@ async fn codex_app_server_execution_timeout_interrupts_hung_turn_start()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
     let ready_file = tmp.path().join(common::MOCK_CODEX_TURN_START_READY_FILE);
     let ready_file = ready_file
         .to_str()
@@ -51,7 +49,7 @@ async fn codex_app_server_execution_timeout_interrupts_hung_turn_start()
     let result = tokio::time::timeout(
         Duration::from_secs(10),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &checkpoints,
         ),
     )

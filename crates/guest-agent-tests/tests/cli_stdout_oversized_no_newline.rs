@@ -18,10 +18,9 @@ async fn oversized_newline_free_stdout_terminates_promptly()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("oversized newline-free stdout should terminate promptly")?;

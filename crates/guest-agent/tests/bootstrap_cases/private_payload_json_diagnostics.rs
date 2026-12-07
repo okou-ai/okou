@@ -1,8 +1,7 @@
-//! Malformed private startup files must not disclose values before masking exists.
+//! Malformed private startup files must not disclose their values.
 
 use crate::common;
 
-use base64::Engine as _;
 use guest_contracts::env::{
     CANONICAL_RUN_PAYLOAD_FILE_ENV, CANONICAL_USER_ENV_FILE_ENV, RUN_ID_ENV, RunPayload,
     USER_ENV_FILENAME, USER_ENV_PRIVATE_DIR_NAME,
@@ -14,10 +13,8 @@ use tokio::process::Command;
 async fn runtime_bootstrap_keeps_private_json_values_out_of_logs()
 -> Result<(), Box<dyn std::error::Error>> {
     let private_token = "startup-private-token-must-not-leak";
-    let encoded_token = base64::engine::general_purpose::STANDARD.encode(private_token);
     let payload = RunPayload {
         prompt: "startup-private-prompt-must-not-leak".repeat(1024),
-        secret_values: encoded_token.clone(),
         ..RunPayload::default()
     };
     let user_env = serde_json::json!({ "SERVICE_TOKEN": private_token });
@@ -82,11 +79,7 @@ async fn runtime_bootstrap_keeps_private_json_values_out_of_logs()
         for log in [&stderr, &system_log] {
             assert!(log.contains(&expected), "missing safe diagnostic for {key}");
             assert!(log.len() < 1024, "unbounded startup diagnostic for {key}");
-            for sentinel in [
-                "startup-private-prompt-must-not-leak",
-                private_token,
-                encoded_token.as_str(),
-            ] {
+            for sentinel in ["startup-private-prompt-must-not-leak", private_token] {
                 assert!(!log.contains(sentinel), "private value in {key} diagnostic");
             }
         }

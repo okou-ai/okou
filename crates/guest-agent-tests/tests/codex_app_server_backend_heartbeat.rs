@@ -6,7 +6,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -46,10 +45,9 @@ async fn codex_app_server_backend_heartbeat_interrupts_hung_turn_start()
         ))
     });
 
-    let masker = SecretMasker::from_raw("");
     let result = tokio::time::timeout(
         Duration::from_millis(1500),
-        common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+        common::execute_cli_for_runtime(&runtime, heartbeat),
     )
     .await
     .expect("execute_cli should return promptly");

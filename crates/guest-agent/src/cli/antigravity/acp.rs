@@ -150,7 +150,7 @@ impl AntigravityAcpClient {
             AntigravityAcpError::Protocol("antigravity acp stderr was not piped".to_string())
         })?;
 
-        // Collect a bounded raw stderr tail for secret-masked, URL-redacted
+        // Collect a bounded raw stderr tail for URL-redacted
         // operator logging on failed runs; never surface it to external callers.
         let stderr = NativeStderrTail::spawn(&runtime, stderr);
 

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::{CliExecutionControls, execute_cli_with_controls_for_config_started_at};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -73,9 +72,7 @@ exec sleep 60
     let controller = active_input.controller();
     let payload = guest_contracts::active_input::encode_active_input(EVENT_ID, "follow-up prompt")?;
     let cancellation = CancellationToken::new();
-    let masker = SecretMasker::from_raw("");
     let execution = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), cancellation.clone(), None),

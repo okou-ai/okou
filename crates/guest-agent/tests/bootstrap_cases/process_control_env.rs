@@ -179,12 +179,11 @@ async fn process_control_endpoint_is_not_inherited_by_cli_child_isolated()
         );
     }
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
 
     let result = tokio::time::timeout(
         Duration::from_secs(15),
-        common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+        common::execute_cli_for_runtime(&runtime, heartbeat),
     )
     .await
     .expect("execute_cli did not return within 15s");

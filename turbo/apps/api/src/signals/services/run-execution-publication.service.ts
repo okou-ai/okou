@@ -21,16 +21,6 @@ export interface ExecutionPublicationRun extends ExecutionContextRun {
   readonly isFirstRun: boolean;
 }
 
-function secretValuesForRunner(
-  preparedContext: PreparedExecutionContext,
-): string[] {
-  const token = preparedContext.platformEnvironment.OKOU_TOKEN;
-  if (!token) {
-    throw new Error("API execution requires its Guest OKOU_TOKEN");
-  }
-  return [token];
-}
-
 export interface PreparedExecutionNetworkPolicy {
   readonly inputs: PreparedNetworkPolicyRefreshInputs | null;
   readonly timing: {
@@ -125,7 +115,6 @@ export function buildExecutionContext(args: {
       args.run.id,
       args.run.orgId,
     ),
-    secretValues: secretValuesForRunner(args.preparedContext),
     connectorRuntimeTargets: args.preparedContext.connectorRuntimeTargets,
     networkPolicies:
       refreshes.length === 0

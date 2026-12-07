@@ -97,11 +97,7 @@ async fn task_notification_result_does_not_end_the_user_command()
     let result = tokio::time::timeout(
         Duration::from_secs(8),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(
-                &runtime,
-                &guest_agent::masker::SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
             &[checkpoint],
         ),
     )

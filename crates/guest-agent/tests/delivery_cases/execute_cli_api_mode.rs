@@ -8,7 +8,6 @@ use crate::common;
 
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use serde_json::Value;
@@ -182,12 +181,10 @@ async fn api_mode_execute_cli_child() -> Result<(), Box<dyn std::error::Error>> 
         std::env::var(guest_contracts::env::RUN_ID_ENV)?
     );
 
-    let masker = SecretMasker::from_raw("");
     let active_input = common::active_input_runtime(&runtime)?;
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         guest_agent::cli::execute_cli_with_active_input_for_config(
-            &masker,
             common::spawn_dummy_heartbeat(),
             runtime.http.clone(),
             active_input.into_writer(),

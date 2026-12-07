@@ -15,7 +15,6 @@ use guest_agent::cli::{
 };
 use guest_agent::env::{Framework, GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_agent_tests as common;
@@ -168,7 +167,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("Y29uZmlndXJlZC1zZWNyZXQ=");
     for mode in [
         "success",
         "terminal-tool-call",
@@ -203,7 +201,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         let execute =
             capture_debug_event_payloads(common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 token.clone(),
             ));
@@ -286,12 +283,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                         events[2]["message"]["content"][0]["tool_use_id"]
                     );
                     assert_eq!(events[4]["usage"]["total_tokens"], 16);
-                    assert!(
-                        !events[3]["message"]["content"][0]["text"]
-                            .as_str()
-                            .unwrap()
-                            .contains("configured-secret")
-                    );
                     assert_eq!(
                         events[4]["result"],
                         events[3]["message"]["content"][0]["text"]
@@ -601,7 +592,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         }
         let log = fs::read_to_string(runtime.paths.agent_log_file())?;
         assert!(!log.contains("provider-private-marker"));
-        assert!(!log.contains("configured-secret"));
         let rules_dir = Path::new(&fs::read_to_string(dir.join("rules-dir"))?).to_path_buf();
         assert!(rules_dir.exists());
         assert!(!rules_dir.join(".agents").exists());
@@ -618,7 +608,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("");
     let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
         .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
     let mount = root.path().join("resume-memory/home").join(relative_mount);
@@ -650,7 +639,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
             Duration::from_secs(10),
             common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
             ),
@@ -699,7 +687,6 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let masker = SecretMasker::from_raw("");
 
     let runtime = runtime(root.path(), &server.base_url, "steer", None)?;
     let dir = root.path().join("steer");
@@ -717,7 +704,6 @@ async fn antigravity_acp_steers_active_input_into_active_turn()
 
     let execute = common::execute_cli_with_active_input_for_runtime(
         &runtime,
-        &masker,
         common::spawn_dummy_heartbeat(),
         active_input.into_writer(),
     );
@@ -782,7 +768,6 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     for (mode, steers, expected_steered, expected_exit_code, expected_checkpointed) in [
         (
@@ -943,7 +928,6 @@ async fn antigravity_acp_defers_steer_acceptance_and_fails_unconfirmed_steers()
 
         let execute = common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         );
@@ -1110,7 +1094,6 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-timeout";
     let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
@@ -1138,7 +1121,6 @@ async fn antigravity_acp_execution_timeout_cancels_cleanly_across_five_second_ho
         common::execute_with_virtual_time_checkpoints(
             common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
             ),
@@ -1176,7 +1158,6 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-hold-user";
     let runtime = runtime(root.path(), "", mode, None)?;
@@ -1195,7 +1176,6 @@ async fn antigravity_acp_user_cancellation_cancels_cleanly_across_five_second_ho
     let execute = common::execute_with_virtual_time_checkpoints(
         common::execute_cli_with_cancellation_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             token.clone(),
         ),
@@ -1242,7 +1222,6 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "cancel-grace-exceeded";
     let runtime = runtime_with_timeout(root.path(), "", mode, None, Some("10"))?;
@@ -1268,7 +1247,6 @@ async fn antigravity_acp_cancel_timeout_past_grace_terminates_child()
         common::execute_with_virtual_time_checkpoints(
             common::execute_cli_with_cancellation_for_runtime(
                 &runtime,
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 CancellationToken::new(),
             ),
@@ -1319,7 +1297,6 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
     let peer = root.path().join("agy-peer");
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
-    let masker = SecretMasker::from_raw("");
 
     for (mode, steers) in [
         (
@@ -1350,7 +1327,6 @@ async fn antigravity_acp_cancels_promptly_with_pending_steer_without_consuming_i
         let token = CancellationToken::new();
 
         let execute = execute_cli_with_controls_for_config_started_at(
-            &masker,
             common::spawn_dummy_heartbeat(),
             runtime.http.clone(),
             CliExecutionControls::new(active_input.into_writer(), token.clone(), None),
@@ -1430,7 +1406,6 @@ fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
             .header("Content-Type", "application/json")
             .json_body(json!({ "outcome": "steered" }));
     });
-    let masker = SecretMasker::from_raw("");
 
     // Keep the execution runtime offline so virtual-time jumps never race HTTP
     // event delivery, while the steered-declaration worker uses its own real-time
@@ -1467,7 +1442,6 @@ fn antigravity_acp_execution_timeout_cancels_promptly_with_pending_steer()
     let result = test_runtime.block_on(async {
         let execute = common::execute_with_virtual_time_checkpoints(
             execute_cli_with_controls_for_config_started_at(
-                &masker,
                 common::spawn_dummy_heartbeat(),
                 runtime.http.clone(),
                 CliExecutionControls::new(
@@ -1533,7 +1507,6 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
     let mut steer_server = common::ControlledHttpServer::start().await?;
-    let masker = SecretMasker::from_raw("");
 
     let mode = "steer-multi-thought-then-cancel";
     let runtime = runtime(root.path(), &server.base_url, mode, None)?;
@@ -1561,7 +1534,6 @@ async fn antigravity_acp_confirms_active_multi_steer_on_thought_progress_before_
         format!("/api/runners/runs/{RUN}/steerable-inputs/{STEER_EVENT_ID_2}/steered");
 
     let execute = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), token.clone(), None),

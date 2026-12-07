@@ -6,7 +6,6 @@
 use guest_agent_tests as common;
 
 use common::SystemLogOverrideGuard;
-use guest_agent::masker::SecretMasker;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -72,7 +71,7 @@ impl CodexResumeLogFixture {
         Ok(config)
     }
 
-    fn send_event(&self, event: serde_json::Value, masker: &SecretMasker) -> TestResult {
+    fn send_event(&self, event: serde_json::Value) -> TestResult {
         let config = self.config()?;
         let http = guest_agent::http::HttpClient::for_config(&config)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -82,7 +81,6 @@ impl CodexResumeLogFixture {
             &http,
             event,
             1,
-            masker,
             &config,
             &self.paths,
         ))?;
@@ -98,13 +96,12 @@ fn codex_session_metadata_log_does_not_leak_thread_id() -> TestResult {
     let system_log_guard = SystemLogOverrideGuard::set(&system_log_path);
 
     let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
-    let masker = SecretMasker::from_raw("");
     let event = json!({
         "type": "thread.started",
         "thread_id": thread_id
     });
 
-    fixture.send_event(event, &masker)?;
+    fixture.send_event(event)?;
 
     drop(system_log_guard);
     let system_log = std::fs::read_to_string(&system_log_path)?;

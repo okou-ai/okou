@@ -2,7 +2,6 @@
 
 use crate::common;
 
-use base64::Engine as _;
 use serde::Serialize as _;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, Write};
@@ -99,7 +98,6 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
                 "@ECHO-FILE@\n{}",
                 input_path.to_str().ok_or("mock input path is not UTF-8")?
             ),
-            secret_values: base64::engine::general_purpose::STANDARD.encode(SECRET),
             ..Default::default()
         },
     )?;
@@ -147,7 +145,6 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
             "{stderr}"
         );
     }
-    assert!(!stderr.contains(SECRET));
     assert!(!stderr.contains("protected-identity-"));
     assert!(!stderr.contains("protected-tail-"));
 
@@ -158,7 +155,6 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
     for request in requests {
         if request.path == "/api/webhooks/run/events" {
             assert!(request.body.len() <= LIMIT);
-            assert!(!request.body.contains(SECRET));
             let mut body: Value = serde_json::from_str(&request.body)?;
             delivered.append(body["events"].as_array_mut().ok_or("missing events")?);
         } else if request.path == "/api/webhooks/run/complete" {
@@ -184,7 +180,7 @@ async fn oversized_claude_events_are_reduced_or_skipped_while_run_completes()
             .pointer(path)
             .and_then(Value::as_str)
             .ok_or("reduced content missing")?;
-        assert!(text.starts_with(&format!("head-{label}-***-")));
+        assert!(text.starts_with(&format!("head-{label}-{SECRET}-")));
         assert!(text.ends_with(&format!("-tail-{label}")));
         assert!(text.contains("bytes truncated for delivery"));
     }

@@ -6,7 +6,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::active_input::ActiveInputControlOutcome;
-use guest_agent::masker::SecretMasker;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -33,12 +32,10 @@ async fn codex_app_server_backend_rejects_active_input_after_turn_completion()
     let active_input = common::active_input_runtime(&runtime)?;
     let controller = active_input.controller();
 
-    let masker = SecretMasker::from_raw("");
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         ),

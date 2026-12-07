@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use guest_agent::active_input::ActiveInputControlOutcome;
 use guest_agent::cli::{CliExecutionControls, execute_cli_with_controls_for_config_started_at};
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use tokio_util::sync::CancellationToken;
 
@@ -116,9 +115,7 @@ done
     );
 
     let cancellation = CancellationToken::new();
-    let masker = SecretMasker::from_raw("");
     let execution = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), cancellation.clone(), None),

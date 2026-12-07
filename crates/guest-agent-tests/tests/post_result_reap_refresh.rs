@@ -21,7 +21,6 @@ async fn post_result_reap_refreshes_quiet_deadline_on_meaningful_event()
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
     let event_offset = Duration::from_secs(1);
     let stale_deadline_after_event = runtime
@@ -61,7 +60,7 @@ async fn post_result_reap_refreshes_quiet_deadline_on_meaningful_event()
     let result = tokio::time::timeout(
         Duration::from_secs(12),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+            common::execute_cli_for_runtime(&runtime, heartbeat),
             &checkpoints,
         ),
     )

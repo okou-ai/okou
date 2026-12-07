@@ -5,7 +5,6 @@ mod codex_large_stdout;
 
 use codex_large_stdout::LocalItem;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use guest_agent_tests as common;
 use serde_json::Value;
 use std::time::Duration;
@@ -49,10 +48,9 @@ async fn codex_app_server_preserves_notifications_before_turn_start_response()
         Duration::ZERO,
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw("");
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(30),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.expect("buffered notifications must allow response and turn completion")?;

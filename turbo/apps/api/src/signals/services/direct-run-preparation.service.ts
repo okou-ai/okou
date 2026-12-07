@@ -257,8 +257,6 @@ export function completeDirectRunPreparation(
         ...context,
         networkPolicies: executionContext.networkPolicies,
       },
-      secretNames: ["OKOU_TOKEN"],
-      secretValues: executionContext.secretValues,
     },
   };
 }

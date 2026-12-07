@@ -2,7 +2,6 @@
 
 use crate::common;
 
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use std::collections::HashMap;
 use std::path::Path;
@@ -203,12 +202,9 @@ async fn selected_effort_reaches_new_and_resumed_native_runs() -> TestResult {
                     runtime.config.resume_session_id =
                         "0193abcd-ef01-7234-89ab-cdef01234567".to_string();
                 }
-                let result = common::execute_cli_for_runtime(
-                    &runtime,
-                    &SecretMasker::from_raw(""),
-                    common::spawn_dummy_heartbeat(),
-                )
-                .await?;
+                let result =
+                    common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat())
+                        .await?;
                 assert_eq!(
                     result.exit_code,
                     common::CLEAN_EXIT,

@@ -32,7 +32,6 @@ async fn post_result_reap_stays_silent_on_clean_exit() -> Result<(), Box<dyn std
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
 
     // Happy path completes before the configured 60s post-result reap
@@ -40,7 +39,7 @@ async fn post_result_reap_stays_silent_on_clean_exit() -> Result<(), Box<dyn std
     // assertion on fork/exec or async scheduling.
     let result = tokio::time::timeout(
         Duration::from_secs(15),
-        common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+        common::execute_cli_for_runtime(&runtime, heartbeat),
     )
     .await
     .expect("execute_cli did not return within 15s on the happy path");

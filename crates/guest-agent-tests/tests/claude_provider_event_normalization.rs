@@ -4,24 +4,20 @@
 use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
-use base64::Engine as _;
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::managed_command::render_managed_shell_command;
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const SESSION_ID: &str = "00000000-0000-4000-8000-000000000041";
-const SECRET: &str = "provider-normalization-secret";
 
 #[tokio::test]
-async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
+async fn claude_content_blocks_are_sequenced_in_source_order()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock()?;
     let tmp = tempfile::tempdir()?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let encoded_secret = base64::engine::general_purpose::STANDARD.encode(SECRET);
-    let original_command = format!("printf '%s' '{SECRET}' '{encoded_secret}'");
+    let original_command = "printf '%s' 'provider-normalization'".to_string();
     let managed_command = render_managed_shell_command(&original_command)?;
     let source_events = [
         json!({
@@ -38,7 +34,7 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
                 "model": "mock-claude",
                 "role": "assistant",
                 "content": [
-                    { "type": "text", "text": format!("text A {SECRET}") },
+                    { "type": "text", "text": "text A" },
                     {
                         "type": "tool_use",
                         "id": "tool-use-a",
@@ -68,7 +64,7 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
                     {
                         "type": "tool_result",
                         "tool_use_id": "tool-use-a",
-                        "content": format!("result A {SECRET}")
+                        "content": "result A"
                     },
                     {
                         "type": "tool_result",
@@ -106,11 +102,10 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
         Duration::ZERO,
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = SecretMasker::from_raw(&encoded_secret);
 
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.expect("Claude provider normalization should finish promptly")?;
@@ -191,7 +186,7 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
         debug_events[2]
             .pointer("/message/content/0/input/command")
             .and_then(Value::as_str),
-        Some("printf '%s' '***' '***'")
+        Some(original_command.as_str())
     );
     assert_eq!(
         debug_events[3]
@@ -212,11 +207,8 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
         Some("tool-use-b")
     );
     let debug_json = serde_json::to_string(&debug_events)?;
-    assert!(!debug_json.contains(SECRET));
-    assert!(!debug_json.contains(&encoded_secret));
     assert!(!debug_json.contains("guest-tool-exec"));
     assert!(!debug_json.contains("vm0.command"));
-    assert!(debug_json.contains("***"));
 
     let local_events = read_json_lines(runtime.paths.agent_log_file())?;
     assert_eq!(local_events, source_events.to_vec());
@@ -234,7 +226,6 @@ async fn claude_content_blocks_are_masked_and_sequenced_in_source_order()
             .map(Vec::len),
         Some(2)
     );
-    assert!(serde_json::to_string(&local_events)?.contains(SECRET));
     assert_eq!(
         std::fs::read_to_string(runtime.paths.session_id_file())?,
         SESSION_ID

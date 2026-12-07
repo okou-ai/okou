@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::{CliExecutionControls, execute_cli_with_controls_for_config_started_at};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::CliTerminationReason;
 use httpmock::prelude::*;
 use serde_json::json;
@@ -70,9 +69,7 @@ async fn cancellation_preserves_a_steer_response_already_in_flight()
     );
 
     let cancellation = CancellationToken::new();
-    let masker = SecretMasker::from_raw("");
     let execution = execute_cli_with_controls_for_config_started_at(
-        &masker,
         common::spawn_dummy_heartbeat(),
         runtime.http.clone(),
         CliExecutionControls::new(active_input.into_writer(), cancellation.clone(), None),

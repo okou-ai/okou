@@ -1,6 +1,5 @@
 //! Codex setup should remove stale auth.json when no auth is configured.
 //!
-use guest_agent::masker::SecretMasker;
 use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -41,10 +40,9 @@ async fn codex_setup_no_auth_removes_stale_auth_json() -> TestResult {
     })?;
     config.codex_home_dir = codex_home.to_string_lossy().into_owned();
 
-    let masker = SecretMasker::from_raw("");
     tokio::time::timeout(
         Duration::from_secs(2),
-        guest_agent::cli::setup_codex_for_config(&masker, &config),
+        guest_agent::cli::setup_codex_for_config(&config),
     )
     .await
     .expect("codex auth setup should return promptly")?;

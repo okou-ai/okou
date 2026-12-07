@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use guest_agent::cli::{CliExecutionControls, execute_cli_with_controls_for_config_started_at};
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
@@ -227,7 +226,6 @@ async fn pi_response_buffer_overload_child() -> Result<(), Box<dyn std::error::E
     let result = tokio::time::timeout(
         Duration::from_secs(15),
         execute_cli_with_controls_for_config_started_at(
-            &SecretMasker::from_raw(""),
             common::spawn_dummy_heartbeat(),
             runtime.http.clone(),
             CliExecutionControls::new(active_input.into_writer(), CancellationToken::new(), None),

@@ -5,7 +5,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -34,10 +33,9 @@ async fn claude_append_prompt_uses_private_file_and_survives_broad_pkill()
 
     let mut runtime = common::guest_runtime_from_process_env()?;
     runtime.config.append_system_prompt = CLEANUP_MARKER.to_string();
-    let masker = SecretMasker::from_raw("");
     let populated_result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("file-backed append prompt scenario should return promptly")?;
@@ -82,7 +80,7 @@ async fn claude_append_prompt_uses_private_file_and_survives_broad_pkill()
     runtime.config.append_system_prompt.clear();
     let empty_result = tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat()),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("empty append prompt scenario should return promptly")?;

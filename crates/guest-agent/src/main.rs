@@ -10,7 +10,6 @@ use guest_agent::failure_diagnostics;
 use guest_agent::finalization;
 use guest_agent::heartbeat;
 use guest_agent::http::HttpClient;
-use guest_agent::masker;
 use guest_agent::metrics;
 use guest_agent::paths;
 use guest_agent::reuse_preparation;
@@ -28,7 +27,6 @@ use guest_contracts::home_cache_history::{
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_error, log_info, log_warn};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -196,7 +194,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
     log_info!(LOG_TAG, "▷ Initialization");
 
     let http = runtime.http.clone();
-    let masker = Arc::new(masker::SecretMasker::from_config(&runtime.config));
     let shutdown = CancellationToken::new();
     let cli_cancellation = CancellationToken::new();
     let active_input = guest_agent::active_input::ActiveInputRuntime::new(
@@ -231,12 +228,8 @@ async fn run(runtime: GuestRuntime) -> i32 {
     record_sandbox_op("heartbeat_start", t.elapsed(), true, None);
 
     let t = Instant::now();
-    let telemetry = Telemetry::spawn_for_paths(
-        runtime.config.run_id.clone(),
-        &runtime.paths,
-        masker.clone(),
-        http.clone(),
-    );
+    let telemetry =
+        Telemetry::spawn_for_paths(runtime.config.run_id.clone(), &runtime.paths, http.clone());
     log_info!(LOG_TAG, "Telemetry upload started");
     record_sandbox_op("telemetry_upload_start", t.elapsed(), true, None);
 
@@ -270,7 +263,6 @@ async fn run(runtime: GuestRuntime) -> i32 {
     // after background producers stop, so `/complete` logs still upload without
     // racing metrics or heartbeat writes.
     let (exit_code, memory_published) = execute(
-        &masker,
         start,
         Some(heartbeat_status_rx),
         &telemetry,
@@ -318,7 +310,6 @@ struct ExecutionControls {
 /// output finalization. Final telemetry is owned by [`run`] after producer
 /// shutdown.
 async fn execute(
-    masker: &masker::SecretMasker,
     start: Instant,
     heartbeat_monitor: cli::HeartbeatMonitor,
     telemetry: &Telemetry,
@@ -373,12 +364,12 @@ async fn execute(
     // continuing after a setup failure can inherit stale auth or runtime state
     // from an earlier run.
     if matches!(config.framework, env::Framework::Codex)
-        && let Err(e) = cli::setup_codex_for_config(masker, config).await
+        && let Err(e) = cli::setup_codex_for_config(config).await
     {
         if let Some(codex_startup) = codex_startup.as_ref() {
             codex_startup.record_failure();
         }
-        let msg = format!("Codex setup failed: {}", masker.mask_string(&e.to_string()));
+        let msg = format!("Codex setup failed: {e}");
         log_error!(LOG_TAG, "{msg}");
         failure_diagnostics::write_guest_error_file(runtime_paths.finalization_error_file(), &msg);
         failure_diagnostics::write_guest_failure_diagnostic(
@@ -409,7 +400,6 @@ async fn execute(
     let mut event_delivery = None;
     let session_metadata = session_metadata::SessionMetadataStore::default();
     let cli_result = cli::execute_cli_with_controls_for_config_started_at(
-        masker,
         heartbeat_monitor,
         http.clone(),
         cli::CliExecutionControls::new(active_input, cli_cancellation, codex_startup.as_ref())
@@ -569,7 +559,6 @@ async fn execute(
     }
 
     complete_execution(
-        masker,
         cli_exit_code,
         exit_code,
         cli_elapsed,
@@ -743,7 +732,6 @@ struct CompletionState<'a> {
 }
 
 async fn complete_execution(
-    masker: &masker::SecretMasker,
     cli_exit_code: i32,
     mut exit_code: i32,
     cli_elapsed: Duration,
@@ -754,17 +742,11 @@ async fn complete_execution(
     let config = &runtime.config;
     let runtime_paths = &runtime.paths;
     let http = &runtime.http;
-    let failure_message = state
-        .failure_message
-        .map(|message| masker.mask_string(message));
+    let failure_message = state.failure_message;
     if let Some(diagnostic) = state.failure_diagnostic.as_mut() {
-        failure_diagnostics::refine_disk_full_failure(
-            exit_code,
-            failure_message.as_deref(),
-            diagnostic,
-        );
+        failure_diagnostics::refine_disk_full_failure(exit_code, failure_message, diagnostic);
     }
-    if let Some(message) = failure_message.as_deref() {
+    if let Some(message) = failure_message {
         failure_diagnostics::write_guest_error_file(
             runtime_paths.finalization_error_file(),
             message,

@@ -22,7 +22,6 @@ async fn post_result_reap_sigterm_kills_hung_cli() -> Result<(), Box<dyn std::er
 
     let runtime = common::guest_runtime_from_process_env()?;
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
 
     // Budget: sigterm grace (1s) + sigkill margin (5s) +
@@ -31,7 +30,7 @@ async fn post_result_reap_sigterm_kills_hung_cli() -> Result<(), Box<dyn std::er
     // reap. Locally runs in ~1s.
     let result = tokio::time::timeout(
         Duration::from_secs(15),
-        common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+        common::execute_cli_for_runtime(&runtime, heartbeat),
     )
     .await
     .expect("execute_cli did not return within 15s — reap likely broken");

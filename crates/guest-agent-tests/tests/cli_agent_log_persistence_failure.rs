@@ -28,9 +28,7 @@ async fn agent_log_flush_failure_keeps_claude_run_successful()
 
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
-    let execution =
-        common::execute_cli_for_runtime(&runtime, &masker, common::spawn_dummy_heartbeat());
+    let execution = common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat());
     tokio::pin!(execution);
 
     tokio::select! {

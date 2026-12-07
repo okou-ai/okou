@@ -1,5 +1,5 @@
 use super::*;
-use crate::{events::masked_codex_failure_diagnostic, masker::SecretMasker};
+use crate::events::codex_failure_diagnostic;
 use serde_json::json;
 
 #[test]
@@ -18,8 +18,7 @@ fn owned_terminal_signature_reports_send_stage_without_inventing_cause() {
             "message":REQUEST_SEND_MESSAGE, "codex_error_info":"other"
         }}}),
     ] {
-        let diagnostic =
-            masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).unwrap();
+        let diagnostic = codex_failure_diagnostic(&event).unwrap();
         assert_eq!(diagnostic.message, REQUEST_SEND_MESSAGE);
         assert_eq!(diagnostic.failure_reason, None);
         let evidence = diagnostic.evidence.unwrap();
@@ -32,13 +31,11 @@ fn owned_terminal_signature_reports_send_stage_without_inventing_cause() {
 }
 
 #[test]
-fn native_details_remain_masked_without_becoming_telemetry() {
+fn native_details_do_not_become_telemetry() {
     let event = json!({"type":"error", "message":format!("{REQUEST_SEND_MESSAGE} (private-secret)"),
             "error":{"message":REQUEST_SEND_MESSAGE, "additional_details":"private-secret", "codex_error_info":"other"}});
-    let masker = SecretMasker::from_raw("cHJpdmF0ZS1zZWNyZXQ=");
-    let diagnostic = masked_codex_failure_diagnostic(&event, &masker).unwrap();
+    let diagnostic = codex_failure_diagnostic(&event).unwrap();
     assert!(diagnostic.message.starts_with(REQUEST_SEND_MESSAGE));
-    assert!(!diagnostic.message.contains("private-secret"));
     let evidence = diagnostic.evidence.unwrap();
     assert_eq!(
         evidence.reported_stage,
@@ -134,7 +131,7 @@ fn nonterminal_output_and_near_matches_cannot_supply_send_evidence() {
         json!({"type":"item.completed","item":{"type":"command_execution","aggregated_output":REQUEST_SEND_MESSAGE}}),
         json!({"type":"turn.completed","turn":{"status":"completed","error":{"message":REQUEST_SEND_MESSAGE}}}),
     ] {
-        assert!(masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).is_none());
+        assert!(codex_failure_diagnostic(&event).is_none());
     }
     for message in [
         format!("Tool output: {REQUEST_SEND_MESSAGE}"),
@@ -147,7 +144,7 @@ fn nonterminal_output_and_near_matches_cannot_supply_send_evidence() {
     let event = json!({"type":"error","message":REQUEST_SEND_MESSAGE,"error":{
         "message":REQUEST_SEND_MESSAGE,"codex_error_info":"unauthorized"
     }});
-    let diagnostic = masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")).unwrap();
+    let diagnostic = codex_failure_diagnostic(&event).unwrap();
     assert_eq!(
         diagnostic.failure_reason,
         Some(guest_contracts::diagnostics::FailureReason::InvalidCredentials)

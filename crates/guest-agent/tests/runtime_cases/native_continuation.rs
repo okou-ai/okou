@@ -8,7 +8,6 @@ use cli_test_support::json_fixture::read_json_lines;
 
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::http::HttpClient;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::env::{NativeContinuation, RunPayload};
@@ -97,7 +96,7 @@ fn runtime(
 async fn execute(runtime: &GuestRuntime) -> TestResult {
     let result = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(runtime, &SecretMasker::from_raw(""), None),
+        common::execute_cli_for_runtime(runtime, None),
     )
     .await??;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
@@ -338,7 +337,7 @@ async fn codex_resumes_exact_rollout_and_recovers_missing_or_ambiguous_history()
         if case == "rpc-error" {
             let result = tokio::time::timeout(
                 Duration::from_secs(10),
-                common::execute_cli_for_runtime(&run, &SecretMasker::from_raw(""), None),
+                common::execute_cli_for_runtime(&run, None),
             )
             .await?;
             assert!(

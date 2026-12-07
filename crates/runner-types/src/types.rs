@@ -90,9 +90,6 @@ pub struct ExecutionContext {
     /// Native-only continuation from the intended Thread's retained home.
     #[serde(default)]
     pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
-    // Plain secret values used only for redaction. These are values, not names.
-    #[serde(default)]
-    pub secret_values: Option<Vec<String>>,
     /// Native session requested by an independent local submission.
     #[serde(default, skip)]
     pub local_resume_session_id: Option<String>,

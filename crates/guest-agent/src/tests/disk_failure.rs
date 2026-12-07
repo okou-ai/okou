@@ -5,6 +5,7 @@ use guest_contracts::session_history_identity::SessionHistorySourceRef;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -278,14 +279,8 @@ async fn record_first_completion(
         when.method(POST).path("/api/webhooks/run/telemetry");
         then.status(200).json_body(json!({}));
     });
-    let masker = Arc::new(masker::SecretMasker::from_config(&config));
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(
-        config.run_id.clone(),
-        guest_paths,
-        Arc::clone(&masker),
-        http.clone(),
-    );
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), guest_paths, http.clone());
     let runtime = GuestRuntime {
         config,
         paths: guest_paths.clone(),
@@ -294,7 +289,6 @@ async fn record_first_completion(
         process_control_endpoint: None,
     };
     let (actual_exit, _) = complete_execution(
-        &masker,
         exit_code,
         exit_code,
         Duration::ZERO,

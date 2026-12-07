@@ -10,7 +10,6 @@ const RUN_SCOPED_ENV_READER_NAMES: &[&str] = &[
     "append_system_prompt",
     "resume_session_id",
     "api_start_time",
-    "secret_values",
     "disallowed_tools",
     "tools",
     "settings",

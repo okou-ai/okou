@@ -10,7 +10,6 @@ use guest_agent::cli::test_support::CodexTurnStartGate;
 use guest_agent::cli::{CliExecutionControls, HeartbeatStatus};
 use guest_agent::error::AgentError;
 use guest_agent::heartbeat::HeartbeatFailure;
-use guest_agent::masker::SecretMasker;
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -84,9 +83,7 @@ async fn codex_terminal_result_written_before_heartbeat_remains_authoritative()
         resume_tx.send(()).expect("resume event arbitration");
     };
 
-    let masker = SecretMasker::from_raw("");
     let execution = guest_agent::cli::execute_cli_with_controls_for_config_started_at(
-        &masker,
         Some(heartbeat_rx),
         runtime.http.clone(),
         controls,

@@ -7,7 +7,6 @@ use cli_test_support::json_fixture::read_json_lines;
 use guest_agent_tests as common;
 
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{FailureClass, FailureReason};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -171,11 +170,7 @@ async fn codex_app_server_classifies_supported_structured_errors()
         let run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await
         .expect("execute_cli should return promptly")?;
@@ -358,11 +353,7 @@ async fn assert_exact_oversized_turn_start_classification() -> Result<(), Box<dy
         let run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
         let error = tokio::time::timeout(
             Duration::from_secs(5),
-            common::execute_cli_for_runtime(
-                &runtime,
-                &SecretMasker::from_raw(""),
-                common::spawn_dummy_heartbeat(),
-            ),
+            common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
         )
         .await?;
         let error = match error {

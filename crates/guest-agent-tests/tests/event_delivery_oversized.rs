@@ -2,7 +2,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use std::time::Duration;
 
@@ -37,11 +36,7 @@ async fn irreducible_single_event_is_skipped_while_cli_completes()
 
     let execution = tokio::time::timeout(
         Duration::from_secs(10),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     )
     .await
     .expect("dropping an oversized event must not block CLI completion")?;

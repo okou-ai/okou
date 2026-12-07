@@ -777,11 +777,7 @@ impl PreparedRunPayload {
         Self { payload }
     }
 
-    pub(super) fn into_run_payload(
-        mut self,
-        context: &ExecutionContext,
-    ) -> RunnerResult<guest_contracts::env::RunPayload> {
-        self.payload.secret_values = serialize_secret_values(context)?;
+    pub(super) fn into_run_payload(self) -> RunnerResult<guest_contracts::env::RunPayload> {
         validate_run_payload_for_guest(&self.payload).map_err(RunnerError::Internal)?;
         Ok(self.payload)
     }
@@ -818,7 +814,6 @@ pub(super) fn prepare_run_payload_for_run(
                 RunnerError::Internal(format!("serialize native continuation: {error}"))
             })?
             .unwrap_or_default(),
-        secret_values: String::new(),
         disallowed_tools,
         artifacts: serialize_artifacts_payload(context)?,
         feature_flags: serialize_feature_flags_payload(context)?,
@@ -836,33 +831,7 @@ pub(super) fn prepare_run_payload_for_run(
 pub(super) fn build_run_payload_for_run(
     context: &ExecutionContext,
 ) -> RunnerResult<guest_contracts::env::RunPayload> {
-    prepare_run_payload_for_run(context)?.into_run_payload(context)
-}
-
-fn serialize_secret_values(context: &ExecutionContext) -> RunnerResult<String> {
-    use base64::Engine as _;
-    let values = std::iter::once(context.sandbox_token.as_str())
-        .chain(context.secret_values.iter().flatten().map(String::as_str));
-    let capacity = values
-        .clone()
-        .enumerate()
-        .try_fold(0usize, |total, (index, value)| {
-            total
-                .checked_add(usize::from(index != 0))?
-                .checked_add(base64::encoded_len(value.len(), true)?)
-        })
-        .ok_or_else(|| RunnerError::Internal("secret values payload size overflow".into()))?;
-    let mut encoded = String::new();
-    encoded
-        .try_reserve_exact(capacity)
-        .map_err(|_| RunnerError::Internal("secret values payload allocation failed".into()))?;
-    for (index, value) in values.enumerate() {
-        if index != 0 {
-            encoded.push(',');
-        }
-        base64::engine::general_purpose::STANDARD.encode_string(value, &mut encoded);
-    }
-    Ok(encoded)
+    prepare_run_payload_for_run(context)?.into_run_payload()
 }
 
 fn serialize_artifacts_payload(context: &ExecutionContext) -> RunnerResult<String> {

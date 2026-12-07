@@ -701,7 +701,6 @@ pub fn guest_runtime_from_process_env() -> Result<guest_agent::run_context::Gues
 
 pub async fn execute_cli_for_runtime(
     runtime: &guest_agent::run_context::GuestRuntime,
-    masker: &guest_agent::masker::SecretMasker,
     heartbeat: guest_agent::cli::HeartbeatMonitor,
 ) -> Result<guest_agent::cli::CliExecutionResult, guest_agent::error::AgentError> {
     let active_input = guest_agent::active_input::ActiveInputRuntime::new(
@@ -709,23 +708,15 @@ pub async fn execute_cli_for_runtime(
         &runtime.config.prompt,
         runtime.http.clone(),
     );
-    execute_cli_with_active_input_for_runtime(
-        runtime,
-        masker,
-        heartbeat,
-        active_input.into_writer(),
-    )
-    .await
+    execute_cli_with_active_input_for_runtime(runtime, heartbeat, active_input.into_writer()).await
 }
 
 pub async fn execute_cli_with_active_input_for_runtime(
     runtime: &guest_agent::run_context::GuestRuntime,
-    masker: &guest_agent::masker::SecretMasker,
     heartbeat: guest_agent::cli::HeartbeatMonitor,
     active_input: guest_agent::active_input::ActiveInputWriter,
 ) -> Result<guest_agent::cli::CliExecutionResult, guest_agent::error::AgentError> {
     guest_agent::cli::execute_cli_with_active_input_for_config(
-        masker,
         heartbeat,
         runtime.http.clone(),
         active_input,
@@ -737,7 +728,6 @@ pub async fn execute_cli_with_active_input_for_runtime(
 
 pub async fn execute_cli_with_cancellation_for_runtime(
     runtime: &guest_agent::run_context::GuestRuntime,
-    masker: &guest_agent::masker::SecretMasker,
     heartbeat: guest_agent::cli::HeartbeatMonitor,
     cancellation: tokio_util::sync::CancellationToken,
 ) -> Result<guest_agent::cli::CliExecutionResult, guest_agent::error::AgentError> {
@@ -747,7 +737,6 @@ pub async fn execute_cli_with_cancellation_for_runtime(
         runtime.http.clone(),
     );
     guest_agent::cli::execute_cli_with_controls_for_config_started_at(
-        masker,
         heartbeat,
         runtime.http.clone(),
         guest_agent::cli::CliExecutionControls::new(active_input.into_writer(), cancellation, None),

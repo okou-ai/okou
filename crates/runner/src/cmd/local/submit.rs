@@ -61,7 +61,7 @@ pub struct SubmitArgs {
     /// Ordinary environment variables to pass to the local job (KEY=VALUE)
     #[arg(long = "env")]
     env: Vec<String>,
-    /// Local-only secret environment variables to pass and register for masking (KEY=VALUE)
+    /// Local-only secret environment variables exempt from model-provider placeholder checks (KEY=VALUE)
     #[arg(long = "secret-env")]
     secret_env: Vec<String>,
     /// Timeout in seconds waiting for a runner to complete the job (max: 24 hours)

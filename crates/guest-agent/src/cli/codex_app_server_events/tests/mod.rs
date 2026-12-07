@@ -2,7 +2,6 @@ use guest_contracts::diagnostics::FailureReason;
 use serde_json::{Value, json};
 
 use crate::events;
-use crate::masker::SecretMasker;
 
 use super::*;
 
@@ -195,9 +194,7 @@ fn failed_turn_preserves_queue_expiry_over_generic_server_variants() {
                 }}
             }),
         );
-        let diagnostic =
-            events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .expect("failed turn diagnostic");
+        let diagnostic = events::codex_failure_diagnostic(&event).expect("failed turn diagnostic");
         assert_eq!(diagnostic.failure_reason, Some(expected), "{info}");
     }
 }
@@ -231,7 +228,7 @@ fn failed_turn_completed_preserves_nested_error_for_diagnostics() {
         "serverOverloaded"
     );
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "selected model is at capacity. please try a different model. (retry later)"
@@ -260,7 +257,7 @@ fn failed_turn_completed_classifies_rate_limit_for_diagnostics() {
     );
 
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "Rate limit exceeded.".to_string(),
@@ -292,7 +289,7 @@ fn failed_turn_completed_preserves_cyber_policy_reason_for_diagnostics() {
 
     assert_eq!(event["turn"]["error"]["codex_error_info"], "cyberPolicy");
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "This request has been flagged for possible cybersecurity risk.".to_string(),
@@ -321,7 +318,7 @@ fn failed_turn_completed_classifies_upstream_content_policy_rejection() {
     );
 
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: ENVELOPE.to_string(),
@@ -350,7 +347,7 @@ fn failed_turn_without_native_kind_does_not_infer_generic_bad_request() {
     );
 
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: ENVELOPE.to_string(),
@@ -398,7 +395,7 @@ fn failed_turn_completed_classifies_misalignment_policy_violation() {
         })
     );
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "turn.completed",
             message: "This request violates the provider's alignment policy.".to_string(),
@@ -428,8 +425,7 @@ fn interrupted_turn_completed_stays_turn_completed() {
     assert_eq!(event["type"], "turn.completed");
     assert_eq!(event["turn"]["status"], "interrupted");
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-            .map(|diagnostic| diagnostic.message),
+        events::codex_failure_diagnostic(&event).map(|diagnostic| diagnostic.message),
         Some("turn interrupted".to_string())
     );
 }
@@ -958,7 +954,7 @@ fn non_retryable_error_maps_to_diagnostic_compatible_error() {
     assert_eq!(event["type"], "error");
     assert_eq!(event["error"]["additional_details"], "upgrade required");
     assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
+        events::codex_failure_diagnostic(&event),
         Some(events::CodexFailureDiagnostic {
             event_type: "error",
             message: "usage limit exceeded (upgrade required)".to_string(),
@@ -988,8 +984,7 @@ fn output_token_limit_is_classified_only_after_native_terminal_error() {
                     }
                 }),
             );
-            let diagnostic =
-                events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""));
+            let diagnostic = events::codex_failure_diagnostic(&event);
             if will_retry {
                 assert_eq!(event["type"], "warning");
                 assert_eq!(diagnostic, None);
@@ -1019,10 +1014,7 @@ fn retryable_error_maps_to_warning() {
     );
 
     assert_eq!(event["type"], "warning");
-    assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-        None
-    );
+    assert_eq!(events::codex_failure_diagnostic(&event), None);
 }
 
 fn access_program_error() -> Value {
@@ -1067,8 +1059,7 @@ fn codex_access_program_rejection_survives_native_notification_normalization() {
             error["message"] = json!(message);
             for event in mapped_terminal_errors(&error) {
                 let diagnostic =
-                    events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                        .expect("native terminal diagnostic");
+                    events::codex_failure_diagnostic(&event).expect("native terminal diagnostic");
                 assert_eq!(
                     diagnostic.failure_reason,
                     Some(FailureReason::CodexAccessProgramUnavailable)
@@ -1113,8 +1104,7 @@ fn codex_access_program_rejection_requires_exact_native_evidence() {
         error["message"] = json!(message);
         for event in mapped_terminal_errors(&error) {
             let diagnostic =
-                events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                    .expect("native terminal diagnostic");
+                events::codex_failure_diagnostic(&event).expect("native terminal diagnostic");
             assert_ne!(
                 diagnostic.failure_reason,
                 Some(FailureReason::CodexAccessProgramUnavailable),
@@ -1142,8 +1132,7 @@ fn codex_access_program_rejection_requires_exact_native_evidence() {
         error["codexErrorInfo"] = info;
         for event in mapped_terminal_errors(&error) {
             let diagnostic =
-                events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                    .expect("native terminal diagnostic");
+                events::codex_failure_diagnostic(&event).expect("native terminal diagnostic");
             assert_eq!(diagnostic.failure_reason, expected, "{event}");
         }
     }
@@ -1153,8 +1142,7 @@ fn codex_access_program_rejection_requires_exact_native_evidence() {
     display_only["message"] = json!("another request failed");
     for event in mapped_terminal_errors(&display_only) {
         let diagnostic =
-            events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw(""))
-                .expect("native terminal diagnostic");
+            events::codex_failure_diagnostic(&event).expect("native terminal diagnostic");
         assert_ne!(
             diagnostic.failure_reason,
             Some(FailureReason::CodexAccessProgramUnavailable)
@@ -1187,11 +1175,7 @@ fn codex_access_program_display_text_and_retriable_errors_are_not_terminal_failu
         ),
     ];
     for event in events {
-        assert_eq!(
-            events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-            None,
-            "{event}"
-        );
+        assert_eq!(events::codex_failure_diagnostic(&event), None, "{event}");
     }
 }
 
@@ -1212,10 +1196,7 @@ fn warning_maps_to_non_failure_event() {
             "message": "configuration warning"
         })
     );
-    assert_eq!(
-        events::masked_codex_failure_diagnostic(&event, &SecretMasker::from_raw("")),
-        None
-    );
+    assert_eq!(events::codex_failure_diagnostic(&event), None);
 }
 
 #[test]

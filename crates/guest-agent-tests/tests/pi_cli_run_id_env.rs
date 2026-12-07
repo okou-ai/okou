@@ -4,7 +4,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -93,11 +92,11 @@ case "$prompt_command" in
   *) exit 24 ;;
 esac
 printf '%s\n' '{"id":"00000000-0000-4000-8000-000000000123:pi:initial-prompt","type":"response","command":"prompt","success":true}'
-printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool-1","name":"web_search","arguments":{"query":"find supersecret"}}],"model":"deepseek-v4-flash","responseId":"response-1","usage":{"input":5,"output":3,"cacheRead":2,"cacheWrite":1},"stopReason":"toolUse","timestamp":1}}'
-printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"tool-1","toolName":"web_search","content":[{"type":"text","text":"result supersecret"}],"isError":false,"timestamp":2}}'
-printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"text A supersecret"},{"type":"toolCall","id":"tool-2","name":"read_file","arguments":{"path":"supersecret/README.md"}},{"type":"toolCall","id":"tool-3","name":"render_image","arguments":{"format":"png"}},{"type":"text","text":"text B"}],"model":"deepseek-v4-flash","responseId":"response-2","usage":{"input":8,"output":5,"cacheRead":2,"cacheWrite":1},"stopReason":"toolUse","timestamp":3}}'
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool-1","name":"web_search","arguments":{"query":"find fixture-value"}}],"model":"deepseek-v4-flash","responseId":"response-1","usage":{"input":5,"output":3,"cacheRead":2,"cacheWrite":1},"stopReason":"toolUse","timestamp":1}}'
+printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"tool-1","toolName":"web_search","content":[{"type":"text","text":"result fixture-value"}],"isError":false,"timestamp":2}}'
+printf '%s\n' '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"text A fixture-value"},{"type":"toolCall","id":"tool-2","name":"read_file","arguments":{"path":"fixture-value/README.md"}},{"type":"toolCall","id":"tool-3","name":"render_image","arguments":{"format":"png"}},{"type":"text","text":"text B"}],"model":"deepseek-v4-flash","responseId":"response-2","usage":{"input":8,"output":5,"cacheRead":2,"cacheWrite":1},"stopReason":"toolUse","timestamp":3}}'
 printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"tool-2","toolName":"read_file","content":[{"type":"text","text":"file contents"}],"isError":false,"timestamp":4}}'
-printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"tool-3","toolName":"render_image","content":[{"type":"text","text":"render failed supersecret"},{"type":"image","data":"aW1hZ2U=","mimeType":"image/png"}],"isError":true,"timestamp":5}}'
+printf '%s\n' '{"type":"message_end","message":{"role":"toolResult","toolCallId":"tool-3","toolName":"render_image","content":[{"type":"text","text":"render failed fixture-value"},{"type":"image","data":"aW1hZ2U=","mimeType":"image/png"}],"isError":true,"timestamp":5}}'
 cat "$PI_FINAL_ASSISTANT_EVENT_PATH"
 printf '%s\n' '{"type":"agent_settled"}'
 if IFS= read -r unexpected; then
@@ -165,11 +164,7 @@ fi
     let runtime = common::guest_runtime_from_process_env()?;
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw("c3VwZXJzZWNyZXQ="),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.expect("canonical Pi CLI process should finish")?;
@@ -201,10 +196,6 @@ fi
             .collect::<Vec<_>>(),
         (1..15).map(Some).collect::<Vec<_>>()
     );
-    assert!(debug_events.iter().all(|event| {
-        let serialized = event.to_string();
-        !serialized.contains("supersecret")
-    }));
     assert_eq!(debug_events[0]["type"], "system");
     assert_eq!(debug_events[0]["subtype"], "init");
     assert_eq!(
@@ -223,7 +214,7 @@ fi
     );
     assert_eq!(
         debug_events[1]["message"]["content"][0]["input"]["query"],
-        "find ***"
+        "find fixture-value"
     );
 
     assert_eq!(debug_events[2]["type"], "user");
@@ -237,7 +228,7 @@ fi
     );
     assert_eq!(
         debug_events[2]["message"]["content"][0]["content"][0]["text"],
-        "result ***"
+        "result fixture-value"
     );
     assert_eq!(debug_events[2]["message"]["content"][0]["is_error"], false);
 
@@ -280,12 +271,12 @@ fi
     }));
     assert_eq!(
         debug_events[3].pointer("/message/content/0/text"),
-        Some(&Value::String("text A ***".to_string()))
+        Some(&Value::String("text A fixture-value".to_string()))
     );
     assert_eq!(debug_events[4]["message"]["content"][0]["id"], "tool-2");
     assert_eq!(
         debug_events[4]["message"]["content"][0]["input"]["path"],
-        "***/README.md"
+        "fixture-value/README.md"
     );
     assert_eq!(debug_events[5]["message"]["content"][0]["id"], "tool-3");
     assert_eq!(
@@ -312,7 +303,7 @@ fi
     assert_eq!(debug_events[8]["message"]["content"][0]["is_error"], true);
     assert_eq!(
         debug_events[8].pointer("/message/content/0/content/0/text"),
-        Some(&Value::String("render failed ***".to_string()))
+        Some(&Value::String("render failed fixture-value".to_string()))
     );
     assert_eq!(
         debug_events[8].pointer("/message/content/0/content/1/source"),

@@ -34,7 +34,6 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         debug_run: false,
         integration_heartbeat: None,
         agent_execution_timeout: None,
-        secret_values: String::new(),
         disallowed_tools: String::new(),
         use_mock_claude: false,
         mock_claude_path: String::new(),

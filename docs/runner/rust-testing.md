@@ -399,7 +399,7 @@ Preferred for testing public APIs and cross-module behavior:
 crates/guest-agent/
   src/
     http.rs
-    masker.rs
+    events.rs
   tests/
     integration.rs     # Integration tests
 ```
@@ -598,11 +598,8 @@ For sync-only logic, plain `#[test]` is fine:
 
 ```rust
 #[test]
-fn masks_nested_json() {
-    let masker = SecretMasker { patterns: vec!["secret".into()] };
-    let mut val = json!({"key": "has secret inside"});
-    masker.mask_value(&mut val);
-    assert_eq!(val["key"], "has *** inside");
+fn bounded_text_drops_nul_before_limit() {
+    assert_eq!(bounded_text("a\0bc", 2), "ab");
 }
 ```
 
@@ -613,7 +610,7 @@ fn masks_nested_json() {
 - **Config parsing**: round-trip (generate → load), validation of invalid inputs
 - **HTTP clients**: success, retry, error responses (via httpmock)
 - **Serialization**: serde round-trips for protocol types
-- **Business logic**: masking, matching, path manipulation
+- **Business logic**: matching, bounding, path manipulation
 
 ## What NOT to Test
 

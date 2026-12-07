@@ -15,7 +15,6 @@
 
 use crate::common;
 
-use guest_agent::masker::SecretMasker;
 use httpmock::prelude::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -86,7 +85,7 @@ impl CodexResumeFixture {
         Ok(config)
     }
 
-    fn send_event(&self, event: serde_json::Value, seq: u32, masker: &SecretMasker) -> TestResult {
+    fn send_event(&self, event: serde_json::Value, seq: u32) -> TestResult {
         let config = self.config("http://127.0.0.1:1", "")?;
         let http = guest_agent::http::HttpClient::for_config(&config)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -96,7 +95,6 @@ impl CodexResumeFixture {
             &http,
             event,
             seq,
-            masker,
             &config,
             &self.paths,
         ))?;
@@ -140,7 +138,6 @@ fn finalization_http_client(
 fn send_event_extracts_codex_thread_id() -> TestResult {
     let fixture = CodexResumeFixture::new()?;
     let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
-    let masker = SecretMasker::from_raw("");
     let event = json!({
         "type": "thread.started",
         "thread_id": thread_id
@@ -148,25 +145,23 @@ fn send_event_extracts_codex_thread_id() -> TestResult {
 
     // No API token -> send_event skips the HTTP POST but still captures
     // session metadata, which is the part we want to assert.
-    fixture.send_event(event, 1, &masker)?;
+    fixture.send_event(event, 1)?;
 
     let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
     assert_eq!(stored_id, thread_id);
-    assert_eq!(masker.mask_string(thread_id), thread_id);
     Ok(())
 }
 
 #[test]
 fn send_event_canonicalizes_codex_thread_id_before_persisting_it() -> TestResult {
     let fixture = CodexResumeFixture::new()?;
-    let masker = SecretMasker::from_raw("");
     let event = json!({
         "type": "thread.started",
         "thread_id": "0193ABCDEF01723489ABCDEF01234567"
     });
     let expected = "0193abcd-ef01-7234-89ab-cdef01234567";
 
-    fixture.send_event(event, 1, &masker)?;
+    fixture.send_event(event, 1)?;
 
     let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
     assert_eq!(stored_id, expected);
@@ -178,14 +173,12 @@ fn send_event_keeps_existing_codex_thread_id_for_ordinary_events() -> TestResult
     let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
     let fixture = CodexResumeFixture::new()?;
     guest_agent::paths::write_private(fixture.session_id_file(), thread_id)?;
-    let masker = SecretMasker::from_raw("");
     let event = json!({"type": "turn.completed"});
 
-    fixture.send_event(event, 1, &masker)?;
+    fixture.send_event(event, 1)?;
 
     let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
     assert_eq!(stored_id, thread_id);
-    assert_eq!(masker.mask_string(thread_id), thread_id);
     Ok(())
 }
 
@@ -258,9 +251,8 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
 #[test]
 fn send_event_codex_ignores_non_thread_started_event() -> TestResult {
     let fixture = CodexResumeFixture::new()?;
-    let masker = SecretMasker::from_raw("");
     let event = json!({"type": "turn.completed"});
-    fixture.send_event(event, 1, &masker)?;
+    fixture.send_event(event, 1)?;
 
     assert!(
         !Path::new(fixture.session_id_file()).exists(),
@@ -272,9 +264,8 @@ fn send_event_codex_ignores_non_thread_started_event() -> TestResult {
 #[test]
 fn send_event_codex_ignores_empty_thread_id() -> TestResult {
     let fixture = CodexResumeFixture::new()?;
-    let masker = SecretMasker::from_raw("");
     let event = json!({"type": "thread.started", "thread_id": ""});
-    fixture.send_event(event, 1, &masker)?;
+    fixture.send_event(event, 1)?;
 
     assert!(
         !Path::new(fixture.session_id_file()).exists(),
@@ -292,15 +283,13 @@ fn send_event_codex_ignores_malformed_thread_id() -> TestResult {
         "urn:uuid:0193abcd-ef01-7234-89ab-cdef01234567",
     ] {
         let fixture = CodexResumeFixture::new()?;
-        let masker = SecretMasker::from_raw("");
         let event = json!({"type": "thread.started", "thread_id": thread_id});
-        fixture.send_event(event, 1, &masker)?;
+        fixture.send_event(event, 1)?;
 
         assert!(
             !Path::new(fixture.session_id_file()).exists(),
             "malformed thread_id must not be persisted: {thread_id}"
         );
-        assert_eq!(masker.mask_string(thread_id), thread_id);
     }
     Ok(())
 }

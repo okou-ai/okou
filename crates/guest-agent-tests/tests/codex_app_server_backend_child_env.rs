@@ -5,7 +5,6 @@
 
 use guest_agent_tests as common;
 
-use guest_agent::masker::SecretMasker;
 use guest_agent::run_context::GuestRuntime;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -81,7 +80,6 @@ async fn codex_app_server_backend_uses_runtime_snapshot_and_preserves_large_prom
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         guest_agent::cli::execute_cli_with_active_input_for_config(
-            &SecretMasker::from_config(&runtime.config),
             common::spawn_dummy_heartbeat(),
             runtime.http.clone(),
             active_input.into_writer(),

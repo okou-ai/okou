@@ -7,7 +7,6 @@ use guest_agent_tests as common;
 
 use guest_agent::active_input::ActiveInputControlOutcome;
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
@@ -56,10 +55,8 @@ async fn codex_app_server_backend_fails_visible_when_child_exits_during_steer()
             ActiveInputControlOutcome::Accepted
         );
 
-        let masker = SecretMasker::from_raw("");
         let execution = common::execute_cli_with_active_input_for_runtime(
             &runtime,
-            &masker,
             common::spawn_dummy_heartbeat(),
             active_input.into_writer(),
         );

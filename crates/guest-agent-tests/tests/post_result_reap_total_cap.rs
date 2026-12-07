@@ -27,7 +27,6 @@ async fn post_result_reap_total_cap_bounds_periodic_meaningful_events()
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
 
-    let masker = guest_agent::masker::SecretMasker::from_raw("");
     let heartbeat = common::spawn_dummy_heartbeat();
     let event_interval = Duration::from_secs(1);
     let total_cap_after_events = runtime
@@ -61,7 +60,7 @@ async fn post_result_reap_total_cap_bounds_periodic_meaningful_events()
     let result = tokio::time::timeout(
         Duration::from_secs(8),
         common::execute_with_virtual_time_checkpoints(
-            common::execute_cli_for_runtime(&runtime, &masker, heartbeat),
+            common::execute_cli_for_runtime(&runtime, heartbeat),
             &checkpoints,
         ),
     )

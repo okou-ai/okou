@@ -22,7 +22,6 @@ pub fn execution_context_for_test(run_id: RunId) -> ExecutionContext {
         platform_environment: HashMap::new(),
         native_continuation: None,
         local_resume_session_id: None,
-        secret_values: None,
         local_secret_env_keys: None,
         secret_connector_map: None,
         secret_connector_metadata_map: None,

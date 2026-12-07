@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 use guest_agent::cli::CliExecutionResult;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::error::AgentError;
-use guest_agent::masker::SecretMasker;
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
 use guest_contracts::diagnostics::{CliTerminationReason, CliTerminationSignal};
@@ -231,10 +230,8 @@ impl Drop for OpenRecordFixture {
 async fn cancellation_interrupts_an_open_discarded_record() -> Result<(), TestError> {
     let fixture = OpenRecordFixture::new("cancel")?;
     let cancellation = CancellationToken::new();
-    let masker = SecretMasker::from_raw("");
     let execution = common::execute_cli_with_cancellation_for_runtime(
         &fixture.runtime,
-        &masker,
         common::spawn_dummy_heartbeat(),
         cancellation.clone(),
     );
@@ -274,9 +271,8 @@ async fn cancellation_interrupts_an_open_discarded_record() -> Result<(), TestEr
 #[tokio::test]
 async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result<(), TestError> {
     let fixture = OpenRecordFixture::new("timeout")?;
-    let masker = SecretMasker::from_raw("");
     let execution =
-        common::execute_cli_for_runtime(&fixture.runtime, &masker, common::spawn_dummy_heartbeat());
+        common::execute_cli_for_runtime(&fixture.runtime, common::spawn_dummy_heartbeat());
     tokio::pin!(execution);
     fixture.wait_until_discarding(execution.as_mut()).await?;
     let child_path = fixture.child_process_path()?;
@@ -338,9 +334,8 @@ async fn execution_timeout_escalates_while_discarding_an_open_record() -> Result
 #[tokio::test]
 async fn child_exit_bounds_discarding_when_a_descendant_holds_stdout() -> Result<(), TestError> {
     let fixture = OpenRecordFixture::new("exit")?;
-    let masker = SecretMasker::from_raw("");
     let execution =
-        common::execute_cli_for_runtime(&fixture.runtime, &masker, common::spawn_dummy_heartbeat());
+        common::execute_cli_for_runtime(&fixture.runtime, common::spawn_dummy_heartbeat());
     tokio::pin!(execution);
     fixture.wait_until_discarding(execution.as_mut()).await?;
     let holder_pid = std::fs::read_to_string(&fixture.holder_pid_path)?

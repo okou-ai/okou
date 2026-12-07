@@ -317,7 +317,7 @@ impl ActivitySnapshotStore {
         }
     }
 
-    /// Project a masked canonical event into the ring buffer and persist
+    /// Project a canonical event into the ring buffer and persist
     /// atomically whenever the snapshot revision changes.
     pub fn record_event(&mut self, sequence: u32, event: &Value) {
         let projected = project_event(sequence, event);

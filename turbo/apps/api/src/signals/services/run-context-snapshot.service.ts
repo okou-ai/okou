@@ -142,16 +142,17 @@ export function recordRunContextSnapshot(args: {
   readonly vars: Readonly<Record<string, string>>;
   readonly recordedAt: Date;
   readonly context: PreparedExecutionContext;
-  readonly secretNames: readonly string[];
-  readonly secretValues: readonly string[] | null;
 }): void {
   // Capture, including serialization, cannot change published Run ownership.
   safeSync(() => {
     const context = args.context;
-    const secrets = new Set(args.secretValues);
-    const secretNames = new Set(args.secretNames);
-    // API-only credentials still mask diagnostic collisions without entering
-    // the Runner's startup secret-value index.
+    const secrets = new Set<string>();
+    const secretNames = new Set(["OKOU_TOKEN"]);
+    const okouToken = context.platformEnvironment.OKOU_TOKEN;
+    if (okouToken) {
+      secrets.add(okouToken);
+    }
+    // API-only credentials also mask diagnostic collisions.
     const dataRouterToken = env("OKOU_DATA_ROUTER_URL")
       ? env("OKOU_DATA_TOKEN")
       : undefined;

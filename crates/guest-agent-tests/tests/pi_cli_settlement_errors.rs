@@ -4,7 +4,6 @@
 use guest_agent_tests as common;
 
 use guest_agent::cli::test_support::capture_debug_event_payloads;
-use guest_agent::masker::SecretMasker;
 use guest_contracts::diagnostics::{
     AgentFramework, FailureClass, FailureDetailSource, FailureReason,
 };
@@ -127,11 +126,7 @@ fi
     let runtime = common::guest_runtime_from_process_env()?;
     let (result, debug_payloads) = capture_debug_event_payloads(tokio::time::timeout(
         Duration::from_secs(5),
-        common::execute_cli_for_runtime(
-            &runtime,
-            &SecretMasker::from_raw(""),
-            common::spawn_dummy_heartbeat(),
-        ),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
     ))
     .await;
     let result = result.map_err(|_| {

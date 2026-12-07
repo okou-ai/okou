@@ -8,7 +8,7 @@ for environment setup, commands, and executable coverage.
 Credential placement and resolver authority follow the shared
 [credential trust boundary](../credential-trust-boundary.md). Sandbox-visible
 identity does not grant raw upstream-secret resolution; host-only material
-stays outside Guest environment, configuration and masking payloads.
+stays outside Guest environment and configuration.
 
 ## Dependency compatibility policy
 
