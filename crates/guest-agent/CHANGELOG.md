@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.7](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.6...guest-agent-v0.117.7) (2026-12-07)
+
+
+### Bug Fixes
+
+* **guest-agent:** fix antigravity active-input steer settlement ([#54673](https://github.com/okou-ai/okou/issues/54673)) ([9dd0b38](https://github.com/okou-ai/okou/commit/9dd0b389580a6259048bfad8d31eaf3254e13050))
+
 ## [0.117.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.117.5...guest-agent-v0.117.6) (2026-12-07)
 
 

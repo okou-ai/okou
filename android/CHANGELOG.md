@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.93.1](https://github.com/okou-ai/okou/compare/android-v0.93.0...android-v0.93.1) (2026-12-07)
+
+
+### Performance Improvements
+
+* **android:** avoid repeated sync validation, SimpleDateFormat parsing, and full-list rebuilds ([#54700](https://github.com/okou-ai/okou/issues/54700)) ([0e3608b](https://github.com/okou-ai/okou/commit/0e3608b7bdd063a50d99e9b67e15b8dde3c4a0d1))
+
 ## [0.93.0](https://github.com/okou-ai/okou/compare/android-v0.92.0...android-v0.93.0) (2026-12-07)
 
 
