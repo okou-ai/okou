@@ -16,7 +16,12 @@ import {
 } from "node:tls";
 import "../src/__tests__/global-setup-env.ts";
 import { createRunnerDispatchTransport } from "../src/runner-dispatch-transport.node.ts";
-import { runnerDispatchHeaderTimings } from "../src/signals/external/runner-dispatch-transport.ts";
+import {
+  runnerDispatchHeaderTimings,
+  runnerDispatchPath,
+  withRunnerDispatchTransport,
+} from "../src/signals/external/runner-dispatch-transport.ts";
+import { reserveRunnerDispatch } from "../src/signals/external/runner-ingress.ts";
 import { awaitWithSignal } from "../src/signals/utils.ts";
 
 const dispatcherKeys = [
@@ -227,6 +232,21 @@ function reserve(transport, runId, url, signal, encoding = "identity") {
   );
 }
 
+function reserveObserved(peer, runId, signal, warmCandidate) {
+  const runnerId = "fixture-runner";
+  const hostname = new globalThis.URL(peer.origin).host;
+  withRunnerDispatchTransport(peer.transport, () => {
+    reserveRunnerDispatch(
+      { runnerId, hostname },
+      runId,
+      signal,
+      "identity",
+      warmCandidate,
+    );
+  });
+  return peer.origin + runnerDispatchPath(runnerId, runId);
+}
+
 async function send(transport, url) {
   const signal = globalThis.AbortSignal.timeout(3000);
   const reserved = transport.take(url, dispatchBody, signal);
@@ -239,6 +259,7 @@ async function send(transport, url) {
         signal,
       }));
     assert.deepEqual(await response.json(), { disposition: "accepted" });
+    return reserved?.timing;
   } finally {
     reserved?.clearDeadline();
   }
@@ -553,10 +574,11 @@ async function warmUntilReady(t, peer, warmLifetimeMs) {
     },
   );
   try {
-    peer.transport.warmOrigin(peer.origin);
+    const candidate = peer.transport.warmOrigin(peer.origin);
     await peer.firstHandshake;
     peer.releaseHandshake();
     await Promise.all([peer.firstSecureConnection, warmReady.promise]);
+    return candidate;
   } finally {
     timeoutObserver.mock.restore();
   }
@@ -576,59 +598,59 @@ test(
         async (peer) => {
           const { transport, origin } = peer;
           const { hostname, port } = new globalThis.URL(origin);
-          const socketEvents = [];
-          const connectedSockets = new WeakMap();
           const onConnected = ({ connectParams, socket }) => {
             if (
               connectParams.hostname === hostname &&
               String(connectParams.port) === port
             ) {
               assert.equal(socket.bytesWritten, 0);
-              connectedSockets.set(socket, "first_use");
-            }
-          };
-          const onSendHeaders = ({ socket }) => {
-            const state = connectedSockets.get(socket);
-            if (state) {
-              socketEvents.push(state);
-              connectedSockets.set(socket, "reused");
             }
           };
           channel("undici:client:connected").subscribe(onConnected);
-          channel("undici:client:sendHeaders").subscribe(onSendHeaders);
           t.after(() => {
             channel("undici:client:connected").unsubscribe(onConnected);
-            channel("undici:client:sendHeaders").unsubscribe(onSendHeaders);
           });
 
-          await warmUntilReady(t, peer, warmLifetimeMs);
+          const candidate = await warmUntilReady(t, peer, warmLifetimeMs);
           assert.deepEqual(peer.requestPaths, []);
           assert.equal(peer.ports.length, 1);
 
           // Capture the Agent dispatcher so we can wait for keep-alive drain.
           const dispatchObserver = t.mock.method(Agent.prototype, "dispatch");
-          let firstSend;
+          let firstUrl;
           try {
-            firstSend = send(transport, `${origin}/first`);
+            firstUrl = reserveObserved(peer, "first", t.signal, candidate);
           } finally {
             dispatchObserver.mock.restore();
           }
           const dispatcher = dispatchObserver.mock.calls[0]?.this;
           assert.ok(dispatcher, "Expected Fetch to use the Runner Agent");
           const reusable = waitForClientDrain(dispatcher, origin, t.signal);
-          await Promise.all([firstSend, reusable]);
+          const [firstTiming] = await Promise.all([
+            send(transport, firstUrl),
+            reusable,
+          ]);
+          assert.equal(firstTiming?.connection, "first_use");
+          assert.equal(firstTiming.warmOriginOutcome, "ready_hit");
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
-          assert.deepEqual(peer.requestPaths, ["/first"]);
 
           // Calling warmOrigin while a free keep-alive socket exists is a no-op.
           assert.equal(transport.poolStats(origin).free, 1);
-          transport.warmOrigin(origin);
-          await send(transport, `${origin}/second`);
+          const skipped = transport.warmOrigin(origin);
+          const secondUrl = reserveObserved(peer, "second", t.signal, skipped);
+          const secondTiming = await send(transport, secondUrl);
+          assert.equal(secondTiming?.connection, "reused");
+          assert.equal(secondTiming.warmOriginOutcome, undefined);
+          assert.equal(secondTiming.warmCandidateState, undefined);
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0], peer.ports[0]]);
-          assert.deepEqual(peer.requestPaths, ["/first", "/second"]);
-          assert.deepEqual(socketEvents, ["first_use", "reused"]);
+          assert.deepEqual(
+            peer.requestPaths,
+            [firstUrl, secondUrl].map((url) => {
+              return new globalThis.URL(url).pathname;
+            }),
+          );
         },
         pool,
       );
@@ -677,16 +699,17 @@ test(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          transport.warmOrigin(origin);
+          const candidate = transport.warmOrigin(origin);
           await peer.firstHandshake;
           // Duplicate warmOrigin for the same origin while connecting is a no-op.
           transport.warmOrigin(origin);
 
-          reserve(transport, "in-flight", origin, t.signal);
-          const post = send(transport, origin);
+          const url = reserveObserved(peer, "in-flight", t.signal, candidate);
+          const post = send(transport, url);
           peer.releaseHandshake();
-          await post;
+          const timing = await post;
 
+          assert.equal(timing?.warmOriginOutcome, "connecting_hit");
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
           assert.deepEqual(peer.bodies, [dispatchBody]);
@@ -709,17 +732,27 @@ test(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          transport.warmOrigin(origin);
+          const candidate = transport.warmOrigin(origin);
           await peer.firstHandshake;
           peer.releaseHandshake();
           await peer.firstSecureConnection;
           await peer.firstClosed;
           assert.deepEqual(peer.requestPaths, []);
 
-          await send(transport, `${origin}/after-expiry`);
+          const url = reserveObserved(
+            peer,
+            "after-expiry",
+            t.signal,
+            candidate,
+          );
+          const timing = await send(transport, url);
+          assert.equal(timing?.warmOriginOutcome, "miss_no_entry");
+          assert.equal(timing.warmCandidateState, "expired");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
-          assert.deepEqual(peer.requestPaths, ["/after-expiry"]);
+          assert.deepEqual(peer.requestPaths, [
+            new globalThis.URL(url).pathname,
+          ]);
         },
         expiringPool,
       );
@@ -735,20 +768,72 @@ test(
       await withPeer(
         t.signal,
         async (peer) => {
-          const { transport, origin } = peer;
-          await warmUntilReady(t, peer, peerCloseLifetimeMs);
+          const { transport } = peer;
+          const candidate = await warmUntilReady(t, peer, peerCloseLifetimeMs);
 
           peer.closeFirstSocket();
           await peer.firstClosed;
-          await send(transport, `${origin}/after-peer-close`);
+          const url = reserveObserved(
+            peer,
+            "after-peer-close",
+            t.signal,
+            candidate,
+          );
+          const timing = await send(transport, url);
+          assert.equal(timing?.warmOriginOutcome, "miss_no_entry");
+          assert.equal(timing.warmCandidateState, "peer_closed");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
-          assert.deepEqual(peer.requestPaths, ["/after-peer-close"]);
+          assert.deepEqual(peer.requestPaths, [
+            new globalThis.URL(url).pathname,
+          ]);
         },
         peerClosePool,
       );
     } finally {
       await peerClosePool.destroy();
+    }
+  },
+);
+
+test(
+  "attributes a cold POST when dispatch selects a different origin",
+  { timeout: 5000 },
+  async (t) => {
+    const warmSocketLifetimeMs = 4325;
+    const pool = createRunnerDispatchPool({ warmSocketLifetimeMs });
+    try {
+      await withPeer(
+        t.signal,
+        async (ranked) => {
+          const candidate = await warmUntilReady(
+            t,
+            ranked,
+            warmSocketLifetimeMs,
+          );
+          await withPeer(
+            t.signal,
+            async (target) => {
+              target.releaseHandshake();
+              const url = reserveObserved(
+                target,
+                "different-origin",
+                t.signal,
+                candidate,
+              );
+              const timing = await send(target.transport, url);
+              assert.equal(timing?.warmOriginOutcome, "miss_no_entry");
+              assert.equal(timing.warmCandidateState, "origin_mismatch");
+              assert.deepEqual(target.bodies, [dispatchBody]);
+              assert.deepEqual(ranked.requestPaths, []);
+            },
+            pool,
+          );
+        },
+        pool,
+      );
+    } finally {
+      await pool.destroy();
     }
   },
 );

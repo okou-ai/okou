@@ -16,6 +16,7 @@ import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget
 import { monotonicNow, now, nowDate } from "../../lib/time";
 import { apiStartTime$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
+import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-transport";
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
@@ -97,10 +98,12 @@ export const prepareDirectRunCandidates$ = command(
       },
       snapshot.value.observedAt,
     )[0];
-    if (first) {
-      warmRunnerDispatchOrigin(first.hostname);
-    }
-    return snapshot;
+    return {
+      ...snapshot,
+      warmCandidate: first
+        ? warmRunnerDispatchOrigin(first.hostname)
+        : undefined,
+    };
   },
 );
 
@@ -194,6 +197,7 @@ export const prepareDirectRunDispatch$ = command(
         input,
         ...completeDirectRunPreparation(input, context.value),
         candidates,
+        warmCandidate: placement.warmCandidate,
         preparationTiming: {
           candidateStartedAt: placement.startedAt,
           candidateReadyAt: placement.readyAt,
@@ -394,16 +398,20 @@ function startFirstOfferEncoding(
 
 function reserveFirstOffer(
   target: DirectRunTarget,
-  runId: string,
+  {
+    input,
+    warmCandidate,
+  }: Pick<PreparedRunDelivery, "input" | "warmCandidate">,
   bodyBytes: number,
   signal: AbortSignal,
 ) {
   safeSync(() => {
     reserveRunnerDispatch(
       target,
-      runId,
+      input.run.id,
       signal,
       runnerDispatchEncoding(bodyBytes),
+      warmCandidate,
     );
   });
 }
@@ -434,6 +442,7 @@ const offerToProcess$ = command(
       readonly token: string;
       readonly window: DeliveryWindow;
       readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
+      readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
       readonly resolveFirstPostHandoff: (() => void) | undefined;
     },
     signal: AbortSignal,
@@ -479,6 +488,7 @@ const offerToProcess$ = command(
           timeoutMs: Math.min(15_000, remaining),
           firstRankedTarget: args.preparationTiming !== undefined,
           preparationTiming,
+          warmCandidate: args.warmCandidate,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
         },
         signal,
@@ -518,6 +528,7 @@ interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
   readonly candidates: DirectRunCandidates;
+  readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly preparationTiming: Omit<
     RunnerDispatchPreparationTiming,
     "ownerWriteMs"
@@ -590,7 +601,7 @@ export const dispatchPreparedRun$ = command(
         }
         const firstOwner = owner === null;
         if (firstOwner) {
-          reserveFirstOffer(target, input.run.id, body.bodyBytes, signal);
+          reserveFirstOffer(target, args, body.bodyBytes, signal);
         }
         const [preparedFirstOffer, selected] = await joinAll([
           startFirstOfferEncoding(body, target.preference, window, firstOwner),
@@ -637,6 +648,7 @@ export const dispatchPreparedRun$ = command(
             preparationTiming: firstOwner
               ? { ...args.preparationTiming, ownerWriteMs }
               : undefined,
+            warmCandidate: args.warmCandidate,
             resolveFirstPostHandoff:
               snapshot?.onPostHandoff ?? args.resolveFirstPostHandoff,
           },
