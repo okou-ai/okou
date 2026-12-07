@@ -45,7 +45,11 @@ them, so a dropped connection loses nothing. The relay supports that:
 | `test`               | `okou-pipe-test`       | `workers.dev`                    |
 | `production`         | `okou-pipe-production` | `pipe.okou.site` (custom domain) |
 
-Deploy manually with `pnpm exec wrangler deploy --env production` from this
-directory, using a Cloudflare account that owns the `okou.site` zone. Deploys
-restart the Durable Objects and drop every open socket; open pipes reconnect
-and resume.
+Production deploys run automatically through `.github/workflows/release-please.yml`
+(`deploy-pipe-worker-production`) when a `chore: release main` PR releases
+`turbo/apps/pipe-worker`, using `CF_ACCOUNT_ID` and
+`CF_API_WORKER_DEPLOY_API_TOKEN` (which needs `Workers Scripts Write` and
+`Workers Routes Write` on `okou.site`). For a manual deploy, run
+`pnpm run deploy:production` from this directory with a Cloudflare account that
+owns the `okou.site` zone. Deploys restart the Durable Objects and drop every
+open socket; open pipes reconnect and resume.
