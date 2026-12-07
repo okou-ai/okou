@@ -199,4 +199,81 @@ class SessionModelPreparationRetryTest : SessionModelTestFixture() {
             )
         }
     }
+
+    @Test
+    fun membershipPermissionChangeAndWorkspaceLossInSameSignInEvictInstructionsSnapshot() {
+        val initialAccess = MembershipAccess("org-a", "org:admin", listOf("org:instructions:read"))
+        val updatedAccess = MembershipAccess("org-a", "org:member", emptyList())
+        val baseState = testAuthenticationState().copy(membershipAccess = listOf(initialAccess))
+        val auth = TestAuthentication(baseState)
+        val savedInstructions =
+            PersonalInstructions(
+                "org-a",
+                "user-a",
+                "Admin instructions",
+                "2026-12-07T00:00:00Z",
+                "v1",
+            )
+        var heldInstructions: CompletableDeferred<PersonalInstructions>? = null
+        check(
+            auth,
+            configure = { resource ->
+                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+            },
+        ) { model, _ ->
+            model.foregroundChanged(true)
+            runCurrent()
+            val ready = checkNotNull(model.uiState.value.ready)
+            ready.instructions.open()
+            runCurrent()
+            assertEquals("Admin instructions", ready.instructions.uiState.value.saved?.content)
+            ready.instructions.closePanel()
+
+            // Changing membershipAccess and back within the same sign-in must not restore the
+            // pre-revocation confirmed snapshot from before the intermediate permission change.
+            auth.state.value = baseState.copy(membershipAccess = listOf(updatedAccess))
+            runCurrent()
+
+            val reloadAfterPermissionChange = CompletableDeferred<PersonalInstructions>()
+            heldInstructions = reloadAfterPermissionChange
+            auth.state.value = baseState.copy(membershipAccess = listOf(initialAccess))
+            runCurrent()
+            val regranted = checkNotNull(model.uiState.value.ready)
+            regranted.instructions.open()
+            runCurrent()
+            assertNull(regranted.instructions.uiState.value.saved)
+            assertEquals(InstructionsPhase.Loading, regranted.instructions.uiState.value.phase)
+            reloadAfterPermissionChange.complete(
+                savedInstructions.copy(content = "Refreshed after re-grant", version = "v2"),
+            )
+            runCurrent()
+            assertEquals(
+                "Refreshed after re-grant",
+                regranted.instructions.uiState.value.saved?.content,
+            )
+            regranted.instructions.closePanel()
+
+            // Losing active workspaceId (choosingWorkspace) in the same sign-in also evicts the
+            // workspace's confirmed memory snapshot.
+            val choosingSession =
+                checkNotNull(baseState.session).copy(workspaceId = null, choosingWorkspace = true)
+            auth.state.value = baseState.copy(complete = false, session = choosingSession)
+            runCurrent()
+            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
+
+            val reloadAfterWorkspaceReturn = CompletableDeferred<PersonalInstructions>()
+            heldInstructions = reloadAfterWorkspaceReturn
+            auth.state.value = baseState
+            runCurrent()
+            val returned = checkNotNull(model.uiState.value.ready)
+            returned.instructions.open()
+            runCurrent()
+            assertNull(returned.instructions.uiState.value.saved)
+            assertEquals(InstructionsPhase.Loading, returned.instructions.uiState.value.phase)
+            reloadAfterWorkspaceReturn.complete(
+                savedInstructions.copy(content = "Reloaded after workspace return", version = "v3"),
+            )
+            runCurrent()
+        }
+    }
 }

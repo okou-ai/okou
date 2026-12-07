@@ -139,6 +139,51 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             assertNull(settled.connected.data?.get("slack"))
         }
 
+    @Test
+    fun uncertainPolicyWriteDuringVerificationRechecksCommittedPolicyAgainstOriginalReceipt() =
+        withHeldAccountList { fixture, model, release ->
+            val picker = model.chatOptions
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == true
+                }
+            }
+            val key = ConnectorAccountKey(CONNECTOR_CALENDAR, id)
+            fixture.losePolicyReply = true
+            picker.savePolicy(
+                ComposerTarget(),
+                CONNECTOR_CALENDAR,
+                id,
+                ConnectorAccountPolicyRequestPolicy.DENY,
+            )
+            withTimeout(10.seconds) {
+                picker.state.first { key !in it.pendingPolicies && it.policyFailures.isNotEmpty() }
+            }
+            // Picker rolls back locally on the active visit, then rechecks on reentry while
+            // concurrent receipt verification re-reads the committed policy from the server.
+            assertEquals(
+                true,
+                picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled,
+            )
+            fixture.losePolicyReply = false
+            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+            withTimeout(10.seconds) {
+                picker.state.first {
+                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == false
+                }
+            }
+            release()
+
+            val settled = model.await { it.action?.busy == false }
+            assertEquals(ConnectorResult.Authorized, settled.action?.result)
+            assertEquals(
+                false,
+                settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
+            )
+        }
+
     private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
         await { it.connected.data?.get("slack") != null }
         startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())

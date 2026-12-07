@@ -63,11 +63,21 @@ internal class PersonalInstructionsOwner(
 
     fun attach(next: WorkspaceIdentity, connection: Connection) {
         if (identity != next) {
-            connections.forEach(Connection::retire)
             store.forgetConfirmed(identity)
+            connections.forEach(Connection::retire)
+            openPanels.clear()
+            started = false
             // Keep the workspace draft and its journal. Older windows keep observing the
             // evicted flow and cannot read or change the replacement scope's confirmations.
-            mutable = MutableStateFlow(mutable.value.copy(saveConfirmed = false))
+            mutable =
+                MutableStateFlow(
+                    mutable.value.copy(
+                        saved = null,
+                        read = InstructionsRead.Idle,
+                        refreshFailure = null,
+                        saveConfirmed = false,
+                    ),
+                )
             identity = next
         }
         connections += connection
@@ -194,7 +204,7 @@ internal class PersonalInstructionsOwner(
         openPanels += connection
         val state = mutable.value
         if (restoring || state.busy) return
-        if (!joining && state.draft == null) {
+        if (!joining) {
             val cached = if (restored) store.freshConfirmed(identity) else null
             mutable.value =
                 state.copy(

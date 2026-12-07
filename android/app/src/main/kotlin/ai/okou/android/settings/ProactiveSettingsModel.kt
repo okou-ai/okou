@@ -10,6 +10,7 @@ import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -86,6 +87,10 @@ internal class ProactiveSettingsModel(
     }
 
     fun refresh() = settings.values.forEach { it.refresh() }
+
+    fun synchronizeAfterSessionFailure() {
+        settings.values.forEach { it.synchronizeAfterSessionFailure() }
+    }
 }
 
 /** Serializes one preference without holding the other setting while it reads or writes. */
@@ -140,33 +145,36 @@ internal class ProactiveSettingOwner(
             return
         }
         readRequested = false
-        reading = scope.launch {
-            var startedAt: TimeMark? = null
-            try {
-                restore()
-                if (mutable.value.confirmed == null) {
-                    startedAt = markContentReadStart()
-                    mutable.value =
-                        mutable.value.copy(
-                            readFailed = false,
-                            initialReadStartedAt = startedAt,
-                        )
-                }
-                publish(readWithBoundedRetry(authorized, ::readOnce))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failedRead(error)
-            } finally {
-                val latest = mutable.value
-                if (startedAt != null && latest.initialReadStartedAt === startedAt)
-                    mutable.value = latest.copy(initialReadStartedAt = null)
-                if (reading == currentCoroutineContext()[Job]) {
-                    reading = null
-                    refreshIfRequested()
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var startedAt: TimeMark? = null
+                try {
+                    restore()
+                    if (mutable.value.confirmed == null) {
+                        startedAt = markContentReadStart()
+                        mutable.value =
+                            mutable.value.copy(
+                                readFailed = false,
+                                initialReadStartedAt = startedAt,
+                            )
+                    }
+                    publish(readWithBoundedRetry(authorized, ::readOnce))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failedRead(error)
+                } finally {
+                    val latest = mutable.value
+                    if (startedAt != null && latest.initialReadStartedAt === startedAt)
+                        mutable.value = latest.copy(initialReadStartedAt = null)
+                    if (reading === currentCoroutineContext()[Job]) {
+                        reading = null
+                        refreshIfRequested()
+                    }
                 }
             }
-        }
+        reading = job
+        job.start()
     }
 
     fun choose(enabled: Boolean) {
@@ -215,29 +223,36 @@ internal class ProactiveSettingOwner(
 
     private fun submitChanges() {
         if (writing?.isActive == true) return
-        writing = scope.launch {
-            try {
-                var hasUnresolvedWrite = false
-                while (true) {
-                    val current = mutable.value
-                    val sent = current.choice ?: break
-                    requireCurrent()
-                    if (!hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true) {
-                        resolve(sent, current.confirmed)
-                        continue
-                    }
-                    hasUnresolvedWrite =
-                        when (write(sent)) {
-                            WriteOutcome.Observed -> false
-                            WriteOutcome.NotApplied -> hasUnresolvedWrite
-                            WriteOutcome.Unresolved -> true
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    var hasUnresolvedWrite = false
+                    while (true) {
+                        val current = mutable.value
+                        val sent = current.choice ?: break
+                        requireCurrent()
+                        if (
+                            !hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true
+                        ) {
+                            resolve(sent, current.confirmed)
+                            continue
                         }
+                        hasUnresolvedWrite =
+                            when (write(sent)) {
+                                WriteOutcome.Observed -> false
+                                WriteOutcome.NotApplied -> hasUnresolvedWrite
+                                WriteOutcome.Unresolved -> true
+                            }
+                    }
+                } finally {
+                    if (writing === currentCoroutineContext()[Job]) {
+                        writing = null
+                        refreshIfRequested()
+                    }
                 }
-            } finally {
-                writing = null
-                refreshIfRequested()
             }
-        }
+        writing = job
+        job.start()
     }
 
     private suspend fun write(sent: ProactiveChoice): WriteOutcome {
@@ -252,7 +267,11 @@ internal class ProactiveSettingOwner(
                 },
             ) {
                 service.update(setting, sent.enabled)
-            } ?: throw CancellationException("Proactive preferences owner retired")
+            }
+        if (attempt == null || !authorized()) {
+            clearPendingChoice()
+            throw CancellationException("Proactive preferences owner retired")
+        }
         return when (attempt) {
             is CoalescedWriteAttempt.Confirmed -> {
                 publish(attempt.value)
@@ -339,6 +358,21 @@ internal class ProactiveSettingOwner(
         requireCurrent()
         if (error is ApiFailure.Http && error.status == 403) discardConfirmation()
         else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
+    }
+
+    fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        readRequested = false
+        cancelRead()
+        val retiringWrite = writing
+        writing = null
+        clearPendingChoice()
+        retiringWrite?.cancel()
+    }
+
+    private fun clearPendingChoice() {
+        val current = mutable.value
+        if (current.choice != null) mutable.value = current.copy(choice = null)
     }
 
     private suspend fun requireCurrent() {

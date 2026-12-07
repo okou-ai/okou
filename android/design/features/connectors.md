@@ -117,9 +117,10 @@ only an account tied to that authorization result. Explain local failure
 using `Error` in the original field or operation status area. Clear
 temporary credential input after completion, cancellation, or leaving.
 If another operation loses access to the service's accounts or policies,
-or saves a policy while verification is reading the accounts, recheck
-them against the original receipt. An account-list denial clears that
-service's rows from both the directory and the chat picker.
+or saves or loses the response to a policy change while verification is
+reading the accounts, recheck them against the original receipt. An
+account-list denial clears that service's rows from both the directory and
+the chat picker.
 Use the system browser for provider web URLs, showing `Couldn’t open a browser.`
 when no browser is available.
 

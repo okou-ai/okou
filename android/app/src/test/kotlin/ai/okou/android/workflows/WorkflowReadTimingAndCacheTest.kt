@@ -435,4 +435,89 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun changingSelectionDuringInFlightSaveUpdatesDirectoryAndCachesOrEvictsOnFailure() =
+        check { service, model ->
+            val secondSummary =
+                service.summary.copy(
+                    id = "b2222222-2222-4222-8222-222222222222",
+                    name = "daily-audit",
+                    displayName = "Daily audit",
+                )
+            val secondDetail =
+                service.detail.copy(
+                    id = secondSummary.id,
+                    name = secondSummary.name,
+                    displayName = secondSummary.displayName,
+                )
+            service.catalogRead = { listOf(service.summary, secondSummary) }
+            service.detailRead = { id ->
+                if (id == secondDetail.id) secondDetail else service.detail
+            }
+
+            model.visibilityChanged(true)
+            model.select(service.summary.id)
+            runCurrent()
+            assertEquals("Release review", model.state.value.detail?.displayName)
+
+            // Switch to another workflow while an instructions save is in flight; when the save
+            // confirms, its receipt updates catalog and detail cache without clobbering the
+            // currently selected second workflow.
+            val heldSave = CompletableDeferred<WorkflowDetail>()
+            service.updateInstructions = { _, _ -> heldSave.await() }
+            val edit =
+                checkNotNull(model.state.value.detail).editableInstructions().let {
+                    it.copy(value = it.value.copy(title = "Renamed release review"))
+                }
+            model.edit(edit)
+            model.save(edit)
+            runCurrent()
+            assertTrue(model.state.value.writing)
+
+            model.select(secondSummary.id)
+            runCurrent()
+            val confirmedFirst =
+                service.detail.copy(
+                    displayName = "Renamed release review",
+                    instruction = edit.value.instruction,
+                )
+            service.detail = confirmedFirst
+            heldSave.complete(confirmedFirst)
+            runCurrent()
+
+            assertEquals(secondSummary.id, model.state.value.detail?.id)
+            assertEquals(
+                "Renamed release review",
+                model.state.value.catalog?.first { it.id == service.summary.id }?.displayName,
+            )
+            model.select(service.summary.id)
+            assertEquals("Renamed release review", model.state.value.detail?.displayName)
+            runCurrent()
+
+            // If an in-flight save fails after leaving the workflow, re-entering performs a cold
+            // read rather than displaying the pre-save cached snapshot.
+            val failingSave = CompletableDeferred<WorkflowDetail>()
+            service.updateInstructions = { _, _ -> failingSave.await() }
+            val nextEdit =
+                checkNotNull(model.state.value.detail).editableInstructions().let {
+                    it.copy(value = it.value.copy(instruction = "Uncertain edit"))
+                }
+            model.edit(nextEdit)
+            model.save(nextEdit)
+            runCurrent()
+            model.select(null)
+            failingSave.completeExceptionally(ApiFailure.Network(IOException("lost response")))
+            runCurrent()
+
+            val heldReload = CompletableDeferred<WorkflowDetail>()
+            service.detailRead = { heldReload.await() }
+            model.select(service.summary.id)
+            runCurrent()
+            assertNull(model.state.value.detail)
+            assertNotNull(model.state.value.detailReadStart)
+            heldReload.complete(confirmedFirst)
+            runCurrent()
+            assertEquals("Renamed release review", model.state.value.detail?.displayName)
+        }
 }

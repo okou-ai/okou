@@ -197,7 +197,8 @@ internal constructor(
         if (
             newSelection &&
                 previousSelection != null &&
-                mutable.value.toggles.values.any { it.phase == WorkflowTogglePhase.Submitting }
+                (mutable.value.writing ||
+                    mutable.value.toggles.values.any { it.phase == WorkflowTogglePhase.Submitting })
         ) {
             // A receipt can arrive while this workflow is no longer selected.
             invalidateCachedDetail(previousSelection)
@@ -793,6 +794,8 @@ internal constructor(
                             }
                         }
                         readsAfterWrite.add(WorkflowReadScope.Detail)
+                    } else if (authorized()) {
+                        invalidateCachedDetail(detail.id)
                     }
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {
@@ -825,8 +828,9 @@ internal constructor(
     ) {
         currentCoroutineContext().ensureActive()
         val id = response.id
-        if (!authorized() || selected != id) return
+        if (!authorized()) return
         val current = mutable.value
+        val selectedMatches = selected == id
         // This screen does not use the attached file bodies returned by GET.
         var detail =
             if (response.fileContents == null) response else response.copy(fileContents = null)
@@ -839,7 +843,11 @@ internal constructor(
             detail = detail.withRules(current.rules[id].orEmpty())
         }
         val toggles =
-            if (confirmsToggles && current.toggles.any { it.value.phase.needsReadback }) {
+            if (
+                selectedMatches &&
+                    confirmsToggles &&
+                    current.toggles.any { it.value.phase.needsReadback }
+            ) {
                 current.toggles
                     .mapNotNull { (ruleId, toggle) ->
                         val rule = detail.automations.firstOrNull { it.id == ruleId }
@@ -851,11 +859,15 @@ internal constructor(
                     }
                     .toMap()
             } else current.toggles
-        if (toggles.any { it.value.phase.needsReadback }) details.remove(id)
+        if (selectedMatches && toggles.any { it.value.phase.needsReadback }) details.remove(id)
         else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
         // The directory read may complete after the user has left this detail.
         recordDetailUpdate(id, update, sequence)
+        val catalog =
+            current.catalog?.map { item ->
+                if (item.id == detail.id) update.applyTo(item) else item
+            }
         val rules =
             current.rules?.let { previous ->
                 when {
@@ -865,17 +877,21 @@ internal constructor(
                 }
             }
         mutable.value =
-            current.copy(
-                detail = detail,
-                editing = current.editingFor(detail),
-                detailFailure = null,
-                toggles = toggles,
-                catalog =
-                    current.catalog?.map { item ->
-                        if (item.id == detail.id) update.applyTo(item) else item
-                    },
-                rules = rules,
-            )
+            if (selectedMatches) {
+                current.copy(
+                    detail = detail,
+                    editing = current.editingFor(detail),
+                    detailFailure = null,
+                    toggles = toggles,
+                    catalog = catalog,
+                    rules = rules,
+                )
+            } else {
+                current.copy(
+                    catalog = catalog,
+                    rules = rules,
+                )
+            }
     }
 
     private suspend fun publishRules(

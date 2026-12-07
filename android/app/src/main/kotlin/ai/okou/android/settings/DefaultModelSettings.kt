@@ -192,6 +192,7 @@ internal class DefaultModelSettings(
     private var composerOptionsVisible = false
     private var conversationVisible = false
     private var catalogControlsVisible = false
+    private var lastCatalogDestination: SettingsDestination? = null
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
@@ -320,13 +321,19 @@ internal class DefaultModelSettings(
             job.start()
         }
 
+        val settingsControlsDestination = destination.takeIf {
+            it == SettingsDestination.Overview || it == SettingsDestination.Instructions
+        }
         val controlsVisible =
+            active && (composerOptionsVisible || settingsControlsDestination != null)
+        val enteringSettingsControls =
             active &&
-                (composerOptionsVisible ||
-                    destination == SettingsDestination.Overview ||
-                    destination == SettingsDestination.Instructions)
-        val openingControls = controlsVisible && !catalogControlsVisible
+                settingsControlsDestination != null &&
+                settingsControlsDestination != lastCatalogDestination
+        val openingControls =
+            (controlsVisible && !catalogControlsVisible) || enteringSettingsControls
         catalogControlsVisible = controlsVisible
+        lastCatalogDestination = if (active) settingsControlsDestination else null
         val catalogVisible =
             controlsVisible || active && conversationVisible && current.options == null
         if (!catalogVisible || destination != SettingsDestination.Overview)

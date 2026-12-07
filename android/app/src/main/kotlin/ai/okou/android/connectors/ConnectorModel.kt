@@ -192,6 +192,7 @@ class ConnectorModel(
             onPolicyAccessLost = { slug, id ->
                 replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = null) }
             },
+            onPolicyUncertain = ::markServicePoliciesStale,
             canReportPolicyFailure = { origin ->
                 when (origin) {
                     is ConnectorPolicyOrigin.Directory ->
@@ -1517,6 +1518,32 @@ class ConnectorModel(
                         }
                     else state.cachedAccounts,
             )
+        }
+        if (restartAccounts && canLoad()) refreshDetail()
+    }
+
+    private fun markServicePoliciesStale(slug: String) {
+        if (!authorized()) return
+        invalidateReceiptAccountRead(slug)
+        val restartAccounts = mutableState.value.slug == slug && accountsJob?.isActive == true
+        if (restartAccounts) {
+            accountsJob?.cancel()
+            accountsJob = null
+        }
+        recentServices.getFresh(slug)?.let { cached ->
+            putRecentService(slug, cached.copy(accounts = cached.accounts.copy(confirmedAt = null)))
+        }
+        mutableState.update { state ->
+            if (state.slug != slug) state
+            else
+                state.copy(
+                    accounts =
+                        state.accounts.copy(
+                            startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
+                            confirmedAt = null,
+                        ),
+                    cachedAccounts = state.cachedAccounts?.copy(confirmedAt = null),
+                )
         }
         if (restartAccounts && canLoad()) refreshDetail()
     }

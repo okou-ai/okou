@@ -349,14 +349,32 @@ class SessionModel(
                 it.checkingWorkspace && observed?.session == snapshot.session
             }
         val previousSession = observed?.session
+        val previousIdentity = mutable.value.ready?.identity ?: mutable.value.opening?.identity
         if (signOutJob != null && !session.sameSignIn(previousSession)) cancelSignOut()
-        if (previousSession != null && !session.sameSignIn(previousSession)) {
-            incomingShares?.clear()
-            instructionsDrafts.forgetSession(
-                apiOrigin,
-                previousSession.userId,
-                previousSession.sessionId,
-            )
+        if (previousSession != null) {
+            val sessionEnded =
+                !session.sameSignIn(previousSession) ||
+                    snapshot.failed ||
+                    (!snapshot.complete && session?.choosingWorkspace != true)
+            if (sessionEnded) {
+                if (!session.sameSignIn(previousSession)) incomingShares?.clear()
+                instructionsDrafts.forgetSession(
+                    apiOrigin,
+                    previousSession.userId,
+                    previousSession.sessionId,
+                )
+            } else if (
+                previousSession.workspaceId != null &&
+                    (!snapshot.complete ||
+                        session?.active != true ||
+                        session.workspaceId != previousSession.workspaceId)
+            ) {
+                previousSession.workspaceIdentity()?.let(instructionsDrafts::forgetWorkspace)
+            } else if (observed?.membershipAccess != snapshot.membershipAccess) {
+                (previousIdentity ?: previousSession.workspaceIdentity())?.let(
+                    instructionsDrafts::forgetWorkspace,
+                )
+            }
         }
         observed = snapshot
         retire()

@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.ProactiveSettingsApiFixture
+import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
 import ai.okou.android.api.generated.DefaultModelPreference
@@ -15,6 +16,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -771,6 +774,147 @@ class BuiltInToolsCatalogCacheTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun settings401ClearsSiblingPendingWritesAndOverviewReentryRetriesFailedModelCatalog() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            val viewModels = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    SettingsApiFixture(api)
+                    DefaultModelApiFixture(api)
+                    val proactiveFixture = ProactiveSettingsApiFixture(api)
+                    proactiveFixture.morningWriteStatus = 429
+                    val file = temporary.newFolder().resolve("settings-sibling-401.preferences_pb")
+                    val defaultStore =
+                        DefaultModelStore(
+                            PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
+                            backgroundScope,
+                        )
+                    var emailSaveCalls = 0
+                    var rejectAccountSwitch401 = false
+                    var failModelCatalog503 = false
+                    var isAuthorized = true
+                    val service =
+                        object : WorkspaceSession by api.service {
+                            override suspend fun updateEmailSubscription(subscribed: Boolean) =
+                                run {
+                                    emailSaveCalls++
+                                    throw ApiFailure.Http(429, null, null, retryAfterSeconds = 60)
+                                }
+
+                            override suspend fun activateModelAccount(accountId: String) =
+                                if (rejectAccountSwitch401) {
+                                    throw ApiFailure.Http(401, null, null, null)
+                                } else {
+                                    api.service.activateModelAccount(accountId)
+                                }
+
+                            override suspend fun userModels() =
+                                if (failModelCatalog503) {
+                                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                                } else {
+                                    api.service.userModels()
+                                }
+                        }
+                    val workspaceSettings =
+                        ViewModelProvider(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    WorkspaceSettingsModel(
+                                        service,
+                                        api.identity,
+                                        defaultStore,
+                                        initialWorkspaceAdmin = false,
+                                        readWorkspaceAdmin = { false },
+                                        authorized = { isAuthorized },
+                                        onSessionFailure = { isAuthorized = false },
+                                        nowMillis = { testScheduler.currentTime },
+                                        monotonicMillis = { testScheduler.currentTime },
+                                    )
+                                }
+                            },
+                        )[WorkspaceSettingsModel::class.java]
+
+                    workspaceSettings.visible(SettingsDestination.ModelAccounts)
+                    workspaceSettings.uiState.first { it.accounts.value != null }
+
+                    workspaceSettings.emailSubscription.visible(true)
+                    workspaceSettings.emailSubscription.state.first { it.read.value != null }
+                    val initialSubscribed =
+                        workspaceSettings.emailSubscription.state.value.read.value!!.subscribed
+
+                    val proactive = checkNotNull(workspaceSettings.proactive)
+                    proactive.show()
+                    proactive.morningBrief.state.first { it.confirmed != null }
+                    val initialMorning = proactive.morningBrief.state.value.confirmed!!.enabled
+
+                    val proactiveWriteStarted = CountDownLatch(1)
+                    val proactiveWriteRelease = CountDownLatch(1)
+                    proactiveFixture.beforeMorningWrite = {
+                        proactiveWriteStarted.countDown()
+                        check(proactiveWriteRelease.await(10, TimeUnit.SECONDS))
+                    }
+                    try {
+                        proactive.morningBrief.choose(!initialMorning)
+                        withContext(Dispatchers.IO) {
+                            assertTrue(proactiveWriteStarted.await(10, TimeUnit.SECONDS))
+                        }
+                        workspaceSettings.emailSubscription.subscribe(!initialSubscribed)
+                        runCurrent()
+
+                        assertEquals(1, emailSaveCalls)
+                        assertEquals(1, proactiveFixture.writes.size)
+                        assertNotNull(workspaceSettings.emailSubscription.state.value.desired)
+                        assertNotNull(proactive.morningBrief.state.value.choice)
+
+                        // A 401 during model-account activation clears its own switching state and
+                        // immediately cancels and clears sibling pending email and proactive
+                        // writes.
+                        rejectAccountSwitch401 = true
+                        workspaceSettings.activate(SettingsApiFixture.alternateAccount)
+                        runCurrent()
+                        assertFalse(isAuthorized)
+                        assertTrue(workspaceSettings.uiState.value.switching.isEmpty())
+                        assertNull(workspaceSettings.emailSubscription.state.value.desired)
+                        assertNull(proactive.morningBrief.state.value.choice)
+
+                        proactiveWriteRelease.countDown()
+                        advanceTimeBy(120_000L)
+                        runCurrent()
+                        assertEquals(1, emailSaveCalls)
+                        assertEquals(1, proactiveFixture.writes.size)
+                    } finally {
+                        proactiveWriteRelease.countDown()
+                    }
+
+                    // After a cold catalog failure on Settings Overview, navigating to
+                    // Instructions and back to Overview retries and recovers the model catalog.
+                    rejectAccountSwitch401 = false
+                    isAuthorized = true
+                    failModelCatalog503 = true
+                    workspaceSettings.defaultModel.foreground(true)
+                    workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
+                    runCurrent()
+                    assertTrue(workspaceSettings.defaultModel.state.value.catalogUnavailable)
+                    assertNull(workspaceSettings.defaultModel.state.value.options)
+
+                    workspaceSettings.defaultModel.showSettings(SettingsDestination.Instructions)
+                    runCurrent()
+                    failModelCatalog503 = false
+                    workspaceSettings.defaultModel.showSettings(SettingsDestination.Overview)
+                    workspaceSettings.defaultModel.state.first { it.options != null }
+                    assertFalse(workspaceSettings.defaultModel.state.value.catalogUnavailable)
+                }
+            } finally {
+                viewModels.clear()
+                runCurrent()
+                Dispatchers.resetMain()
+            }
+        }
 
     private open class FixtureService : BuiltInToolsService {
         override suspend fun catalog(): List<DataToolFamily> = emptyList()

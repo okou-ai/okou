@@ -113,6 +113,7 @@ internal class ChatConnectorOptions(
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
     private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
+    private val onPolicyUncertain: (String) -> Unit = {},
     private val canReportPolicyFailure: (ConnectorPolicyOrigin) -> Boolean = { true },
     private val onError: (Exception) -> Unit,
 ) {
@@ -894,6 +895,8 @@ internal class ChatConnectorOptions(
         }
         val mayHaveSaved = error.hasUncertainResponse() && !error.connectionFailed()
         if (status != 403 && !mayHaveSaved) return
+        val refreshOverview = mayHaveSaved && overviewRequest?.isActive == true
+        if (refreshOverview) overviewRequest?.cancel()
         val interrupted = policyRequests[slug]?.job?.isActive == true
         cancelPolicyRead(slug)
         forgetPolicy(slug, connectionId)
@@ -908,7 +911,10 @@ internal class ChatConnectorOptions(
                 )
             }
             onPolicyAccessLost(slug, connectionId)
+        } else {
+            onPolicyUncertain(slug)
         }
+        if (refreshOverview) showOverview(opening = false)
         if (interrupted) showPolicies(slug)
     }
 

@@ -305,4 +305,104 @@ class PersonalInstructionsStorageTest {
             Dispatchers.resetMain()
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun rescopingAndExpiredReopenWithADraftDoNotLeakUnavailableOrStaleBase() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val store =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                dispatcher,
+                nowMillis = { testScheduler.currentTime },
+            )
+        var readBehavior: suspend () -> PersonalInstructions = { base }
+        var writeBehavior: suspend (String, String) -> PersonalInstructions = { _, _ -> base }
+        val service =
+            object : PersonalInstructionsService {
+                override suspend fun personalInstructions() = readBehavior()
+
+                override suspend fun updatePersonalInstructions(
+                    content: String,
+                    ifVersion: String,
+                ) = writeBehavior(content, ifVersion)
+            }
+        val firstStore = ViewModelStore()
+        val secondStore = ViewModelStore()
+        fun modelIn(owner: ViewModelStore, key: String, scope: WorkspaceIdentity) =
+            ViewModelProvider(
+                owner,
+                viewModelFactory {
+                    initializer {
+                        PersonalInstructionsModel(service, store, scope, { true }, {})
+                    }
+                },
+            )[key, PersonalInstructionsModel::class.java]
+        try {
+            // An open window evicted when a new authorizationScope attaches settles to Failed
+            // rather than remaining stuck in Idle, and the replacement scope does not inherit
+            // a 403 Unavailable verdict from the retired scope.
+            val openWindow = modelIn(firstStore, "open", identity.copy(authorizationScope = "s1"))
+            openWindow.open()
+            runCurrent()
+            assertEquals(InstructionsPhase.Ready, openWindow.uiState.value.phase)
+
+            val grantedScope = identity.copy(authorizationScope = "s2")
+            val granted = modelIn(secondStore, "granted", grantedScope)
+            assertEquals(InstructionsPhase.Failed, openWindow.uiState.value.phase)
+            assertEquals(InstructionsPhase.Idle, granted.uiState.value.phase)
+
+            granted.open()
+            runCurrent()
+            granted.edit("Draft survives 403 and rescope")
+            writeBehavior = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            granted.save()
+            runCurrent()
+            assertEquals(InstructionsPhase.Unavailable, granted.uiState.value.phase)
+
+            val recoveredScope = identity.copy(authorizationScope = "s3")
+            val recovered = modelIn(firstStore, "recovered", recoveredScope)
+            assertEquals(InstructionsPhase.Idle, recovered.uiState.value.phase)
+            assertEquals("Draft survives 403 and rescope", recovered.uiState.value.draft?.content)
+
+            // Offline reopen in the new scope settles to Failed (keeping the draft editable)
+            // instead of inheriting the previous scope's Unavailable verdict.
+            readBehavior = { throw ApiFailure.Http(503, null, null, 0) }
+            recovered.open()
+            runCurrent()
+            assertEquals(InstructionsPhase.Failed, recovered.uiState.value.phase)
+            assertTrue(recovered.uiState.value.canEdit)
+            assertFalse(recovered.uiState.value.canSave)
+
+            // Once confirmed, closing for 10 minutes with an unsaved draft still expires the
+            // 10-minute confirmation so Save waits for re-confirmation on reopen.
+            readBehavior = { base }
+            recovered.refresh()
+            runCurrent()
+            assertTrue(recovered.uiState.value.canSave)
+            recovered.closePanel()
+            testScheduler.advanceTimeBy(600_000)
+
+            val heldReopen = CompletableDeferred<PersonalInstructions>()
+            readBehavior = { heldReopen.await() }
+            recovered.open()
+            runCurrent()
+            assertNull(recovered.uiState.value.saved)
+            assertFalse(recovered.uiState.value.canSave)
+            assertEquals("Draft survives 403 and rescope", recovered.uiState.value.draft?.content)
+
+            heldReopen.complete(base.copy(version = "v2"))
+            runCurrent()
+            assertEquals("v2", recovered.uiState.value.saved?.version)
+            assertTrue(recovered.uiState.value.canSave)
+        } finally {
+            firstStore.clear()
+            secondStore.clear()
+            runCurrent()
+            store.close()
+            Dispatchers.resetMain()
+        }
+    }
 }

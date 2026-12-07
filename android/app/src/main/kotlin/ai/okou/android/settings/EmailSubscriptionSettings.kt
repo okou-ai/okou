@@ -112,9 +112,11 @@ internal class EmailSubscriptionSettings(
         // A rapid dismiss can cancel a scheduled read before its body starts.
         job.invokeOnCompletion {
             scope.launch {
-                work = null
-                reading = false
-                synchronize()
+                if (work === job) {
+                    work = null
+                    reading = false
+                    synchronize()
+                }
             }
         }
         job.start()
@@ -202,17 +204,20 @@ internal class EmailSubscriptionSettings(
                 mutable.value = current.copy(desired = null)
                 return
             }
-            when (
-                val outcome =
-                    attemptCoalescedWrite(
-                        canWrite = authorized,
-                        isSuperseded = { mutable.value.desired != attempted },
-                        awaitSuperseded = { state.first { it.desired != attempted } },
-                        onError = onSessionFailure,
-                    ) {
-                        service.updateEmailSubscription(attempted).subscribed
-                    } ?: throw CancellationException("Settings owner retired")
-            ) {
+            val attemptOutcome =
+                attemptCoalescedWrite(
+                    canWrite = authorized,
+                    isSuperseded = { mutable.value.desired != attempted },
+                    awaitSuperseded = { state.first { it.desired != attempted } },
+                    onError = onSessionFailure,
+                ) {
+                    service.updateEmailSubscription(attempted).subscribed
+                }
+            if (attemptOutcome == null || !authorized()) {
+                clearPendingDesired()
+                throw CancellationException("Settings owner retired")
+            }
+            when (val outcome = attemptOutcome) {
                 is CoalescedWriteAttempt.Confirmed -> {
                     hasUnresolvedWrite = false
                     val latest = mutable.value
@@ -285,6 +290,36 @@ internal class EmailSubscriptionSettings(
             mutable.value = state.copy(saveFailure = null)
             notice(SettingsNotice.EmailSubscriptionFailed)
         }
+    }
+
+    internal fun synchronizeAfterSessionFailure() {
+        if (authorized()) return
+        val retiring = work
+        work = null
+        reading = false
+        readRequested = false
+        val current = mutable.value
+        if (
+            current.desired != null ||
+                current.read.refreshing ||
+                current.read.initialReadStartedAt != null
+        ) {
+            mutable.value =
+                current.copy(
+                    desired = null,
+                    read =
+                        current.read.copy(
+                            refreshing = false,
+                            initialReadStartedAt = null,
+                        ),
+                )
+        }
+        retiring?.cancel()
+    }
+
+    private fun clearPendingDesired() {
+        val current = mutable.value
+        if (current.desired != null) mutable.value = current.copy(desired = null)
     }
 
     private suspend fun requireOwner() {
