@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.922.0](https://github.com/okou-ai/okou/compare/core-v8.921.0...core-v8.922.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.172.1
+
 ## [8.921.0](https://github.com/okou-ai/okou/compare/core-v8.920.0...core-v8.921.0) (2026-12-07)
 
 

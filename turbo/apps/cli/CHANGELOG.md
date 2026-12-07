@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.61.0](https://github.com/okou-ai/okou/compare/cli-v10.60.0...cli-v10.61.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.172.1
+    * @okouai/core bumped to 8.922.0
+    * @okouai/pi-agent-runtime bumped to 1.53.8
+
 ## [10.60.0](https://github.com/okou-ai/okou/compare/cli-v10.59.1...cli-v10.60.0) (2026-12-07)
 
 

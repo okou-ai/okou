@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
+
+
+### Features
+
+* load batch email reviews on scroll and send across the full selection ([#54859](https://github.com/okou-ai/okou/issues/54859)) ([a976317](https://github.com/okou-ai/okou/commit/a976317b56120152002c329fc0722b9e1b63400e))
+
 ## [0.87.10](https://github.com/okou-ai/okou/compare/ios-v0.87.9...ios-v0.87.10) (2026-12-07)
 
 
