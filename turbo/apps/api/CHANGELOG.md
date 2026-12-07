@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.186.0](https://github.com/okou-ai/okou/compare/api-v2.185.1...api-v2.186.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** replace computer-use-helper with bundled agent-desktop ([#54880](https://github.com/okou-ai/okou/issues/54880)) ([c36df66](https://github.com/okou-ai/okou/commit/c36df66dca9a20be7296e9d9c13779b3e26e7710))
+
+
+### Bug Fixes
+
+* **api:** redact credentials from outbound telemetry ([#54879](https://github.com/okou-ai/okou/issues/54879)) ([89b5e16](https://github.com/okou-ai/okou/commit/89b5e168b51b2bcf150bcaa94c550f0d3ed7efff))
+
+
+### Performance Improvements
+
+* **api:** attribute runner dispatch warm-origin outcomes ([#54901](https://github.com/okou-ai/okou/issues/54901)) ([bd777ff](https://github.com/okou-ai/okou/commit/bd777ff77b16e79515b3f946672c42b929922c91))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.173.0
+    * @okouai/core bumped to 8.922.1
+    * @okouai/db bumped to 2.85.4
+    * @okouai/pi-agent-runtime bumped to 1.53.9
+
 ## [2.185.1](https://github.com/okou-ai/okou/compare/api-v2.185.0...api-v2.185.1) (2026-12-07)
 
 

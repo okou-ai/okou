@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.3...runner-rs-v0.259.4) (2026-12-07)
+
+
+### Refactoring
+
+* **runner:** reuse serialized policy across guarded idle fixtures ([#54885](https://github.com/okou-ai/okou/issues/54885)) ([b321e02](https://github.com/okou-ai/okou/commit/b321e02d2e683d10458b528e541b3a08fcc24afe))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.2...runner-rs-v0.259.3) (2026-12-07)
 
 
