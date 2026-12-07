@@ -547,6 +547,11 @@ export const clientContractImportManifest = [
         source: "validators/computer-use",
         imported: "computerUseHostStatusSchema",
       },
+      {
+        name: "desktopDirectoryKindSchema",
+        source: "contracts/desktop-directories-schemas",
+        imported: "desktopDirectoryKindSchema",
+      },
     ],
   },
   {

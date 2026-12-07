@@ -42,6 +42,11 @@ import {
   connectorAccountTargetSchema,
 } from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
+import {
+  workspaceDirectoryListingSchema,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceDirectoryListing,
+} from "./desktop-directories-schemas";
 import { initialRemoteAccessOverrideSchema } from "./chat-remote-access";
 import { requireUserMessageForDraftAttachments } from "./draft-user-message";
 import { hostedArtifactKindSchema } from "./host";
@@ -410,16 +415,39 @@ const chatThreadMetadataSchema = object({
 });
 export type ComposerDraft = zInfer<typeof composerDraftSchema>;
 
+const chatThreadWorkspacePathSchema = string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .refine((value) => {
+    return (
+      !value.includes("\0") && !value.includes("\r") && !value.includes("\n")
+    );
+  }, "Workspace path must not contain control characters");
+
 export const chatThreadWorkspaceSchema = object({
   connectionId: uuid(),
-  path: string()
-    .trim()
-    .min(1)
-    .max(1024)
-    .refine((value) => {
-      return !/[\0\r\n]/.test(value);
-    }, "Workspace path must not contain control characters"),
+  path: chatThreadWorkspacePathSchema,
 }).strict();
+
+export const workspaceDirectoryListingResponseSchema = discriminatedUnion(
+  "status",
+  [
+    object({ status: literal("queued") }),
+    object({ status: literal("running") }),
+    object({
+      status: literal("succeeded"),
+      listing: workspaceDirectoryListingSchema,
+    }),
+    object({
+      status: literal("failed"),
+      error: object({
+        code: string(),
+        message: string(),
+      }),
+    }),
+  ],
+);
 
 const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
@@ -1138,6 +1166,43 @@ export const chatThreadWorkspaceContract = c.router({
     },
     summary: "Set or remove a chat thread's Desktop folder workspace",
   },
+  browseDirectories: {
+    method: "POST",
+    path: "/api/chat-threads/workspaces/directories",
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      path: chatThreadWorkspacePathSchema.optional(),
+    }).strict(),
+    responses: {
+      200: object({
+        commandId: uuid(),
+        status: literal("queued"),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Start listing subdirectories on an authorized Desktop connection for workspace selection",
+  },
+  getDirectoryListing: {
+    method: "GET",
+    path: "/api/chat-threads/workspaces/directories/:commandId",
+    headers: authHeadersSchema,
+    pathParams: object({ commandId: uuid() }),
+    responses: {
+      200: workspaceDirectoryListingResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read the status or result of a workspace directory listing",
+  },
 });
 
 /** Canonical ChatEvent write contract. */
@@ -1332,6 +1397,10 @@ export type ChatThreadComputerUseHostContract =
   typeof chatThreadComputerUseHostContract;
 export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
 export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
+export type WorkspaceDirectoryListingResponse = zInfer<
+  typeof workspaceDirectoryListingResponseSchema
+>;
+export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
 export type ChatThreadEventsContract = typeof chatThreadEventsContract;
 export type ChatThreadArtifactsContract = typeof chatThreadArtifactsContract;
 export type ChatSearchContract = typeof chatSearchContract;

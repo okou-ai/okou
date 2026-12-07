@@ -144,6 +144,9 @@ const commandCreateInner$ = command(
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
     }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
+    }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
     }
@@ -225,6 +228,9 @@ const writeCommandCreateInner$ = command(
 
     if (result.status === "no_host") {
       return notFound("No linked computer-use host found");
+    }
+    if (result.status === "device_access_required") {
+      return computerUseHostNotAuthorized;
     }
     if (result.status === "host_ambiguous") {
       return conflict("Multiple active computer-use hosts are online");
@@ -326,6 +332,9 @@ const shellCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         ? "No accessible Desktop connection found. Check okou remote list --json and request device access if needed with okou remote request-access <device-id> --reason <purpose>."
         : "No linked computer-use host found",
     );
+  }
+  if (result.status === "device_access_required") {
+    return computerUseHostNotAuthorized;
   }
   if (result.status === "host_ambiguous") {
     return conflict(

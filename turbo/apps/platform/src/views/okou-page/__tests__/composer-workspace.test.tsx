@@ -1,6 +1,7 @@
 import {
   chatThreadWorkspaceContract,
   chatThreadsContract,
+  type WorkspaceDirectoryListing,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -24,14 +25,15 @@ const { installMessageExperienceChat } =
 const deviceId = "b0000000-0000-4000-8000-000000000010";
 const connectionId = "b0000000-0000-4000-8000-000000000011";
 
-function mockDesktopDirectory() {
+function mockDesktopDirectory(options?: { readonly accessAllowed?: boolean }) {
+  let allowed = options?.accessAllowed ?? true;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
         {
           id: deviceId,
           displayName: "Ethan's MacBook Air",
-          accessAllowed: true,
+          accessAllowed: allowed,
           accessExpiresAt: null,
           connections: [
             {
@@ -46,6 +48,11 @@ function mockDesktopDirectory() {
       ],
     });
   });
+  return {
+    setAllowed(next: boolean) {
+      allowed = next;
+    },
+  };
 }
 
 test("hides the composer workspace entry when ThreadWorkspace or RemoteDevices switch is off", async () => {
@@ -184,4 +191,173 @@ test("loads, updates via entered path, and removes workspace on an existing chat
 
   await findFastControl("button", "Workspace");
   expect(updates).toStrictEqual([{ connectionId, path: "~/code/okou" }, null]);
+});
+
+test("approves 1-hour device access, drills down and up through folders, and binds the selected folder", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.ThreadWorkspace,
+      ],
+    });
+  });
+  const directoryState = mockDesktopDirectory({ accessAllowed: false });
+  context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  });
+
+  const accessRequests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.setAccess, ({ body, respond }) => {
+    accessRequests.push(body);
+    directoryState.setAllowed(true);
+    return respond(200, {
+      id: deviceId,
+      displayName: "Ethan's MacBook Air",
+      accessAllowed: true,
+      accessExpiresAt: new Date(nowDate().getTime() + 3_600_000).toISOString(),
+    });
+  });
+
+  const requestedPaths: (string | undefined)[] = [];
+  const listingsByCommand = new Map<
+    string,
+    {
+      readonly polls: number;
+      readonly listing: WorkspaceDirectoryListing;
+    }
+  >();
+  let commandCounter = 0;
+
+  context.mocks.api(
+    chatThreadWorkspaceContract.browseDirectories,
+    ({ body, respond }) => {
+      requestedPaths.push(body.path);
+      commandCounter += 1;
+      const commandId = `b0000000-0000-4000-8000-00000000010${commandCounter}`;
+      const path = body.path ?? "/Users/ethan";
+      const listing =
+        path === "/Users/ethan"
+          ? {
+              path: "/Users/ethan",
+              parentPath: "/Users",
+              homePath: "/Users/ethan",
+              directories: [
+                { name: "Downloads", path: "/Users/ethan/Downloads" },
+                { name: "workspace", path: "/Users/ethan/workspace" },
+              ],
+              truncated: false,
+            }
+          : path === "/Users/ethan/workspace"
+            ? {
+                path: "/Users/ethan/workspace",
+                parentPath: "/Users/ethan",
+                homePath: "/Users/ethan",
+                directories: [
+                  {
+                    name: "coffee-watch",
+                    path: "/Users/ethan/workspace/coffee-watch",
+                  },
+                ],
+                truncated: false,
+              }
+            : {
+                path: "/Users/ethan/workspace/coffee-watch",
+                parentPath: "/Users/ethan/workspace",
+                homePath: "/Users/ethan",
+                directories: [],
+                truncated: false,
+              };
+      listingsByCommand.set(commandId, { polls: 0, listing });
+      return respond(200, { commandId, status: "queued" });
+    },
+  );
+
+  context.mocks.api(
+    chatThreadWorkspaceContract.getDirectoryListing,
+    ({ params, respond }) => {
+      const entry = listingsByCommand.get(params.commandId);
+      if (!entry) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Not found" },
+        });
+      }
+      if (entry.polls === 0) {
+        listingsByCommand.set(params.commandId, {
+          ...entry,
+          polls: 1,
+        });
+        return respond(200, { status: "running" });
+      }
+      return respond(200, { status: "succeeded", listing: entry.listing });
+    },
+  );
+
+  await setupPage({ context, path: "/" });
+  click(await findFastControl("button", "Workspace"));
+  click(await findFastControl("button", /Ethan's MacBook Air/));
+
+  // No browse request before access is approved.
+  expect(requestedPaths).toStrictEqual([]);
+  click(await findFastControl("button", "Allow for 1 hour"));
+
+  await waitFor(() => {
+    expect(accessRequests).toStrictEqual([{ mode: "for", hours: 1 }]);
+  });
+
+  // Home folder loads and lists subdirectories.
+  click(await findFastControl("button", "workspace"));
+  await findFastControl("button", "coffee-watch");
+
+  // Go back up one level to home, then drill down to coffee-watch.
+  click(await findFastControl("button", "Parent folder"));
+  await findFastControl("button", "Downloads");
+
+  click(await findFastControl("button", "workspace"));
+  click(await findFastControl("button", "coffee-watch"));
+  await screen.findByText("No subfolders");
+
+  click(await findFastControl("button", "Use this folder"));
+  await findFastControl("button", "Workspace: coffee-watch");
+  expect(requestedPaths).toStrictEqual([
+    undefined,
+    "/Users/ethan/workspace",
+    "/Users/ethan",
+    "/Users/ethan/workspace",
+    "/Users/ethan/workspace/coffee-watch",
+  ]);
+});
+
+test("shows update guidance when Desktop does not support folder browsing yet", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.ThreadWorkspace,
+      ],
+    });
+  });
+  mockDesktopDirectory({ accessAllowed: true });
+  context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  });
+  context.mocks.api(
+    chatThreadWorkspaceContract.browseDirectories,
+    ({ respond }) => {
+      return respond(409, {
+        error: {
+          code: "HOST_UNSUPPORTED",
+          message: "Update Okou Desktop on this computer to browse folders",
+        },
+      });
+    },
+  );
+
+  await setupPage({ context, path: "/" });
+  click(await findFastControl("button", "Workspace"));
+  click(await findFastControl("button", /Ethan's MacBook Air/));
+
+  await screen.findByText("Update Okou Desktop to browse folders.");
+  // Manual path fallback stays available.
+  await expect(findFastControl("button", "Enter path")).resolves.toBeTruthy();
 });

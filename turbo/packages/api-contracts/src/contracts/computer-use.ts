@@ -19,6 +19,11 @@ import {
 } from "zod";
 
 import {
+  desktopDirectoryKindSchema,
+  desktopDirectoryPayloadSchema,
+  desktopDirectoryResultSchema,
+} from "./desktop-directories-schemas";
+import {
   desktopShellPayloadSchema,
   desktopShellResultSchema,
 } from "./desktop-shell-schemas";
@@ -51,6 +56,8 @@ export const computerUseWriteCommandKindSchema = zEnum([
   "keyboard.press_key",
 ]);
 
+export { desktopDirectoryKindSchema } from "./desktop-directories-schemas";
+
 export const desktopShellKindSchema = zEnum([
   "shell.cmd",
   "shell.list",
@@ -62,6 +69,7 @@ export const computerUseCommandKindSchema = zEnum([
   ...computerUseReadCommandKindSchema.options,
   ...computerUseWriteCommandKindSchema.options,
   ...desktopShellKindSchema.options,
+  ...desktopDirectoryKindSchema.options,
 ]);
 
 export const computerUseCommandStatusSchema = zEnum([
@@ -353,16 +361,18 @@ const computerUseCommandErrorSchema = object({
   message: string(),
 });
 
-// GUI/helper fields remain open. Declare the shared Shell fields without adding
-// required queue fields or changing the JSON sent by installed 0.54.x builds.
+// GUI/helper fields remain open. Declare the shared Shell and directory fields
+// without adding required queue fields or changing the JSON sent by installed builds.
 const computerUseCommandPayloadSchema = looseObject({
   ...desktopShellPayloadSchema.shape,
+  ...desktopDirectoryPayloadSchema.shape,
   // GUI keyboard.press_key uses the same name with a different key vocabulary.
   key: string().optional(),
 }).meta({ "x-desktop-stable-fields": true });
-const computerUseCommandResultSchema = looseObject(
-  desktopShellResultSchema.shape,
-).meta({ "x-desktop-stable-fields": true });
+const computerUseCommandResultSchema = looseObject({
+  ...desktopShellResultSchema.shape,
+  ...desktopDirectoryResultSchema.shape,
+}).meta({ "x-desktop-stable-fields": true });
 
 /**
  * Screenshot pointer shapes for `computer_use_commands.result.screenshot`.
