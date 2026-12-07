@@ -100,7 +100,9 @@ export const confirmImageModelPreference$ = command(
     if (preference.updatedAt !== null) {
       set(confirmedImageModel$, {
         sessionKey: get(authenticatedSessionKey$),
-        selectedImageModel: preference.selectedImageModel,
+        selectedImageModel:
+          preference.selectedExpandedImageModel ??
+          preference.selectedImageModel,
         updatedAt: preference.updatedAt,
       });
     }
@@ -126,7 +128,11 @@ export const effectiveImageModel$ = computed(
     ) {
       return confirmed.selectedImageModel ?? DEFAULT_IMAGE_MODEL;
     }
-    return preference.selectedImageModel ?? DEFAULT_IMAGE_MODEL;
+    return (
+      preference.selectedExpandedImageModel ??
+      preference.selectedImageModel ??
+      DEFAULT_IMAGE_MODEL
+    );
   },
 );
 

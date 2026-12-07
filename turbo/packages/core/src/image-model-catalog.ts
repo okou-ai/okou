@@ -13,8 +13,8 @@ export {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   PUBLIC_IMAGE_MODELS,
-  OPENROUTER_IMAGE_MODELS,
-  isOpenRouterImageModel,
+  EXPANDED_IMAGE_MODELS,
+  isExpandedImageModel,
 } from "@okouai/api-contracts/contracts/image-models";
 export type ImageModel = ImageModelId;
 

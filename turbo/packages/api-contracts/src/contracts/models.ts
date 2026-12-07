@@ -9,7 +9,7 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { imageModelIdSchema } from "./image-models";
+import { imageModelPreferenceFields } from "./image-models";
 import {
   modelSettingsSchema,
   reasoningEffortSchema,
@@ -56,7 +56,7 @@ export const v2ModelPreferenceSchema = object({
   selectedModel: runModelIdSchema.nullable(),
   serviceTier: zEnum(["priority"]).nullable(),
   modelSettings: modelSettingsSchema.default({}),
-  selectedImageModel: imageModelIdSchema.nullable(),
+  ...imageModelPreferenceFields,
   updatedAt: string().nullable().optional(),
 });
 export type V2ModelPreference = zInfer<typeof v2ModelPreferenceSchema>;

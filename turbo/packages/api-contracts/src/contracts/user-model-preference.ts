@@ -2,7 +2,7 @@ import { object, string, enum as zEnum, type infer as zInfer } from "zod";
 
 import { initContract, authHeadersSchema } from "./base";
 import { apiErrorSchema } from "./errors";
-import { IMAGE_MODEL_IDS, imageModelIdSchema } from "./image-models";
+import { IMAGE_MODEL_IDS, imageModelPreferenceFields } from "./image-models";
 import { runModelIdSchema } from "./run-model-id";
 import {
   modelSettingsPatchSchema,
@@ -23,7 +23,7 @@ export const userModelPreferenceResponseSchema = object({
   selectedModel: runModelIdSchema.nullable(),
   serviceTier: defaultServiceTierSchema,
   modelSettings: modelSettingsSchema.default({}),
-  selectedImageModel: imageModelIdSchema.nullable(),
+  ...imageModelPreferenceFields,
   updatedAt: string().nullable(),
 });
 

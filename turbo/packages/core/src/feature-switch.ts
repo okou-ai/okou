@@ -49,9 +49,9 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.OpenRouterImageModels]: {
+  [FeatureSwitchKey.ExpandedImageModels]: {
     maintainer: "bingjie@okou.ai",
-    description: "Enable the OpenRouter image generation models.",
+    description: "Enable the expanded image generation model catalog.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

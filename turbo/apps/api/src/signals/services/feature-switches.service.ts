@@ -12,7 +12,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
-import { env } from "../../lib/env";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   ORG_SCOPED_FEATURE_SWITCH_KEYS,
@@ -67,12 +66,7 @@ export const loadUserFeatureSwitchContext$ = command(
     return {
       orgId,
       userId,
-      overrides: {
-        ...userFeatureSwitchOverridesFromRows(rows, userId),
-        ...(!env("OPENROUTER_IMAGE_API_KEY")
-          ? { [FeatureSwitchKey.OpenRouterImageModels]: false }
-          : {}),
-      },
+      overrides: userFeatureSwitchOverridesFromRows(rows, userId),
     };
   },
 );

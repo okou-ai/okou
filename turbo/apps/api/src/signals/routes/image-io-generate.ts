@@ -6,11 +6,13 @@ import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-i
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { DEFAULT_IMAGE_MODEL } from "@okouai/core/image-model-catalog";
+import {
+  DEFAULT_IMAGE_MODEL,
+  isExpandedImageModel,
+} from "@okouai/core/image-model-catalog";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { submitOpenRouterImageJob$ } from "../services/openrouter-image-generation.service";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -236,44 +238,6 @@ const startImageProviderJob$ = command(
     if (args.options.provider === "openai") {
       return await set(submitOpenAiImageJob$, args.generationId, signal);
     }
-    if (args.options.provider === "openrouter") {
-      const references = await set(
-        resolveImageProviderReferences$,
-        args,
-        signal,
-      );
-      if ("status" in references) {
-        await set(
-          failBuiltInGenerationJob$,
-          {
-            generationId: args.generationId,
-            error: references.body.error,
-          },
-          signal,
-        );
-        return references;
-      }
-      const completed = await set(
-        submitOpenRouterImageJob$,
-        {
-          generationId: args.generationId,
-          options: args.options,
-          references,
-        },
-        signal,
-      );
-      return completed
-        ? null
-        : {
-            status: 502,
-            body: {
-              error: {
-                code: "IMAGE_GENERATION_FAILED",
-                message: "OpenRouter could not complete image generation.",
-              },
-            },
-          };
-    }
     return await set(submitImageProviderWebhookJob$, args, signal);
   },
 );
@@ -318,16 +282,16 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       ? run.selectedImageModel
       : null;
   })(signal);
-  const memberImageModel =
+  const preference =
     runImageModel === null
-      ? (
-          await get(
-            userModelPreference({ orgId: auth.orgId, userId: auth.userId }),
-          )
-        ).selectedImageModel
+      ? await get(userModelPreference({ orgId, userId }))
       : null;
   signal.throwIfAborted();
-  let model = runImageModel ?? memberImageModel ?? DEFAULT_IMAGE_MODEL;
+  let model =
+    runImageModel ??
+    preference?.selectedExpandedImageModel ??
+    preference?.selectedImageModel ??
+    DEFAULT_IMAGE_MODEL;
   if (isImageModelRestrictedForPlan(model, null)) {
     const plan = await set(loadOrgPlanCapabilities$, orgId, signal);
     if (isImageModelRestrictedForPlan(model, plan?.planKey ?? null)) {
@@ -339,14 +303,15 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     return options;
   }
 
-  if (options.provider === "openrouter") {
-    const enabled = isFeatureEnabled(
-      FeatureSwitchKey.OpenRouterImageModels,
-      await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
-    );
-    if (!enabled || !env("OPENROUTER_IMAGE_API_KEY")) {
+  if (isExpandedImageModel(options.model)) {
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.ExpandedImageModels,
+        await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+      )
+    ) {
       return serviceUnavailable(
-        "OpenRouter image generation is unavailable in this workspace",
+        "This image model is unavailable in this workspace",
         "NOT_CONFIGURED",
       );
     }
@@ -481,10 +446,6 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return submitError;
   }
 
-  if (options.provider === "openrouter") {
-    await set(completeRunBuiltInAdmission$, { admission, status: "completed" });
-    signal.throwIfAborted();
-  }
   return acceptedImageResponse(
     generationId,
     realtime,

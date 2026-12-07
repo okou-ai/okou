@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
@@ -360,16 +360,15 @@ function expectShortArtifactPathname(url: string, extension: string): void {
 }
 
 describe("POST /api/image-io/generate", () => {
-  it("requires the OpenRouter model switch before submitting an image", async () => {
+  it("blocks the expanded catalog when its switch is off", async () => {
     const admin = await setupAdmin({
       credits: 1000,
       model: "recraft/recraft-v4.1-vector",
     });
-    mockEnv("OPENROUTER_IMAGE_API_KEY", "test-openrouter-key");
     const response = await accept(
       generateClient(admin).post({
         headers,
-        body: { prompt: "An icon" },
+        body: { prompt: "A blue icon" },
       }),
       [503],
     );
@@ -377,65 +376,105 @@ describe("POST /api/image-io/generate", () => {
     await expect(readBalance(admin)).resolves.toBe(1000);
   });
 
-  it("stores the Recraft vector and settles the reported OpenRouter cost", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
+  it.each([
+    {
       model: "recraft/recraft-v4.1-vector",
-    });
-    mockEnv("OPENROUTER_IMAGE_API_KEY", "test-openrouter-key");
-    await accept(
-      setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      ).update({
-        headers: signIn(admin),
-        body: { switches: { [FeatureSwitchKey.OpenRouterImageModels]: true } },
-      }),
-      [200],
-    );
-    const storage = installStorageTracker();
-    server.use(
-      http.post("https://openrouter.ai/api/v1/images", async ({ request }) => {
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer test-openrouter-key",
-        );
-        await expect(request.json()).resolves.toMatchObject({
-          model: "recraft/recraft-v4.1-vector",
-          output_format: "svg",
-        });
-        return HttpResponse.json({
-          data: [
-            {
-              media_type: "image/svg+xml",
-              b64_json: Buffer.from(
-                '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg>',
-              ).toString("base64"),
-            },
-          ],
-          usage: { cost: 0.08 },
-        });
-      }),
-    );
-    const response = await accept(
-      generateClient(admin).post({
-        headers,
-        body: { prompt: "An icon" },
-      }),
-      [202],
-    );
-    const generation = parseCompletedResult(
-      await readGeneration(admin, response.body.generationId),
-    );
-    expect(generation).toMatchObject({
-      model: "recraft/recraft-v4.1-vector",
-      provider: "openrouter",
-      contentType: "image/svg+xml",
-      creditsCharged: 80,
-    });
-    expect(storage.putKeys.filter((key) => key.endsWith(".svg"))).toHaveLength(
-      1,
-    );
-    await expect(readBalance(admin)).resolves.toBe(920);
-  });
+      endpointPath: "fal-ai/recraft/v4.1/text-to-vector",
+      units: 1,
+      credits: 80,
+      format: "svg",
+    },
+    {
+      model: "bytedance-seed/seedream-5-5",
+      endpointPath: "bytedance/seedream/v5.5/text-to-image",
+      units: 1,
+      credits: 30,
+      format: "png",
+    },
+    {
+      model: "krea/krea-2-large",
+      endpointPath: "krea/v2/large/text-to-image",
+      units: 60,
+      credits: 60,
+      format: "png",
+    },
+    {
+      model: "google/gemini-nano-banana-2.1",
+      endpointPath: "google/nano-banana-2.1",
+      units: 0.042866132,
+      credits: 43,
+      format: "png",
+    },
+    {
+      model: "black-forest-labs/flux-3-1-image",
+      endpointPath: "blackforestlabs/flux-3.1/text-to-image",
+      units: 1,
+      credits: 30,
+      format: "png",
+    },
+    {
+      model: "openai/gpt-image-2.6-sunburst",
+      endpointPath: "openai/gpt-image-2.6/sunburst/text-to-image",
+      units: 0.0436,
+      credits: 44,
+      format: "png",
+    },
+  ] as const)(
+    "queues and settles Fal output for $model",
+    async ({ model, endpointPath, units, credits, format }) => {
+      const admin = await setupAdmin({ credits: 1000, model });
+      await accept(
+        setupApp({ context, routes: featureSwitchesRoutes })(
+          featureSwitchesContract,
+        ).update({
+          headers: signIn(admin),
+          body: { switches: { [FeatureSwitchKey.ExpandedImageModels]: true } },
+        }),
+        [200],
+      );
+      installStorageTracker();
+      const imageUrl = `https://fal.media/expanded.${format}`;
+      const contentType = format === "svg" ? "image/svg+xml" : "image/png";
+      const fal = installFalSuccessFixture({
+        endpointPath,
+        imageUrl,
+        contentType,
+        imageBytes:
+          format === "svg"
+            ? new Uint8Array(
+                Buffer.from(
+                  '<svg xmlns="http://www.w3.org/2000/svg" style="display: block;"><path d="M0 0L1 1"/><metadata><recraft-signature>abc</recraft-signature></metadata></svg>',
+                ),
+              )
+            : undefined,
+        billableUnits: units,
+      });
+      const response = await accept(
+        generateClient(admin).post({
+          headers,
+          body: { prompt: "A blue icon", size: "1024x1024" },
+        }),
+        [202],
+      );
+      expect(fal.requests).toHaveLength(1);
+      await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
+        request_id: fal.requestId,
+        status: "OK",
+        payload: { images: [{ url: imageUrl, content_type: contentType }] },
+      });
+      expect(
+        parseCompletedResult(
+          await readGeneration(admin, response.body.generationId),
+        ),
+      ).toMatchObject({
+        model,
+        provider: "fal",
+        contentType,
+        creditsCharged: credits,
+      });
+      await expect(readBalance(admin)).resolves.toBe(1000 - credits);
+    },
+  );
 
   it("image-io-generate-001 returns 401 when not authenticated", async () => {
     context.mocks.clerk.authenticateRequest.mockResolvedValue({

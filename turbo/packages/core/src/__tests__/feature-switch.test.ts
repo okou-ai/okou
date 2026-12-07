@@ -102,7 +102,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerImageModelPicker,
-    FeatureSwitchKey.OpenRouterImageModels,
+    FeatureSwitchKey.ExpandedImageModels,
     FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,

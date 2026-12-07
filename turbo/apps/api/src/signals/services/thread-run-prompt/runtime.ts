@@ -6,11 +6,10 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
-  isOpenRouterImageModel,
+  isExpandedImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
 import { computed, type Computed } from "ccstate";
-import { env } from "../../../lib/env";
 import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import type { ExecutionMemberMetadata } from "../execution-member-metadata.service";
 import type { LaunchFramework } from "../launch-framework";
@@ -96,12 +95,11 @@ export function createRuntimePrompt(
         (await get(memberMetadata$)).preferences?.selectedImageModel;
       selectedImageModel = isImageModelId(model) ? model : DEFAULT_IMAGE_MODEL;
       if (
-        isOpenRouterImageModel(selectedImageModel) &&
-        (!env("OPENROUTER_IMAGE_API_KEY") ||
-          !isFeatureEnabled(
-            FeatureSwitchKey.OpenRouterImageModels,
-            await get(workspace.featureSwitches$),
-          ))
+        isExpandedImageModel(selectedImageModel) &&
+        !isFeatureEnabled(
+          FeatureSwitchKey.ExpandedImageModels,
+          await get(workspace.featureSwitches$),
+        )
       ) {
         selectedImageModel = DEFAULT_IMAGE_MODEL;
       }

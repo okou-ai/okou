@@ -7,8 +7,8 @@ import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
   PUBLIC_IMAGE_MODELS,
-  OPENROUTER_IMAGE_MODELS,
-  isOpenRouterImageModel,
+  EXPANDED_IMAGE_MODELS,
+  isExpandedImageModel,
   resolveImageModel,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
@@ -46,10 +46,10 @@ import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 /** Preserve the label of a stored model even if the public catalog stops offering it. */
 function imageModelOptions(
   current: ImageModel | null,
-  openRouterEnabled: boolean,
+  expandedModelsEnabled: boolean,
 ) {
-  const models: readonly ImageModel[] = openRouterEnabled
-    ? [...PUBLIC_IMAGE_MODELS, ...OPENROUTER_IMAGE_MODELS]
+  const models: readonly ImageModel[] = expandedModelsEnabled
+    ? [...PUBLIC_IMAGE_MODELS, ...EXPANDED_IMAGE_MODELS]
     : PUBLIC_IMAGE_MODELS;
   const options =
     current && !models.includes(current) ? [...models, current] : models;
@@ -127,16 +127,16 @@ export function ImageModelPicker({
     return isImageModelRestrictedForPlan(model, planKey);
   };
   const switches = useLoadable(featureSwitches$);
-  const openRouterEnabled =
+  const expandedModelsEnabled =
     switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.OpenRouterImageModels];
+    switches.data[FeatureSwitchKey.ExpandedImageModels];
   const current =
     preferred &&
     (isRestricted(preferred) ||
-      (!openRouterEnabled && isOpenRouterImageModel(preferred)))
+      (!expandedModelsEnabled && isExpandedImageModel(preferred)))
       ? DEFAULT_IMAGE_MODEL
       : preferred;
-  const options = imageModelOptions(current, openRouterEnabled);
+  const options = imageModelOptions(current, expandedModelsEnabled);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
   const handleChange = (

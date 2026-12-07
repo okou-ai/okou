@@ -1,5 +1,5 @@
 import { imageModelContextPart } from "@okouai/api-contracts/contracts/image-model-context";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import { imageModelPreferenceFieldsFor } from "@okouai/api-contracts/contracts/image-models";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import {
   type UserModelPreferenceResponse,
@@ -24,13 +24,13 @@ import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const chatModel = "GPT 5.6 Sol, Max";
 
-function openHome(enabled = true, openRouterEnabled = false) {
+function openHome(enabled = true, expandedModelsEnabled = false) {
   return setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerImageModelPicker]: enabled,
-      [FeatureSwitchKey.OpenRouterImageModels]: openRouterEnabled,
+      [FeatureSwitchKey.ExpandedImageModels]: expandedModelsEnabled,
     },
   });
 }
@@ -91,29 +91,53 @@ test("The composer retains its chat model label in Image mode when the switch is
   );
 });
 
-test.each([false, true])(
-  "The OpenRouter switch controls catalog visibility (%s)",
-  async (enabled) => {
+test.each([
+  { enabled: false, selectedLabel: "GPT Image 2", labels: [] },
+  {
+    enabled: true,
+    selectedLabel: "Seedream 5.5",
+    labels: [
+      /^Recraft V4\.1 Vector.*\$\$\$/u,
+      /^Seedream 5\.5.*\$\$/u,
+      /^Krea 2 Large.*\$\$\$/u,
+      /^Nano Banana 2\.1.*\$\$/u,
+      /^FLUX 3\.1 Image.*\$\$/u,
+      /^GPT Image 2\.6 Sunburst.*\$\$\$/u,
+    ],
+  },
+])(
+  "The expanded image model switch controls catalog visibility ($enabled)",
+  async ({ enabled, selectedLabel, labels }) => {
     configureChatModel();
+    context.mocks.data.userModelPreference({
+      selectedModel: "gpt-5.6-sol",
+      serviceTier: null,
+      modelSettings: {},
+      selectedImageModel: null,
+      selectedExpandedImageModel: "bytedance-seed/seedream-5-5",
+      updatedAt: "2026-12-04T07:00:00.000Z",
+    });
     await openHome(true, enabled);
     click(await findFastControl("button", "Image"));
     const picker = await imageModelPicker();
     await waitFor(() => {
       expect(picker).toBeEnabled();
+      expect(picker).toHaveTextContent(selectedLabel);
     });
     click(picker);
     await screen.findByRole("option", { name: /^Ideogram 4/u });
-    const seedream = screen.queryByRole("option", { name: /^Seedream 5\.5/u });
-    const recraft = screen.queryByRole("option", {
-      name: /^Recraft V4\.1 Vector/u,
+    const options = screen.queryAllByRole("option", {
+      name: /^(?:Recraft V4\.1 Vector|Seedream 5\.5|Krea 2 Large|Nano Banana 2\.1|FLUX 3\.1 Image|GPT Image 2\.6 Sunburst)/u,
     });
-    if (enabled) {
-      expect(seedream).toHaveTextContent("$");
-      expect(recraft).toHaveTextContent("$$$");
-    } else {
-      expect(seedream).toBeNull();
-      expect(recraft).toBeNull();
-    }
+    expect(
+      options.map((option) => {
+        return option.textContent;
+      }),
+    ).toStrictEqual(
+      labels.map((label) => {
+        return expect.stringMatching(label);
+      }),
+    );
   },
 );
 
@@ -135,9 +159,7 @@ async function selectImageModelDuringSave(outcome: "saved" | "rejected") {
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: isImageModelId(body.selectedImageModel)
-          ? body.selectedImageModel
-          : null,
+        ...imageModelPreferenceFieldsFor(body.selectedImageModel),
         updatedAt: "2026-12-04T07:00:00.000Z",
       };
       context.mocks.data.userModelPreference(preference);
@@ -209,9 +231,7 @@ test("Rapid image model changes display immediately and save in selection order"
         selectedModel: null,
         serviceTier: null,
         modelSettings: {},
-        selectedImageModel: isImageModelId(selectedImageModel)
-          ? selectedImageModel
-          : null,
+        ...imageModelPreferenceFieldsFor(selectedImageModel),
         updatedAt: nowDate().toISOString(),
       };
       context.mocks.data.userModelPreference(preference);
