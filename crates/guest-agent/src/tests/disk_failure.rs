@@ -2,6 +2,8 @@
 
 use super::*;
 use guest_agent::cli::codex_app_server::{CodexAppServerError, JsonRpcError, JsonRpcId};
+use guest_agent::error::CliDiskProbe;
+use guest_agent::failure_diagnostics::DiskEvidence;
 use guest_contracts::session_history_identity::SessionHistorySourceRef;
 use std::fs::File;
 use std::io::{self, Write};
@@ -352,26 +354,34 @@ async fn assert_full_home_completions() -> TestResult {
                     failure_reason: case.reason,
                     codex_failure: case.codex_failure,
                 }),
-            control_error: None,
+            control_error: matches!(
+                case.termination,
+                Some(
+                    CliTerminationReason::ExecutionTimeout | CliTerminationReason::UserCancellation
+                )
+            )
+            .then(|| AgentError::NativeCliFailure {
+                message: ENOSPC_MESSAGE.into(),
+                disk_probe: CliDiskProbe::Always,
+            }),
             cli_termination: case.termination.map(CliTerminationDiagnostic::new),
             disk_full_signal: case.explicit_disk_full_signal,
         };
-        let failure = (case.exit_code != 0).then(|| {
-            failure_diagnostics::cli_nonzero_failure_for_config(
-                &config,
-                Some(case_metadata),
-                &cli_result,
-            )
-        });
+        let last_event_sequence = cli_result.last_event_sequence;
+        let failure =
+            failure_diagnostics::select_cli_failure(&config, Some(case_metadata), &Ok(cli_result));
+        let exit_code = failure.as_ref().map_or(0, |failure| failure.exit_code);
         let request = record_first_completion(
             server,
             &guest_paths,
             config,
-            case.exit_code,
+            exit_code,
             CompletionState {
-                last_event_sequence: cli_result.last_event_sequence,
+                last_event_sequence,
                 failure_message: failure.as_ref().map(|failure| failure.message.as_str()),
-                probe_disk: failure.as_ref().is_some_and(|failure| failure.probe_disk),
+                disk_evidence: failure
+                    .as_ref()
+                    .map_or(DiskEvidence::None, |failure| failure.disk_evidence),
                 failure_diagnostic: failure.as_ref().map(|failure| failure.diagnostic.clone()),
                 session_metadata: Some(case_metadata),
             },
@@ -470,9 +480,8 @@ async fn assert_full_home_completions() -> TestResult {
             "guest_home_filesystem_full",
         ),
     ] {
-        let error = AgentError::from(error);
-        let message = error.to_string();
-        let diagnostic = failure_diagnostics::cli_execution_error_for_config(&config, &error);
+        let failure = failure_diagnostics::select_cli_failure(&config, None, &Err(error.into()))
+            .expect("RPC failure");
         let request = record_first_completion(
             server,
             &guest_paths,
@@ -480,19 +489,22 @@ async fn assert_full_home_completions() -> TestResult {
             1,
             CompletionState {
                 last_event_sequence: None,
-                failure_message: Some(&message),
-                probe_disk: error.warrants_disk_probe(),
-                failure_diagnostic: Some(diagnostic),
+                failure_message: Some(&failure.message),
+                disk_evidence: failure.disk_evidence,
+                failure_diagnostic: Some(failure.diagnostic),
                 session_metadata: Some(&codex_metadata),
             },
         )
         .await?;
-        assert_eq!(request["failureReason"], expected_reason, "{message}");
+        assert_eq!(
+            request["failureReason"], expected_reason,
+            "{}",
+            failure.message
+        );
     }
 
     // Corroborate CLI pipe failures whether the child had already exited or
     // Guest still had to reap it. Unrelated cleanup cannot borrow disk evidence.
-    use guest_agent::error::CliDiskProbe;
     for (framework, error, termination, expected_reason) in [
         (
             env::Framework::ClaudeCode,
@@ -546,15 +558,26 @@ async fn assert_full_home_completions() -> TestResult {
         let mut execution_config = config.clone();
         execution_config.framework = framework;
         execution_config.cli_agent_type = framework.agent_type().to_string();
-        let message = error.to_string();
-        let mut diagnostic =
-            failure_diagnostics::cli_execution_error_for_config(&execution_config, &error);
-        let probe_disk = if let Some(reason) = termination {
-            diagnostic = diagnostic.with_cli_termination(CliTerminationDiagnostic::new(reason));
-            cli_control_failure_warrants_disk_probe(&error)
+        let result = if let Some(reason) = termination {
+            Ok(cli::CliExecutionResult {
+                exit_code: 1,
+                cli_observed_exit: None,
+                stderr_lines: Vec::new(),
+                last_event_sequence: Some(23),
+                event_delivery: None,
+                heartbeat: None,
+                jsonl_result: None,
+                post_result_cleanup_jsonl_result: None,
+                failure_diagnostic: None,
+                control_error: Some(error),
+                cli_termination: Some(CliTerminationDiagnostic::new(reason)),
+                disk_full_signal: false,
+            })
         } else {
-            error.warrants_disk_probe()
+            Err(error)
         };
+        let failure = failure_diagnostics::select_cli_failure(&execution_config, None, &result)
+            .expect("CLI I/O failure");
         let request = record_first_completion(
             server,
             &guest_paths,
@@ -562,9 +585,9 @@ async fn assert_full_home_completions() -> TestResult {
             1,
             CompletionState {
                 last_event_sequence: Some(23),
-                failure_message: Some(&message),
-                probe_disk,
-                failure_diagnostic: Some(diagnostic),
+                failure_message: Some(&failure.message),
+                disk_evidence: failure.disk_evidence,
+                failure_diagnostic: Some(failure.diagnostic),
                 session_metadata: Some(match framework {
                     env::Framework::Pi => &metadata,
                     _ => &native_only_metadata,
@@ -572,7 +595,11 @@ async fn assert_full_home_completions() -> TestResult {
             },
         )
         .await?;
-        assert_eq!(request["failureReason"], expected_reason, "{message}");
+        assert_eq!(
+            request["failureReason"], expected_reason,
+            "{}",
+            failure.message
+        );
     }
 
     assert_eq!(std::fs::read(session_path)?, native_history);

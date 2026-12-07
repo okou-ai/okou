@@ -223,10 +223,31 @@ pub(super) fn native_execution_result(
 
 /// Retain stderr on the existing execution-error path without replacing typed
 /// failures or changing heartbeat/cancellation precedence.
-pub(super) fn with_stderr_tail(mut error: AgentError, stderr: &[String]) -> AgentError {
+pub(super) fn with_stderr_tail(error: AgentError, stderr: &[String]) -> AgentError {
     const MAX_TAIL_BYTES: usize = 4096;
     const TRUNCATED: &str = "[truncated] ";
 
+    // Freeze the evidence before appending the escaped, display-only tail.
+    let mut error = match error {
+        AgentError::Execution(message) if !stderr.is_empty() => {
+            use crate::error::CliDiskProbe;
+            use crate::failure_diagnostics::{
+                is_explicit_disk_full_message, is_upstream_http_error_message,
+            };
+            let disk_probe = if is_upstream_http_error_message(&message) {
+                CliDiskProbe::Never
+            } else if is_explicit_disk_full_message(&message) {
+                CliDiskProbe::Always
+            } else {
+                CliDiskProbe::IfStderrExplicit
+            };
+            AgentError::NativeCliFailure {
+                message,
+                disk_probe,
+            }
+        }
+        error => error,
+    };
     error.apply_stderr_disk_evidence(stderr);
     let message = match &mut error {
         AgentError::Execution(message)

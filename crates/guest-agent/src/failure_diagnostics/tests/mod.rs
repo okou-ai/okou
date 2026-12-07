@@ -2653,68 +2653,74 @@ const PI_PREPARATION_DIAGNOSTIC_LINE: &str = concat!(
 #[test]
 fn disk_probe_uses_evidence_from_the_selected_failure_source() {
     use FailureDetailSource::*;
-    for (source, message, private_signal, terminated, expected) in [
+    for (source, message, private_signal, expected) in [
         (
             FallbackExitCode,
             "Agent exited with code 2",
             false,
-            false,
-            true,
+            DiskEvidence::UnexplainedExit,
         ),
         (
-            FallbackExitCode,
-            "Agent exited with code 143",
+            ClaudeResult,
+            "database or disk is full",
             false,
-            true,
-            false,
+            DiskEvidence::LocalErrorOrDisconnect,
         ),
-        (ClaudeResult, "database or disk is full", false, true, true),
-        (ClaudeResult, "write failed:\\nENOSPC", false, false, true),
+        (
+            ClaudeResult,
+            "write failed:\\nENOSPC",
+            false,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
         (
             ClaudeResult,
             r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"SQLITE_FULL"}}"#,
             false,
-            false,
-            false,
+            DiskEvidence::None,
         ),
         (
             ClaudeResult,
             "unknown upstream failure",
             false,
-            false,
-            false,
+            DiskEvidence::None,
         ),
-        (CodexJsonl, "persist turn: SQLITE_FULL", false, false, true),
+        (
+            CodexJsonl,
+            "persist turn: SQLITE_FULL",
+            false,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
         (
             CodexJsonl,
             "Unexpected status 400 Bad Request: SQLITE_FULL",
             false,
-            false,
-            false,
+            DiskEvidence::None,
         ),
         (
             CodexJsonl,
             "OpenAI API error (400): SQLITE_FULL",
             false,
-            false,
-            false,
+            DiskEvidence::None,
         ),
-        (CodexJsonl, "stream disconnected", false, false, false),
-        (PiResult, "SQLITE_FULL", false, false, false),
-        (PiResult, "SQLITE_FULL", true, false, true),
+        (CodexJsonl, "stream disconnected", false, DiskEvidence::None),
+        (PiResult, "SQLITE_FULL", false, DiskEvidence::None),
         (
-            AntigravityResult,
-            "Antigravity reported an execution error",
+            PiResult,
+            "SQLITE_FULL",
             true,
-            false,
-            true,
+            DiskEvidence::LocalErrorOrDisconnect,
         ),
         (
             AntigravityResult,
             "Antigravity reported an execution error",
+            true,
+            DiskEvidence::LocalErrorOrDisconnect,
+        ),
+        (
+            AntigravityResult,
+            "Antigravity reported an execution error",
             false,
-            false,
-            false,
+            DiskEvidence::None,
         ),
     ] {
         let failure = CliFailureMessage {
@@ -2724,9 +2730,9 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             stderr_disk_full: false,
         };
         assert_eq!(
-            failure.warrants_disk_probe(private_signal, terminated),
+            failure.disk_evidence(private_signal),
             expected,
-            "{source:?} (terminated={terminated}): {message}"
+            "{source:?}: {message}"
         );
     }
 
@@ -2786,7 +2792,7 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             },
         ),
     );
-    assert!(!remote_compaction.probe_disk);
+    assert_eq!(remote_compaction.disk_evidence, DiskEvidence::None);
 
     let local_other = cli_nonzero_failure_for_config(
         &config,
@@ -2800,7 +2806,10 @@ fn disk_probe_uses_evidence_from_the_selected_failure_source() {
             },
         ),
     );
-    assert!(local_other.probe_disk);
+    assert_eq!(
+        local_other.disk_evidence,
+        DiskEvidence::LocalErrorOrDisconnect
+    );
 }
 
 #[test]
@@ -2825,11 +2834,17 @@ fn stderr_disk_evidence_excludes_upstream_http_responses() {
         let failure = cli_failure_message(1, &stderr, None);
         assert_eq!(failure.source, FailureDetailSource::Stderr);
         assert_eq!(
-            failure.warrants_disk_probe(true, true),
+            failure.disk_evidence(true) == DiskEvidence::LocalErrorOrDisconnect,
             expected,
             "{lines:?}"
         );
     }
+    let mut stderr = vec!["API Error: 400".to_owned()];
+    stderr.extend((0..MAX_LOGGED_CLI_STDERR_LINES).map(|_| "provider response body".to_owned()));
+    stderr.push("Invalid parameter SQLITE_FULL".into());
+    let failure = cli_failure_message(1, &stderr, None);
+    assert!(failure.message.contains("SQLITE_FULL"));
+    assert_eq!(failure.disk_evidence(false), DiskEvidence::None);
 }
 
 #[test]

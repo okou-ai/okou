@@ -8,7 +8,7 @@
 mod filesystem;
 
 pub(crate) use filesystem::is_explicit_disk_full_message;
-pub use filesystem::refine_disk_full_failure;
+pub use filesystem::{DiskEvidence, refine_disk_full_failure};
 
 use crate::cli;
 use crate::env;
@@ -19,9 +19,9 @@ use crate::session_history;
 use crate::session_metadata::CapturedSessionMetadata;
 use crate::upstream_error_text::upstream_non_api_response_status;
 use guest_contracts::diagnostics::{
-    AgentFramework, CliObservedExitDiagnostic, CliTerminationDiagnostic, CliTerminationReason,
-    FailureClass, FailureDetailSource, FailureDiagnostic, FailureReason, PromptMetadata,
-    SessionHistoryStatus,
+    AGENT_EXECUTION_TIMEOUT_EXIT_CODE, AgentFramework, CliObservedExitDiagnostic,
+    CliTerminationDiagnostic, CliTerminationReason, FailureClass, FailureDetailSource,
+    FailureDiagnostic, FailureReason, PromptMetadata, SessionHistoryStatus,
 };
 use guest_contracts::env::CliFramework;
 use guest_telemetry::{log_info, log_warn};
@@ -40,15 +40,110 @@ const CODEX_SAFETY_POLICY_REFUSAL_MESSAGE: &str = concat!(
     "https://chatgpt.com/cyber",
 );
 
-/// Final message and structured diagnostic for a nonzero CLI result.
+/// The selected terminal CLI failure before corroboration by resource observations.
 #[derive(Debug)]
-pub struct CliNonzeroFailure {
+pub struct CliFailure {
+    /// Exit code to report for the selected run outcome.
+    pub exit_code: i32,
     /// Selected user-visible failure message.
     pub message: String,
     /// Structured diagnostic containing the selected source and reason.
     pub diagnostic: FailureDiagnostic,
-    /// Whether the selected failure warrants a fresh filesystem observation.
-    pub probe_disk: bool,
+    /// Evidence from the selected failure, independent of its display message.
+    pub disk_evidence: DiskEvidence,
+}
+
+/// Select the run outcome once, before formatting diagnostics and observing resources.
+pub fn select_cli_failure(
+    config: &env::GuestConfig,
+    session_metadata: Option<&CapturedSessionMetadata>,
+    result: &Result<cli::CliExecutionResult, AgentError>,
+) -> Option<CliFailure> {
+    let cli_result = match result {
+        Ok(result) => result,
+        Err(error) => return Some(cli_execution_failure(config, error)),
+    };
+    if let Some(error) = cli_result.control_error.as_ref() {
+        return Some(cli_control_failure(
+            config,
+            session_metadata,
+            cli_result,
+            error,
+        ));
+    }
+    if cli_result.exit_code == 0
+        || preserves_successful_post_result_cleanup(config.framework, cli_result)
+    {
+        return None;
+    }
+    Some(cli_nonzero_failure_for_config(
+        config,
+        session_metadata,
+        cli_result,
+    ))
+}
+
+fn preserves_successful_post_result_cleanup(
+    framework: env::Framework,
+    cli_result: &cli::CliExecutionResult,
+) -> bool {
+    framework == env::Framework::ClaudeCode
+        && cli_result.exit_code != 0
+        && cli_result
+            .post_result_cleanup_jsonl_result
+            .is_some_and(|result| result.status == cli::JsonlResultStatus::Success)
+        && cli_result
+            .cli_termination
+            .as_ref()
+            .is_some_and(|termination| {
+                termination.reason == CliTerminationReason::PostResultReap
+                    && termination.observed_exit_code == Some(cli_result.exit_code)
+            })
+}
+
+fn cli_execution_failure(config: &env::GuestConfig, error: &AgentError) -> CliFailure {
+    let disk_evidence = if error.warrants_disk_probe() {
+        DiskEvidence::LocalErrorOrDisconnect
+    } else {
+        DiskEvidence::None
+    };
+    CliFailure {
+        exit_code: 1,
+        disk_evidence,
+        diagnostic: cli_execution_error_for_config(config, error),
+        message: error.to_string(),
+    }
+}
+
+fn cli_control_failure(
+    config: &env::GuestConfig,
+    session_metadata: Option<&CapturedSessionMetadata>,
+    result: &cli::CliExecutionResult,
+    error: &AgentError,
+) -> CliFailure {
+    let diagnostic = cli_control_failure_for_config(config, session_metadata, result);
+    let exit_code = if diagnostic.failure_reason == Some(FailureReason::ExecutionTimeout) {
+        AGENT_EXECUTION_TIMEOUT_EXIT_CODE
+    } else {
+        1
+    };
+    // Guest may reap a child after its stream fails. Only typed CLI errors
+    // can supply evidence under a control termination.
+    let disk_evidence = if matches!(
+        error,
+        AgentError::Io(_) | AgentError::NativeCliFailure { .. }
+    ) && error.warrants_disk_probe()
+    {
+        DiskEvidence::LocalErrorOrDisconnect
+    } else {
+        DiskEvidence::None
+    };
+    CliFailure {
+        exit_code,
+        diagnostic,
+        disk_evidence,
+        message: error.to_string(),
+    }
 }
 
 /// Build a base diagnostic from explicit run configuration.
@@ -110,7 +205,7 @@ pub fn cli_nonzero_failure_for_config(
     config: &env::GuestConfig,
     session_metadata: Option<&CapturedSessionMetadata>,
     cli_result: &cli::CliExecutionResult,
-) -> CliNonzeroFailure {
+) -> CliFailure {
     let failure_message = cli_failure_message(
         cli_result.exit_code,
         &cli_result.stderr_lines,
@@ -144,13 +239,14 @@ pub fn cli_nonzero_failure_for_config(
             })
     });
 
-    CliNonzeroFailure {
-        probe_disk: diagnostic.failure_reason.is_none()
-            && !remote_codex_failure
-            && failure_message.warrants_disk_probe(
-                cli_result.disk_full_signal,
-                cli_result.cli_termination.is_some(),
-            ),
+    let disk_evidence = if remote_codex_failure {
+        DiskEvidence::None
+    } else {
+        failure_message.disk_evidence(cli_result.disk_full_signal)
+    };
+    CliFailure {
+        exit_code: cli_result.exit_code,
+        disk_evidence,
         // The provider appends a personalized verification link. Keep it out of
         // failure artifacts and downstream terminal records.
         message: if diagnostic.failure_reason == Some(FailureReason::AccountVerificationRequired) {
@@ -845,11 +941,9 @@ struct CliFailureMessage {
 }
 
 impl CliFailureMessage {
-    fn warrants_disk_probe(&self, framework_disk_signal: bool, has_cli_termination: bool) -> bool {
-        match self.source {
-            // A signal Guest sent (including PostResultReap) already explains a
-            // silent exit code; only explicit disk-full evidence probes under reap.
-            FailureDetailSource::FallbackExitCode => !has_cli_termination,
+    fn disk_evidence(&self, framework_disk_signal: bool) -> DiskEvidence {
+        let local = match self.source {
+            FailureDetailSource::FallbackExitCode => return DiskEvidence::UnexplainedExit,
             // Pi can display a partial answer and Antigravity sanitizes its errors.
             // Their adapters retain evidence from the selected error itself.
             FailureDetailSource::PiResult | FailureDetailSource::AntigravityResult => {
@@ -860,6 +954,11 @@ impl CliFailureMessage {
                     && is_explicit_disk_full_message(&self.message)
             }
             FailureDetailSource::Stderr => self.stderr_disk_full,
+        };
+        if local {
+            DiskEvidence::LocalErrorOrDisconnect
+        } else {
+            DiskEvidence::None
         }
     }
 }
@@ -897,10 +996,8 @@ fn is_http_status_token(token: &str) -> bool {
             .is_ok_and(|status| (100..=599).contains(&status))
 }
 
-fn stderr_has_upstream_http_error(stderr: &[String]) -> bool {
-    stderr
-        .iter()
-        .any(|line| is_upstream_http_error_message(line))
+fn stderr_has_upstream_http_error<'a>(mut stderr: impl Iterator<Item = &'a str>) -> bool {
+    stderr.any(is_upstream_http_error_message)
 }
 
 /// An upstream response can quote a disk token in its body or on a later line.
@@ -908,7 +1005,7 @@ pub(crate) fn stderr_reports_disk_full(stderr: &[String]) -> bool {
     stderr
         .iter()
         .any(|line| is_explicit_disk_full_message(line))
-        && !stderr_has_upstream_http_error(stderr)
+        && !stderr_has_upstream_http_error(stderr.iter().map(String::as_str))
 }
 
 fn cli_failure_message(
@@ -933,6 +1030,7 @@ fn cli_failure_message(
                 true
             }
         })
+        .map(String::as_str)
         .peekable();
     if let Some((message, source, failure_reason)) = failure_diagnostic.and_then(|diagnostic| {
         let message = diagnostic.message.trim();
@@ -966,6 +1064,10 @@ fn cli_failure_message(
     let omitted_lines = reported_lines
         .len()
         .saturating_sub(MAX_LOGGED_CLI_STDERR_LINES);
+    // Read the captured evidence before applying display limits. The HTTP
+    // envelope may precede its quoted body in the retained stderr.
+    let stderr_disk_full = !stderr_has_upstream_http_error(reported_lines.iter().copied())
+        && is_explicit_disk_full_message(&reported_lines.join(" "));
     let mut message_lines = Vec::with_capacity(
         reported_lines.len().min(MAX_LOGGED_CLI_STDERR_LINES) + usize::from(omitted_lines > 0),
     );
@@ -986,10 +1088,7 @@ fn cli_failure_message(
     }
     let message = message_lines.join(" ");
     CliFailureMessage {
-        // A provider response can quote tokens from input, including in a
-        // multi-line response body or alongside unrelated teardown messages.
-        stderr_disk_full: is_explicit_disk_full_message(&message)
-            && !stderr_has_upstream_http_error(&message_lines),
+        stderr_disk_full,
         message,
         source: FailureDetailSource::Stderr,
         failure_reason: stdout_failure_reason,

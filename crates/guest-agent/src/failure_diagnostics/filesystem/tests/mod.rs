@@ -49,7 +49,12 @@ fn eligible_failures_use_precise_independent_filesystem_evidence() {
         (None, None, None),
     ] {
         assert_eq!(
-            resolve_disk_full_failure_reason(1, true, &diagnostic, || (rootfs, home)),
+            resolve_disk_full_failure_reason(
+                1,
+                DiskEvidence::LocalErrorOrDisconnect,
+                &diagnostic,
+                || (rootfs, home)
+            ),
             expected,
             "rootfs={rootfs:?}, home={home:?}",
         );
@@ -65,12 +70,17 @@ fn cli_pipe_failure_remains_eligible_when_guest_reaps_the_child() {
         let diagnostic = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(reason));
         let full_home = observation(0, 100);
         assert_eq!(
-            resolve_disk_full_failure_reason(1, true, &diagnostic, || (None, Some(full_home))),
+            resolve_disk_full_failure_reason(
+                1,
+                DiskEvidence::LocalErrorOrDisconnect,
+                &diagnostic,
+                || (None, Some(full_home))
+            ),
             Some(FailureReason::GuestHomeFilesystemFull),
             "{reason:?}"
         );
         assert_eq!(
-            resolve_disk_full_failure_reason(1, false, &diagnostic, || panic!(
+            resolve_disk_full_failure_reason(1, DiskEvidence::None, &diagnostic, || panic!(
                 "cleanup without a qualifying CLI failure must not probe: {reason:?}"
             )),
             None,
@@ -116,15 +126,15 @@ fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
     let heartbeat = diagnostic().with_heartbeat(HeartbeatFailureDiagnostic {
         failed_cycles: Vec::new(),
     });
-    for (exit_code, probe_disk, diagnostic) in [
-        (0, true, &base),
-        (1, false, &base),
-        (1, true, &provider),
-        (124, true, &timeout),
-        (1, true, &heartbeat),
+    for (exit_code, evidence, diagnostic) in [
+        (0, DiskEvidence::LocalErrorOrDisconnect, &base),
+        (1, DiskEvidence::None, &base),
+        (1, DiskEvidence::LocalErrorOrDisconnect, &provider),
+        (124, DiskEvidence::LocalErrorOrDisconnect, &timeout),
+        (1, DiskEvidence::LocalErrorOrDisconnect, &heartbeat),
     ] {
         assert_eq!(
-            resolve_disk_full_failure_reason(exit_code, probe_disk, diagnostic, || panic!(
+            resolve_disk_full_failure_reason(exit_code, evidence, diagnostic, || panic!(
                 "unexpected disk probe: {diagnostic:?}"
             )),
             None,
@@ -141,9 +151,12 @@ fn only_unclassified_eligible_failures_trigger_a_disk_probe() {
     ] {
         let diagnostic = diagnostic().with_cli_termination(CliTerminationDiagnostic::new(reason));
         assert_eq!(
-            resolve_disk_full_failure_reason(1, true, &diagnostic, || panic!(
-                "guest-control termination {reason:?} triggered a disk probe"
-            )),
+            resolve_disk_full_failure_reason(
+                1,
+                DiskEvidence::LocalErrorOrDisconnect,
+                &diagnostic,
+                || panic!("guest-control termination {reason:?} triggered a disk probe")
+            ),
             None,
         );
     }
