@@ -463,7 +463,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
     public let closeReason: String?
     public let oldestCursor: Int
     public let endCursor: Int
-    public let idleRemainingSeconds: Double?
     public let cols: Int
     public let rows: Int
 
@@ -479,7 +478,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       closeReason: String?,
       oldestCursor: Int,
       endCursor: Int,
-      idleRemainingSeconds: Double? = nil,
       cols: Int,
       rows: Int
     ) {
@@ -494,7 +492,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       self.closeReason = closeReason
       self.oldestCursor = oldestCursor
       self.endCursor = endCursor
-      self.idleRemainingSeconds = idleRemainingSeconds
       self.cols = cols
       self.rows = rows
     }
@@ -511,7 +508,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       case closeReason = "closeReason"
       case oldestCursor = "oldestCursor"
       case endCursor = "endCursor"
-      case idleRemainingSeconds = "idleRemainingSeconds"
       case cols = "cols"
       case rows = "rows"
     }
@@ -557,8 +553,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       closeReason = try container.decodeIfPresent(String.self, forKey: .closeReason)
       oldestCursor = try container.decode(Int.self, forKey: .oldestCursor)
       endCursor = try container.decode(Int.self, forKey: .endCursor)
-      idleRemainingSeconds = try container.decodeIfPresent(
-        Double.self, forKey: .idleRemainingSeconds)
       cols = try container.decode(Int.self, forKey: .cols)
       rows = try container.decode(Int.self, forKey: .rows)
     }
@@ -576,7 +570,6 @@ public struct ComputerUseShellResult: Codable, Equatable, Sendable {
       try container.encode(closeReason, forKey: .closeReason)
       try container.encode(oldestCursor, forKey: .oldestCursor)
       try container.encode(endCursor, forKey: .endCursor)
-      try container.encodeIfPresent(idleRemainingSeconds, forKey: .idleRemainingSeconds)
       try container.encode(cols, forKey: .cols)
       try container.encode(rows, forKey: .rows)
     }

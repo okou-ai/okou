@@ -174,6 +174,8 @@ readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-i
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
+readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
+readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1091,6 +1093,39 @@ if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" origin/ma
 fi
 if ! git merge-base --is-ancestor "$antigravity_member_profiles_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Antigravity member profiles retirement: ${antigravity_member_profiles_floor}."
+fi
+
+# #54817 removed every runtime and SQL-function dependency on
+# org_plan_entitlements.member_invitation_lifetime_limit and
+# users.free_member_invitation_attempts. Earlier APIs still name them in writes.
+if ! invitation_attempt_storage_floor=$(git show "origin/main:${INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the invitation-attempt storage rollback floor from main."
+fi
+if [[ ! "$invitation_attempt_storage_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid invitation-attempt storage rollback floor."
+fi
+if ! git merge-base --is-ancestor "$invitation_attempt_storage_floor" origin/main; then
+  fail "Invitation-attempt storage rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$invitation_attempt_storage_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the invitation-attempt storage retirement: ${invitation_attempt_storage_floor}."
+fi
+
+# #54752 and #54862 removed every reader/writer of run_built_in_admissions,
+# start_run_built_in_admission, and the four retired agent_runs columns
+# (summary, model_long_context_min_total_input_tokens, reasoning_effort,
+# codex_service_tier). Earlier APIs still name them.
+if ! run_built_in_admissions_floor=$(git show "origin/main:${RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the Run built-in admissions rollback floor from main."
+fi
+if [[ ! "$run_built_in_admissions_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Run built-in admissions rollback floor."
+fi
+if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" origin/main; then
+  fail "Run built-in admissions rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Run built-in admissions retirement: ${run_built_in_admissions_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

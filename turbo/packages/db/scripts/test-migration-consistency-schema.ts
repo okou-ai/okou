@@ -1055,14 +1055,6 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${chatThreadDeletion}`,
   );
-  const runBuiltInAdmission = await fs.readFile(
-    path.join(PACKAGE_DIR, "src/functions/start-run-built-in-admission.sql"),
-    "utf-8",
-  );
-  await fs.appendFile(
-    path.join(MIGRATIONS_DIR, finalSql),
-    `\n--> statement-breakpoint\n${runBuiltInAdmission}`,
-  );
   const runBuiltInImageAdmission = await fs.readFile(
     path.join(
       PACKAGE_DIR,
@@ -1436,17 +1428,6 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   },
   {
     schemaName: "public",
-    functionName: "start_run_built_in_admission",
-    identityArguments:
-      "p_run_id uuid, p_now timestamp without time zone, p_max_in_flight integer, p_max_started integer, p_ttl_ms integer",
-    kind: "f",
-    volatility: "v",
-    securityDefiner: false,
-    parallel: "u",
-    bodyHash: "c0151c83c8e52d965b9764bc702adf35",
-  },
-  {
-    schemaName: "public",
     functionName: "admit_run_built_in_image_generation",
     identityArguments:
       "p_run_id uuid, p_generation_id uuid, p_org_id text, p_user_id text, p_request jsonb, p_now timestamp without time zone, p_max_in_flight integer, p_max_started integer, p_ttl_ms integer",
@@ -1641,12 +1622,10 @@ async function validatePermanentAgentRunMetadataState(
       "model_runtime_provider",
       "model_runtime_model",
       "built_in_model_key_id",
-      "codex_service_tier",
       "selected_image_model",
       "chat_thread_id",
       "api_started_at",
       "first_assistant_event_acknowledged_at",
-      "summary",
     ] as const;
     for (const column of metadataColumns) {
       assert.ok(metadataPresence.definition.includes(`${column} IS NULL`));
@@ -1658,7 +1637,7 @@ async function validatePermanentAgentRunMetadataState(
       metadataPresence.definition.includes("autonomy_budget IS NOT NULL"),
     );
 
-    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 15);
+    assert.equal(metadataPresence.definition.match(/ IS NULL/gu)?.length, 13);
     assert.equal(
       metadataPresence.definition.match(/ IS NOT NULL/gu)?.length,
       2,
@@ -1797,13 +1776,6 @@ async function validatePermanentAgentRunMetadataState(
     });
     await expectDatabaseError(client, {
       code: "23514",
-      messageIncludes: "agent_runs_metadata_presence_check",
-      query: `UPDATE "agent_runs" SET "summary" = 'invented provenance'
-        WHERE "id" = $1`,
-      values: [fixture.lifecycleRunId],
-    });
-    await expectDatabaseError(client, {
-      code: "23514",
       messageIncludes: "agent_runs_autonomy_budget_check",
       query: `INSERT INTO "agent_runs" (
         "id", "user_id", "status", "prompt", "org_id",
@@ -1824,12 +1796,10 @@ async function validatePermanentAgentRunMetadataState(
       model_runtime_provider: "'fixture'",
       model_runtime_model: "'fixture'",
       built_in_model_key_id: "gen_random_uuid()",
-      codex_service_tier: "'priority'",
       selected_image_model: "'fixture'",
       chat_thread_id: "gen_random_uuid()",
       api_started_at: "now()",
       first_assistant_event_acknowledged_at: "now()",
-      summary: "'fixture'",
     } as const;
     for (const column of metadataColumns) {
       await expectDatabaseError(client, {
@@ -1843,15 +1813,13 @@ async function validatePermanentAgentRunMetadataState(
     const validStates = await client.query<{
       autonomyBudget: number | null;
       id: string;
-      summary: string | null;
       triggerSource: string | null;
     }>(
       `
       SELECT
         "id"::text AS "id",
         "trigger_source" AS "triggerSource",
-        "autonomy_budget" AS "autonomyBudget",
-        "summary"
+        "autonomy_budget" AS "autonomyBudget"
       FROM "agent_runs"
       WHERE "id" IN ($1, $2)
       ORDER BY "id"
@@ -1862,13 +1830,11 @@ async function validatePermanentAgentRunMetadataState(
       {
         autonomyBudget: 128,
         id: fixture.productRunId,
-        summary: null,
         triggerSource: "chat",
       },
       {
         autonomyBudget: null,
         id: fixture.lifecycleRunId,
-        summary: null,
         triggerSource: null,
       },
     ]);

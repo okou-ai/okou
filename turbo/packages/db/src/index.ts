@@ -74,7 +74,6 @@ import * as usagePackCreditGrantSchema from "./schema/usage-pack-credit-grant";
 import * as usagePackOverdraftTransferSchema from "./schema/usage-pack-overdraft-transfer";
 import * as usagePackCreditRefundSchema from "./schema/usage-pack-credit-refund";
 import * as usagePackSubscriptionSchema from "./schema/usage-pack-subscription";
-import * as runBuiltInAdmissionSchema from "./schema/run-built-in-admission";
 import * as githubInstallationSchema from "./schema/github-installation";
 import * as githubUserLinkSchema from "./schema/github-user-link";
 import * as telegramOfficialUserLinkSchema from "./schema/telegram-official-user-link";
@@ -276,7 +275,6 @@ export const schema = {
   ...usagePackOverdraftTransferSchema,
   ...usagePackCreditRefundSchema,
   ...usagePackSubscriptionSchema,
-  ...runBuiltInAdmissionSchema,
   ...voiceTranscriptionSchema,
   ...githubInstallationSchema,
   ...githubUserLinkSchema,
