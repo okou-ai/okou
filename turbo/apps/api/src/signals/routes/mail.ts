@@ -1,10 +1,15 @@
 import { command } from "ccstate";
-import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import {
+  MAIL_READ_RATE_LIMITED_CODE,
+  MAIL_SEND_RATE_LIMITED_CODE,
+  mailContract,
+} from "@okouai/api-contracts/contracts/mail";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -16,6 +21,7 @@ import {
   sendMailDraft$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
+  type MailDraftRateLimitedResult,
 } from "../services/mail-draft.service";
 
 const listThreadMailParams$ = pathParamsOf(mailContract.listThreadMail);
@@ -112,20 +118,44 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return linkMutationResponse(result);
 });
 
+const mailRateLimitedResponse$ = command(
+  (
+    { set },
+    code:
+      typeof MAIL_READ_RATE_LIMITED_CODE | typeof MAIL_SEND_RATE_LIMITED_CODE,
+    result: MailDraftRateLimitedResult,
+  ) => {
+    if (result.retryAfterSeconds !== undefined) {
+      set(setResHeader$, "Retry-After", String(result.retryAfterSeconds));
+    }
+    set(setResHeader$, "Cache-Control", "no-store");
+    return {
+      status: 429 as const,
+      body: {
+        error: {
+          code,
+          message: result.message,
+        },
+      },
+    };
+  },
+);
+
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
 const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  return mutationResponse(
-    await set(
-      getMailDraft$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        ...get(getDraftParams$),
-      },
-      signal,
-    ),
+  const result = await set(
+    getMailDraft$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(getDraftParams$),
+    },
+    signal,
   );
+  return result.kind === "rate_limited"
+    ? set(mailRateLimitedResponse$, MAIL_READ_RATE_LIMITED_CODE, result)
+    : mutationResponse(result);
 });
 
 const getAttachmentParams$ = pathParamsOf(mailContract.getAttachment);
@@ -212,6 +242,9 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  if (result.kind === "rate_limited") {
+    return set(mailRateLimitedResponse$, MAIL_SEND_RATE_LIMITED_CODE, result);
+  }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
     : mutationResponse(result);

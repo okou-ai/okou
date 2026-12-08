@@ -7,7 +7,11 @@ import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import {
+  MAIL_READ_RATE_LIMITED_CODE,
+  MAIL_SEND_RATE_LIMITED_CODE,
+  mailContract,
+} from "@okouai/api-contracts/contracts/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
@@ -2192,4 +2196,213 @@ describe("Active chat Run Gmail drafts", () => {
       await finishRun(run);
     },
   );
+
+  it("maps Gmail send and pre-send read rate limits to 429 with Retry-After while keeping scope 403 as reconnect", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    let getMode: "ok" | "rate_429" | "rate_403" = "ok";
+    let sendMode: "rate_429" | "rate_403" | "scope_403" | "ok" = "rate_429";
+    const recorder = mockGmail(
+      gmail.token,
+      {
+        "r-rate-1": () => {
+          if (getMode === "rate_429") {
+            return new HttpResponse(null, {
+              status: 429,
+              headers: { "Retry-After": "7" },
+            });
+          }
+          if (getMode === "rate_403") {
+            return HttpResponse.json(
+              {
+                error: {
+                  code: 403,
+                  errors: [
+                    { domain: "usageLimits", reason: "rateLimitExceeded" },
+                  ],
+                },
+              },
+              { status: 403, headers: { "Retry-After": "4" } },
+            );
+          }
+          return HttpResponse.json(gmailDraftResource("r-rate-1"));
+        },
+        "r-scope-1": () => {
+          return HttpResponse.json(gmailDraftResource("r-scope-1"));
+        },
+      },
+      () => {
+        if (sendMode === "rate_429") {
+          return new HttpResponse(null, {
+            status: 429,
+            headers: { "Retry-After": "9" },
+          });
+        }
+        if (sendMode === "rate_403") {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 403,
+                errors: [
+                  { domain: "usageLimits", reason: "userRateLimitExceeded" },
+                ],
+              },
+            },
+            { status: 403, headers: { "Retry-After": "5" } },
+          );
+        }
+        if (sendMode === "scope_403") {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 403,
+                details: [
+                  {
+                    domain: "googleapis.com",
+                    reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
+                  },
+                ],
+              },
+            },
+            { status: 403 },
+          );
+        }
+        return HttpResponse.json({
+          id: "sent-rate-1",
+          threadId: "thread-rate-1",
+        });
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, "r-rate-1");
+
+    const send429 = await accept(
+      mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(send429.headers.get("retry-after")).toBe("9");
+    expect(send429.body).toMatchObject({
+      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+    });
+
+    sendMode = "rate_403";
+    const send403Rate = await accept(
+      mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(send403Rate.headers.get("retry-after")).toBe("5");
+    expect(send403Rate.body).toMatchObject({
+      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+    });
+
+    getMode = "rate_429";
+    const sendRead429 = await accept(
+      mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(sendRead429.headers.get("retry-after")).toBe("7");
+    expect(sendRead429.body).toMatchObject({
+      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+    });
+    expect(recorder.sends).toHaveLength(2);
+
+    getMode = "rate_403";
+    const read403Rate = await accept(
+      mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(read403Rate.headers.get("retry-after")).toBe("4");
+    expect(read403Rate.body).toMatchObject({
+      error: { code: MAIL_READ_RATE_LIMITED_CODE },
+    });
+
+    getMode = "ok";
+    sendMode = "ok";
+    const sent = await send(actor, mailDraftId);
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ mailDraft: { status: "sent" } });
+
+    // Confirm a scope-insufficient 403 is still treated as reconnect, not rate limit.
+    const { mailDraftId: scopeDraftId } = await linked(
+      actor,
+      thread.id,
+      "r-scope-1",
+    );
+    sendMode = "scope_403";
+    const scopeResult = await send(actor, scopeDraftId);
+    expect(scopeResult.status).toBe(409);
+  });
+
+  it("rolls back Outlook sending lock on 429 and returns MAIL_SEND_RATE_LIMITED with Retry-After", async () => {
+    const { actor, outlook, thread } = await outlookMember();
+    let getRateLimited = false;
+    let sendRateLimited = true;
+    const recorder = mockOutlook(outlook.token, {
+      messages: {
+        "outlook-rate-1": () => {
+          if (getRateLimited) {
+            return new HttpResponse(null, {
+              status: 429,
+              headers: { "Retry-After": "11" },
+            });
+          }
+          return HttpResponse.json(outlookMessageResource("outlook-rate-1"));
+        },
+      },
+      send: () => {
+        if (sendRateLimited) {
+          return new HttpResponse(null, {
+            status: 429,
+            headers: { "Retry-After": "12" },
+          });
+        }
+        return new HttpResponse(null, { status: 202 });
+      },
+    });
+    const { mailDraftId } = await linkedOutlook(
+      actor,
+      thread.id,
+      "outlook-rate-1",
+    );
+
+    const rateLimited = await accept(
+      mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(rateLimited.headers.get("retry-after")).toBe("12");
+    expect(rateLimited.body).toMatchObject({
+      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+    });
+
+    // The pre-send draft status must have been rolled back so a subsequent read
+    // and explicit retry succeed instead of colliding on "sending".
+    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+      status: "draft",
+    });
+
+    getRateLimited = true;
+    const readRateLimited = await accept(
+      mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(readRateLimited.headers.get("retry-after")).toBe("11");
+    expect(readRateLimited.body).toMatchObject({
+      error: { code: MAIL_READ_RATE_LIMITED_CODE },
+    });
+
+    const preSendReadRateLimited = await accept(
+      mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
+      [429],
+    );
+    expect(preSendReadRateLimited.headers.get("retry-after")).toBe("11");
+    expect(preSendReadRateLimited.body).toMatchObject({
+      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+    });
+    expect(recorder.sends).toHaveLength(1);
+
+    getRateLimited = false;
+    sendRateLimited = false;
+    const retried = await send(actor, mailDraftId);
+    expect(retried.status).toBe(200);
+    expect(retried.body).toMatchObject({ mailDraft: { status: "sent" } });
+    expect(recorder.sends).toStrictEqual(["outlook-rate-1", "outlook-rate-1"]);
+  });
 });

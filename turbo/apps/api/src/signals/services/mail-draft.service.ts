@@ -58,8 +58,9 @@ import {
 import type { ConnectorRuntimeSelection } from "./connector-catalog-runtime.service";
 import {
   GmailAuthorizationError,
-  gmailDraftReadError,
+  GmailRateLimitError,
   gmailResponseRequiresReconnect,
+  handleGmailDraftReadFailure,
   handleGmailSendError,
   type GmailDraftRejection,
 } from "./gmail-error";
@@ -175,7 +176,42 @@ interface MailDraftErrorResult {
   readonly message: string;
 }
 
+export interface MailDraftRateLimitedResult {
+  readonly kind: "rate_limited";
+  readonly message: string;
+  readonly retryAfterSeconds?: number;
+}
+
 export type MailDraftMutationResult = MailDraftResult | MailDraftErrorResult;
+
+type MailDraftReadResult = MailDraftMutationResult | MailDraftRateLimitedResult;
+
+type MailDraftSendResult =
+  MailDraftMutationResult | MailDraftRateLimitedResult | GmailDraftRejection;
+
+function mailRateLimitedResult(
+  provider: MailProvider,
+  retryAfterSeconds?: number,
+): MailDraftRateLimitedResult {
+  const name = provider === "gmail" ? "Gmail" : "Outlook";
+  return {
+    kind: "rate_limited",
+    message: `${name} is temporarily rate-limiting email requests. Wait a moment and try again.`,
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  };
+}
+
+function rateLimitFromError(
+  error: unknown,
+): { readonly retryAfterSeconds?: number } | null {
+  if (error instanceof GmailRateLimitError) {
+    return { retryAfterSeconds: error.retryAfterSeconds };
+  }
+  if (error instanceof OutlookRequestError && error.status === 429) {
+    return { retryAfterSeconds: error.retryAfterSeconds };
+  }
+  return null;
+}
 
 export type MailDraftLinkMutationResult =
   | MailDraftLinkResult
@@ -988,17 +1024,11 @@ async function gmailGetDraftResource(
   } else {
     throw acceptedResponse.error;
   }
-  if (await gmailResponseRequiresReconnect(response)) {
-    throw new GmailAuthorizationError();
-  }
   if (response.status === 404) {
     return null;
   }
   if (!response.ok) {
-    if (response.status === 400) {
-      throw await gmailDraftReadError(response, signal);
-    }
-    throw new Error(`Failed to read Gmail draft (HTTP ${response.status})`);
+    await handleGmailDraftReadFailure(response, signal);
   }
   return gmailDraftResourceSchema.parse(await response.json());
 }
@@ -1574,7 +1604,7 @@ const loadOutlookDraftDetails$ = command(
     { set },
     args: { readonly row: MailDraftRow; readonly access: MailAccess },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     const result = mailOperationResult(
       await settle(
         outlookGetMessage(
@@ -1599,6 +1629,10 @@ const loadOutlookDraftDetails$ = command(
       return reconnectDraftResult(args.row, args.access.connection.connectorId);
     }
     if (result.kind === "error") {
+      const rateLimit = rateLimitFromError(result.error);
+      if (rateLimit) {
+        return mailRateLimitedResult("outlook", rateLimit.retryAfterSeconds);
+      }
       throw result.error;
     }
     const mail = result.value;
@@ -1685,7 +1719,7 @@ const sendOutlookDraft$ = command(
     { set },
     args: { readonly row: MailDraftRow; readonly access: MailAccess },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult | GmailDraftRejection> => {
+  ): Promise<MailDraftSendResult> => {
     const current = await set(loadOutlookDraftDetails$, args, signal);
     if (
       current.kind !== "ok" ||
@@ -1719,8 +1753,11 @@ const sendOutlookDraft$ = command(
     );
     if (!result.ok) {
       const error = result.error;
+      const isRateLimited =
+        error instanceof OutlookRequestError && error.status === 429;
       if (
         error instanceof OutlookAuthorizationError ||
+        isRateLimited ||
         (error instanceof OutlookRequestError &&
           error.status >= 400 &&
           error.status < 500 &&
@@ -1745,6 +1782,9 @@ const sendOutlookDraft$ = command(
             args.row,
             args.access.connection.connectorId,
           );
+        }
+        if (isRateLimited) {
+          return mailRateLimitedResult("outlook", error.retryAfterSeconds);
         }
         return {
           kind: "rejected",
@@ -1782,6 +1822,14 @@ const deleteOutlookDraft$ = command(
     // The user may already have sent the draft from Outlook. Its immutable ID
     // now resolves to the sent copy, which deleting a stale draft must preserve.
     const current = await set(loadOutlookDraftDetails$, args, signal);
+    if (current.kind === "rate_limited") {
+      throw new OutlookRequestError(
+        429,
+        "get_message",
+        undefined,
+        current.retryAfterSeconds,
+      );
+    }
     if (
       current.kind !== "ok" ||
       current.mailDraft.accessStatus === "reconnect"
@@ -1846,6 +1894,68 @@ const deleteOutlookDraft$ = command(
   },
 );
 
+const loadGmailDraftDetails$ = command(
+  async (
+    { set },
+    args: { readonly row: MailDraftRow; readonly access: MailAccess },
+    signal: AbortSignal,
+  ): Promise<MailDraftReadResult> => {
+    const gmailResult = mailOperationResult(
+      await settle(
+        gmailGetDraft(
+          {
+            accessToken: args.access.accessToken,
+            gmailDraftId: args.row.draftId,
+            fallbackSender: {
+              address: args.access.connection.externalEmail,
+              name: args.access.connection.externalUsername,
+            },
+          },
+          signal,
+        ),
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    if (gmailResult.kind === "reconnect") {
+      await set(markMailNeedsReconnect$, {
+        connection: args.access.connection,
+      });
+      signal.throwIfAborted();
+      return reconnectDraftResult(args.row, args.access.connection.connectorId);
+    }
+    if (gmailResult.kind === "error") {
+      const rateLimit = rateLimitFromError(gmailResult.error);
+      if (rateLimit) {
+        return mailRateLimitedResult("gmail", rateLimit.retryAfterSeconds);
+      }
+      throw gmailResult.error;
+    }
+    const gmail = gmailResult.value;
+    if (!gmail) {
+      const deleted = await set(markDeleted$, { row: args.row });
+      signal.throwIfAborted();
+      return okResult(
+        args.row.id,
+        responseDraft({ row: deleted, details: null, detailAvailable: false }),
+      );
+    }
+    const updatedRow = await set(updateRowFromDraft$, {
+      row: args.row,
+      mail: gmail,
+    });
+    signal.throwIfAborted();
+    return okResult(
+      args.row.id,
+      responseDraft({
+        row: updatedRow,
+        details: gmail.details,
+        detailAvailable: true,
+      }),
+    );
+  },
+);
+
 const loadMailDraftDetails$ = command(
   async (
     { set },
@@ -1856,7 +1966,7 @@ const loadMailDraftDetails$ = command(
       readonly row: MailDraftRow;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     if (args.row.status === "deleted") {
       return okResult(
         args.row.id,
@@ -1927,53 +2037,7 @@ const loadMailDraftDetails$ = command(
     if (access.kind !== "ok") {
       return accessReconnectDraftResult(args.row, access);
     }
-    const gmailResult = mailOperationResult(
-      await settle(
-        gmailGetDraft(
-          {
-            accessToken: access.accessToken,
-            gmailDraftId: args.row.draftId,
-            fallbackSender: {
-              address: access.connection.externalEmail,
-              name: access.connection.externalUsername,
-            },
-          },
-          signal,
-        ),
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (gmailResult.kind === "reconnect") {
-      await set(markMailNeedsReconnect$, { connection: access.connection });
-      signal.throwIfAborted();
-      return reconnectDraftResult(args.row, access.connection.connectorId);
-    }
-    if (gmailResult.kind === "error") {
-      throw gmailResult.error;
-    }
-    const gmail = gmailResult.value;
-    if (!gmail) {
-      const deleted = await set(markDeleted$, { row: args.row });
-      signal.throwIfAborted();
-      return okResult(
-        args.row.id,
-        responseDraft({ row: deleted, details: null, detailAvailable: false }),
-      );
-    }
-    const updatedRow = await set(updateRowFromDraft$, {
-      row: args.row,
-      mail: gmail,
-    });
-    signal.throwIfAborted();
-    return okResult(
-      args.row.id,
-      responseDraft({
-        row: updatedRow,
-        details: gmail.details,
-        detailAvailable: true,
-      }),
-    );
+    return await set(loadGmailDraftDetails$, { row: args.row, access }, signal);
   },
 );
 
@@ -2078,6 +2142,7 @@ const sendGmailDraftWithAccess$ = command(
       }
     | { readonly kind: "missing" }
     | { readonly kind: "reconnect" }
+    | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
     | GmailDraftRejection
   > => {
     const currentResult = mailOperationResult(
@@ -2105,6 +2170,10 @@ const sendGmailDraftWithAccess$ = command(
       return currentResult;
     }
     if (currentResult.kind === "error") {
+      const rateLimit = rateLimitFromError(currentResult.error);
+      if (rateLimit) {
+        return { kind: "rate_limited", ...rateLimit };
+      }
       throw currentResult.error;
     }
     if (!currentResult.value) {
@@ -2131,6 +2200,10 @@ const sendGmailDraftWithAccess$ = command(
       return sentResult;
     }
     if (sentResult.kind === "error") {
+      const rateLimit = rateLimitFromError(sentResult.error);
+      if (rateLimit) {
+        return { kind: "rate_limited", ...rateLimit };
+      }
       throw sentResult.error;
     }
     if (sentResult.value?.kind === "rejected") {
@@ -2326,7 +2399,7 @@ export const getMailDraft$ = command(
       readonly mailDraftId: string;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult> => {
+  ): Promise<MailDraftReadResult> => {
     const row = await set(loadOwnedMailDraft$, { ...args });
     signal.throwIfAborted();
     if (!row) {
@@ -2562,7 +2635,7 @@ export const sendMailDraft$ = command(
       readonly mailDraftId: string;
     },
     signal: AbortSignal,
-  ): Promise<MailDraftMutationResult | GmailDraftRejection> => {
+  ): Promise<MailDraftSendResult> => {
     const row = await set(loadOwnedMailDraft$, { ...args });
     signal.throwIfAborted();
     if (!row) {
@@ -2604,6 +2677,9 @@ export const sendMailDraft$ = command(
     signal.throwIfAborted();
     if (gmail.kind === "reconnect") {
       return reconnectMailError(row.provider);
+    }
+    if (gmail.kind === "rate_limited") {
+      return mailRateLimitedResult("gmail", gmail.retryAfterSeconds);
     }
     if (gmail.kind === "rejected") {
       return gmail;

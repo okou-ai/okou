@@ -6,6 +6,8 @@ import Foundation
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
 final class MailDraftCardStore {
+  static let sendRateLimitedCode = "MAIL_SEND_RATE_LIMITED"
+
   private enum ReadSource: Equatable, Sendable {
     case remote
     // Authoritative mutation response, not a second copy of read loading/data/error.
@@ -20,6 +22,7 @@ final class MailDraftCardStore {
     var error: String?
     var sentCount = 0
     var failureStatus: Int?
+    var failureCode: String?
     // A definite non-send rejection still requires a fresh read before explicit retry.
     var sendWasRejected = false
   }
@@ -86,6 +89,7 @@ final class MailDraftCardStore {
   var error: String? { snapshot(of: attempt).error }
   var sentCount: Int { snapshot(of: attempt).sentCount }
   var failureStatus: Int? { snapshot(of: attempt).failureStatus }
+  var failureCode: String? { snapshot(of: attempt).failureCode }
 
   init(
     id: String, client: APIClient, graph: CCState.Store,
@@ -295,6 +299,7 @@ final class MailDraftCardStore {
       $0.isWorking = true
       $0.error = nil
       $0.failureStatus = nil
+      $0.failureCode = nil
       $0.sendWasRejected = false
     }
     let generation = generation
@@ -355,11 +360,22 @@ final class MailDraftCardStore {
         } else {
           message = ChatRequestFailure.message(for: error)
         }
-        let status = (error as? APIClientError)?.statusCode
+        let apiError = error as? APIClientError
+        let status = apiError?.statusCode
+        let code = apiError?.serverCode
+        let isSendRateLimited = sending && status == 429 && code == Self.sendRateLimitedCode
         update {
           $0.error = message
           $0.failureStatus = status
-          $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+          $0.failureCode = code
+          if isSendRateLimited {
+            // Confirmed not accepted by the provider; keep the draft ready for explicit retry
+            // without triggering a GET readback storm while rate-limited.
+            $0.requiresReadback = false
+            $0.sendWasRejected = false
+          } else {
+            $0.sendWasRejected = sending && [400, 401, 403, 404, 426].contains(status ?? 0)
+          }
         }
         didFail(error)
         // Known provider rejection reconciles with a read, never another write.
