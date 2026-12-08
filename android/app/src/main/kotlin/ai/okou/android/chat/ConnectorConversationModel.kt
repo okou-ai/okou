@@ -19,8 +19,11 @@ import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -47,6 +50,8 @@ internal constructor(
     private val onSessionFailure: (ApiFailure) -> Unit,
     recoveredEntries: Map<String, Entry> = emptyMap(),
     private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    memberInvalidations: Flow<Unit> = emptyFlow(),
+    private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
@@ -112,6 +117,8 @@ internal constructor(
     internal val state = mutable.asStateFlow()
     private val actions: ConnectorConversationService = service.conversation
     private val continuation = ChatActionContinuation(composer)
+    private val visibleMembers = VisibleConversationCards<String>()
+    private val refreshMemberAgain = mutableSetOf<String>()
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
@@ -128,6 +135,34 @@ internal constructor(
     }
 
     init {
+        viewModelScope.launch {
+            memberInvalidations.collect {
+                for (id in visibleMembers.keys) {
+                    val entry = mutable.value.entries[id] ?: continue
+                    prepare(id, entry.request, refreshMember = true)
+                }
+            }
+        }
+        if (history != null) {
+            viewModelScope.launch {
+                history.collect { chat ->
+                    for (id in visibleMembers.keys) {
+                        val entry = mutable.value.entries[id] ?: continue
+                        if (
+                            entry.phase !in
+                                setOf(
+                                    Phase.Sent,
+                                    Phase.CheckingPolicy,
+                                    Phase.Applying,
+                                    Phase.Continuing,
+                                ) && chat.recorded(entry.request, id)
+                        ) {
+                            put(id, entry.copy(phase = Phase.Sent))
+                        }
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             authorization.uiState.collect { snapshot ->
                 val panel = mutable.value.authorizing ?: return@collect
@@ -154,9 +189,29 @@ internal constructor(
         }
     }
 
-    internal fun prepare(id: String, request: ConnectorConversationRequest) {
+    internal fun activate(id: String, request: ConnectorConversationRequest) {
+        val member = request.action is MemberApproval
+        if (!member || visibleMembers.enter(id)) prepare(id, request, refreshMember = member)
+    }
+
+    internal fun deactivate(id: String) = visibleMembers.leave(id)
+
+    internal fun prepare(
+        id: String,
+        request: ConnectorConversationRequest,
+        refreshMember: Boolean = false,
+    ) {
         val entry = mutable.value.entries[id] ?: Entry(request)
-        if (entry.request != request || entry.phase !in setOf(Phase.Initial, Phase.ReadFailed))
+        if (entry.request != request) return
+        if (refreshMember && entry.phase == Phase.Reading) {
+            refreshMemberAgain.add(id)
+            return
+        }
+        if (
+            entry.phase != Phase.Initial &&
+                entry.phase != Phase.ReadFailed &&
+                !(refreshMember && entry.phase == Phase.Ready)
+        )
             return
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
@@ -164,7 +219,10 @@ internal constructor(
                 val loaded =
                     readWithBoundedRetry({ viewModelScope.isActive }) {
                         if (
-                            request.prompt != null && continuation.isRecorded(request.threadId, id)
+                            request.prompt != null &&
+                                (request.action is MemberApproval &&
+                                    history?.value?.recorded(request, id) == true ||
+                                    continuation.isRecorded(request.threadId, id))
                         ) {
                             entry.copy(phase = Phase.Sent)
                         } else {
@@ -197,8 +255,9 @@ internal constructor(
                             }
                         }
                     }
-                put(id, loaded)
+                if (mutable.value.entries[id]?.phase == Phase.Reading) put(id, loaded)
             } catch (error: ApiFailure) {
+                if (mutable.value.entries[id]?.phase != Phase.Reading) return@launch
                 put(
                     id,
                     entry.copy(
@@ -207,7 +266,25 @@ internal constructor(
                     ),
                 )
                 report(error)
+            } finally {
+                if (refreshMemberAgain.remove(id) && id in visibleMembers.keys) {
+                    prepare(id, request, refreshMember = true)
+                }
             }
+        }
+    }
+
+    private fun ConversationUiState.recorded(
+        request: ConnectorConversationRequest,
+        id: String,
+    ): Boolean {
+        if (thread?.id != request.threadId || request.prompt == null) return false
+        val current = transcript ?: return false
+        if (id !in current.persistedIds) return false
+        return current.messages.any { message ->
+            message.role == HistoryRole.User &&
+                message.sourceSeqId != null &&
+                (message.id == id || message.inputOriginId == id)
         }
     }
 

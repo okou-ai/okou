@@ -48,12 +48,12 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
     }
 
     LifecycleResumeEffect(model, request) {
-        model.prepare(request)
-        onPauseOrDispose {}
+        model.activate(request)
+        onPauseOrDispose { model.deactivate(request) }
     }
     val snapshot by model.state.collectAsStateWithLifecycle()
     val phase = snapshot.phase(request)
-    val deviceName = snapshot.devices[request.deviceId]
+    val deviceName = snapshot.devices[request.deviceId]?.displayName
     if (
         phase == Phase.Unavailable ||
             (phase.canRequestGrant || phase == Phase.CheckFailed) &&
@@ -110,7 +110,10 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 
         val showCheckRetry = phase == Phase.CheckFailed || directoryFailed
         val approvalControls = checking || phase.canRequestGrant || phase.isSubmittingApproval
-        val canAllow = deviceName != null && phase.canRequestGrant
+        val canAllow =
+            deviceName != null &&
+                phase.canRequestGrant &&
+                snapshot.directoryStatus != DirectoryStatus.Loading
         val showFollowupRetry = phase == Phase.ContinuationFailed
         if (showCheckRetry || approvalControls || showFollowupRetry) {
             RemoteActionButtons {

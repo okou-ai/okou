@@ -40,6 +40,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -337,6 +340,7 @@ class WorkspaceConversationActionCardTest {
         markdown: String,
         composer: ChatComposerService = TestChatComposerService(),
         fontScale: Float = 1f,
+        resetInvalidations: Flow<Unit> = emptyFlow(),
     ) {
         compose.setContent {
             val model = viewModel {
@@ -345,6 +349,7 @@ class WorkspaceConversationActionCardTest {
                     composer,
                     {},
                     {},
+                    resetInvalidations = resetInvalidations,
                 )
             }
             CompositionLocalProvider(
@@ -364,6 +369,28 @@ class WorkspaceConversationActionCardTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() {
+        ChatListApiFixture().use { fixture ->
+            val credits = AtomicInteger(1)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/me/subscriptions/$accountId")
+                    subscriptionResponse(credits.get())
+                else null
+            }
+            render(fixture, "[Reset usage]($resetLink)", resetInvalidations = changes)
+            val reset = hasText("Reset usage") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(reset, 5_000)
+            compose.runOnIdle {
+                credits.set(0)
+                check(changes.tryEmit(Unit))
+            }
+            waitFor("There are no reset credits available.")
+            compose.onNode(reset).assertDoesNotExist()
         }
     }
 

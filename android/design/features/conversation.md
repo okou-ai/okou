@@ -736,6 +736,9 @@ that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
 read, use the shared skeleton delay. Offer `Try again` if the read fails.
 Use `Action unavailable` when the device is absent or the request is invalid.
+Refresh the directory on return to the foreground and when device access
+changes while a card is visible. Use the current grant and expiry to show
+`Access allowed` or restore the approval controls.
 
 Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Show `Access allowed` after the server confirms the grant.
@@ -766,6 +769,9 @@ Label the action `Continue authorization`.
 Show the account and workspace scope before allowing member-wide access.
 Read the current account policy and offer continuation when it already
 allows the account. Keep malformed and out-of-scope claims inert.
+Refresh visible member-wide cards after an account access change or on return
+to the foreground. A recorded follow-up in this chat settles the card even
+when another client sent it.
 
 Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
@@ -793,6 +799,8 @@ send or reconcile the optional follow-up. Read back an uncertain
 authorization before offering another action.
 
 Show the linked Codex account's live usage windows, renewal and reset credits.
+Refresh visible reset cards after model account changes and on return to the
+foreground.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset during refresh and offer a read retry on failure.
 Use the shared reset confirmation with the account label and verify the

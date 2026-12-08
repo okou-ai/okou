@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_DATE
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
@@ -35,6 +36,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -224,6 +230,94 @@ class ConnectorConversationCardTest {
     }
 
     @Test
+    fun visibleMemberCardRefreshesPolicyAndSettlesFromTheSameChatReceipt() {
+        ConnectorApiFixture().use { fixture ->
+            val requestId = "30000000-0000-4000-8000-000000000001"
+            val account = CONNECTOR_CALENDAR_PRIMARY
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/accounts/$account/member-approval",
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Read the calendar",
+                        ConnectorConversationAction.MemberApproval(
+                            CONNECTOR_CALENDAR,
+                            custom = false,
+                            account,
+                            requestId,
+                        ),
+                    ),
+                )
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val chat =
+                ConfirmedChat(
+                    threadId,
+                    title = "Calendar",
+                    sortAt = CHAT_DATE,
+                    createdAt = CHAT_DATE,
+                    updatedAt = CHAT_DATE,
+                    pinnedAt = null,
+                    archived = false,
+                    renamedAt = null,
+                )
+            val history = MutableStateFlow(ConversationUiState(thread = chat))
+            renderConversation(
+                fixture.service,
+                send = { error("Refresh must not send another continuation") },
+                memberInvalidations = changes,
+                history = history,
+            ) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+
+            val continueButton = hasText("Continue") and hasClickAction()
+            val allow = hasText("Allow for 1 hour") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(continueButton, 5_000)
+            runBlocking {
+                fixture.service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    account,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+            }
+            compose.runOnIdle { check(changes.tryEmit(Unit)) }
+            compose.waitUntilAtLeastOneExists(allow, 5_000)
+
+            val input =
+                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
+            val transcript =
+                HistoryTranscript(
+                    listOf(input),
+                    HistoryExecution.Idle,
+                    0,
+                    persistedIds = setOf(requestId),
+                )
+            compose.runOnIdle {
+                history.value =
+                    ConversationUiState(thread = chat.copy(id = account), transcript = transcript)
+            }
+            compose.onNode(allow).assertIsDisplayed()
+            compose.runOnIdle {
+                history.value =
+                    ConversationUiState(
+                        thread = chat,
+                        transcript =
+                            transcript.copy(
+                                messages = listOf(input.copy(role = HistoryRole.Assistant)),
+                            ),
+                    )
+            }
+            compose.onNode(allow).assertIsDisplayed()
+            compose.runOnIdle {
+                history.value = ConversationUiState(thread = chat, transcript = transcript)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            compose.onNode(allow).assertDoesNotExist()
+            assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
+        }
+    }
+
+    @Test
     fun continuingAfterAPermissionIsRevokedRequiresExplicitApprovalAndDuration() {
         val apiFixture = PermissionApi()
         apiFixture.setGrant("github", "repo:read")
@@ -360,6 +454,8 @@ class ConnectorConversationCardTest {
     private fun renderConversation(
         service: ConnectorService,
         send: (SendRequestVariant1) -> AcceptedInput,
+        memberInvalidations: Flow<Unit> = emptyFlow(),
+        history: StateFlow<ConversationUiState>? = null,
         content: @Composable () -> Unit,
     ) {
         val composer =
@@ -374,7 +470,15 @@ class ConnectorConversationCardTest {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
             val model = viewModel {
-                ConnectorConversationModel(service, composer, auth, {}, { throw it })
+                ConnectorConversationModel(
+                    service,
+                    composer,
+                    auth,
+                    {},
+                    { throw it },
+                    memberInvalidations = memberInvalidations,
+                    history = history,
+                )
             }
             CompositionLocalProvider(LocalConnectorConversation provides model) {
                 OkouTheme(dark = false) {

@@ -56,6 +56,7 @@ internal constructor(
     recovered: Map<ConversationWorkspaceRequest, Entry> = emptyMap(),
     walletInvalidations: Flow<Unit> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
+    resetInvalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     internal enum class Phase {
         Reading,
@@ -92,13 +93,20 @@ internal constructor(
             onPlanChanged,
         )
 
-    init {
-        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
-    }
-
     private val browserInFlight = mutableSetOf<String>()
     private val mutable = MutableStateFlow(recovered)
+    private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
+    private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     internal val state = mutable.asStateFlow()
+
+    init {
+        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
+        viewModelScope.launch {
+            resetInvalidations.collect {
+                for (request in visibleResets.keys) refreshReset(request)
+            }
+        }
+    }
 
     internal fun recover(): Map<ConversationWorkspaceRequest, Entry> = buildMap {
         for ((request, entry) in mutable.value) {
@@ -116,6 +124,23 @@ internal constructor(
                 }
             put(request, entry.copy(phase = phase))
         }
+    }
+
+    internal fun activate(request: ConversationWorkspaceRequest) {
+        when (request) {
+            is ConversationWorkspaceRequest.Browser -> read(request)
+            is ConversationWorkspaceRequest.Reset ->
+                if (visibleResets.enter(request)) refreshReset(request)
+        }
+    }
+
+    internal fun deactivate(request: ConversationWorkspaceRequest) {
+        if (request is ConversationWorkspaceRequest.Reset) visibleResets.leave(request)
+    }
+
+    private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
+        if (mutable.value[request]?.phase == Phase.Reading) refreshResetAgain.add(request)
+        else read(request)
     }
 
     internal fun read(request: ConversationWorkspaceRequest) {
@@ -136,6 +161,13 @@ internal constructor(
                 put(request, entry ?: Entry(Phase.Unavailable))
             } catch (error: ApiFailure) {
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
+            } finally {
+                if (
+                    request is ConversationWorkspaceRequest.Reset &&
+                        refreshResetAgain.remove(request) &&
+                        request in visibleResets.keys
+                )
+                    read(request)
             }
         }
     }
