@@ -50,7 +50,7 @@ class ScreenshotScenario {
             action("允许 1 小时")
             action("允许 24 小时")
             action("允许 7 天")
-            action("拒绝")
+            check(action("拒绝").visibleBounds.width() == 244)
             capture("base44-policy-menu.png")
 
             fixture.rejectPolicyWrite = 400
@@ -97,6 +97,28 @@ class ScreenshotScenario {
             text("使用此账号的聊天和自动化可能需要重新选择连接。")
             action("取消")
             capture("base44-disconnect.png")
+        }
+
+    @Test
+    fun shortWindowUsesTheFullScreenPolicyPanel() =
+        onDevice("short", 720, 460) { _ ->
+            openPicker("Base44")
+            val title = text("Base44")
+            check(title.visibleBounds.top < 100) {
+                "Expected the panel title at the top of the short window"
+            }
+            text("允许 · 剩余")
+            capture("base44-short.png")
+
+            action(demoAddress).click()
+            action("始终允许")
+            action("允许 1 小时")
+            action("允许 24 小时")
+            action("允许 7 天")
+            check(action("拒绝").visibleBounds.width() == 244)
+            capture("base44-short-menu.png")
+            dismissPolicyMenu()
+            text("允许 · 剩余")
         }
 
     private class Screen(
@@ -154,6 +176,13 @@ class ScreenshotScenario {
         fun capture(file: String) {
             device.waitForIdle()
             ScreenshotCapture.capture(file)
+        }
+
+        fun dismissPolicyMenu() {
+            check(device.pressBack())
+            await("policy menu dismissed") {
+                !device.hasObject(By.pkg(packageName).text("允许 7 天"))
+            }
         }
     }
 
