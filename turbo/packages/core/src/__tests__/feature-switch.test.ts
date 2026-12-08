@@ -134,28 +134,26 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([FeatureSwitchKey.RemoteDevices, FeatureSwitchKey.ThreadWorkspace])(
-    "enables %s for everyone and honors Lab overrides",
-    (key) => {
-      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
-      for (const identity of [
-        {},
-        { userId: "external-user" },
-        { orgId: "external-org" },
-        { userId: "external-user", orgId: "external-org" },
-        { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
-      ]) {
-        expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
-        expect(isFeatureEnabled(key, identity)).toBe(true);
-        expect(getAllFeatureStates(identity)[key]).toBe(true);
-        for (const enabled of [false, true]) {
-          const context = { ...identity, overrides: { [key]: enabled } };
-          expect(isFeatureEnabled(key, context)).toBe(enabled);
-          expect(getAllFeatureStates(context)[key]).toBe(enabled);
-        }
+  it("enables remoteDevices for everyone and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.RemoteDevices;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
+    for (const identity of [
+      {},
+      { userId: "external-user" },
+      { orgId: "external-org" },
+      { userId: "external-user", orgId: "external-org" },
+      { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureSwitchAvailable(key, identity)).toBe(true);
+      expect(isFeatureEnabled(key, identity)).toBe(true);
+      expect(getAllFeatureStates(identity)[key]).toBe(true);
+      for (const enabled of [false, true]) {
+        const context = { ...identity, overrides: { [key]: enabled } };
+        expect(isFeatureEnabled(key, context)).toBe(enabled);
+        expect(getAllFeatureStates(context)[key]).toBe(enabled);
       }
-    },
-  );
+    }
+  });
 
   it("enables three-point timing for everyone and honors personal overrides", () => {
     const key = FeatureSwitchKey.ArtifactThreePointTiming;

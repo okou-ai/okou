@@ -110,12 +110,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Manage remote connections and access at the device level.",
     enabled: true,
   },
-  [FeatureSwitchKey.ThreadWorkspace]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
-    enabled: true,
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
