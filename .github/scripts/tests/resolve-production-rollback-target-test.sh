@@ -34,6 +34,7 @@ antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antig
 invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_1_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-1-api")
+ios_live_activities_floor=$(<"${repo_root}/.github/rollback-floors/ios-live-activities-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
@@ -290,6 +291,13 @@ case "${1:-}" in
           [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_IOS_LIVE_ACTIVITIES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_IOS_LIVE_ACTIVITIES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_IOS_LIVE_ACTIVITIES_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR")
@@ -987,6 +995,10 @@ case "${1:-}" in
         [ "${MOCK_CHAT_EVENT_V9_RELEASE_1_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CHAT_EVENT_V9_RELEASE_1_COMMIT-$MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/ios-live-activities-independent-api")
+        [ "${MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_IOS_LIVE_ACTIVITIES_COMMIT-$MOCK_IOS_LIVE_ACTIVITIES_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/connector-resource-split")
         [ "${MOCK_CONNECTOR_RESOURCE_SPLIT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_RESOURCE_SPLIT_COMMIT-$MOCK_CONNECTOR_RESOURCE_SPLIT_FLOOR}"
@@ -1091,6 +1103,7 @@ run_resolver() {
     MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_1_FLOOR="$chat_event_v9_release_1_floor" \
+    MOCK_IOS_LIVE_ACTIVITIES_FLOOR="$ios_live_activities_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
@@ -1367,6 +1380,14 @@ queue_rejection "Cannot read the Chat Event V9 Release 1 rollback floor from mai
   MOCK_CHAT_EVENT_V9_RELEASE_1_AVAILABLE=0
 queue_rejection "Missing or invalid Chat Event V9 Release 1 rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_EVENT_V9_RELEASE_1_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the iOS Live Activities retirement" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_TARGET_VALID=0
+queue_rejection "iOS Live Activities rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_ON_MAIN=0
+queue_rejection "Cannot read the iOS Live Activities rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_AVAILABLE=0
+queue_rejection "Missing or invalid iOS Live Activities rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_IOS_LIVE_ACTIVITIES_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the Connector resource split" '^(curl|ssh) ' '' '' \
   MOCK_CONNECTOR_RESOURCE_SPLIT_TARGET_VALID=0
 

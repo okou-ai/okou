@@ -177,6 +177,7 @@ readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floor
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_1_API_PATH=.github/rollback-floors/chat-event-v9-release-1-api
+readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1144,6 +1145,21 @@ if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" origin/main; 
 fi
 if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates Chat Event V9 Release 1: ${chat_event_v9_release_1_floor}."
+fi
+
+# #54945 reverted iOS Live Activities and removed every reader and writer of
+# ios_live_activities. Earlier APIs still query and write the dropped table.
+if ! ios_live_activities_floor=$(git show "origin/main:${IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the iOS Live Activities rollback floor from main."
+fi
+if [[ ! "$ios_live_activities_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid iOS Live Activities rollback floor."
+fi
+if ! git merge-base --is-ancestor "$ios_live_activities_floor" origin/main; then
+  fail "iOS Live Activities rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$ios_live_activities_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the iOS Live Activities retirement: ${ios_live_activities_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before
