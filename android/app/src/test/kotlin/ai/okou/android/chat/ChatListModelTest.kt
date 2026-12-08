@@ -5997,7 +5997,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                     tail.add(
                         chatEventWire(
                             id = eventId,
-                            seq = 19,
+                            seq = 17L + tail.size,
                             thread = threadId,
                             kind = "sort_touched",
                             extra = ",\"muted\":$muted",
@@ -6026,9 +6026,13 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 
             model.performRowAction(CHAT_PERSONAL, ChatRowAction.Unmute)
             runCurrent()
-            assertEquals(ChatRowAction.Unmute, model.uiState.value.pendingRowActions[CHAT_PERSONAL])
+            assertNull(model.uiState.value.pendingRowActions[CHAT_PERSONAL])
             assertEquals(false, model.uiState.value.threads.single().muted)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.Mute))
+            runCurrent()
+            assertEquals(true, model.uiState.value.threads.single().muted)
+            assertNull(model.uiState.value.pendingRowActions[CHAT_PERSONAL])
             source.listRead = { throw IOException("offline") }
 
             oldStatus.complete(
@@ -6043,7 +6047,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             advanceUntilIdle()
 
             val state = model.uiState.value
-            assertEquals(false, state.threads.single().muted)
+            assertEquals(true, state.threads.single().muted)
             assertTrue(state.pendingRowActions.isEmpty())
             assertEquals(ChatReadPhase.Ready, state.listPhase)
             assertEquals(ChatReadPhase.Failed, state.indicatorsPhase)

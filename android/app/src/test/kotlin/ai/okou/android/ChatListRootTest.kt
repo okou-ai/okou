@@ -3396,9 +3396,19 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         val rejectRead = AtomicBoolean(true)
         val unread = AtomicBoolean(true)
         val indicatorsUnavailable = AtomicBoolean(false)
+        val indicatorsEntered = CountDownLatch(1)
+        val releaseIndicators = CountDownLatch(1)
+        val indicatorsExited = AtomicBoolean(false)
         fixture.indicators = {
-            if (indicatorsUnavailable.get()) MockResponse().setResponseCode(503)
-            else {
+            if (indicatorsUnavailable.get()) {
+                indicatorsEntered.countDown()
+                try {
+                    check(releaseIndicators.await(10, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(503)
+                } finally {
+                    indicatorsExited.set(true)
+                }
+            } else {
                 val value = if (unread.get()) "\"$CHAT_IN_PROJECT\":\"$CHAT_DATE\"" else ""
                 val status = if (unread.get()) "\"$CHAT_IN_PROJECT\":\"unread\"" else ""
                 jsonResponse("""{"threads":{$status},"unreadAt":{$value}}""")
@@ -3457,39 +3467,65 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             compose.onAllNodes(target.and(unreadBadge)).fetchSemanticsNodes().isNotEmpty()
         }
         indicatorsUnavailable.set(true)
-        row.performMouseInput { click(button = MouseButton.Secondary) }
-        compose.onNodeWithText("Mute chat").performClick()
-
         val available = SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
         val muted = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Muted")
         val unconfirmed = "Couldn’t confirm the chat change."
         val rejected = "Couldn’t complete “Unmute chat”."
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(target.and(muted).and(available)).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(unconfirmed).assertDoesNotExist()
-        row.performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("Mark as read").assertDoesNotExist()
-        compose.onNodeWithText("Mark as unread").assertDoesNotExist()
-        compose.onNodeWithText("Unmute chat").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(rejected).fetchSemanticsNodes().isNotEmpty()
-        }
-        row.assert(muted)
-        compose.onNodeWithText("Refresh chats").assertDoesNotExist()
-        assertEquals(
-            listOf("mute", "mark-read"),
-            commands.map { it.requestUrl?.pathSegments?.last() },
-        )
+        try {
+            row.performMouseInput { click(button = MouseButton.Secondary) }
+            compose.onNodeWithText("Mute chat").performClick()
+            compose.waitUntil(10_000) { compose.runOnIdle { indicatorsEntered.count == 0L } }
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(target.and(muted).and(available))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            assertEquals(ai.okou.android.chat.ChatReadPhase.Loading, currentList()?.indicatorsPhase)
+            assertFalse(indicatorsExited.get())
+            compose.onNodeWithText(unconfirmed).assertDoesNotExist()
+            row.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Mark as read").assertDoesNotExist()
+            compose.onNodeWithText("Mark as unread").assertDoesNotExist()
+            assertFalse(indicatorsExited.get())
+            compose.onNodeWithText("Unmute chat").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(rejected).fetchSemanticsNodes().isNotEmpty()
+            }
+            row.assert(muted)
+            compose.onNodeWithText("Refresh chats").assertDoesNotExist()
+            assertEquals(
+                listOf("mute", "mark-read"),
+                commands.map { it.requestUrl?.pathSegments?.last() },
+            )
 
-        rejectRead.set(false)
-        awaitRowActionSettled(CHAT_IN_PROJECT)
-        row.performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("Unmute chat").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(target.and(!muted).and(available)).fetchSemanticsNodes().isNotEmpty()
+            rejectRead.set(false)
+            awaitRowActionSettled(CHAT_IN_PROJECT)
+            row.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Unmute chat").performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(target.and(!muted).and(available))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            row.assert(!unreadBadge)
+            assertEquals(ai.okou.android.chat.ChatReadPhase.Loading, currentList()?.indicatorsPhase)
+            row.performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithText("Mark as unread").assertExists()
+            compose.onNodeWithText("Mute chat").assertExists()
+            assertFalse(indicatorsExited.get())
+            assertEquals(
+                listOf("mute", "mark-read", "mark-read", "unmute"),
+                commands.map { it.requestUrl?.pathSegments?.last() },
+            )
+            assertEquals(
+                2,
+                commands.mapNotNull { it.requestUrl?.queryParameter("eventId") }.distinct().size,
+            )
+        } finally {
+            releaseIndicators.countDown()
         }
-        row.assert(!unreadBadge)
         indicatorsUnavailable.set(false)
         refreshWorkspaceChats()
         compose.waitUntil(10_000) {
@@ -3499,14 +3535,6 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         row.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText("Mark as unread").assertExists()
         compose.onNodeWithText("Mute chat").assertExists()
-        assertEquals(
-            listOf("mute", "mark-read", "mark-read", "unmute"),
-            commands.map { it.requestUrl?.pathSegments?.last() },
-        )
-        assertEquals(
-            2,
-            commands.mapNotNull { it.requestUrl?.queryParameter("eventId") }.distinct().size,
-        )
     }
 
     @Test

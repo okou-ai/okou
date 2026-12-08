@@ -1367,12 +1367,19 @@ class ChatListModel(
                 val confirmedEdits = coroutineScope {
                     if (archiveAction || rolledBack && action.updatesIndicators)
                         invalidateIndicators()
-                    else if (action.updatesIndicators)
-                        launch {
+                    else if (action.updatesIndicators) {
+                        // Mute changes settle through the chat feed. Read intents still await
+                        // indicator reconciliation before this action completes.
+                        val indicatorScope =
+                            if (action == ChatRowAction.Mute || action == ChatRowAction.Unmute)
+                                viewModelScope
+                            else this
+                        indicatorScope.launch {
                             readIndicatorsAfterWrite {
                                 it == threadId && confirmation?.receiptCoversIntent == false
                             }
                         }
+                    }
                     if (submission == null) return@coroutineScope false
                     val confirmation =
                         rowMutations.confirm(
