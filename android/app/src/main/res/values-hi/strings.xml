@@ -153,5 +153,5 @@
     <string name="chat_remote_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
     <string name="chat_remote_cancelled">अनुरोध रद्द किया गया</string>
     <string name="chat_remote_browser_handoff">अपने ब्राउज़र में %1$s को अनुमति दें।</string>
-    <string name="chat_remote_open_in_browser">ब्राउज़र में खोलें</string>
+    <string name="chat_continue_authorization">अनुमति देने की प्रक्रिया जारी रखें</string>
 </resources>

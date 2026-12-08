@@ -393,9 +393,9 @@ restoration. Display a `SettingsGroup` containing a clickable `Build commit`
 row without a leading icon or reserved icon slot, the APK's 40-character lowercase build commit SHA
 in monospace `bodyMedium` (`OnSurfaceVariant`) supporting text wrapping without
 truncation at `320dp` and `200%` font scale, and trailing `open_in_new` icon.
-Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` in the
-browser, showing the standard browser-unavailable Toast when no browser can
-handle the link.
+Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` using the
+same [Custom Tabs behavior as conversation reference links](conversation.md#links-and-cards).
+Show the standard browser-unavailable Toast if Android cannot open the link.
 
 Below Build commit, show peer `Push diagnostics` and `Recent push records`
 Settings sections with the standard outside heading, 8dp heading gap and 24dp

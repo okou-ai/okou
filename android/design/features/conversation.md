@@ -640,9 +640,10 @@ source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
 routing so device approval URLs preserve their query parameters.
 
 Send external URLs and valid trusted platform action URLs that do not yet have
-an interactive native card to Android, preferring Custom Tabs. The browser owns
-loading and its errors. Show `Couldn’t open a browser.` in the origin Snackbar
-if Android cannot open it.
+an interactive native card to Android via Custom Tabs. Android can resolve an
+App Link to its native app or open a full browser when Custom Tabs are unavailable.
+The browser owns loading and its errors. Show `Couldn’t open a browser.` in the
+origin Snackbar if Android cannot open the URL.
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -683,8 +684,9 @@ that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
 Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
-links. `Open in browser` hands off to the existing authorization page with its
-original parameters. That page owns authorization and its status feedback.
+links. `Continue authorization` opens the existing authorization page via
+Custom Tabs with its original parameters. That page owns authorization and
+its status feedback.
 
 ### Connector and permission requests
 
@@ -694,7 +696,8 @@ Refresh the card when that default or its connection status changes before
 activation. When a default account needs attention, authorize that account in
 the existing connector panel. Use its verified receipt and check that the same
 account is still the default before continuing a connect request. Open custom
-connect and reconnect in Custom Tabs with the original URL and its parameters.
+connect and reconnect via Custom Tabs with the original URL and its parameters.
+Label the action `Continue authorization`.
 
 Show the account and workspace scope before allowing member-wide access.
 Read the current account policy and offer continuation when it already

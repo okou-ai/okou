@@ -152,5 +152,5 @@
     <string name="chat_remote_followup_sent">後續訊息已傳送</string>
     <string name="chat_remote_cancelled">已取消請求</string>
     <string name="chat_remote_browser_handoff">在瀏覽器中完成 %1$s 授權。</string>
-    <string name="chat_remote_open_in_browser">在瀏覽器中開啟</string>
+    <string name="chat_continue_authorization">繼續授權</string>
 </resources>

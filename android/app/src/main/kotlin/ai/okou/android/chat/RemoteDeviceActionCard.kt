@@ -200,7 +200,7 @@ internal fun RemoteAuthorizationCard(
         if (links != null && link != null) {
             RemoteActionButtons {
                 OutlinedButton(onClick = { links.open(link, focusKey) }) {
-                    Text(stringResource(R.string.chat_remote_open_in_browser))
+                    Text(stringResource(R.string.chat_continue_authorization))
                 }
             }
         }
