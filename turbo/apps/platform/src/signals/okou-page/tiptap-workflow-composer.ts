@@ -1544,7 +1544,8 @@ export interface PromptTextOptions {
   readonly landed?: boolean;
 }
 
-const landedTextKey = new PluginKey<DecorationSet>("landedText");
+/** Transaction meta carrying the range to mark, or `null` to clear it. */
+const LANDED_TEXT_META = "landedText";
 interface LandedTextRange {
   readonly from: number;
   readonly to: number;
@@ -1560,13 +1561,13 @@ const LandedText = Extension.create({
   addProseMirrorPlugins() {
     return [
       new Plugin<DecorationSet>({
-        key: landedTextKey,
+        key: new PluginKey("landedText"),
         state: {
           init() {
             return DecorationSet.empty;
           },
           apply(transaction, decorations) {
-            const meta: unknown = transaction.getMeta(landedTextKey);
+            const meta: unknown = transaction.getMeta(LANDED_TEXT_META);
             if (meta === null || transaction.docChanged) {
               return DecorationSet.empty;
             }
@@ -1588,9 +1589,9 @@ const LandedText = Extension.create({
             animationend(view, event) {
               if (
                 event.animationName === "okou-text-landed" &&
-                landedTextKey.getState(view.state) !== DecorationSet.empty
+                this.getState(view.state) !== DecorationSet.empty
               ) {
-                view.dispatch(view.state.tr.setMeta(landedTextKey, null));
+                view.dispatch(view.state.tr.setMeta(LANDED_TEXT_META, null));
               }
               return false;
             },
@@ -2846,7 +2847,7 @@ function createPromptTextCommands(editor: Editor) {
       const to = editor.state.selection.from;
       const range: LandedTextRange = { from: to - text.length, to };
       editor.commands.command(({ tr }) => {
-        tr.setMeta(landedTextKey, range);
+        tr.setMeta(LANDED_TEXT_META, range);
         return true;
       });
     }
