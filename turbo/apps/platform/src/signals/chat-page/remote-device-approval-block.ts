@@ -2,6 +2,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devic
 import { remoteDeviceApprovalSchema } from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
+import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
   hash$,
@@ -12,8 +13,10 @@ import {
 } from "../route.ts";
 import { onRef } from "../utils.ts";
 import {
+  deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
+  subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
 import {
   chatActionCallbackFromUrl,
@@ -74,21 +77,35 @@ export function parseRemoteDeviceApprovalUrl(
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
 ) {
-  const outcome$ = state<"requested" | "cancelled" | "allowed" | "continued">(
-    "requested",
-  );
-  const device$ = computed(async (get) => {
-    return (await get(remoteDeviceDirectory$)).find(({ id }) => {
+  const cancelled$ = state(false);
+  const needsContinuation$ = state(false);
+  const status$ = computed(async (get) => {
+    const device = (await get(remoteDeviceDirectory$)).find(({ id }) => {
       return id === action.deviceId;
     });
+    if (!device) {
+      return { device: undefined, allowed: false } as const;
+    }
+    return {
+      device,
+      allowed: deviceAccessAllowed(device, now()),
+    } as const;
   });
   const cancel$ = command(({ get, set }) => {
-    if (get(outcome$) === "requested") {
-      set(outcome$, "cancelled");
+    if (!get(cancelled$)) {
+      set(cancelled$, true);
     }
   });
   const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {
-    if (get(outcome$) === "requested") {
+    if (get(cancelled$)) {
+      return;
+    }
+    const current = await get(status$);
+    signal.throwIfAborted();
+    if (!current.device) {
+      return;
+    }
+    if (!current.allowed) {
       await accept(
         get(apiClient$)(remoteDevicesContract).approve({
           params: { threadId: action.threadId },
@@ -98,10 +115,14 @@ function createRemoteDeviceApprovalSignals(
         [200],
         signal,
       );
-      set(outcome$, "allowed");
+      if (action.callbackPrompt !== null) {
+        set(needsContinuation$, true);
+      }
       set(invalidateRemoteDeviceDirectory$);
+      await Promise.allSettled([get(remoteDeviceDirectory$)]);
+      signal.throwIfAborted();
     }
-    if (get(outcome$) === "allowed" && action.callbackPrompt) {
+    if (get(needsContinuation$) && action.callbackPrompt !== null) {
       await set(
         runChatActionCallback$,
         {
@@ -114,10 +135,25 @@ function createRemoteDeviceApprovalSignals(
         },
         signal,
       );
-      set(outcome$, "continued");
+      set(needsContinuation$, false);
     }
   });
-  return { action, device$, outcome$, cancel$, confirm$ };
+  const subscribe$ = command(({ set }, signal: AbortSignal) => {
+    set(subscribeRemoteDevicesChanged$, signal);
+  });
+  return {
+    action,
+    status$,
+    cancelled$: computed((get) => {
+      return get(cancelled$);
+    }),
+    needsContinuation$: computed((get) => {
+      return get(needsContinuation$);
+    }),
+    cancel$,
+    confirm$,
+    subscribe$,
+  };
 }
 
 export type RemoteDeviceApprovalSignals = ReturnType<
@@ -125,9 +161,15 @@ export type RemoteDeviceApprovalSignals = ReturnType<
 >;
 
 export function createRemoteDeviceApprovalRegistry() {
-  return createCardSignalsRegistry((action: RemoteDeviceApprovalDescriptor) => {
-    return action.originalUrl;
-  }, createRemoteDeviceApprovalSignals);
+  return createCardSignalsRegistry(
+    (action: RemoteDeviceApprovalDescriptor) => {
+      return action.originalUrl;
+    },
+    createRemoteDeviceApprovalSignals,
+    (signals) => {
+      return signals.subscribe$;
+    },
+  );
 }
 
 export const remoteDeviceApprovalLink$ = computed((get) => {
@@ -153,6 +195,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
       return;
     }
     const signals = createRemoteDeviceApprovalSignals(action);
+    set(signals.subscribe$, signal);
     set(linkSignals$, signals);
     signal.addEventListener(
       "abort",

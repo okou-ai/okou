@@ -44,7 +44,7 @@ test("cancelling one device request leaves its policy alone and a later card app
     id: deviceId,
     displayName: "Build Mac",
     accessAllowed: false,
-    accessExpiresAt: null,
+    accessExpiresAt: null as string | null,
   };
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [{ ...device, connections: [] }] });
@@ -54,7 +54,9 @@ test("cancelling one device request leaves its policy alone and a later card app
     remoteDevicesContract.approve,
     ({ params, body, respond }) => {
       approvals.push({ threadId: params.threadId, body });
-      return respond(200, { ...device, accessAllowed: true });
+      device.accessAllowed = true;
+      device.accessExpiresAt = new Date(now() + 3_600_000).toISOString();
+      return respond(200, { ...device });
     },
   );
   const first = authorizationLink("a0000000-0000-4000-8000-000000000002");
@@ -701,6 +703,104 @@ test("a temporary grant expires while the chat device panel is open", async () =
   await expect(
     findFastControl("button", /Remote devices.*0 authorized/),
   ).resolves.toBeVisible();
+});
+
+test("approval card reflects live device access on load and reloads on remoteDevicesChanged", async () => {
+  enableRemoteDevices();
+  const start = Date.parse("2026-12-08T10:00:00Z");
+  mockNow(start, context.signal);
+  let device = {
+    id: deviceId,
+    displayName: "Ethan's Mac Mini",
+    accessAllowed: true,
+    accessExpiresAt: new Date(start + 3_600_000).toISOString() as string | null,
+    connections: [],
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  const link = authorizationLink("a0000000-0000-4000-8000-000000000009");
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "approval-message",
+        role: "assistant",
+        content: link,
+        runId,
+        seqId: 1,
+        createdAt: "2026-12-08T09:59:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Device access granted");
+  expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
+  expect(queryFastControl("button", "Cancel", card)).toBeNull();
+
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+
+  // Revoking access elsewhere pushes remoteDevicesChanged and restores Allow.
+  device = { ...device, accessAllowed: false, accessExpiresAt: null };
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+  expect(within(card).queryByText("Device access granted")).toBeNull();
+
+  // Re-granting elsewhere hides Allow again.
+  device = {
+    ...device,
+    accessAllowed: true,
+    accessExpiresAt: new Date(start + 3_600_000).toISOString(),
+  };
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await within(card).findByText("Device access granted");
+  expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
+});
+
+test("approval card allows re-approving when an earlier temporary grant has expired on load", async () => {
+  enableRemoteDevices();
+  const start = Date.parse("2026-12-08T10:00:00Z");
+  mockNow(start, context.signal);
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Ethan's Mac Mini",
+          accessAllowed: true,
+          accessExpiresAt: new Date(start - 1000).toISOString(),
+          connections: [],
+        },
+      ],
+    });
+  });
+  const link = authorizationLink("a0000000-0000-4000-8000-000000000010");
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "approval-message",
+        role: "assistant",
+        content: link,
+        runId,
+        seqId: 1,
+        createdAt: "2026-12-08T08:59:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+  expect(within(card).queryByText("Device access granted")).toBeNull();
 });
 
 test("moving an SSH connection from its direct edit footer closes the editor before subsequent VNC setup", async () => {

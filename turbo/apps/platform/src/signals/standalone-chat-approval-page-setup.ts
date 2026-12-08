@@ -64,11 +64,12 @@ const loadApprovalCard$ = command(
       });
     }
     const account = parseConnectorAccountActionUrl(href, context);
-    return account.status === "valid"
-      ? createElement(ConnectorAccountActionCard, {
-          signals: createConnectorAccountActionSignals(account.descriptor),
-        })
-      : null;
+    if (account.status === "valid") {
+      const signals = createConnectorAccountActionSignals(account.descriptor);
+      set(signals.subscribe$, signal);
+      return createElement(ConnectorAccountActionCard, { signals });
+    }
+    return null;
   },
 );
 

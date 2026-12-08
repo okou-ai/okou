@@ -234,3 +234,23 @@ test("subscription-reset-card-014 an Antigravity account labels itself Google AI
   const icon = main.getByTestId("subscription-reset-card").querySelector("img");
   expect(icon).toHaveAttribute("src", expect.stringContaining("google-one-"));
 });
+test("subscription-reset-card-015 reloads live credits when runModelsChanged arrives", async () => {
+  const member = account({ subscriptionResetCredits: 3 });
+  await chat(member);
+  const frame = within(
+    await screen.findByTestId("subscription-reset-card-shell"),
+  );
+  await expect(
+    frame.findByLabelText("3 resets", { selector: "button" }),
+  ).resolves.toBeEnabled();
+
+  context.mocks.data.personalModelProviders([
+    { ...member, subscriptionResetCredits: 0 },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+
+  await frame.findByText("No reset credits are available.");
+  await expect(
+    frame.findByLabelText("0 resets", { selector: "button" }),
+  ).resolves.toBeDisabled();
+});

@@ -6,6 +6,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { publishConnectorAccountAccessChangedSafely } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 
 import {
@@ -52,12 +53,18 @@ const approveAccountHandler$ = command(
     if (!body.ok) {
       return body.response;
     }
+    const owner = get(owner$);
     const result = await set(
       grantMemberConnectorAccount$,
-      { ...get(owner$), target: body.data.target },
+      { ...owner, target: body.data.target },
       get(pathParamsOf(route)).connectionId,
       signal,
     );
+    signal.throwIfAborted();
+    if (result) {
+      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      signal.throwIfAborted();
+    }
     return result ? { status: 200 as const, body: result } : missing;
   },
 );
@@ -75,14 +82,19 @@ const updatePolicyHandler$ = command(
     const { connectionId } = get(
       pathParamsOf(chatConnectorAccessContract.updateAccountPolicy),
     );
+    const owner = get(owner$);
     const result = await set(
       updateConnectorAccountPolicy$,
-      { ...get(owner$), target: body.data.target },
+      { ...owner, target: body.data.target },
       connectionId,
       body.data.policy,
       signal,
     );
     signal.throwIfAborted();
+    if (result) {
+      await publishConnectorAccountAccessChangedSafely(owner.userId);
+      signal.throwIfAborted();
+    }
     return result ? { status: 200 as const, body: result } : missing;
   },
 );

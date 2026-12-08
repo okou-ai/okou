@@ -540,6 +540,7 @@ export const XHRPolling = Symbol("XHRPolling");
 function isUserOrgRealtimeTopic(topic: string): boolean {
   return (
     topic === "phoneUseDevicesChanged" ||
+    topic === "remoteDevicesChanged" ||
     topic === "agentSuggestionsChanged" ||
     topic === "chatIndicatorsChanged" ||
     topic === "chatThreadReadCursorUpdated" ||

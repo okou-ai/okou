@@ -723,6 +723,17 @@ export async function publishConnectorPermissionUpdatedSafely(
 }
 
 /**
+ * Notify the user's open surfaces that a member-wide connector account access
+ * policy changed (approved or updated in any client). Payload is intentionally
+ * empty so subscribers reload their authoritative policies.
+ */
+export async function publishConnectorAccountAccessChangedSafely(
+  userId: string,
+): Promise<void> {
+  await publishUserSignal([userId], "connectorAccountAccessChanged");
+}
+
+/**
  * Notify a chat thread that a Browser user-action request changed. The card
  * re-fetches the persisted request state after this best-effort signal.
  */
