@@ -139,11 +139,29 @@ class WorkspaceSearchDirectoryTest {
                         it(layouts)
                     }
                     val layout = layouts.single()
-                    assertFalse(
-                        "$label overflowed its ${layout.size} layout " +
-                            "(paragraph ${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
-                            "constraints ${layout.layoutInput.constraints})",
-                        layout.hasVisualOverflow,
+                    // String text can reconstruct a semantics paragraph wider than its measured
+                    // node. Check the actual lines and the visible viewport for clipping.
+                    assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+                    for (line in 0 until layout.lineCount) {
+                        assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+                        assertTrue(
+                            "$label extends beyond its measured text bounds",
+                            layout.getLineLeft(line) >= -1f &&
+                                layout.getLineRight(line) <= layout.size.width + 1f,
+                        )
+                    }
+                    val visible = text.fetchSemanticsNode().boundsInRoot
+                    assertEquals(
+                        "$label width was clipped",
+                        layout.size.width.toFloat(),
+                        visible.width,
+                        1f,
+                    )
+                    assertEquals(
+                        "$label height was clipped",
+                        layout.size.height.toFloat(),
+                        visible.height,
+                        1f,
                     )
                     assertEquals(
                         label.length,
