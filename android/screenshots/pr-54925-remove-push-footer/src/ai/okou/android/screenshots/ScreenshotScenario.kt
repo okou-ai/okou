@@ -23,7 +23,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import java.util.UUID
@@ -94,8 +93,7 @@ class ScreenshotScenario {
                             check(it.resources.configuration.fontScale == if (large) 2f else 1f)
                         }
                         device.openChatListSettings(app)
-                        scrollToEnd()
-                        await(
+                        reveal(
                                 By.pkg(app.packageName)
                                     .clickable(true)
                                     .enabled(true)
@@ -127,7 +125,7 @@ class ScreenshotScenario {
                         )
                         if (large) {
                             ScreenshotCapture.capture("developer-large-top.png")
-                            scrollToEnd()
+                            reveal(detail(R.string.settings_push_diagnostics_foreground))
                             ScreenshotCapture.capture("developer-large-records.png")
                         } else {
                             ScreenshotCapture.capture(
@@ -190,11 +188,29 @@ class ScreenshotScenario {
             "Expected native control: $selector"
         }
 
-    private fun scrollToEnd() {
+    private fun reveal(selector: BySelector): UiObject2 {
         repeat(10) {
-            if (!await(By.pkg(app.packageName).scrollable(true)).scroll(Direction.DOWN, 1f)) return
+            device.waitForIdle()
+            val item = current(selector)
+            val minimumHeight = (48 * app.resources.displayMetrics.density).toInt()
+            if (item != null) {
+                val bounds = item.visibleBounds
+                if (
+                    bounds.height() >= minimumHeight &&
+                        bounds.bottom < device.displayHeight - minimumHeight
+                ) {
+                    return item
+                }
+            }
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                24,
+            )
         }
-        error("The native diagnostics scroll did not reach its end")
+        error("The native diagnostics control is not fully visible: $selector")
     }
 
     private fun label(id: Int) = By.pkg(app.packageName).text(app.getString(id))
