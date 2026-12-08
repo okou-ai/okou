@@ -1647,6 +1647,12 @@ internal class JournalEditor(
 ) {
     private var lastInputText = value.text
 
+    fun replace(input: TextFieldValue) {
+        // The native field has not received this programmatic value yet. Pending selection
+        // and composing callbacks still carry the last native text, not a new text edit.
+        updateNative(input)
+    }
+
     fun edit(input: TextFieldValue): Boolean {
         // Several input events can arrive before the next composition.
         val changed = input.text != lastInputText
