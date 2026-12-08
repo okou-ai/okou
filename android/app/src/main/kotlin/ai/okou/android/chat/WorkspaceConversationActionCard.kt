@@ -157,6 +157,7 @@ private fun CodexResetCard(
                     else -> null
                 }
             Phase.ReadFailed -> R.string.recovery_read_failed
+            Phase.CheckingReset,
             Phase.Applying -> R.string.recovery_checking_reset
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->

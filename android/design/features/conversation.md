@@ -723,8 +723,10 @@ authorization before offering another action.
 
 Show the linked Codex account's live usage windows, renewal and reset credits.
 Use the shared reset confirmation with the account label and verify the
-account again before submitting. Reuse the link's original idempotency key
-on retries, including when the account has since used its last credit.
+account again before submitting. If the workspace reauthorizes while verifying
+the account, reload the card and require another confirmation. Once submission
+starts, an uncertain result can be checked with the link's original idempotency
+key, including when the account has since used its last credit.
 
 ## Inline images and video
 

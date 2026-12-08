@@ -54,6 +54,7 @@ internal constructor(
         Reading,
         Ready,
         ReadFailed,
+        CheckingReset,
         Applying,
         RetryApply,
         Sending,
@@ -208,12 +209,20 @@ internal constructor(
         entry: Entry,
         reviewed: RecoverySubscriptionsSubscriptionsItem?,
     ) {
-        put(request, entry.copy(phase = Phase.Applying))
+        val initial =
+            entry.copy(phase = if (reviewed == null) Phase.Applying else Phase.CheckingReset)
+        put(request, initial)
         viewModelScope.launch {
-            var dispatched = reviewed == null
-            try {
-                if (reviewed != null) {
-                    val fresh = resetAccount(request)
+            val submission =
+                if (reviewed == null) initial
+                else {
+                    val fresh =
+                        try {
+                            resetAccount(request)
+                        } catch (error: ApiFailure) {
+                            fail(request, entry, error, Phase.ReadFailed)
+                            return@launch
+                        }
                     if (fresh?.canReset() != true || fresh.label() != reviewed.label()) {
                         put(
                             request,
@@ -224,12 +233,13 @@ internal constructor(
                         )
                         return@launch
                     }
+                    initial.copy(phase = Phase.Applying, account = fresh).also { put(request, it) }
                 }
-                dispatched = true
+            try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
-                put(request, entry.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
+                put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
             } catch (error: ApiFailure) {
-                fail(request, entry, error, if (dispatched) Phase.RetryApply else Phase.ReadFailed)
+                fail(request, submission, error, Phase.RetryApply)
             }
         }
     }
