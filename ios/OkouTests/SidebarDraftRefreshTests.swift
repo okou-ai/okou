@@ -221,7 +221,7 @@ private final class SidebarDraftFixture: Sendable {
         let draft = state.values.withLock { $0.draft }
         return try ChatHTTPResponse(
           json: draft)
-      case "/api/chat-threads/\(threadID)":
+      case "/api/chat-threads/\(threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case "/api/chat-threads/\(threadID)/event-snapshot":
         return ChatHTTPResponse(

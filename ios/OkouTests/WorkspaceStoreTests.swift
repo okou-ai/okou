@@ -29,7 +29,7 @@ final class WorkspaceStoreTests: XCTestCase {
           historyEvent(sequence: 1, type: "output.message", payload: #"{"content":"Answer"}"#)
         ]
         return historyPage(rows: rows, lastSequence: 1)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       default: throw URLError(.unsupportedURL)
       }
@@ -184,7 +184,7 @@ final class WorkspaceStoreTests: XCTestCase {
             historyEvent(sequence: 2, type: "run.completed")
           ] : []
         return historyPage(rows: rows, lastSequence: 2)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/\(storeThreadID)/mark-read":
         guard request.httpMethod == "POST" else { throw URLError(.unsupportedURL) }
@@ -287,7 +287,7 @@ final class WorkspaceStoreTests: XCTestCase {
             rows.append(historyEvent(sequence: 3, type: "run.completed"))
           }
           return historyPage(rows: rows, lastSequence: lastSequence)
-        case "/api/chat-threads/\(storeThreadID)":
+        case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         default: throw URLError(.unsupportedURL)
         }
@@ -326,6 +326,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let cacheDirectory = CacheTestDirectory(owner: self)
     let snapshotRequests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url?.path ?? ""
       switch path {
       case "/api/chat-threads/snapshot":
@@ -336,11 +337,11 @@ final class WorkspaceStoreTests: XCTestCase {
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default:
         let id = path.contains(otherID) ? otherID : storeThreadID
-        if path.hasSuffix("/event-snapshot") {
+        if path == "/api/chat-threads/\(id)/event-snapshot" {
           snapshotRequests.withLock { $0.append(id) }
           return missingHistorySnapshot()
         }
-        if path.hasSuffix("/event-rows") {
+        if path == "/api/chat-threads/\(id)/event-rows" {
           let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "sinceSeqId" }?.value
           let rows =
@@ -462,9 +463,9 @@ final class WorkspaceRefreshTests: XCTestCase {
                 ? #"{"content":"Cached answer"}"# : #"{"content":"Fresh answer"}"#)
         }
         return historyPage(rows: rows, lastSequence: last)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
-      case "/api/chat-threads/\(storeThreadID)/mark-read":
+      case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
         return ChatHTTPResponse(body: #"{"lastReadAt":"2026-10-26T00:00:00Z"}"#)
       default: throw URLError(.unsupportedURL)
       }
@@ -529,7 +530,7 @@ final class WorkspaceRefreshTests: XCTestCase {
             historyEvent(sequence: 1, type: "output.message", payload: "{\"content\":\"Answer\"}")
           ] : []
         return historyPage(rows: rows, lastSequence: 1)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)
       }
@@ -601,7 +602,7 @@ final class WorkspaceRefreshTests: XCTestCase {
               sequence: 2, type: "output.message", payload: "{\"content\":\"Final answer\"}"),
             historyEvent(sequence: 3, type: "run.completed")
           ], lastSequence: 3)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
@@ -695,19 +696,27 @@ final class WorkspaceRefreshTests: XCTestCase {
     let requests = Mutex<[String]>([])
     let updated = Mutex(false)
     let fixture = ChatHTTPFixture { request in
+      guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       let path = request.url?.path ?? ""
-      requests.withLock { $0.append(path) }
+
       switch path {
       case "/api/chat-threads/snapshot":
+        requests.withLock { $0.append(path) }
         return threadSnapshot(title: "Chat", threadIDs: [storeThreadID, otherID])
       case "/api/chat-threads/events":
+        requests.withLock { $0.append(path) }
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case "/api/indicators":
+        requests.withLock { $0.append(path) }
         return ChatHTTPResponse(body: "{\"unreadAt\":{},\"threads\":{}}")
       default:
         let id = path.contains(otherID) ? otherID : storeThreadID
-        if path.hasSuffix("/event-snapshot") { return missingHistorySnapshot() }
-        if path.hasSuffix("/event-rows") {
+        if path == "/api/chat-threads/\(id)/event-snapshot" {
+          requests.withLock { $0.append(path) }
+          return missingHistorySnapshot()
+        }
+        if path == "/api/chat-threads/\(id)/event-rows" {
+          requests.withLock { $0.append(path) }
           let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "sinceSeqId" }?.value
           let hasUpdate = id == otherID && updated.withLock { $0 }
@@ -735,6 +744,7 @@ final class WorkspaceRefreshTests: XCTestCase {
           return response
         }
         if path == "/api/chat-threads/\(id)" {
+          requests.withLock { $0.append(path) }
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         throw URLError(.unsupportedURL)

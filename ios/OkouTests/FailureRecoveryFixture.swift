@@ -104,7 +104,7 @@ final class FailureRecoveryFixture: Sendable {
               "{\"rows\":[\(value.rows.dropFirst(since).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(id)\",\"lastSeqId\":\(last)},\"hasMore\":false}"
           )
         }
-      case threadPath:
+      case threadPath where request.httpMethod == "GET":
         return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
       case threadPath + "/composer-draft":
         if request.httpMethod == "PATCH" {
@@ -118,7 +118,7 @@ final class FailureRecoveryFixture: Sendable {
         return ChatHTTPResponse(body: #"{"url":"https://file.example.invalid/draft"}"#)
       case "/api/uploads/prepare":
         return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Upload unavailable"}}"#)
-      case threadPath + "/mark-read":
+      case threadPath + "/mark-read" where request.httpMethod == "POST":
         return await Self.readReceiptResponse(state: state)
       case threadPath + "/connector-selections":
         return ChatHTTPResponse(body: #"{"selections":[]}"#)
