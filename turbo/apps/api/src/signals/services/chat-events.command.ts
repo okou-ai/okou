@@ -1091,7 +1091,12 @@ const requestedThreadComputerAccess$ = command(
     if (!requestedHostId) {
       return { computerUseHostId: null, cloudBrowserEnabled };
     }
-    if (!explicitHost) {
+    // Installed iOS clients echo the thread's stored host on every send. An
+    // unchanged binding stays sticky instead of being looked up as a new
+    // selection, which Remote Devices rejects for direct hosts. Surface: old
+    // iOS app -> API. Remove the equality check once the iOS client-version
+    // floor excludes builds that echo the stored host.
+    if (!explicitHost || requestedHostId === params.current.computerUseHostId) {
       return { computerUseHostId: requestedHostId, cloudBrowserEnabled: false };
     }
     const [host] = await db
@@ -1177,6 +1182,22 @@ async function readCapturedComputerAccess(
   return result.value;
 }
 
+/**
+ * The speculative host lookup runs before the thread is read, so it cannot
+ * recognize an echo of the stored binding. Drop it for that echo so the send
+ * resolves against the thread. Remove with the echo fallback in
+ * requestedThreadComputerAccess$.
+ */
+function speculativeHostAccessFor(
+  current: ThreadComputerAccess,
+  body: NormalSendBody,
+  host: Parameters<typeof readCapturedComputerAccess>[0] | undefined,
+) {
+  return body.computerUseHostId === current.computerUseHostId
+    ? undefined
+    : host;
+}
+
 const resolveSendThread$ = command(
   async (
     { get, set },
@@ -1212,8 +1233,9 @@ const resolveSendThread$ = command(
       if ("status" in runSettings) {
         return runSettings;
       }
-      const computerAccess = args.host
-        ? await readCapturedComputerAccess(args.host, signal)
+      const host = speculativeHostAccessFor(current, args.body, args.host);
+      const computerAccess = host
+        ? await readCapturedComputerAccess(host, signal)
         : await set(
             requestedThreadComputerAccess$,
             { ...member, body: args.body, current },

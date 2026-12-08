@@ -16,8 +16,7 @@ struct CapturedSend: Decodable, Sendable {
   let threadId: String
   let prompt: String
   let clientEventId: String
-  let cloudBrowserEnabled: Bool
-  let hostIsExplicitNull: Bool
+  let hasComputerAccessOverride: Bool
   let hasModelOverride: Bool
   enum Keys: String, CodingKey {
     case threadId, prompt, clientEventId, cloudBrowserEnabled, computerUseHostId, model
@@ -27,9 +26,7 @@ struct CapturedSend: Decodable, Sendable {
     threadId = try c.decode(String.self, forKey: .threadId)
     prompt = try c.decode(String.self, forKey: .prompt)
     clientEventId = try c.decode(String.self, forKey: .clientEventId)
-    cloudBrowserEnabled = try c.decode(Bool.self, forKey: .cloudBrowserEnabled)
-    hostIsExplicitNull =
-      try c.contains(.computerUseHostId) && c.decodeNil(forKey: .computerUseHostId)
+    hasComputerAccessOverride = c.contains(.computerUseHostId) || c.contains(.cloudBrowserEnabled)
     hasModelOverride = c.contains(.model)
   }
 }
@@ -83,8 +80,4 @@ func temporaryChatCacheDirectory() throws -> URL {
 
 func userPayload(_ text: String) -> String {
   "{\"userMessage\":{\"version\":1,\"parts\":[{\"type\":\"text\",\"text\":\"\(text)\"}]}}"
-}
-
-func metadataJSON(browser: Bool) -> String {
-  "{\"id\":\"\(fixtureThread)\",\"title\":\"Existing chat\",\"selectedModel\":\"claude-opus-5-5\",\"modelSettings\":{},\"serviceTier\":null,\"pinnedAt\":null,\"computerUseHostId\":null,\"cloudBrowserEnabled\":\(browser),\"selectedImageModel\":null}"
 }

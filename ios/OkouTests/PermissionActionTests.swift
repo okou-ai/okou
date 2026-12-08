@@ -191,8 +191,9 @@ final class PermissionActionTests: XCTestCase {
     let sent = try XCTUnwrap(requests.first { $0.url!.path == "/api/chat/events" })
     let body = try XCTUnwrap(
       JSONSerialization.jsonObject(with: chatRequestBody(sent)) as? [String: Any])
-    XCTAssertEqual(body["cloudBrowserEnabled"] as? Bool, false)
-    XCTAssertTrue(body["computerUseHostId"] is NSNull)
+    // The continuation keeps the chat's saved computer access instead of restating it.
+    XCTAssertNil(body["cloudBrowserEnabled"])
+    XCTAssertNil(body["computerUseHostId"])
   }
 
   func testUncertainResumeReadsAcceptedEventBeforeExplicitRetry() async throws {
