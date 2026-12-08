@@ -202,6 +202,8 @@ export const clearArtifactLibraryFilters$ = command(
 );
 
 export const artifactCatalogSearch$ = pageCatalog.search$;
+export const artifactCatalogIsSearchQuery$ = pageCatalog.isSearchQuery$;
+export const artifactCatalogFirstPage$ = pageCatalog.firstPage$;
 
 export const setArtifactCatalogSearch$ = command(
   async ({ set }, search: string, signal: AbortSignal): Promise<void> => {

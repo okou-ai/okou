@@ -330,6 +330,8 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
   readonly selectedKind$: Computed<ArtifactCatalogKind | null>;
   readonly setKind$: Command<void, [ArtifactCatalogKind | null]>;
   readonly search$: Computed<string>;
+  readonly isSearchQuery$: Computed<boolean>;
+  readonly firstPage$: Computed<Promise<CatalogList>>;
   readonly setSearch$: Command<Promise<void>, [string, AbortSignal]>;
   readonly direction$: Computed<ArtifactCatalogDirection>;
   readonly setDirection$: Command<void, [ArtifactCatalogDirection]>;
@@ -1181,6 +1183,7 @@ function createCatalogTab(
   return {
     filter,
     view,
+    firstPage$: source.firstPage$,
     contentRef$: createCatalogContentRef(layout),
     contentCommitted$: layout.contentCommitted$,
     activation$,
@@ -1450,6 +1453,8 @@ export function createArtifactCatalogSignals(
   const selection = createCatalogSelectionSignals(source);
   const { selectedTab$, activateTab$, deactivateTab$, cancelPrefetch$ } =
     createCatalogTabs(source, library);
+  const view = createActiveCatalogView(selectedTab$);
+  const searchQueryIdentity$ = state<CatalogIdentity | null>(null);
   const reloadCatalog$ = createCatalogReload$(
     source,
     selection.refreshArtifactPreviews$,
@@ -1487,6 +1492,10 @@ export function createArtifactCatalogSignals(
       set(deactivateTab$);
       const update = set(library.setSearch$, search, signal);
       set(activateTab$, signal);
+      set(
+        searchQueryIdentity$,
+        search.trim() ? get(view.queryIdentity$) : null,
+      );
       await update;
     },
   );
@@ -1503,7 +1512,7 @@ export function createArtifactCatalogSignals(
   );
   return {
     ...selection,
-    ...createActiveCatalogView(selectedTab$),
+    ...view,
     collection$: library.collection$,
     setCollection$: command(
       ({ get, set }, collection: ArtifactLibraryCollection) => {
@@ -1525,23 +1534,36 @@ export function createArtifactCatalogSignals(
     }),
     setKind$,
     search$: library.search$,
+    firstPage$: computed((get) => {
+      return get(get(selectedTab$).firstPage$);
+    }),
+    isSearchQuery$: computed((get) => {
+      // Sorts and filters can retain the keyword while replacing the request.
+      const searchQuery = get(searchQueryIdentity$);
+      return searchQuery !== null && searchQuery === get(view.queryIdentity$);
+    }),
     setSearch$,
     direction$: library.direction$,
     setDirection$,
     initializeQuery$: command(
-      ({ set }, query: ArtifactCatalogQuery, signal: AbortSignal) => {
+      ({ get, set }, query: ArtifactCatalogQuery, signal: AbortSignal) => {
         set(deactivateTab$);
         set(source.kind$, query.kind);
         set(source.category$, query.category);
         set(library.initialize$, query, signal);
         set(reloadCatalog$);
         set(activateTab$, signal);
+        set(
+          searchQueryIdentity$,
+          query.search.trim() ? get(view.queryIdentity$) : null,
+        );
       },
     ),
     cancelQuery$: command(({ set }) => {
       set(deactivateTab$);
       set(cancelPrefetch$);
       set(library.cancel$);
+      set(searchQueryIdentity$, null);
     }),
     reload$: command(({ get, set }) => {
       set(deactivateTab$);
