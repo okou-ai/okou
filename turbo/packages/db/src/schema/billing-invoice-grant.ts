@@ -30,12 +30,14 @@ export const billingTaskInvoiceOffers = pgTable(
     expiresAt: timestamp("expires_at"),
     withdrawn: boolean("withdrawn").notNull(),
   },
-  (t) => [
-    index("idx_billing_task_invoice_offer_scope").on(
-      t.orgId,
-      t.userId,
-      t.questKey,
-      t.createdAt,
-    ),
-  ],
+  (t) => {
+    return [
+      index("idx_billing_task_invoice_offer_scope").on(
+        t.orgId,
+        t.userId,
+        t.questKey,
+        t.createdAt,
+      ),
+    ];
+  },
 );

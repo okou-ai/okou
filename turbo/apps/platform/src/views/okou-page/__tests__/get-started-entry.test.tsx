@@ -239,11 +239,8 @@ test.each([0, 137])(
     await open();
     const dialog = await intro("slack");
     await findFastControl("button", "Add to Slack", dialog);
-    if (amount === 0) {
-      expect(within(dialog).queryByText("+0")).toBeNull();
-    } else {
-      expect(within(dialog).getByText("+137")).toBeInTheDocument();
-    }
+    expect(within(dialog).queryByText("+0")).toBeNull();
+    expect(within(dialog).queryByText("+137") !== null).toBe(amount === 137);
   },
 );
 function slackStatus(state: {
