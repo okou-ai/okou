@@ -542,6 +542,13 @@ runs:
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
         add_var ATOM_GRANT_PRICE ATOM_GRANT_PRICE
+        if [[ "$INPUT_APP" == "api" ]]; then
+          for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE; do
+            add_var "$key" "$key"
+          done
+          task_invoice_offers_only="$(boolean_repo_var OKOU_TASK_INVOICE_OFFERS_ONLY)"
+          add_env OKOU_TASK_INVOICE_OFFERS_ONLY "$task_invoice_offers_only"
+        fi
         add_doppler_config AGENTPHONE_API_KEY
         add_doppler_config AGENTPHONE_API_BASE_URL
         add_doppler_config AGENTPHONE_AGENT_ID
