@@ -6556,6 +6556,18 @@
       "imageModel": {
         "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 产品图",
+          "gptImage2": "擅长图文排版",
+          "gptImage25Flare": "快速出配图",
+          "gptImage25Sunburst": "精准局部修图",
+          "gptImage26Sunburst": "擅长复杂构图",
+          "nanoBanana21": "换场景，保持主体一致",
+          "nanoBanana2Lite": "省积分出草稿",
+          "qwenImage3": "中文和多语言排版",
+          "recraft41Vector": "可编辑的矢量图",
+          "seedream55": "直接生成透明底图"
+        },
         "saveError": "图片模型没有保存成功。"
       },
       "loadError": "无法加载你的工具设置。",

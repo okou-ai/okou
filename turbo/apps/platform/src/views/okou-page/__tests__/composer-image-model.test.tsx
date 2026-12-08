@@ -95,35 +95,35 @@ test.each([
   {
     enabled: false,
     selectedLabel: "GPT Image 2",
-    optionNames: [
-      "GPT Image 2 $$$",
-      "GPT Image 2.5 Flare $$$ Pro",
-      "GPT Image 2.5 Sunburst $$$ Pro",
-      "Nano Banana 2 $$$ Pro",
-      "Nano Banana 2 Lite $$",
-      "Qwen Image 3 $$",
-      "FLUX.2 Pro $$",
+    expectedOptions: [
+      ["GPT Image 2 $$$", ""],
+      ["GPT Image 2.5 Flare $$$ Pro", ""],
+      ["GPT Image 2.5 Sunburst $$$ Pro", ""],
+      ["Nano Banana 2 $$$ Pro", ""],
+      ["Nano Banana 2 Lite $$", ""],
+      ["Qwen Image 3 $$", ""],
+      ["FLUX.2 Pro $$", ""],
     ],
   },
   {
     enabled: true,
     selectedLabel: "Seedream 5.5",
-    optionNames: [
-      "GPT Image 2 $$$",
-      "GPT Image 2.5 Flare $$$ Pro",
-      "GPT Image 2.5 Sunburst $$$ Pro",
-      "GPT Image 2.6 Sunburst $$$ Pro",
-      "Nano Banana 2 Lite $$",
-      "Nano Banana 2.1 $$",
-      "Seedream 5.5 $$",
-      "Recraft V4.1 Vector $$$ Pro",
-      "Qwen Image 3 $$",
-      "FLUX 3.1 Image $$",
+    expectedOptions: [
+      ["GPT Image 2 $$$", "Text and image layouts"],
+      ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
+      ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
+      ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
+      ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
+      ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
+      ["Seedream 5.5 $$", "Images with transparent backgrounds"],
+      ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
+      ["Qwen Image 3 $$", "Chinese and multilingual text"],
+      ["FLUX 3.1 Image $$", "Realistic 4K product shots"],
     ],
   },
 ])(
   "The composer lists available image models by vendor priority (expanded models: $enabled)",
-  async ({ enabled, selectedLabel, optionNames }) => {
+  async ({ enabled, selectedLabel, expectedOptions }) => {
     configureChatModel();
     context.mocks.data.userModelPreference({
       selectedModel: "gpt-5.6-sol",
@@ -142,9 +142,13 @@ test.each([
     });
     click(picker);
     const options = await screen.findAllByRole("option");
-    expect(options).toHaveLength(optionNames.length);
-    for (const [index, option] of options.entries()) {
-      expect(option).toHaveAccessibleName(optionNames[index]);
+    expect(options).toHaveLength(expectedOptions.length);
+    for (const [index, [name, description]] of expectedOptions.entries()) {
+      expect(options[index]).toHaveAccessibleName(name);
+      expect(options[index]).toHaveAccessibleDescription(description);
+      expect(options[index]).toHaveTextContent(
+        description || name.split(" $")[0],
+      );
     }
   },
 );

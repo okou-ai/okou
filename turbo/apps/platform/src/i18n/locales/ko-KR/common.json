@@ -6556,6 +6556,18 @@
       "imageModel": {
         "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
+        "modelDescriptions": {
+          "flux31Image": "사실적인 4K 제품 이미지",
+          "gptImage2": "텍스트와 이미지 배치",
+          "gptImage25Flare": "일상용 이미지 빠르게 제작",
+          "gptImage25Sunburst": "이미지 일부를 정밀하게 편집",
+          "gptImage26Sunburst": "복잡한 구도도 세밀하게 표현",
+          "nanoBanana21": "장면이 바뀌어도 피사체 유지",
+          "nanoBanana2Lite": "적은 크레딧으로 초안 제작",
+          "qwenImage3": "중국어와 다국어 텍스트",
+          "recraft41Vector": "편집 가능한 벡터 그래픽",
+          "seedream55": "투명한 배경의 이미지 생성"
+        },
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",

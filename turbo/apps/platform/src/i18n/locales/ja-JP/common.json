@@ -6556,6 +6556,18 @@
       "imageModel": {
         "description": "組み込みの画像生成は、あなたのタスクでこのモデルを使用します。",
         "label": "モデル",
+        "modelDescriptions": {
+          "flux31Image": "リアルな 4K の商品画像",
+          "gptImage2": "文字と画像のレイアウト",
+          "gptImage25Flare": "普段使いの画像をすばやく作成",
+          "gptImage25Sunburst": "画像の一部を正確に編集",
+          "gptImage26Sunburst": "複雑な構図も細部まで描写",
+          "nanoBanana21": "シーンが変わっても被写体を維持",
+          "nanoBanana2Lite": "少ないクレジットで下書き作成",
+          "qwenImage3": "中国語と多言語の文字表現",
+          "recraft41Vector": "編集できるベクター画像",
+          "seedream55": "背景が透明な画像を生成"
+        },
         "saveError": "画像モデルを保存できませんでした。"
       },
       "loadError": "ツールの設定を読み込めませんでした。",
