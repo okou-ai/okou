@@ -55,7 +55,6 @@ internal data class FixtureConnectorIcon(
 internal class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
-    includeBase44: Boolean = false,
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val api: ApiClient
@@ -138,18 +137,6 @@ internal class ConnectorApiFixture(
     val manualRequests = AtomicInteger()
     private var pendingRename: Pair<String, String?>? = null
     private val entries = buildList {
-        if (includeBase44) {
-            add(
-                CatalogEntry(
-                    "base44",
-                    "Base44",
-                    "创建和管理 Base44 应用。",
-                    "engineering-team-execution",
-                    null,
-                    grantKind = "device-auth",
-                ),
-            )
-        }
         add(
             CatalogEntry(
                 CONNECTOR_CALENDAR,
@@ -434,13 +421,6 @@ internal class ConnectorApiFixture(
 
     fun removeAccount(id: String) {
         synchronized(accounts) { accounts.remove(id) }
-    }
-
-    fun expirePolicyForScreenshot(id: String) {
-        synchronized(accounts) {
-            check(id in accounts)
-            memberPolicies[id] = true to (Clock.System.now() - 1.hours).toString()
-        }
     }
 
     fun setAccountName(id: String, name: String) {
