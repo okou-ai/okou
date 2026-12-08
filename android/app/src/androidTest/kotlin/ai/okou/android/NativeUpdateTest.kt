@@ -371,8 +371,16 @@ class NativeUpdateTest {
                 By.pkg(app.packageName)
                     .descStartsWith(app.getString(R.string.auth_switch_workspace))
             val filterAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_filter))
+            val settingsAction = By.pkg(app.packageName).desc(app.getString(R.string.settings))
+            val moreAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions))
             assertGap(8, searchBounds.left - button(avatar).visibleBounds.right)
             assertGap(8, button(filterAction).visibleBounds.left - searchBounds.right)
+            assertGap(
+                4,
+                button(settingsAction).visibleBounds.left -
+                    button(filterAction).visibleBounds.right,
+            )
+            assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
             val updateTarget = app.getString(R.string.updates_version, "99.0.0")
             val installedVersion =
@@ -558,32 +566,30 @@ class NativeUpdateTest {
             assertTrue(
                 device.wait(Until.gone(By.desc(app.getString(R.string.chat_filter))), 10_000),
             )
-            val more =
-                button(By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions)))
+            val more = button(moreAction)
             assertGap(4, more.visibleBounds.left - updateBounds.right)
             assertEquals(1, device.findObjects(By.pkg(app.packageName).desc(updateAction)).size)
-            assertFalse(
-                device.hasObject(By.pkg(app.packageName).desc(app.getString(R.string.settings))),
-            )
+            assertFalse(device.hasObject(settingsAction))
             more.click()
             val filter = app.getString(R.string.chat_filter)
+            val newProject = app.getString(R.string.chat_project_create)
             val inbox = app.getString(R.string.chat_inbox)
-            val muted = app.getString(R.string.chat_muted)
             fun awaitMenuFocus(label: String) =
                 device.awaitKeyboardFocus(By.pkg(app.packageName).text(label))
             assertNotNull(text(filter))
-            assertNotNull(text(app.getString(R.string.chat_project_create)))
+            assertFalse(device.hasObject(By.pkg(app.packageName).text(newProject)))
             assertNotNull(text(app.getString(R.string.settings)))
             instrumentation.setInTouchMode(false)
             awaitMenuFocus(filter)
             assertTrue(device.pressDPadCenter())
             awaitMenuFocus(inbox)
+            captureState("toolbar-project-filter")
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
-            awaitMenuFocus(muted)
+            awaitMenuFocus(newProject)
             assertTrue(device.pressDPadDown())
             awaitMenuFocus(inbox)
             assertTrue(device.pressDPadUp())
-            awaitMenuFocus(muted)
+            awaitMenuFocus(newProject)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_HOME))
             awaitMenuFocus(inbox)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE))

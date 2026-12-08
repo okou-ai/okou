@@ -118,8 +118,8 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         try {
             app.responseGate.countDown()
             awaitListAndNames()
-            val more = compose.onNodeWithContentDescription("More actions")
-            more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val filter = compose.onNodeWithContentDescription("Filter")
+            filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val field = openCreate()
             val warning = "Project name must be 120 characters or fewer."
             val overlong = "a".repeat(121)
@@ -139,7 +139,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
             field.assertTextContains("Field notes").performTextReplacement("Revised")
             compose.onNodeWithText("Cancel").performClick()
-            more.assertIsFocused()
+            filter.assertIsFocused()
 
             compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
             compose.onNodeWithText("Rename").performClick()
@@ -184,8 +184,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             val filter = compose.onNodeWithContentDescription("Filter")
             filter.performClick()
             compose.onNodeWithText("Archived").performClick()
-            val more = compose.onNodeWithContentDescription("More actions")
-            more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val name = openCreate()
             name.performTextReplacement("Field notes")
             confirm().performClick()
@@ -203,7 +202,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             refreshWorkspaceChats()
             compose.waitUntilDoesNotExist(hasTestTag("create_project_sheet"), 10_000)
             compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
-            more.assertIsFocused()
+            filter.assertIsFocused()
             filter.performClick()
             compose.onNodeWithText("Inbox").performClick()
             compose.onNodeWithText("Field notes").assertDoesNotExist()
@@ -324,13 +323,8 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
 
     private fun openCreate() =
         compose.onNodeWithContentDescription("Project name").also {
-            compose.onNodeWithContentDescription("More actions").performClick()
-            val create = compose.onNodeWithText("New Project")
-            val settings = compose.onNodeWithText("Settings")
-            assertTrue(
-                create.getUnclippedBoundsInRoot().top < settings.getUnclippedBoundsInRoot().top,
-            )
-            create.performClick()
+            compose.onNodeWithContentDescription("Filter").performClick()
+            compose.onNodeWithText("New Project").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("create_project_sheet"), 10_000)
             val bounds = it.getUnclippedBoundsInRoot()
             assertTrue(bounds.bottom - bounds.top >= 56.dp)

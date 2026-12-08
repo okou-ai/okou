@@ -2,7 +2,8 @@
 
 ## Settings layout
 
-Open from More in Home. Lead with the active workspace and Credits, then
+Open from Settings in the Home toolbar, or from More when Update is visible.
+Lead with the active workspace and Credits, then
 the grouped settings in the order below. Use a switch for direct toggles
 and a matching child page or panel for multi-value settings. Back restores
 the previous scroll and originating focus. Closing Settings preserves the

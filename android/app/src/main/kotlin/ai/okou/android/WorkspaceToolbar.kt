@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -279,16 +278,18 @@ internal fun WorkspaceToolbarActions(
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
     update: UpdateToolbarAction?,
+    filterFocus: FocusRequester,
     settingsFocus: FocusRequester,
     openSettings: ((restoreFocus: Boolean) -> Unit)?,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
+    val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
-    val filterFocus = remember { FocusRequester() }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var filterFocused by remember { mutableStateOf(false) }
     var anchorFocused by remember { mutableStateOf(false) }
-    var restoreSettingsAnchor by remember { mutableStateOf(false) }
+    var restoreMenuAnchor by remember { mutableStateOf(false) }
     val settingsAnchor =
         Modifier.size(48.dp).focusRequester(settingsFocus).onFocusChanged {
             anchorFocused = it.isFocused
@@ -297,10 +298,8 @@ internal fun WorkspaceToolbarActions(
     val currentFilter = stringResource(list.filter.label())
     val activeMenu = menu?.takeIf {
         when (it) {
-            WorkspaceMenuPage.Filter -> showFilter && selectFilter != null
-            WorkspaceMenuPage.Overflow ->
-                (showFilter || hasUpdate) &&
-                    (hasUpdate || openSettings != null || openProjectCreation != null)
+            WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
+            WorkspaceMenuPage.Overflow -> hasUpdate
         }
     }
 
@@ -312,6 +311,8 @@ internal fun WorkspaceToolbarActions(
     }
     LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
         if (menu != null && activeMenu == null) {
+            if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
+                restoreMenuFocus = settingsFocus
             menu = null
         } else if (menu == null && restoreMenuFocus != null) {
             val target =
@@ -332,22 +333,9 @@ internal fun WorkspaceToolbarActions(
                                 WorkspaceMenuItem(
                                     stringResource(R.string.chat_filter),
                                     R.drawable.ic_filter_list,
-                                    enabled = selectFilter != null,
+                                    enabled = canOpenFilter,
                                 ) {
                                     menu = WorkspaceMenuPage.Filter
-                                },
-                            )
-                        }
-                        if (showFilter) {
-                            add(
-                                WorkspaceMenuItem(
-                                    stringResource(R.string.chat_project_create),
-                                    R.drawable.ic_create_new_folder,
-                                    enabled = openProjectCreation != null,
-                                    iconSize = 18.dp,
-                                ) {
-                                    menu = null
-                                    openProjectCreation?.invoke(restoreSettingsAnchor)
                                 },
                             )
                         }
@@ -358,7 +346,7 @@ internal fun WorkspaceToolbarActions(
                                 enabled = openSettings != null,
                             ) {
                                 menu = null
-                                openSettings?.invoke(restoreSettingsAnchor)
+                                openSettings?.invoke(restoreMenuAnchor)
                             },
                         )
                     } else {
@@ -379,12 +367,23 @@ internal fun WorkspaceToolbarActions(
                                     stringResource(choice.label()),
                                     icon = choice.icon(),
                                     selected = list.filter == choice,
+                                    enabled = selectFilter != null,
                                 ) {
                                     selectFilter?.invoke(choice)
                                     closeMenu()
                                 },
                             )
                         }
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.chat_project_create),
+                                R.drawable.ic_create_new_folder,
+                                enabled = openProjectCreation != null,
+                            ) {
+                                menu = null
+                                openProjectCreation?.invoke(restoreMenuAnchor)
+                            },
+                        )
                     }
                 }
                 WorkspaceMenu(
@@ -405,14 +404,18 @@ internal fun WorkspaceToolbarActions(
             Box {
                 WithButtonFocusOutline(colors.onSurface) {
                     IconButton(
-                        onClick = { menu = WorkspaceMenuPage.Filter },
-                        enabled = selectFilter != null,
+                        onClick = {
+                            restoreMenuAnchor = filterFocused
+                            menu = WorkspaceMenuPage.Filter
+                        },
+                        enabled = canOpenFilter,
                         colors =
                             IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.size(48.dp).focusRequester(filterFocus).semantics {
-                                stateDescription = currentFilter
-                            },
+                            Modifier.size(48.dp)
+                                .focusRequester(filterFocus)
+                                .onFocusChanged { filterFocused = it.isFocused }
+                                .semantics { stateDescription = currentFilter },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_filter_list),
@@ -426,18 +429,17 @@ internal fun WorkspaceToolbarActions(
     } else {
         UpdateToolbarButton(update, height = workspaceSearchControlHeight())
     }
-    if (showFilter || hasUpdate) {
+    if (hasUpdate) {
         Box {
             WithButtonFocusOutline(colors.onSurface) {
                 IconButton(
                     modifier =
                         settingsAnchor.semantics {
-                            if (hasUpdate && showFilter) stateDescription = currentFilter
+                            if (showFilter) stateDescription = currentFilter
                         },
                     colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                    enabled = hasUpdate || openSettings != null || openProjectCreation != null,
                     onClick = {
-                        restoreSettingsAnchor = anchorFocused
+                        restoreMenuAnchor = anchorFocused
                         menu = WorkspaceMenuPage.Overflow
                     },
                 ) {
@@ -447,16 +449,18 @@ internal fun WorkspaceToolbarActions(
                     )
                 }
             }
-            if (hasUpdate || activeMenu == WorkspaceMenuPage.Overflow) menuContent()
+            menuContent()
         }
     } else {
-        IconButton(
-            modifier = settingsAnchor,
-            onClick = { openSettings?.invoke(anchorFocused) },
-            enabled = openSettings != null,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-        ) {
-            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+        WithButtonFocusOutline(colors.onSurface) {
+            IconButton(
+                modifier = settingsAnchor,
+                onClick = { openSettings?.invoke(anchorFocused) },
+                enabled = openSettings != null,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
+            ) {
+                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+            }
         }
     }
 }
@@ -472,7 +476,6 @@ internal data class WorkspaceMenuItem(
     val selected: Boolean? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
-    val iconSize: Dp = menuIconSlot,
     val key: Any = label,
     val onClick: () -> Unit,
 )
@@ -717,8 +720,10 @@ private fun WorkspaceMenuItems(
             key(itemKeys[0]) { row(0) }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
             Column(Modifier.selectableGroup()) {
-                for (index in 1..items.lastIndex) key(itemKeys[index]) { row(index) }
+                for (index in 1 until items.lastIndex) key(itemKeys[index]) { row(index) }
             }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+            key(itemKeys.last()) { row(items.lastIndex) }
         } else {
             for (index in items.indices) {
                 if (index == separatorBefore)
@@ -731,7 +736,7 @@ private fun WorkspaceMenuItems(
 
 @Composable
 private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
-    val (label, icon, selected, enabled, destructive, iconSize, _, onClick) = item
+    val (label, icon, selected, enabled, destructive, _, onClick) = item
     val gesture =
         if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
@@ -753,10 +758,7 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
             Icon(
                 painterResource(icon),
                 null,
-                Modifier.size(menuIconSlot)
-                    .wrapContentSize()
-                    .size(iconSize)
-                    .testTag("workspace_menu_leading_icon"),
+                Modifier.size(menuIconSlot).testTag("workspace_menu_leading_icon"),
                 tint = if (enabled) foreground else disabledColors.disabledLeadingIconColor,
             )
         }

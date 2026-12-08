@@ -9,10 +9,9 @@ using the remaining width, then two separate action slots. Use the [app bar
 insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 - The avatar and first action slot are each 8dp from search. Actions are
-  4dp apart. Without an update, show Filter then More. More lists New
-  Project then Settings. With an update, show Update then More, listing
-  Filter first, then New Project and Settings. Keep the search width
-  stable. The update's [visual states](app-updates.md#entry-and-presentation)
+  4dp apart. Without an update, show Filter and a direct Settings button.
+  With an update, show Update then More, listing Filter then Settings.
+  Keep the search width stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
 - The entire search pill opens the unified workspace search and tool hub,
   with its own focus and accessible name `Search workspace`. Use one line.
@@ -50,10 +49,14 @@ the row's inner end. Allow both sides to wrap at narrow widths or large
 text. Announce the filter name as a section heading. Returning to Inbox
 restores its previous position and list focus.
 
-Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
-gap and trailing check for current selection. Put `Mark all as read` at the top,
-with matching alignment. After filter selection return focus to Filter or
-More, whichever opened the menu. System Back in the Filter submenu returns
+Use `DropdownMenu`. Put `Mark all as read` first, followed by a divider
+and the four filter choices. Put `New Project` last, below a divider after
+`Muted`. The filter choices use the shared 24dp icons, 12dp gap and trailing
+check for current selection. Align the action labels with the filter labels.
+During workspace preparation, allow opening the menu when New Project is
+available and keep the filter choices disabled until the list is ready.
+After filter selection return focus to Filter or More, whichever opened the
+menu. System Back in the Filter submenu returns
 to its item in More. Tap outside or press Tab to close the entire menu.
 Toolbar actions have identical chrome across filters.
 
@@ -218,14 +221,15 @@ Use the latest toggle if recovery finishes after the user has changed it.
   rename and delete actions on other Projects, while keeping one naming
   submission and one organization operation at a time. A rejected operation
   restores only its own unconfirmed change and reports its own failure.
-- Home More opens New Project even when the list is empty. Use
-  `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
+- The Filter menu opens New Project even when the list is empty. Use
+  `create_new_folder` in the standard 24dp leading icon slot. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
   `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
   submission with `Project name must be 120 characters or fewer.` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
-  and returns to More.
+  and restores keyboard focus to Filter, or to More if an update occupies
+  the Filter slot.
 - For standalone creation, Create freezes the name and disables repeated
   submission and close with `Creating…` in the original action. An unknown
   result checks the same creation with `Checking…`. On rejection or if the
@@ -418,6 +422,13 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   conflicting actions remain unavailable. Leaving the workspace ends its work.
 - Exercise all filters during loading, empty, and content. Verify shared
   status priority, persisted expansion, leading draft icon, and selection.
+- Open Filter directly and through More when an update is available. Verify
+  New Project appears last, with a divider after Muted and another divider
+  between Mark all as read and Inbox. Check that its icon aligns with the
+  other 24dp icons. Open New Project and cancel with the keyboard. Verify
+  focus returns to the toolbar anchor.
+- Verify Settings opens directly when no update action is visible, and
+  remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
 - Use Mark all read with an eligible unread chat in a collapsed Project.

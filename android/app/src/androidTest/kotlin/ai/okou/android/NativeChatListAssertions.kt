@@ -16,13 +16,8 @@ internal fun UiDevice.awaitChatList(context: Context) =
     }
 
 internal fun UiDevice.openChatListSettings(context: Context) {
-    val more =
-        By.pkg(context.packageName)
-            .desc(context.getString(R.string.chat_more_actions))
-            .enabled(true)
-    checkNotNull(wait(Until.findObject(more), 10_000)).click()
     val settings =
-        By.pkg(context.packageName).text(context.getString(R.string.settings)).enabled(true)
+        By.pkg(context.packageName).desc(context.getString(R.string.settings)).enabled(true)
     checkNotNull(wait(Until.findObject(settings), 10_000)).click()
 }
 

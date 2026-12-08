@@ -213,7 +213,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
         advanceUndoTimeBy(5_500)
         undo.assertDoesNotExist()
         compose.onNodeWithTag("chat_list").assertIsFocused()
-        compose.onNodeWithContentDescription("More actions").assertIsNotFocused()
+        compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
     }
 
     @Test
@@ -249,7 +249,7 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
             dismiss.performKeyInput { pressKey(Key.Enter) }
             dismiss.assertDoesNotExist()
             compose.onNodeWithTag("chat_list").assertIsFocused()
-            compose.onNodeWithContentDescription("More actions").assertIsNotFocused()
+            compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
         }
 
     @Test

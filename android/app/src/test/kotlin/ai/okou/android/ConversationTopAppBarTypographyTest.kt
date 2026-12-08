@@ -61,8 +61,7 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         assertDefaultTitleLargeStyle(compose.onNode(forYouTitle))
         compose.onNodeWithContentDescription(label(R.string.back)).performClick()
 
-        compose.onNodeWithContentDescription(label(R.string.chat_more_actions)).performClick()
-        compose.onNodeWithText(label(R.string.settings)).performClick()
+        compose.openChatListSettings(settings = label(R.string.settings))
         val settingsTitle = hasText(label(R.string.settings)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(settingsTitle, 10_000)
         assertDefaultTitleLargeStyle(compose.onNode(settingsTitle))

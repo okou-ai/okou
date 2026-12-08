@@ -84,7 +84,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         val app = compose.activity.application as SettingsFeedbackApplication
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         val account = hasText("work@example.com")
@@ -179,7 +179,7 @@ class SettingsFeedbackRootTest {
             compose.onNodeWithText("Draft to preserve").assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
             compose.openChatListSettings()
             compose.onNodeWithText("Model accounts").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasText("google-personal@example.com"), 10_000)

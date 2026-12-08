@@ -253,6 +253,7 @@ class ChatListMenuStabilityTest {
             )
         compose.setContent {
             OkouTheme {
+                val filterFocus = remember { FocusRequester() }
                 val settingsFocus = remember { FocusRequester() }
                 Row {
                     WorkspaceToolbarActions(
@@ -261,23 +262,34 @@ class ChatListMenuStabilityTest {
                         selectFilter = if (filterEnabled.value) ({}) else null,
                         markAllRead = {},
                         update = update.value,
+                        filterFocus = filterFocus,
                         settingsFocus = settingsFocus,
                         openSettings = {},
-                        openProjectCreation = {},
+                        openProjectCreation = if (filterEnabled.value) ({}) else null,
                     )
                 }
             }
         }
 
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").assertIsDisplayed()
+        val more = compose.onNodeWithContentDescription("More actions")
+        val settings = compose.onNodeWithContentDescription("Settings")
+        settings.assertIsDisplayed()
+        more.assertDoesNotExist()
 
-        // Background update discovery adds Filter to Overflow without dismissing Overflow.
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        settings.assertDoesNotExist()
+        more.performClick()
         compose.onNodeWithText("Settings").assertIsDisplayed()
         compose.onNodeWithText("Filter").assertIsDisplayed()
 
+        // Losing the update replaces Overflow with direct Settings and closes its popup.
+        compose.runOnIdle { update.value = null }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        settings.assertIsDisplayed()
+
         // Opening Filter inside Overflow stays open if update clears and returns.
+        compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
@@ -287,7 +299,7 @@ class ChatListMenuStabilityTest {
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
-        // Losing selectFilter closes Filter and does not reopen it when selectFilter returns.
+        // Losing both actions closes Filter without reopening when they return.
         compose.runOnIdle { filterEnabled.value = false }
         compose.onNodeWithText("Mark all as read").assertDoesNotExist()
 

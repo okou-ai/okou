@@ -497,6 +497,8 @@ class NativeChatListTest {
                 val filter = app.getString(R.string.chat_filter)
                 val archived = app.getString(R.string.chat_archived)
                 val inbox = By.pkg(app.packageName).text(app.getString(R.string.chat_inbox))
+                val newProject =
+                    By.pkg(app.packageName).text(app.getString(R.string.chat_project_create))
                 click(UiSelector().description(filter))
                 text(app.getString(R.string.chat_inbox))
                 instrumentation.setInTouchMode(false)
@@ -510,10 +512,8 @@ class NativeChatListTest {
                 assertTrue(device.pressDPadCenter())
                 text(app.getString(R.string.chat_inbox))
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
-                device.awaitKeyboardFocus(
-                    By.pkg(app.packageName).text(app.getString(R.string.chat_muted)),
-                )
-                assertTrue(device.pressDPadUp())
+                device.awaitKeyboardFocus(newProject)
+                repeat(2) { assertTrue(device.pressDPadUp()) }
                 device.awaitKeyboardFocus(By.pkg(app.packageName).text(archived))
                 assertTrue(device.pressDPadCenter())
                 text(app.getString(R.string.chat_empty_archived))
@@ -530,10 +530,8 @@ class NativeChatListTest {
                 assertTrue(device.pressDPadCenter())
                 text(app.getString(R.string.chat_inbox))
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
-                device.awaitKeyboardFocus(
-                    By.pkg(app.packageName).text(app.getString(R.string.chat_muted)),
-                )
-                repeat(3) { assertTrue(device.pressDPadUp()) }
+                device.awaitKeyboardFocus(newProject)
+                repeat(4) { assertTrue(device.pressDPadUp()) }
                 device.awaitKeyboardFocus(inbox)
                 assertTrue(device.pressDPadCenter())
                 revealText("Project chat")
