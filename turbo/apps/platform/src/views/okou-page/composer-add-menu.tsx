@@ -106,6 +106,50 @@ function ComposerAddSubmenuChevron() {
   );
 }
 
+function ComposerAddSplitAction({
+  item,
+  onSelect,
+  current,
+  row,
+}: {
+  readonly item: ComposerAddMenuRow;
+  readonly onSelect: () => void;
+  readonly current: string | undefined;
+  readonly row: HTMLDivElement | null;
+}) {
+  const label = <ComposerAddMenuRowLabel item={item} />;
+  return (
+    <DropdownMenuItem
+      disabled={item.disabled}
+      className={SPLIT_HALF_CLASS}
+      onClick={onSelect}
+    >
+      {current ? (
+        <Tooltip>
+          {/* The label, not the item, triggers the tooltip: keyboard focus on
+              the item would open it at once, and its Escape handling would
+              then keep the menu open. It bleeds into the item's padding so
+              the whole action half answers hover. */}
+          <TooltipTrigger
+            delay={500}
+            render={
+              <span className="-mx-2 flex min-w-0 flex-1 items-center gap-2 self-stretch px-2" />
+            }
+          >
+            {label}
+          </TooltipTrigger>
+          {/* 13px = the menu's 4px padding and 1px border plus an 8px gap. */}
+          <TooltipContent anchor={row} side="right" sideOffset={13}>
+            {current}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        label
+      )}
+    </DropdownMenuItem>
+  );
+}
+
 function ComposerAddSubmenu({
   item,
   signals,
@@ -147,10 +191,10 @@ function ComposerAddSubmenu({
       {item.submenu}
     </DropdownMenuSubContent>
   );
-  if (!split || !onSelect) {
+  if (!split) {
     return (
       <DropdownMenuSub>
-        <div ref={split ? setRowRef : undefined} role="presentation">
+        <div role="presentation">
           <DropdownMenuSubTrigger
             disabled={item.disabled}
             className="pr-0 transition-colors"
@@ -163,64 +207,62 @@ function ComposerAddSubmenu({
       </DropdownMenuSub>
     );
   }
-  const action = (
-    <DropdownMenuItem
-      disabled={item.disabled}
-      className={SPLIT_HALF_CLASS}
-      onClick={onSelect}
-    />
-  );
-  // The action stays outside DropdownMenuSub. Inside it, Base UI files the
-  // item under the submenu, so the Add menu never highlights it and the row
-  // above keeps its highlight.
+  // The row keeps one shape while the remembered choice resolves, so the
+  // submenu trigger and an open list survive the row splitting. The action
+  // stays outside DropdownMenuSub: inside it, Base UI files the item under the
+  // submenu, so the Add menu never highlights it and the row above keeps its
+  // highlight.
   return (
     <div
       ref={setRowRef}
       role="presentation"
-      className={cn(SPLIT_ROW_CLASS, !item.disabled && "hover:bg-state-hover")}
+      className={
+        onSelect
+          ? cn(SPLIT_ROW_CLASS, !item.disabled && "hover:bg-state-hover")
+          : undefined
+      }
     >
-      {split.current ? (
-        <Tooltip>
-          <TooltipTrigger delay={500} render={action}>
-            <ComposerAddMenuRowLabel item={item} />
-          </TooltipTrigger>
-          {/* 13px = the menu's 4px padding and 1px border plus an 8px gap. */}
-          <TooltipContent anchor={row} side="right" sideOffset={13}>
-            {split.current}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        <DropdownMenuItem
-          disabled={item.disabled}
-          className={SPLIT_HALF_CLASS}
-          onClick={onSelect}
-        >
-          <ComposerAddMenuRowLabel item={item} />
-        </DropdownMenuItem>
+      {onSelect && (
+        <ComposerAddSplitAction
+          item={item}
+          onSelect={onSelect}
+          current={split.current}
+          row={row}
+        />
       )}
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger
-          disabled={item.disabled}
-          aria-label={split.label}
-          openOnHover={false}
-          className={cn(
-            "group/chevron relative justify-center px-0",
-            TRAILING_SLOT_CLASS,
-            SPLIT_HALF_CLASS,
-          )}
-        >
-          {/* A 28px pill inset 4px from the row's top, end and bottom, with a
-              4px radius concentric with the row's 8px. Positioned so it never
-              sets the row's height. */}
-          <span
-            aria-hidden="true"
-            className="absolute inset-1 rounded-sm transition-colors group-hover/chevron:bg-state-hover group-data-highlighted/chevron:bg-state-hover group-data-popup-open/chevron:bg-state-hover"
-          />
-          <ChevronRight
-            className="relative text-muted-foreground"
-            aria-hidden="true"
-          />
-        </DropdownMenuSubTrigger>
+        {onSelect ? (
+          <DropdownMenuSubTrigger
+            disabled={item.disabled}
+            aria-label={split.label}
+            openOnHover={false}
+            className={cn(
+              "group/chevron relative justify-center px-0",
+              TRAILING_SLOT_CLASS,
+              SPLIT_HALF_CLASS,
+            )}
+          >
+            {/* A 28px pill inset 4px from the row's top, end and bottom, with a
+                4px radius concentric with the row's 8px. Positioned so it
+                never sets the row's height. */}
+            <span
+              aria-hidden="true"
+              className="absolute inset-1 rounded-sm transition-colors group-hover/chevron:bg-state-hover group-data-highlighted/chevron:bg-state-hover group-data-popup-open/chevron:bg-state-hover"
+            />
+            <ChevronRight
+              className="relative text-muted-foreground"
+              aria-hidden="true"
+            />
+          </DropdownMenuSubTrigger>
+        ) : (
+          <DropdownMenuSubTrigger
+            disabled={item.disabled}
+            className="pr-0 transition-colors"
+          >
+            <ComposerAddMenuRowLabel item={item} />
+            <ComposerAddSubmenuChevron />
+          </DropdownMenuSubTrigger>
+        )}
         {content}
       </DropdownMenuSub>
     </div>

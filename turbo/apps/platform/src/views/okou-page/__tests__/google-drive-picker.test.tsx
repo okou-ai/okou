@@ -4,7 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { googleDrivePickerContract } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -374,8 +374,8 @@ test("saved Drive accounts open with server authorization and preserve keyboard 
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
 
-test("keyboard focus moves the highlight onto a remembered Drive row's action", async () => {
-  installGoogleSdk(context);
+function rememberOnlySavedDriveAccount() {
+  const sdk = installGoogleSdk(context);
   configurePicker();
   mockDriveAccounts(() => {
     return [personalDrive];
@@ -388,13 +388,15 @@ test("keyboard focus moves the highlight onto a remembered Drive row's action", 
       expiresAt: "2027-01-01T00:00:00.000Z",
     });
   });
-  await setupPage({ context, path: "/", featureSwitches });
-  const user = userEvent.setup();
-  await user.click(await findFastControl("button", "Add"));
+  return sdk;
+}
+
+async function openSplitDriveRow(user: ReturnType<typeof userEvent.setup>) {
+  const add = await findFastControl("button", "Add");
+  await user.click(add);
   const menu = await screen.findByRole("menu", { name: "Add" });
   // The only saved account is remembered, so the row splits.
   await findFastControl("menuitem", "Switch account", menu);
-  const attach = await findFastControl("menuitem", "Attach", menu);
   const upload = await findFastControl(
     "menuitem",
     "Upload from Google Drive",
@@ -403,12 +405,83 @@ test("keyboard focus moves the highlight onto a remembered Drive row's action", 
   await waitFor(() => {
     expect(upload).not.toHaveAttribute("aria-disabled", "true");
   });
+  return { add, menu, upload };
+}
+
+test("keyboard focus moves the highlight onto a remembered Drive row's action", async () => {
+  const sdk = rememberOnlySavedDriveAccount();
+  await setupPage({ context, path: "/", featureSwitches });
+  const user = userEvent.setup();
+  const { add, menu, upload } = await openSplitDriveRow(user);
+  const attach = await findFastControl("menuitem", "Attach", menu);
   await user.keyboard("{Home}");
   expect(attach).toHaveAttribute("data-highlighted");
   await user.keyboard("{ArrowDown}");
   expect(upload).toHaveFocus();
   expect(upload).toHaveAttribute("data-highlighted");
   expect(attach).not.toHaveAttribute("data-highlighted");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(add).toHaveFocus();
+  });
+  expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
+
+  const reopened = await openSplitDriveRow(user);
+  await user.keyboard("{Home}{ArrowDown}");
+  expect(reopened.upload).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await cancelGooglePicker();
+  expect(sdk.accessTokens).toStrictEqual(["personal-token"]);
+});
+
+test("hovering a remembered Drive action names the account it will use", async () => {
+  rememberOnlySavedDriveAccount();
+  await setupPage({ context, path: "/", featureSwitches });
+  const user = userEvent.setup();
+  const { upload } = await openSplitDriveRow(user);
+  await user.hover(within(upload).getByText("Upload from Google Drive"));
+  await expect(
+    screen.findByText(personalDrive.externalEmail),
+  ).resolves.toBeVisible();
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
+  });
+});
+
+test("a Drive account list opened while accounts load stays open as the row splits", async () => {
+  installGoogleSdk(context);
+  configurePicker();
+  const loaded = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    async ({ respond }) => {
+      await loaded.promise;
+      return respond(200, [
+        {
+          target: { kind: "builtin", connectorSlug: "google-drive" },
+          label: "Google Drive",
+          icon: null,
+          hasPermissions: false,
+          accounts: [personalDrive],
+        },
+      ]);
+    },
+  );
+  await setupPage({ context, path: "/", featureSwitches });
+  await clickUploadFromDrive();
+  const list = await findDriveMenu();
+  await act(() => {
+    loaded.resolve();
+  });
+  await findFastControl("menuitem", "Switch account");
+  expect(list).toBeInTheDocument();
+  await expect(
+    findDriveAccount(personalDrive.externalEmail),
+  ).resolves.toHaveAttribute("aria-checked", "true");
 });
 
 test("linking a temporarily authorized Drive account shows one selected row and reuses the connection", async () => {

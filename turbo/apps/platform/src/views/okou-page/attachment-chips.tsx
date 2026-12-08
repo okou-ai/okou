@@ -1809,7 +1809,7 @@ function ComposerMediaPreviewContent({
         onLoadedData={markLoaded}
         onError={markFailed}
         className={cn(
-          "h-full w-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none",
+          "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
           !loaded && "opacity-0",
         )}
       />
@@ -1825,7 +1825,7 @@ function ComposerMediaPreviewContent({
       onLoad={markLoaded}
       onError={markFailed}
       className={cn(
-        "h-full w-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none",
+        "h-full w-full object-cover motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out",
         !loaded && "opacity-0",
       )}
     />
@@ -2003,7 +2003,7 @@ function UploadProgressRing({
           strokeWidth="2"
           strokeDasharray="100"
           strokeDashoffset={percent === null ? 75 : 100 - percent}
-          className="stroke-primary transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none"
+          className="stroke-primary motion-safe:transition-[stroke-dashoffset] motion-safe:duration-200 motion-safe:ease-out"
         />
       </svg>
     </span>
@@ -2108,8 +2108,9 @@ function AttachmentChip({
     return null;
   }
   return (
-    // A chip arriving from a picker, paste or drop fades and scales in.
-    <div className="relative inline-flex items-center transition-[opacity,scale] duration-150 ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
+    // A chip fades and scales in as it appears, whether just added or
+    // restored with a draft.
+    <div className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
       {isImage || isVideo ? (
         <ComposerMediaPreviewButton
           preview={preview}
