@@ -160,7 +160,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     }
     await fulfillment(of: [firstPosted, secondFailed, thirdReading], timeout: 3)
     try await eventually {
-      registry.mailDraft(Fixture.ids[1]).failureCode == MailDraftCardStore.rateLimitedCode
+      batch.isStopped
+        && registry.mailDraft(Fixture.ids[1]).failureCode == MailDraftCardStore.rateLimitedCode
         && !registry.mailDraft(Fixture.ids[1]).isWorking
     }
     armed.withLock { $0 = false }

@@ -393,7 +393,7 @@ final class MailDraftBatchTests: XCTestCase {
       await fulfillment(of: [siblingReadsBegan, firstFailed], timeout: 3)
       // Wait for MainActor to record the stop condition from card 0 before releasing sibling reads.
       try await eventually {
-        scope.registry.mailDraft(Fixture.ids[0]).failureStatus == status
+        scope.batch.isStopped && scope.registry.mailDraft(Fixture.ids[0]).failureStatus == status
           && !scope.registry.mailDraft(Fixture.ids[0]).isWorking
       }
       siblingReadGate.open()

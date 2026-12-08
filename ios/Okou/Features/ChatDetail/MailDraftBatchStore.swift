@@ -32,6 +32,7 @@ final class MailDraftBatchStore {
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
+  var isStopped: Bool { stoppedOperationID != nil && stoppedOperationID == operationID }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
@@ -141,6 +142,22 @@ final class MailDraftBatchStore {
     }
   }
 
+  private func sendCards(_ selected: [MailDraftCardStore], operationID: UUID) async {
+    let limit = Self.maxConcurrentSends
+    await withTaskGroup(of: Void.self) { group in
+      var inFlight = 0
+      for card in selected {
+        while inFlight >= limit {
+          _ = await group.next()
+          inFlight -= 1
+        }
+        guard canDispatch(operationID: operationID) else { break }
+        inFlight += 1
+        group.addTask { await self.sendMember(card, operationID: operationID) }
+      }
+    }
+  }
+
   /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
   func send(ids: [String]) async {
     guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
@@ -162,22 +179,7 @@ final class MailDraftBatchStore {
         if stoppedOperationID == operationID { stoppedOperationID = nil }
         didEndOperation()
       }
-      let limit = Self.maxConcurrentSends
-      await withTaskGroup(of: Void.self) { group in
-        var inFlight = 0
-        for card in selected {
-          while inFlight >= limit {
-            _ = await group.next()
-            inFlight -= 1
-          }
-          guard canDispatch(operationID: operationID) else { break }
-          inFlight += 1
-          group.addTask { @MainActor [weak self] in
-            guard let self else { return }
-            await self.sendMember(card, operationID: operationID)
-          }
-        }
-      }
+      await sendCards(selected, operationID: operationID)
     }
     operation = task
     await task.value
