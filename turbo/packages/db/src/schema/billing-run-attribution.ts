@@ -18,9 +18,6 @@ export const billingRunAttribution = pgTable(
   "billing_run_attribution",
   {
     ...billingRunAttributionColumns(),
-    // Unused application column retained for API versions that still name it.
-    // Drop physically in a later release.
-    capturedAt: timestamp("captured_at").defaultNow().notNull(),
   },
   (table) => {
     return [

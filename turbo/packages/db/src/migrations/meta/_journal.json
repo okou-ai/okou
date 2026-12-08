@@ -4411,6 +4411,13 @@
       "when": 1796677765393,
       "tag": "1708_validate_agent_run_retired_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 1709,
+      "version": "7",
+      "when": 1796687707340,
+      "tag": "1709_drop_retired_callback_and_billing_attribution_columns",
+      "breakpoints": true
     }
   ]
 }

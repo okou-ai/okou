@@ -27,8 +27,6 @@ describe("agentRuns ownership", () => {
 
     const { agentRuns: runtimeAgentRuns } =
       await import("../runtime/agent-run");
-    const { agentRunCallbacks: runtimeAgentRunCallbacks } =
-      await import("../runtime/agent-run-callback");
     const { billingRunAttribution: runtimeBillingRunAttribution } =
       await import("../runtime/billing-run-attribution");
     const { chatThreads: runtimeChatThreads } =
@@ -39,11 +37,6 @@ describe("agentRuns ownership", () => {
     expect(schema.billingRunAttribution).toBe(runtimeBillingRunAttribution);
     expect(schema).not.toHaveProperty("conversations");
     expect(runtimeAgentRuns).not.toHaveProperty("sessionId");
-    expect(runtimeAgentRunCallbacks).not.toHaveProperty("lastAttemptAt");
-    expect(runtimeAgentRunCallbacks).not.toHaveProperty("lastError");
-    expect(runtimeAgentRunCallbacks).not.toHaveProperty("deliveredAt");
-    expect(runtimeAgentRunCallbacks).not.toHaveProperty("createdAt");
-    expect(runtimeBillingRunAttribution).not.toHaveProperty("capturedAt");
     expect(
       getTableConfig(chatResponseFeedback).foreignKeys.map((fk) => {
         return fk.reference().columns.map((column) => {
