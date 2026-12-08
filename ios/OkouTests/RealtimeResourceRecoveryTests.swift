@@ -33,13 +33,7 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
 
     let switchResponse = ModelResponseGate()
     defer { switchResponse.open() }
-    let switchRequested = expectation(description: "The continuity gap requests fresh switches")
-    fixture.metadata.nextFeatureSwitchRequest.withLock { handler in
-      handler = {
-        switchRequested.fulfill()
-        await switchResponse.wait()
-      }
-    }
+    let switchRequested = expectFeatureSwitchRequest(fixture, holding: switchResponse)
     fixture.metadata.remoteModel.withLock { $0 = "codex-model" }
     let published = expectation(description: "A later continuity gap still revalidates models")
     fixture.publication = ("codex-model", published)
@@ -61,10 +55,12 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
       await deadline.wait()
     }
     let fixture = try await makeFixture(modelBootstrap: bootstrap)
+    let startupSwitchRequested = expectFeatureSwitchRequest(fixture)
     let startup = fixture.beginRefresh([.startup])
     await fulfillment(of: [waiting], timeout: 3)
     deadline.open()
     await startup.value
+    await fulfillment(of: [startupSwitchRequested], timeout: 3)
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "codex-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 1))
 
@@ -92,8 +88,9 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     let published = expectation(description: "Settings changed during a channel continuity gap")
     fixture.publication = ("claude-model", published)
     fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     try fixture.server.attached(fixture.workspaceChannel)
-    await fulfillment(of: [published], timeout: 3)
+    await fulfillment(of: [published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -126,9 +123,10 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
     let published = expectation(description: "Reattached subscription publishes canonical settings")
     fixture.publication = ("claude-model", published)
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.server.attachAutomatically()
     channel.attach()
-    await fulfillment(of: [published], timeout: 3)
+    await fulfillment(of: [published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -146,9 +144,10 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
     let published = expectation(description: "Resumed transport reads the missed server change")
     fixture.publication = ("claude-model", published)
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.server.attachAutomatically()
     fixture.service.retry()
-    await fulfillment(of: [published], timeout: 3)
+    await fulfillment(of: [published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -170,10 +169,11 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.publication = ("claude-model", published)
     let connected = expectation(description: "Both subscriptions recover")
     fixture.connected = connected
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.server.attachAutomatically()
     fixture.service.retry()
 
-    await fulfillment(of: [connected, published], timeout: 3)
+    await fulfillment(of: [connected, published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -214,11 +214,12 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.connected = connected
     let presence = expectation(description: "Foreground presence is entered again")
     fixture.presence.expect(presence)
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.server.acceptConnections()
     fixture.server.attachAutomatically()
     gates[2].open()
 
-    await fulfillment(of: [connected, published, presence], timeout: 3)
+    await fulfillment(of: [connected, published, presence, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -242,11 +243,12 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     fixture.publication = ("claude-model", published)
     let connected = expectation(description: "Foreground activation restores both subscriptions")
     fixture.connected = connected
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.server.acceptConnections()
     fixture.server.attachAutomatically()
     fixture.service.setForeground(true)
 
-    await fulfillment(of: [connected, published], timeout: 3)
+    await fulfillment(of: [connected, published, switchRequested], timeout: 3)
     await fixture.drain()
     XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
     XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3))
@@ -269,14 +271,29 @@ final class RealtimeResourceRecoveryTests: XCTestCase {
     return fixture
   }
 
+  // A model can be published from cached switches before the new switch request reaches HTTP.
+  private func expectFeatureSwitchRequest(
+    _ fixture: RealtimeResourceHarness, holding response: ModelResponseGate? = nil
+  ) -> XCTestExpectation {
+    let requested = expectation(description: "The feature-switch request reaches the HTTP fixture")
+    fixture.metadata.nextFeatureSwitchRequest.withLock { handler in
+      handler = {
+        requested.fulfill()
+        await response?.wait()
+      }
+    }
+    return requested
+  }
+
   private func attach(_ fixture: RealtimeResourceHarness) async throws {
     let connected = expectation(description: "Both durable subscriptions are connected")
+    let switchRequested = expectFeatureSwitchRequest(fixture)
     fixture.connected = connected
     fixture.service.start()
     await fulfillment(of: [fixture.attachRequests], timeout: 3)
     try fixture.server.attached(fixture.workspaceChannel)
     try fixture.server.attached(fixture.userChannel)
-    await fulfillment(of: [connected], timeout: 3)
+    await fulfillment(of: [connected, switchRequested], timeout: 3)
     await fixture.drain()
   }
 }
