@@ -116,13 +116,7 @@ internal fun ConversationToolbarActions(
                         readingActions +
                             actions.map { action ->
                                 WorkspaceMenuItem(
-                                    if (action == ChatRowAction.MoveProject)
-                                        projectMoveLabel(
-                                            state
-                                                .projectDestinations(checkNotNull(thread))
-                                                .singleOrNull(),
-                                        )
-                                    else stringResource(action.label()),
+                                    stringResource(action.label()),
                                     action.icon(),
                                     enabled = !busy,
                                     destructive = action == ChatRowAction.Delete,

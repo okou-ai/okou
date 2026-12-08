@@ -105,8 +105,6 @@ enum class ChatRowAction(
     MovePinDown(updatesIndicators = false, requiresPinGroup = true),
 }
 
-internal data class ChatProjectDestination(val id: String?, val name: String?)
-
 @ConsistentCopyVisibility
 data class ChatPinOrderLock
 internal constructor(internal val projectId: String?, internal val blocksUnpin: Boolean)
@@ -231,16 +229,9 @@ internal fun ChatListUiState.canRenameProject(projectId: String): Boolean =
 internal fun ChatListUiState.canDeleteProject(projectId: String): Boolean =
     projectList.canDelete(projectId) && inFlightProjectMoves.values.none { projectId in it }
 
-internal fun ChatListUiState.projectDestinations(
+internal fun ChatListUiState.projectMoveDestinations(
     thread: ConfirmedChat,
-): List<ChatProjectDestination> = buildList {
-    if (thread.projectId != null) add(ChatProjectDestination(null, null))
-    projects.forEach { project ->
-        if (project.id != thread.projectId) {
-            add(ChatProjectDestination(project.id, project.name))
-        }
-    }
-}
+): List<ConfirmedProject> = projects.filter { it.id != thread.projectId && it.archived != true }
 
 internal val ChatListUiState.displayUnreadAt: Map<String, String>?
     get() = indicators?.unreadAt ?: cachedUnread?.unreadAt
@@ -375,11 +366,7 @@ internal fun ChatListUiState.rowActions(
     }
     if (source != null) {
         add(ChatRowAction.Rename)
-        if (
-            projectsSource != null &&
-                projectList.pendingDeletes.isEmpty() &&
-                (thread.projectId != null || projects.isNotEmpty())
-        )
+        if (projectsSource != null && projectList.pendingDeletes.isEmpty())
             add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
         add(if (thread.archived) ChatRowAction.Unarchive else ChatRowAction.Archive)
@@ -511,6 +498,7 @@ class ChatListModel(
                 onNotificationsMayBeRead?.invoke(0L)
                 awaitListRead { true }
             },
+            onChatMembershipChanged = { requestListRead() },
             hasConfirmedProjectChildren = { id ->
                 mutable.value.source != ChatListSource.Network ||
                     projection.confirmedRows.byRecency.any {
@@ -889,7 +877,12 @@ class ChatListModel(
             readMutations.submit(threadId, action, undoRequest, fromConversation, history)
             return true
         }
-        if (movingProject && state.projectDestinations(thread).none { it.id == value }) return false
+        if (movingProject) {
+            val validDestination =
+                if (value == null) thread.projectId != null
+                else state.projectMoveDestinations(thread).any { it.id == value }
+            if (!validDestination) return false
+        }
         val conversationId = threadId.takeIf { fromConversation }
         val deleteVisit =
             if (action == ChatRowAction.Delete && feedbackWorkflowId == null)
@@ -1771,7 +1764,8 @@ class ChatListModel(
             mutable.value.filter == ChatListFilter.Inbox &&
             projectOwner.move(id, up)
 
-    internal fun createProject(name: String) = projectOwner.createProject(name)
+    internal fun createProject(name: String, fromThreadId: String? = null) =
+        projectOwner.createProject(name, fromThreadId)
 
     internal fun dismissProjectCreation() = projectOwner.dismissProjectCreation()
 
@@ -1788,7 +1782,7 @@ class ChatListModel(
         )
             return false
         if (expand && state.projects.any { it.id == creation.id }) {
-            selectFilter(ChatListFilter.Inbox)
+            if (creation.fromThreadId == null) selectFilter(ChatListFilter.Inbox)
             expansion?.setExpanded(creation.id, true)
         }
         projectOwner.dismissProjectCreation()

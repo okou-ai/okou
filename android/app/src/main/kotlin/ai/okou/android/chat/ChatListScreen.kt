@@ -941,13 +941,6 @@ internal fun ChatListScreen(
                                             !it.fromConversation && it.id == id
                                         },
                                     onRenameFocusFinished = onRenameFocusFinished,
-                                    moveLabel = {
-                                        projectMoveLabel(
-                                            thread?.let {
-                                                state.projectDestinations(it).singleOrNull()
-                                            },
-                                        )
-                                    },
                                     performAction = { action ->
                                         when (action) {
                                             ChatRowAction.Delete -> deletingId = id
@@ -1524,7 +1517,6 @@ private fun ChatRow(
     rename: (Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
-    moveLabel: @Composable () -> String,
     performAction: (ChatRowAction) -> Unit,
     open: () -> Unit,
 ) {
@@ -1628,8 +1620,7 @@ private fun ChatRow(
                 items =
                     actions.map { action ->
                         WorkspaceMenuItem(
-                            if (action == ChatRowAction.MoveProject) moveLabel()
-                            else stringResource(action.label()),
+                            stringResource(action.label()),
                             action.icon(),
                             destructive = action == ChatRowAction.Delete,
                             key = action.menuItemKey(),

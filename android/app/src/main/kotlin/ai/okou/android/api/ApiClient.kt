@@ -459,11 +459,16 @@ class ApiClient(
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    internal suspend fun createProject(projectId: String, name: String) =
+    internal suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
         write(201) {
             createProject(
                 it,
-                CreateProjectRequest(id = projectId, eventId = projectId, name = name),
+                CreateProjectRequest(
+                    id = projectId,
+                    eventId = projectId,
+                    name = name,
+                    fromThreadId = fromThreadId,
+                ),
             )
         }
 

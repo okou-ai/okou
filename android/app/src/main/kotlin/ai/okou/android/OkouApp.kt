@@ -53,7 +53,6 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
-import ai.okou.android.chat.ProjectCreatePhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.ProjectMovePicker
@@ -70,7 +69,7 @@ import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
-import ai.okou.android.chat.projectDestinations
+import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rowActions
@@ -1713,12 +1712,7 @@ internal fun OkouApp(
         moveTarget = null
         renameEditor?.let { namePresentation.dismiss(it) }
         projectCreationEditor?.let { editor ->
-            val phase = chats?.uiState?.value?.projectList?.creation?.phase
-            if (phase?.inProgress != true && phase != ProjectCreatePhase.Confirmed) {
-                val retain = phase == ProjectCreatePhase.Unconfirmed
-                namePresentation.closeProjectCreation(editor, retain)
-                if (!retain) chats?.dismissProjectCreation()
-            }
+            namePresentation.dismissProjectCreation(editor, chats)
         }
         focusSearch = false
         searchState.reset()
@@ -2651,17 +2645,25 @@ internal fun OkouApp(
         val chat = list.threads.firstOrNull { it.id == id && it.hidden != true } ?: return
         if (ChatRowAction.MoveProject !in list.rowActions(chat) || id in list.pendingRowActions)
             return
-        val destinations = list.projectDestinations(chat)
-        val from = ChatMoveTarget(id, fromList)
-        if (destinations.size == 1) moveChat(from, destinations[0].id)
-        else if (destinations.isNotEmpty()) moveTarget = from
+        moveTarget = ChatMoveTarget(id, fromList)
     }
     moveTarget?.let { from ->
-        WorkspaceChatMovePicker(from.threadId, listState, dismiss = { moveTarget = null }) {
-            destination ->
-            moveTarget = null
-            moveChat(from, destination)
-        }
+        WorkspaceChatMovePicker(
+            from.threadId,
+            listState,
+            dismiss = { moveTarget = null },
+            move = { destination ->
+                moveTarget = null
+                moveChat(from, destination)
+            },
+            nameProject = {
+                moveTarget = null
+                namePresentation?.openProjectCreation(
+                    restoreFocus = false,
+                    fromThreadId = from.threadId,
+                )
+            },
+        )
     }
     val detailActions =
         @Composable {
@@ -2778,7 +2780,10 @@ internal fun OkouApp(
                                     settingsReturnDirectly = false,
                                 )
                         },
-                        openProjectCreation = namePresentation?.let { it::openProjectCreation },
+                        openProjectCreation =
+                            namePresentation?.let { names ->
+                                { restoreFocus -> names.openProjectCreation(restoreFocus) }
+                            },
                     )
                 }
                 if (namePresentation?.restoreCreationFocus == true) {
@@ -3981,6 +3986,7 @@ private fun WorkspaceChatMovePicker(
     listState: State<ChatListUiState>,
     dismiss: () -> Unit,
     move: (String?) -> Unit,
+    nameProject: () -> Unit,
 ) {
     val list = listState.value
     val chat = list.threads.firstOrNull { it.id == threadId && it.hidden != true }
@@ -3989,7 +3995,13 @@ private fun WorkspaceChatMovePicker(
             ChatRowAction.MoveProject in list.rowActions(chat) &&
             threadId !in list.pendingRowActions
     ) {
-        ProjectMovePicker(list.projectDestinations(chat), dismiss = dismiss, move = move)
+        ProjectMovePicker(
+            list.projectMoveDestinations(chat),
+            canMoveOutside = chat.projectId != null,
+            dismiss = dismiss,
+            move = move,
+            nameProject = nameProject,
+        )
     } else {
         LaunchedEffect(threadId) { dismiss() }
     }
