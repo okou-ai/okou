@@ -36,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -185,20 +186,7 @@ class ConnectorConversationCardTest {
             val sent = CopyOnWriteArrayList<SendRequestVariant1>()
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/accounts/$account/member-approval",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Read the calendar",
-                        ConnectorConversationAction.MemberApproval(
-                            CONNECTOR_CALENDAR,
-                            custom = false,
-                            account,
-                            requestId,
-                        ),
-                    ),
-                )
+            val block = memberApprovalBlock(requestId)
             renderActionCard(fixture.service, block) { request ->
                 sent += request
                 AcceptedInput(checkNotNull(request.threadId))
@@ -234,32 +222,9 @@ class ConnectorConversationCardTest {
         ConnectorApiFixture().use { fixture ->
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/accounts/$account/member-approval",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Read the calendar",
-                        ConnectorConversationAction.MemberApproval(
-                            CONNECTOR_CALENDAR,
-                            custom = false,
-                            account,
-                            requestId,
-                        ),
-                    ),
-                )
+            val block = memberApprovalBlock(requestId)
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-            val chat =
-                ConfirmedChat(
-                    threadId,
-                    title = "Calendar",
-                    sortAt = CHAT_DATE,
-                    createdAt = CHAT_DATE,
-                    updatedAt = CHAT_DATE,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
+            val chat = memberApprovalChat()
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             renderConversation(
                 fixture.service,
@@ -316,6 +281,89 @@ class ConnectorConversationCardTest {
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
         }
     }
+
+    @Test
+    fun receiptArrivingDuringMemberConfirmationSettlesTheCard() {
+        ConnectorApiFixture().use { fixture ->
+            val account = CONNECTOR_CALENDAR_PRIMARY
+            val requestId = "30000000-0000-4000-8000-000000000002"
+            val block = memberApprovalBlock(requestId)
+            val chat = memberApprovalChat()
+            val history = MutableStateFlow(ConversationUiState(thread = chat))
+            val releaseConfirmation = CompletableDeferred<Unit>()
+            val observations = AtomicInteger()
+            renderConversation(
+                fixture.service,
+                send = { error("A recorded continuation must not be sent again") },
+                history = history,
+                observeInput = { thread, event ->
+                    if (observations.incrementAndGet() > 1) releaseConfirmation.await()
+                    InputObservation(thread, event, null)
+                },
+            ) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+
+            val continueButton = hasText("Continue") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(continueButton, 5_000)
+            runBlocking {
+                fixture.service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    account,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+            }
+            compose.onNode(continueButton).performClick()
+            compose.waitUntil(5_000) { observations.get() == 2 }
+            val input =
+                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
+            compose.runOnIdle {
+                history.value =
+                    ConversationUiState(
+                        thread = chat,
+                        transcript =
+                            HistoryTranscript(
+                                listOf(input),
+                                HistoryExecution.Idle,
+                                0,
+                                persistedIds = setOf(requestId),
+                            ),
+                    )
+            }
+            compose.runOnIdle { releaseConfirmation.complete(Unit) }
+
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            compose.onNode(hasText("Allow for 1 hour") and hasClickAction()).assertDoesNotExist()
+            assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
+        }
+    }
+
+    private fun memberApprovalBlock(requestId: String) =
+        ConversationActionBlock.Connector(
+            "/connectors/accounts/$CONNECTOR_CALENDAR_PRIMARY/member-approval",
+            ConnectorConversationRequest(
+                threadId,
+                "Read the calendar",
+                ConnectorConversationAction.MemberApproval(
+                    CONNECTOR_CALENDAR,
+                    custom = false,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    requestId,
+                ),
+            ),
+        )
+
+    private fun memberApprovalChat() =
+        ConfirmedChat(
+            threadId,
+            title = "Calendar",
+            sortAt = CHAT_DATE,
+            createdAt = CHAT_DATE,
+            updatedAt = CHAT_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
 
     @Test
     fun continuingAfterAPermissionIsRevokedRequiresExplicitApprovalAndDuration() {
@@ -456,12 +504,15 @@ class ConnectorConversationCardTest {
         send: (SendRequestVariant1) -> AcceptedInput,
         memberInvalidations: Flow<Unit> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
+        observeInput: suspend (String, String) -> InputObservation = { thread, event ->
+            InputObservation(thread, event, null)
+        },
         content: @Composable () -> Unit,
     ) {
         val composer =
             object : ChatComposerService by TestChatComposerService() {
                 override suspend fun observeInput(threadId: String, eventId: String) =
-                    InputObservation(threadId, eventId, null)
+                    observeInput.invoke(threadId, eventId)
 
                 override suspend fun sendInput(request: SendRequestVariant1) = send(request)
             }
