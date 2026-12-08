@@ -10,16 +10,22 @@ import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -33,15 +39,18 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun ConnectorAccountPolicyRow(
     title: String,
-    policy: ConnectorMemberPolicy,
+    policy: ConnectorMemberPolicy?,
     enabled: Boolean,
     update: (ConnectorAccountPolicyRequestPolicy) -> Unit,
     modifier: Modifier = Modifier,
     identity: String? = null,
 ) {
-    val remaining = policy.expiresAt?.let { policyRemaining(it) }
+    val remaining = policy?.expiresAt?.let { policyRemaining(it) }
+    val colors = MaterialTheme.colorScheme
+    val canChange = enabled && policy != null
     val summary =
         when {
+            policy == null -> null
             remaining != null && remaining <= Duration.ZERO ->
                 stringResource(R.string.connector_access_expired)
             !policy.enabled -> stringResource(R.string.connector_access_deny)
@@ -55,12 +64,12 @@ internal fun ConnectorAccountPolicyRow(
 
     // A timed grant's expiry contains no record of the original duration choice.
     val selected =
-        if (policy.expiresAt != null) null
+        if (policy == null || policy.expiresAt != null) null
         else if (policy.enabled) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
         else ConnectorAccountPolicyRequestPolicy.DENY
     Box {
         SettingsTrigger(
-            enabled = enabled,
+            enabled = canChange,
             content = { close ->
                 WorkspaceMenu(
                     items =
@@ -83,16 +92,31 @@ internal fun ConnectorAccountPolicyRow(
             ConnectorNavigationRow(
                 onClick = open,
                 modifier = modifier.then(trigger),
-                enabled = enabled,
+                enabled = canChange,
                 supportingContent = {
                     Column {
-                        if (identity != null) Text(identity)
-                        Text(summary)
+                        if (identity != null) {
+                            Text(
+                                identity,
+                                color =
+                                    if (policy == null) colors.onSurfaceVariant
+                                    else Color.Unspecified,
+                            )
+                        }
+                        if (summary != null) Text(summary)
+                        else {
+                            // Retain a text baseline so M3 computes the same line count while
+                            // reading.
+                            Text("\u00A0", Modifier.clearAndSetSemantics {})
+                        }
                     }
                 },
-                trailingContent = { Icon(painterResource(R.drawable.ic_expand_more), null) },
+                trailingContent = {
+                    if (policy == null) Spacer(Modifier.size(24.dp))
+                    else Icon(painterResource(R.drawable.ic_expand_more), null)
+                },
             ) {
-                Text(title)
+                Text(title, color = if (policy == null) colors.onSurface else Color.Unspecified)
             }
         }
     }

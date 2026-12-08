@@ -566,6 +566,7 @@ class AdaptivePanelAndIconBaselineTest {
     @Test
     fun trailingDisclosureIconsMatchThreeMaterial3HostTiers() {
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
+        val policyTitle = "Connector account with a long wrapping headline for bounds"
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.width(360.dp)) {
@@ -601,7 +602,7 @@ class AdaptivePanelAndIconBaselineTest {
                         onClick = {},
                     )
                     ConnectorAccountPolicyRow(
-                        title = "Primary account",
+                        title = policyTitle,
                         identity = "primary@example.com",
                         policy = policy,
                         enabled = true,
@@ -658,13 +659,11 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
 
         val policyRow = compose.onNodeWithTag("connector-policy-row")
-        policyRow.assert(hasText("Primary account") and hasText("primary@example.com"))
+        policyRow.assert(hasText(policyTitle) and hasText("primary@example.com"))
         policyRow.assert(hasText("Allow always"))
         val policyBounds = policyRow.getUnclippedBoundsInRoot()
         val policyLabel =
-            compose
-                .onNodeWithText("Primary account", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+            compose.onNodeWithText(policyTitle, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertDpEquals(16f, (policyLabel.left - policyBounds.left).value)
         assertDpEquals(52f, (policyBounds.right - policyLabel.right).value)
 

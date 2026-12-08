@@ -50,10 +50,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -64,8 +62,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -89,7 +85,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -819,31 +814,17 @@ private fun ChatConnectorRow(
             ) {
                 Text(label)
             }
-        account.policy != null ->
+        else ->
             ConnectorAccountPolicyRow(
                 title = label,
                 policy = account.policy,
                 enabled = true,
                 update = onPolicy,
-                modifier = modifier,
+                modifier =
+                    if (account.policy == null && modifier != Modifier) modifier.focusable()
+                    else modifier,
                 identity = identity,
             )
-        else -> {
-            val supportingLine = MaterialTheme.typography.bodyMedium.lineHeight
-            val policySpace = with(LocalDensity.current) { supportingLine.toDp() }
-            ListItem(
-                modifier = if (modifier == Modifier) modifier else modifier.focusable(),
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = {
-                    Column {
-                        if (identity != null) Text(identity)
-                        Spacer(Modifier.height(policySpace))
-                    }
-                },
-            ) {
-                Text(label)
-            }
-        }
     }
 }
 
