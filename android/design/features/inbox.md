@@ -271,6 +271,11 @@ Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
+After a mute or unmute change is confirmed, allow the row menu and subsequent
+actions while unread and running status refreshes continue. Keep repeat or
+conflicting actions gated while the mutation and its confirmation attempt are
+still running; preserve the normal terminal failure behavior. Unmute still
+acknowledges the latest message before changing the mute state.
 Bulk read uses confirmed indicator refresh to update the list after the
 workspace write. A failed request reports `Couldn’t mark chats as read.`
 
@@ -392,6 +397,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Hold a status refresh while muting or unmuting a chat. After the chat change
+  is confirmed, reopen its menu and start another valid action. Completing or
+  failing the older refresh must neither unlock a still-pending newer action
+  nor replace its read/unread choice. Before mutation confirmation completes,
+  conflicting actions remain unavailable. Leaving the workspace ends its work.
 - Exercise all filters during loading, empty, and content. Verify shared
   status priority, persisted expansion, leading draft icon, and selection.
 - Start a Run in a chat with an unread result. Verify the running chat
