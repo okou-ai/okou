@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.103.0](https://github.com/okou-ai/okou/compare/android-v0.102.1...android-v0.103.0) (2026-12-08)
+
+
+### Features
+
+* **android:** offer new projects in chat destination pickers ([#55074](https://github.com/okou-ai/okou/issues/55074)) ([a5092a9](https://github.com/okou-ai/okou/commit/a5092a957bb4a4474eacb7b1b3a3054750cf4392))
+* **android:** share conversation snapshots from chat ([#55077](https://github.com/okou-ai/okou/issues/55077)) ([5856144](https://github.com/okou-ai/okou/commit/5856144a6a7192b218bfdbdcf8838e232355deb8))
+
+
+### Bug Fixes
+
+* **android:** prevent row taps on unsupported swipes ([#55098](https://github.com/okou-ai/okou/issues/55098)) ([cb569a5](https://github.com/okou-ai/okou/commit/cb569a53e7d58fd83e00c8659a3a5b4a4f987e92))
+
 ## [0.102.1](https://github.com/okou-ai/okou/compare/android-v0.102.0...android-v0.102.1) (2026-12-08)
 
 

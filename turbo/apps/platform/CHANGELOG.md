@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1243.0](https://github.com/okou-ai/okou/compare/app-v0.1242.1...app-v0.1243.0) (2026-12-08)
+
+
+### Features
+
+* **platform:** align add credential dialog with remote access design system ([#55094](https://github.com/okou-ai/okou/issues/55094)) ([5902580](https://github.com/okou-ai/okou/commit/59025807e0ced694a3143c542dbf439b7a4a9d64))
+* **platform:** polish private network settings and dialog forms ([#55091](https://github.com/okou-ai/okou/issues/55091)) ([59dd7fa](https://github.com/okou-ai/okou/commit/59dd7fa81107bce05521d1d586b568e135719d36))
+* **platform:** streamline remote access device and connection dialogs ([#55080](https://github.com/okou-ai/okou/issues/55080)) ([84ee3ac](https://github.com/okou-ai/okou/commit/84ee3ac8b7ddb27de5389ced68e707443f7662c9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.180.0
+    * @okouai/core bumped to 8.925.2
+    * @okouai/ui bumped to 1.27.12
+
 ## [0.1242.1](https://github.com/okou-ai/okou/compare/app-v0.1242.0...app-v0.1242.1) (2026-12-08)
 
 
