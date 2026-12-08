@@ -308,7 +308,7 @@ export function ImageModelPicker({
           <SelectValue>{current && imageModelLabel(current)}</SelectValue>
         </SelectTrigger>
         <SelectContent
-          className="max-h-72 w-68 max-w-[calc(100vw-2rem)]"
+          className="max-h-72 w-72 max-w-[calc(100vw-2rem)]"
           side={composer ? "top" : "bottom"}
           align={composer ? "start" : "center"}
         >
