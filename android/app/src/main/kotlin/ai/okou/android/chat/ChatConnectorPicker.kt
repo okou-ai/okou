@@ -34,6 +34,7 @@ import ai.okou.android.connectors.notice
 import ai.okou.android.connectors.rememberShownPolicyFailures
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.isShortWindowHeight
 import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.settings.DefaultModelSettings
@@ -463,7 +464,11 @@ internal fun ChatConnectorOptionsButton(
         feedback =
             actionFeedback?.let { SettingsSheetFeedback(it, manageTimeout = false) }
                 ?: sheetFeedback?.let {
-                    SettingsSheetFeedback(it, SettingsSheetFeedbackPlacement.BodyOverlay)
+                    SettingsSheetFeedback(
+                        it,
+                        if (isShortWindowHeight()) SettingsSheetFeedbackPlacement.BodyOverlay
+                        else SettingsSheetFeedbackPlacement.OutsidePanel,
+                    )
                 },
     ) {
         if (showingWorkflow) {

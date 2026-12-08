@@ -200,9 +200,11 @@ When a save is explicitly rejected, exhausts its retries, or ends with a
 timeout or unknown outcome, revert only that unconfirmed change to the
 latest confirmed policy while access remains authorized and show one
 `Couldn’t save the access policy. Restored the previous policy.`
-[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the open
-picker panel, or in the originating conversation or new-chat draft if the
-panel has closed. If the response was uncertain, mark that account's policy
+[Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) owned by the open
+picker. Use the adaptive panel's outside placement when the picker is a sheet
+or centered panel, and its bottom overlay in a full-screen compact panel.
+After closing, report in the originating conversation or new-chat draft.
+If the response was uncertain, mark that account's policy
 cache for recheck on the next visit so subsequent reads converge with the
 server. If the account is no longer available, invalidate and refresh the
 service's account list and the overview; if policy access is denied, evict
