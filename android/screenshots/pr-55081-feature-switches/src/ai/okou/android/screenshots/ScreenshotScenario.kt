@@ -155,14 +155,22 @@ class ScreenshotScenario {
                             val search =
                                 nav.await(
                                     By.pkg(app.packageName)
-                                        .desc(
-                                            app.getString(
-                                                R.string.settings_feature_switches_search,
+                                        .clazz("android.widget.EditText")
+                                        .hasDescendant(
+                                            By.desc(
+                                                app.getString(
+                                                    R.string.settings_feature_switches_search,
+                                                ),
                                             ),
                                         ),
                                 )
                             search.click()
                             search.text = "mcp"
+                            nav.await(
+                                By.pkg(app.packageName)
+                                    .clazz("android.widget.EditText")
+                                    .text("mcp"),
+                            )
                             nav.await(By.pkg(app.packageName).text("mcpFormElicitation"))
                             check(
                                 device.wait(
