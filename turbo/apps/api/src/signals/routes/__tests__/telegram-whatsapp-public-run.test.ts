@@ -265,6 +265,8 @@ describe("Telegram and WhatsApp public runs", () => {
       mockEnv("TELEGRAM_OFFICIAL_BOT_TOKEN", botToken);
       mockEnv("TELEGRAM_OFFICIAL_BOT_USERNAME", "official_okou_bot");
       mockEnv("TELEGRAM_OFFICIAL_WEBHOOK_SECRET", webhookSecret);
+      const telegramUserId = randomInt(1_000_000_000, 2_000_000_000);
+      const chatId = telegramUserId;
       server.use(
         http.post("https://api.telegram.org/:bot/sendMessage", () => {
           return HttpResponse.json({
@@ -272,7 +274,7 @@ describe("Telegram and WhatsApp public runs", () => {
             result: {
               message_id: randomInt(1000, 9999),
               date: Math.floor(now() / 1000),
-              chat: { id: 1, type: "private" },
+              chat: { id: chatId, type: "private" },
               text: "ok",
             },
           });
@@ -283,8 +285,6 @@ describe("Telegram and WhatsApp public runs", () => {
       );
 
       const owner = await publicChatActor(context);
-      const telegramUserId = randomInt(1_000_000_000, 2_000_000_000);
-      const chatId = telegramUserId;
       await accept(
         telegramClient.link({
           headers: signIn(owner.actor),
