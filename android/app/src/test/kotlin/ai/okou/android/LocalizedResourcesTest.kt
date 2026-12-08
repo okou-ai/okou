@@ -2,12 +2,20 @@ package ai.okou.android
 
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
+import ai.okou.android.connectors.formatConnectorPolicyDuration
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
+import java.util.Locale
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -94,16 +102,28 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun systemCopyPreservesChineseAndFrenchSpacingAfterFormatting() {
-        for ((tag, hours) in listOf("zh-Hans" to "小时", "zh-Hant" to "小時")) {
-            val resources = resourcesFor(tag)
-            assertEquals("< 1 $hours", resources.getString(R.string.connector_access_under_hour))
-            assertEquals("2 $hours", resources.getString(R.string.connector_access_hours, 2))
-            assertEquals("3 天", resources.getString(R.string.connector_access_days, 3))
-        }
+    fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
+        assertEquals("7 days", formatConnectorPolicyDuration(Locale.US, 7.days - 1.milliseconds))
+        assertEquals("1 hour", formatConnectorPolicyDuration(Locale.US, 1.hours))
+        assertEquals("1 minute", formatConnectorPolicyDuration(Locale.US, 1.seconds))
+        val withHours = formatConnectorPolicyDuration(Locale.US, 6.days + 23.hours + 16.minutes)
+        assertTrue(withHours.contains("6 days") && withHours.contains("23 hours"))
+        val withMinutes = formatConnectorPolicyDuration(Locale.US, 1.hours + 3.minutes)
+        assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
+        assertEquals(
+            "允许 · 剩余 7天",
+            resourcesFor("zh-Hans").getString(R.string.connector_access_timed, "7天"),
+        )
+        assertEquals(
+            "允許 · 剩餘 7天",
+            resourcesFor("zh-Hant").getString(R.string.connector_access_timed, "7天"),
+        )
+    }
+
+    @Test
+    fun conversationDeletionPreservesFrenchNarrowSpacing() {
         val french = resourcesFor("fr-FR")
         assertEquals("Supprimer la discussion\u202F?", french.getString(R.string.chat_delete_title))
-        assertEquals("2\u00A0h", french.getString(R.string.connector_access_hours, 2))
     }
 
     private fun resourcesFor(tag: String): Resources {

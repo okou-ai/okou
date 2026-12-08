@@ -16,11 +16,9 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ProjectMovePicker
-import ai.okou.android.connectors.ConnectorAccountPolicyMenu
-import ai.okou.android.connectors.ConnectorAccountStatus
+import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
-import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateSheet
@@ -35,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,9 +57,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -71,7 +66,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.EventListener
@@ -571,15 +565,8 @@ class AdaptivePanelAndIconBaselineTest {
 
     @Test
     fun trailingDisclosureIconsMatchThreeMaterial3HostTiers() {
-        val account =
-            ConnectorSavedAccount(
-                id = "acct-1",
-                authMethod = "oauth",
-                displayName = "Primary",
-                identities = listOf("primary@example.com"),
-                status = ConnectorAccountStatus.Connected,
-            )
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
+        val policyTitle = "Connector account with a long wrapping headline for bounds"
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.width(360.dp)) {
@@ -614,24 +601,14 @@ class AdaptivePanelAndIconBaselineTest {
                         modifier = Modifier.testTag("outlined-selection"),
                         onClick = {},
                     )
-                    Box(Modifier.testTag("policy-outlined")) {
-                        ConnectorAccountPolicyMenu(
-                            account = account,
-                            policy = policy,
-                            enabled = true,
-                            update = {},
-                            outlined = true,
-                        )
-                    }
-                    Box(Modifier.testTag("policy-text")) {
-                        ConnectorAccountPolicyMenu(
-                            account = account,
-                            policy = policy,
-                            enabled = true,
-                            update = {},
-                            outlined = false,
-                        )
-                    }
+                    ConnectorAccountPolicyRow(
+                        title = policyTitle,
+                        identity = "primary@example.com",
+                        policy = policy,
+                        enabled = true,
+                        update = {},
+                        modifier = Modifier.testTag("connector-policy-row"),
+                    )
                     Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
                         MessageArtifactCard(
                             title = "Quarterly release notes document with wrapping headline text",
@@ -681,46 +658,14 @@ class AdaptivePanelAndIconBaselineTest {
             compose.onNodeWithText("GitHub", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
 
-        val policyDescription =
-            compose.activity.getString(R.string.connector_access_label, "Primary", "Allow Always")
-        val policyOutlined =
-            compose
-                .onNode(
-                    hasContentDescription(policyDescription) and
-                        hasAnyAncestor(hasTestTag("policy-outlined")),
-                )
-                .getUnclippedBoundsInRoot()
-        val policyOutlinedLabel =
-            compose
-                .onNode(
-                    hasText("Allow Always") and hasAnyAncestor(hasTestTag("policy-outlined")),
-                    useUnmergedTree = true,
-                )
-                .getUnclippedBoundsInRoot()
-        assertDpEquals(48f, (policyOutlined.right - policyOutlinedLabel.right).value)
-
-        val policyText =
-            compose
-                .onNode(
-                    hasContentDescription(policyDescription) and
-                        hasAnyAncestor(hasTestTag("policy-text")),
-                )
-                .getUnclippedBoundsInRoot()
-        val policyTextLabel =
-            compose
-                .onNode(
-                    hasText("Allow Always") and hasAnyAncestor(hasTestTag("policy-text")),
-                    useUnmergedTree = true,
-                )
-                .getUnclippedBoundsInRoot()
-        val expectedTextButtonEnd =
-            ButtonDefaults.TextButtonContentPadding.calculateRightPadding(LayoutDirection.Ltr) +
-                ButtonDefaults.IconSize +
-                ButtonDefaults.IconSpacing
-        assertDpEquals(
-            expectedTextButtonEnd.value,
-            (policyText.right - policyTextLabel.right).value,
-        )
+        val policyRow = compose.onNodeWithTag("connector-policy-row")
+        policyRow.assert(hasText(policyTitle) and hasText("primary@example.com"))
+        policyRow.assert(hasText("Allow always"))
+        val policyBounds = policyRow.getUnclippedBoundsInRoot()
+        val policyLabel =
+            compose.onNodeWithText(policyTitle, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertDpEquals(16f, (policyLabel.left - policyBounds.left).value)
+        assertDpEquals(52f, (policyBounds.right - policyLabel.right).value)
 
         val artifactHost = compose.onNodeWithTag("artifact-card-host").getUnclippedBoundsInRoot()
         val artifactTitle =

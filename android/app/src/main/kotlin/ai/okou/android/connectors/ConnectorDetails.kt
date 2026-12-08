@@ -16,8 +16,6 @@ import ai.okou.android.chat.ContentReadFeedback
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.updates.updateFocusOutline
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -49,14 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -725,24 +720,21 @@ private fun ConnectorAccountActions(
     reauthorize: () -> Unit,
     disconnect: () -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme
-    if (
-        account.displayName != null &&
-            account.identity != null &&
-            account.displayName != account.identity
+    val identity = account.identity?.takeIf { it != account.label() }
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(account.identity, color = color.onSurfaceVariant, style = connectorFeedbackType())
-    }
-    ConnectorAccountStatusText(account)
-    Column(Modifier.fillMaxWidth()) {
-        account.policy?.let { policy ->
+        if (identity != null) {
             Text(
-                stringResource(R.string.connector_access_scope),
-                color = color.onSurfaceVariant,
+                identity,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = connectorFeedbackType(),
             )
-            ConnectorAccountPolicyMenu(account, policy, canModify, onPolicy)
         }
+        ConnectorAccountStatusText(account)
+    }
+    Column(Modifier.fillMaxWidth()) {
         if (account.status.needsAttention) {
             ConnectorAccountAction(
                 stringResource(
@@ -754,6 +746,23 @@ private fun ConnectorAccountActions(
                 modifier = Modifier.focusRequester(primaryAccountFocus),
                 onClick = reauthorize,
             )
+        }
+        account.policy?.let { policy ->
+            Text(
+                stringResource(R.string.connector_access_scope),
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = connectorFeedbackType(),
+            )
+            ConnectorAccountPolicyRow(
+                title = stringResource(R.string.connector_access_policy),
+                policy = policy,
+                enabled = canModify,
+                update = onPolicy,
+            )
+        }
+        if (account.policy != null || account.status.needsAttention) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         ConnectorAccountAction(
             stringResource(R.string.connector_rename),
@@ -792,29 +801,16 @@ private fun ConnectorAccountAction(
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
-            .clip(shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ConnectorNavigationRow(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        trailingContent = {},
     ) {
         Text(
             label,
-            Modifier.weight(1f),
-            style = connectorBodyType(),
             color =
-                when {
-                    !enabled -> colors.onSurfaceVariant
-                    destructive -> colors.error
-                    else -> colors.onSurface
-                },
+                if (destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified,
         )
     }
 }
