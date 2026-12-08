@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.continuousRetryDelays
+import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -77,7 +78,7 @@ class ChatUpdatesModel(
                 // An active SDK observation handles its own reconnections. Start over only after
                 // it has ended and released its subscriptions and token request.
                 delay(retryDelay)
-                retryIndex = (retryIndex + 1).coerceAtMost(continuousRetryDelays.lastIndex)
+                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
             }
         }
     }

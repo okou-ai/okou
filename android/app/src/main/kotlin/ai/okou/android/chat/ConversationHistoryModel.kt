@@ -4,7 +4,10 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
@@ -499,6 +502,7 @@ class ConversationHistoryModel(
         ticket: Long,
     ): HistorySyncResult {
         var failures = 0
+        var retryIndex = 0
         while (true) {
             try {
                 val result = sync.read(threadId, checkpoint)
@@ -507,9 +511,10 @@ class ConversationHistoryModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent(ticket)
-                val retryDelay = chatReadRetryDelayMillis(error, failures)
+                val retryDelay = chatReadRetryDelayMillis(error, retryIndex)
                 if (visit == null || retryDelay == null) throw error
                 failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
+                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
                 publish(mutable.value.copy(consecutiveReadFailures = failures))
                 delay(retryDelay)
                 requireCurrent(ticket)
@@ -668,12 +673,7 @@ class ConversationHistoryModel(
         transcript?.searchMessage(sequence) != null
 
     private fun reportAuthorization(error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
     fun close() {

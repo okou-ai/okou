@@ -36,7 +36,6 @@ import ai.okou.android.updates.FileUpdateStore
 import android.app.Application
 import android.content.Context
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.app.LocaleManagerCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.media3.common.Player
@@ -47,8 +46,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
-import kotlin.time.AbstractLongTimeSource
-import kotlin.time.DurationUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -118,10 +115,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             FileUpdateStore(directory),
             BuildConfig.VERSION_NAME,
             Build.VERSION.SDK_INT,
-            clock =
-                object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
-                    override fun read() = SystemClock.elapsedRealtime()
-                },
+            clock = MemorySnapshotClock,
         )
     }
     val chatCache by lazy { ChatCacheStore(this) }

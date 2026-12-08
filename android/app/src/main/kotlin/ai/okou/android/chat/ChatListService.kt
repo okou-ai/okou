@@ -11,10 +11,6 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 
-/** A signed-storage rejection does not revoke the first-party workspace session. */
-class ChatSnapshotUnavailable(val status: Int, val retryAfterSeconds: Long? = null) :
-    Exception("Chat snapshot could not be downloaded")
-
 /** The workspace list reads and explicit row commands. */
 interface ChatListService : ConversationHistoryService {
     suspend fun markUnread(threadId: String): ReadState

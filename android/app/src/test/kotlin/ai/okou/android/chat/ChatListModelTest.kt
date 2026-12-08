@@ -10,6 +10,7 @@ import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
@@ -164,6 +165,7 @@ internal abstract class ChatListModelTestFixture {
         chatCache: ChatCacheStore? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
+        onFailure: (Exception) -> Unit = {},
         exercise: suspend (ChatListModel) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -180,7 +182,7 @@ internal abstract class ChatListModelTestFixture {
                                 chatCache ?: cache(temporary.newFolder(), dispatcher),
                                 identity,
                                 authorized,
-                                {},
+                                onFailure,
                                 dispatcher,
                                 realtime,
                                 wallMillis = wallMillis,
@@ -5723,6 +5725,32 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
     }
 
     @Test
+    fun canonical401FromReadCursorConfirmationReachesTheSessionOwner() = runTest {
+        val rejected = ApiFailure.Http(401, null, null, null)
+        val failures = mutableListOf<Exception>()
+        var confirmations = 0
+        val source =
+            object : Service() {
+                    override suspend fun markUnread(threadId: String): ReadState =
+                        throw ApiFailure.Network(IOException("Response lost"))
+
+                    override suspend fun threadDetail(threadId: String): ThreadDetail {
+                        confirmations++
+                        throw rejected
+                    }
+                }
+                .apply { statusRead = { Indicators(emptyMap(), emptyMap()) } }
+        withCatchUpModel(source, onFailure = { failures.add(it) }) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkUnread))
+            runCurrent()
+            assertEquals(1, confirmations)
+            assertTrue(failures.contains(rejected))
+        }
+    }
+
+    @Test
     fun anOldUnreadSnapshotCannotConfirmTheInverseOfAnUnconfirmedRead() = runTest {
         var lastReadAt: String? = null
         val firstReadback = CompletableDeferred<Indicators>()
@@ -6227,13 +6255,13 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             runCurrent()
             assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L), attempts)
 
-            advanceTimeBy(11_999)
+            advanceTimeBy(5_999)
             runCurrent()
             assertEquals(4, attempts.size)
             assertTrue(model.uiState.value.indicatorsRefreshProgressVisible)
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L, 21_000L), attempts)
+            assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L, 15_000L), attempts)
             assertEquals(emptyMap<String, String>(), model.uiState.value.displayUnreadAt)
             assertFalse(model.uiState.value.indicatorsRefreshProgressVisible)
         }
@@ -6657,18 +6685,18 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             runCurrent()
             assertEquals(listOf(0L, 2_000L, 2_000L), indicatorAttempts)
             assertTrue(model.uiState.value.indicatorsRefreshProgressVisible)
-            advanceTimeBy(4_999)
+            advanceTimeBy(1_999)
             runCurrent()
             assertEquals(3, listAttempts.size)
             assertEquals(3, indicatorAttempts.size)
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(listOf(0L, 1_000L, 1_000L, 7_000L), listAttempts)
+            assertEquals(listOf(0L, 1_000L, 1_000L, 4_000L), listAttempts)
             assertFalse(model.uiState.value.listRefreshProgressVisible)
             assertTrue(model.uiState.value.indicatorsRefreshProgressVisible)
             advanceTimeBy(1_000)
             runCurrent()
-            assertEquals(listOf(0L, 2_000L, 2_000L, 8_000L), indicatorAttempts)
+            assertEquals(listOf(0L, 2_000L, 2_000L, 5_000L), indicatorAttempts)
             assertFalse(model.uiState.value.indicatorsRefreshProgressVisible)
         }
     }
@@ -6760,7 +6788,8 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
 
                 override suspend fun chatArchive(url: String): ChatArchive {
                     attempts++
-                    if (attempts == 1) throw ChatSnapshotUnavailable(429, retryAfterSeconds = 20)
+                    if (attempts == 1)
+                        throw SignedTransferHttpException(429, retryAfterSeconds = 20)
                     return ChatArchive(emptyList())
                 }
 
@@ -6926,13 +6955,13 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(unread, model.uiState.value.displayUnreadAt)
             assertEquals(ChatReadPhase.Loading, model.uiState.value.indicatorsPhase)
             model.selectFilter(ChatListFilter.Muted)
-            advanceTimeBy(5_999)
+            advanceTimeBy(2_999)
             runCurrent()
             assertEquals(3, attempts.size)
             assertTrue(model.uiState.value.indicatorsRetryProgressVisible)
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(listOf(start, start + 1_000, start + 4_000, start + 10_000), attempts)
+            assertEquals(listOf(start, start + 1_000, start + 4_000, start + 7_000), attempts)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
             assertFalse(model.uiState.value.indicatorsRefreshProgressVisible)
         }

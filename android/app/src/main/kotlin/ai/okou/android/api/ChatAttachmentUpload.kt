@@ -10,7 +10,6 @@ import ai.okou.android.api.generated.PrepareChatUploadResultVariant2
 import ai.okou.android.chat.ChatAttachmentReference
 import java.io.EOFException
 import java.io.File
-import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.RandomAccessFile
 import kotlin.time.Duration.Companion.seconds
@@ -25,8 +24,6 @@ import okio.BufferedSink
 
 internal const val MaxChatAttachmentBytes = 512L * 1024 * 1024
 private const val MultipartThresholdBytes = 5L * 1024 * 1024
-
-internal class AttachmentStorageRejection(val response: ApiFailure.Http) : IOException(response)
 
 /** The caller owns the staged file and keeps it immutable until the upload finishes. */
 internal suspend fun uploadChatAttachment(
@@ -48,7 +45,7 @@ internal suspend fun uploadChatAttachment(
         )
     return when (val prepared = api.write { prepareChatUpload(it, request) }) {
         is PrepareChatUploadResultVariant1 -> {
-            transfers.putAttachment(
+            transfers.upload(
                 prepared.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse(),
                 file.uploadBody(0, size, progress),
                 mapOf("Content-Type" to prepared.contentType) + prepared.uploadHeaders,
@@ -81,7 +78,7 @@ internal suspend fun uploadChatAttachment(
                 for ((index, part) in parts.withIndex()) {
                     val offset = index * multipart.partSize
                     val length = minOf(multipart.partSize, size - offset)
-                    transfers.putAttachment(
+                    transfers.upload(
                         part.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse(),
                         file.uploadBody(offset, length) { progress(offset + it) },
                         mapOf("Content-Type" to prepared.contentType),
@@ -130,19 +127,6 @@ internal suspend fun uploadChatAttachment(
                     }
             }
         }
-    }
-}
-
-private suspend fun SignedTransferClient.putAttachment(
-    url: okhttp3.HttpUrl,
-    body: RequestBody,
-    headers: Map<String, String>,
-) {
-    try {
-        upload(url, body, headers)
-    } catch (error: ApiFailure.Http) {
-        // Only a rejection from the canonical API can retire a workspace session.
-        throw AttachmentStorageRejection(error)
     }
 }
 

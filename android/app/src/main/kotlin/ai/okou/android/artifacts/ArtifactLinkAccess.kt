@@ -2,9 +2,11 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
+import ai.okou.android.api.retryUnexecutedWrite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,31 +77,12 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
         when (source) {
             is ArtifactLinkSource.File ->
                 withPolicy("file:${source.id}") {
-                    val artifactId = checkNotNull(confirmed.artifactId)
-                    api.write {
-                            updateArtifactVisibility(
-                                it,
-                                artifactId,
-                                ArtifactVisibilityUpdate(
-                                    ArtifactVisibilityUpdateVisibility.valueOf(audience.name),
-                                ),
-                            )
-                        }
-                        .fileLink()
+                    writeAudience(checkNotNull(confirmed.artifactId), audience).fileLink()
                 }
             is ArtifactLinkSource.Website -> {
                 val siteId = checkNotNull(confirmed.siteId)
-                val artifactId = checkNotNull(confirmed.artifactId)
                 withPolicy("site:$siteId") {
-                    val status = api.write {
-                        updateArtifactVisibility(
-                            it,
-                            artifactId,
-                            ArtifactVisibilityUpdate(
-                                ArtifactVisibilityUpdateVisibility.valueOf(audience.name),
-                            ),
-                        )
-                    }
+                    val status = writeAudience(checkNotNull(confirmed.artifactId), audience)
                     status.siteLink(
                         siteId,
                         confirmed.address,
@@ -111,6 +94,19 @@ internal class ArtifactLinkAccess(private val api: ApiClient) {
             is ArtifactLinkSource.LegacyDeployment -> error("Legacy deployments are read-only")
         }.also {
             if (it.audience != audience) throw ApiFailure.IncompatibleResponse()
+        }
+
+    private suspend fun writeAudience(artifactId: String, audience: ArtifactAudience) =
+        retryUnexecutedWrite {
+            api.write {
+                updateArtifactVisibility(
+                    it,
+                    artifactId,
+                    ArtifactVisibilityUpdate(
+                        ArtifactVisibilityUpdateVisibility.valueOf(audience.name),
+                    ),
+                )
+            }
         }
 
     // Catalog and chat can operate on the same policy. Wait for that policy's
@@ -297,7 +293,7 @@ internal class ArtifactLinkEditor(
             } catch (error: Exception) {
                 onSessionFailure(error)
                 val status = (error as? ApiFailure.Http)?.status
-                if (status == 400 || status == 402 || status == 429) {
+                if (status == 400 || status == 402 || error.canRetryUnexecutedWrite()) {
                     mutable.value = current.copy(phase = ArtifactLinkPhase.SaveFailed)
                 } else {
                     // The response might have been lost or another editor may

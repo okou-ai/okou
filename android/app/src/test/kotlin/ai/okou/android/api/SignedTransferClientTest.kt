@@ -37,17 +37,22 @@ class SignedTransferClientTest {
             server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "-1"))
             SignedTransferClient().use { transfers ->
                 val failure =
-                    failure<ApiFailure.Http> {
+                    failure<SignedTransferHttpException> {
                         transfers.download(server.url("/signed")) { it.readBytes() }
                     }
                 assertEquals(429, failure.status)
-                assertEquals(20L, failure.retryAfterSeconds)
+                assertEquals(20L, failure.retryAfterSeconds())
+                assertEquals(20_000L, failure.boundedTransportRetryDelayMillis(0))
                 val retryAfter =
-                    failure<ApiFailure.Http> { transfers.download(server.url("/preview"), 32) }
+                    failure<SignedTransferHttpException> {
+                        transfers.download(server.url("/preview"), 32)
+                    }
                 assertEquals(503, retryAfter.status)
                 assertEquals(1L, retryAfter.retryAfterSeconds)
                 val invalidRetryAfter =
-                    failure<ApiFailure.Http> { transfers.download(server.url("/preview"), 32) }
+                    failure<SignedTransferHttpException> {
+                        transfers.download(server.url("/preview"), 32)
+                    }
                 assertNull(invalidRetryAfter.retryAfterSeconds)
             }
         }
@@ -146,7 +151,7 @@ class SignedTransferClientTest {
                 )
                 assertEquals(
                     307,
-                    failure<ApiFailure.Http> {
+                    failure<SignedTransferHttpException> {
                             transfers.upload(server.url("/upload"), byteArrayOf(1))
                         }
                         .status,

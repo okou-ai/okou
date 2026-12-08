@@ -764,7 +764,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(3, attempts)
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertTrue(model.uiState.value.entryReadFailed)
-            advanceTimeBy(5_999)
+            advanceTimeBy(2_999)
             runCurrent()
             assertEquals(3, attempts)
             advanceTimeBy(1)

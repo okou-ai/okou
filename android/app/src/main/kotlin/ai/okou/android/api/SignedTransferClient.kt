@@ -15,6 +15,9 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
+internal class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
+    IOException("Signed transfer failed with HTTP $status")
+
 /** Signed assets/storage have no access to API tokens, cookies or client identity. */
 class SignedTransferClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -45,10 +48,7 @@ class SignedTransferClient(
                 }
             } catch (error: IOException) {
                 currentCoroutineContext().ensureActive()
-                error.httpRejection()?.let {
-                    throw ApiFailure.Http(it.status, null, null, retryAfter(it.retryAfter))
-                }
-                throw error
+                throw error.asSignedTransferFailure()
             }
         }
 
@@ -94,10 +94,7 @@ class SignedTransferClient(
             call.awaitBytes(maximumBytes)
         } catch (error: IOException) {
             currentCoroutineContext().ensureActive()
-            error.httpRejection()?.let {
-                throw ApiFailure.Http(it.status, null, null, retryAfter(it.retryAfter))
-            }
-            throw error
+            throw error.asSignedTransferFailure()
         }
     }
 
@@ -105,3 +102,7 @@ class SignedTransferClient(
         if (closed.compareAndSet(false, true)) http.closeTransport()
     }
 }
+
+private fun IOException.asSignedTransferFailure(): IOException =
+    httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }
+        ?: this

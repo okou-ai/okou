@@ -2,6 +2,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.PersonalInstructions
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -466,12 +467,7 @@ internal class PersonalInstructionsOwner(
     }
 
     private fun report(connection: Connection, error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            connection.onFailure(error)
+        if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
     private fun finish(op: Operation, interrupted: Boolean = false) {

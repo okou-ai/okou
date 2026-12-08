@@ -525,7 +525,6 @@ class BuiltInToolsCatalogCacheTest {
                     defaultStore,
                     authorized = { isAuthorized },
                     nowMillis = { testScheduler.currentTime },
-                    monotonicMillis = { testScheduler.currentTime },
                 ) { error ->
                     if (
                         error is ApiFailure.Unauthenticated ||
@@ -641,7 +640,6 @@ class BuiltInToolsCatalogCacheTest {
                         defaultStore,
                         authorized = { isAuthorized },
                         nowMillis = { testScheduler.currentTime },
-                        monotonicMillis = { testScheduler.currentTime },
                     ) { error ->
                         if (
                             error is ApiFailure.Unauthenticated ||

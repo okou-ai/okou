@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.settings.availableResetCredits
 import androidx.lifecycle.ViewModel
@@ -303,12 +304,7 @@ internal constructor(
     ) {
         val unavailable = error is ApiFailure.Http && error.status in setOf(403, 404, 410)
         put(request, entry.copy(phase = if (unavailable) Phase.Unavailable else fallback))
-        if (
-            error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
     private fun put(request: ConversationWorkspaceRequest, entry: Entry) = mutable.update {

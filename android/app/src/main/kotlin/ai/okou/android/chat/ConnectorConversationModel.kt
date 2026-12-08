@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
@@ -490,11 +491,6 @@ internal constructor(
         this is ApiFailure.Http && status in setOf(403, 404)
 
     private fun report(error: ApiFailure) {
-        if (
-            error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onSessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }

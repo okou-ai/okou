@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -385,11 +386,7 @@ internal class ConversationShareVisit(
             } catch (error: Exception) {
                 if (!active()) return@operation
                 val status = (error as? ApiFailure.Http)?.status
-                if (
-                    status == 401 ||
-                        error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired
-                ) {
+                if (error.isWorkspaceSessionFailure()) {
                     onSessionFailure(error)
                     if (!active()) return@operation
                 }

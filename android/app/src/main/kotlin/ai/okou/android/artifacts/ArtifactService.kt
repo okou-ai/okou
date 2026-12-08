@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.ArtifactCatalogArtifactsItemVariant2Kind
@@ -82,8 +83,16 @@ internal class ArtifactThumbnailRead(
     val image: ArtifactContent.Image? = null,
 )
 
-private val ApiFailure.Http.forbiddenOrMissing: Boolean
-    get() = status == 403 || status == 404
+internal val Exception.artifactHttpStatus: Int?
+    get() =
+        when (this) {
+            is ApiFailure.Http -> status
+            is SignedTransferHttpException -> status
+            else -> null
+        }
+
+private val Exception.forbiddenOrMissing: Boolean
+    get() = artifactHttpStatus.let { it == 403 || it == 404 }
 
 internal data class HostedArtifactPreviewDetails(
     val url: HttpUrl,
@@ -493,7 +502,7 @@ internal constructor(
                         resolveCover(it, url, access.version)?.let { cover ->
                             readImage(cover, 1440)
                         }
-                    } catch (error: ApiFailure.Http) {
+                    } catch (error: Exception) {
                         if (!error.forbiddenOrMissing) throw error
                         null
                     }
@@ -559,7 +568,7 @@ internal constructor(
                 resolveCover(poster, url, version)?.let {
                     return ArtifactThumbnailRead(version, readImage(it, edge))
                 }
-            } catch (error: ApiFailure.Http) {
+            } catch (error: Exception) {
                 if (error.forbiddenOrMissing) return ArtifactThumbnailRead(version)
                 throw error
             }
@@ -716,7 +725,7 @@ internal constructor(
                 val bitmap =
                     try {
                         images.bitmap(cover.url, cover.version, width, onCached)
-                    } catch (error: ApiFailure.Http) {
+                    } catch (error: SignedTransferHttpException) {
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
                     }

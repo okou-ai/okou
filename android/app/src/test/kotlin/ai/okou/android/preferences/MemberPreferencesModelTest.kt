@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
+import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -767,6 +768,24 @@ class MemberPreferencesModelTest {
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class MemberPreferencesRefreshTest {
     @Test
+    fun incompatiblePreferencesStopTheRetryWithoutEvictingConfirmedContent() =
+        check { model, service, _ ->
+            val confirmed = model.uiState.value.confirmed
+            var reads = 0
+            service.load = {
+                reads++
+                throw ApiFailure.IncompatibleResponse()
+            }
+            model.refresh()
+            runCurrent()
+            assertEquals(PreferenceStatus.RefreshFailed, model.uiState.value.status)
+            assertEquals(confirmed, model.uiState.value.confirmed)
+            advanceTimeBy(6_000L)
+            runCurrent()
+            assertEquals(1, reads)
+        }
+
+    @Test
     fun ambiguousScheduleRepairKeepsTheAcknowledgedTimezoneAndRequiresAnotherExplicitRetry() =
         check { model, service, _ ->
             val commit = service.write
@@ -946,7 +965,7 @@ class MemberPreferencesRefreshTest {
             when (attempts.size) {
                 1 -> throw ApiFailure.Http(429, null, null, retryAfterSeconds = 30)
                 2,
-                3 -> throw IOException("offline")
+                3 -> throw ApiFailure.Network(ConnectException("offline"))
                 else -> service.stored
             }
         }
@@ -1036,7 +1055,7 @@ class MemberPreferencesRefreshTest {
             assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
             model.showSettings(false)
 
-            service.load = { throw IOException("offline") }
+            service.load = { throw ApiFailure.Network(ConnectException("offline")) }
             advanceTimeBy(606_000)
             runCurrent()
             assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)

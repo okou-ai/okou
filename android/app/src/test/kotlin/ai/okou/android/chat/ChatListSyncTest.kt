@@ -5,9 +5,13 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.boundedTransportRetryDelayMillis
+import ai.okou.android.api.failure
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import kotlinx.coroutines.test.runTest
@@ -39,15 +43,16 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun signedStorageExpirationIsNotAWorkspaceAuthorizationFailure() = runTest {
+    fun signedArchive401DoesNotInvalidateTheWorkspace() = runTest {
         ChatListApiFixture().use { fixture ->
-            fixture.archive = { MockResponse().setResponseCode(403) }
-            assertTrue(
-                runCatching {
+            fixture.archive = { MockResponse().setResponseCode(401) }
+            val rejected =
+                failure<SignedTransferHttpException> {
                     fixture.service.chatArchive(fixture.server.url("/archive").toString())
                 }
-                    .exceptionOrNull() is ChatSnapshotUnavailable,
-            )
+            assertEquals(401, rejected.status)
+            assertFalse(rejected.isWorkspaceSessionFailure())
+            assertNull(rejected.boundedTransportRetryDelayMillis(0))
         }
     }
 

@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.WalletConnectStatusVariant2
 import ai.okou.android.api.generated.WalletConnectStatusVariant2Status
 import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -222,12 +223,7 @@ internal class ConversationHandoffModel(
             put(request, Entry(HandoffResult(HandoffStatus.Unavailable)))
         } else {
             put(request, entry.copy(busy = false, failed = true))
-            if (
-                failure is ApiFailure.Unauthenticated ||
-                    failure is ApiFailure.UpdateRequired ||
-                    failure is ApiFailure.Http && failure.status == 401
-            )
-                onFailure(failure)
+            if (failure.isWorkspaceSessionFailure()) onFailure(failure)
         }
     }
 

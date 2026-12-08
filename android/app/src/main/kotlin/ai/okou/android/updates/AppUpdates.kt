@@ -3,6 +3,7 @@ package ai.okou.android.updates
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
@@ -599,6 +600,7 @@ private fun Exception.updateRetryDelayMillis(retries: Int): Long? =
 
 private fun Exception.isTemporaryNetworkFailure(): Boolean =
     isTransientApiFailure() ||
+        this is SignedTransferHttpException && isTransientHttpStatus(status) ||
         this is IOException && httpRejection()?.let { isTransientHttpStatus(it.status) } == true ||
         this is InterruptedIOException ||
         this is SocketException ||
