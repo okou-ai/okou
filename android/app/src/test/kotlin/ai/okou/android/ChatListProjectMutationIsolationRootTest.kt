@@ -2,6 +2,7 @@ package ai.okou.android
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -110,8 +111,8 @@ internal class ChatListProjectMutationIsolationRootTest : ChatListRootTestFixtur
             val editor = compose.onNodeWithContentDescription("Project name")
             editor.performTextReplacement("Operations renamed")
             compose.onNodeWithText("Save").assertIsEnabled().performClick()
+            compose.waitUntilDoesNotExist(hasContentDescription("Project name"), 10_000)
             compose.waitUntilExactlyOneExists(hasText("Operations renamed"), 10_000)
-            editor.assertDoesNotExist()
             assertFalse(deleteHandlerExited.get())
 
             compose.onNodeWithText("Operations renamed").performTouchInput { longClick() }
