@@ -106,11 +106,17 @@ test("lets staff attach a workspace on a new chat and sends it when creating the
   });
 
   await setupPage({ context, path: "/" });
-  click(await findFastControl("button", "Workspace"));
+  const workspaceTrigger = await findFastControl("button", "Workspace");
+  expect(workspaceTrigger).toHaveTextContent("");
+  click(workspaceTrigger);
   click(await findFastControl("button", /Ethan's MacBook Air/));
   click(await findFastControl("button", /V60_Smooth90_ClearOpening/));
 
-  await findFastControl("button", "Workspace: V60_Smooth90_ClearOpening");
+  const boundTrigger = await findFastControl(
+    "button",
+    "Workspace: V60_Smooth90_ClearOpening",
+  );
+  expect(boundTrigger).toHaveTextContent("V60_Smooth90_ClearOpening");
 
   const editor = await screen.findByRole("textbox");
   await fillComposer(editor, "Update diameter to 92 mm");
@@ -189,7 +195,8 @@ test("loads, updates via entered path, and removes workspace on an existing chat
   click(await findFastControl("button", "Workspace: okou"));
   click(await findFastControl("button", "Remove workspace"));
 
-  await findFastControl("button", "Workspace");
+  const clearedTrigger = await findFastControl("button", "Workspace");
+  expect(clearedTrigger).toHaveTextContent("");
   expect(updates).toStrictEqual([{ connectionId, path: "~/code/okou" }, null]);
 });
 

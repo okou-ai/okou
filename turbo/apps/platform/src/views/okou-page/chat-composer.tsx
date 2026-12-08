@@ -4181,8 +4181,8 @@ function ComposerIdleControls({
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
-        <ComposerProjectControl signals={signals} />
         <ComposerWorkspaceControl signals={signals} />
+        <ComposerProjectControl signals={signals} />
         <ComposerTaskControls
           signals={signals}
           showImageModel={showImageModel}
