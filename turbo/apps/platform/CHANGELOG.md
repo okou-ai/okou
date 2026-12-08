@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1239.0](https://github.com/okou-ai/okou/compare/app-v0.1238.5...app-v0.1239.0) (2026-12-08)
+
+
+### Features
+
+* enable thread workspace and remote devices feature switches ([#55045](https://github.com/okou-ai/okou/issues/55045)) ([30f3b8c](https://github.com/okou-ai/okou/commit/30f3b8cfab74284ffad10217b6350f8be9bceae3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.923.0
+    * @okouai/ui bumped to 1.27.7
+
 ## [0.1238.5](https://github.com/okou-ai/okou/compare/app-v0.1238.4...app-v0.1238.5) (2026-12-08)
 
 

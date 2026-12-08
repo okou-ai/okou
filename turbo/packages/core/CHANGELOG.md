@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.923.0](https://github.com/okou-ai/okou/compare/core-v8.922.6...core-v8.923.0) (2026-12-08)
+
+
+### Features
+
+* enable thread workspace and remote devices feature switches ([#55045](https://github.com/okou-ai/okou/issues/55045)) ([30f3b8c](https://github.com/okou-ai/okou/commit/30f3b8cfab74284ffad10217b6350f8be9bceae3))
+
 ## [8.922.6](https://github.com/okou-ai/okou/compare/core-v8.922.5...core-v8.922.6) (2026-12-08)
 
 
