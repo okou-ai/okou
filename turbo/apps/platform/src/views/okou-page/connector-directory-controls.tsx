@@ -69,7 +69,7 @@ export function DirectoryAddButton({
       id={id}
       type="button"
       variant={primary ? "default" : "outline"}
-      size="sm"
+      size={primary ? "default" : "sm"}
       className="shrink-0 gap-2"
       disabled={disabled}
       onClick={onClick}

@@ -146,7 +146,7 @@ function ResourceControls({ network }: { readonly network: boolean }) {
       ref={devices && !network ? mountCreation : undefined}
       className="flex min-w-0 flex-1 basis-72 items-center gap-2"
     >
-      <div className="min-w-0 flex-1">
+      <div className="ml-auto min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
@@ -161,9 +161,9 @@ function ResourceControls({ network }: { readonly network: boolean }) {
         />
       </div>
       {!network && flag.state === "loading" ? (
-        <Skeleton className="h-8 w-28" />
+        <Skeleton className="h-9 w-28 shrink-0" />
       ) : (
-        <div className="ml-auto">
+        <div className="shrink-0">
           <DirectoryAddButton
             primary
             id="remote-directory-add"
