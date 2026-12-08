@@ -46,7 +46,7 @@ function action(name: string, dialog: HTMLElement) {
 }
 
 // Exercise real routed pages and the existing save contracts, not mockup state.
-test("Saves a Tailscale network from one dialog and offers the next step", async () => {
+test("Reveals invalid tags and saves a Tailscale network after correction", async () => {
   const inventory = mockRemoteInventory(context);
   const created: { body?: CreateTailscaleConfigRequest } = {};
   context.mocks.api(tailscaleContract.create, ({ body, respond }) => {
@@ -74,16 +74,21 @@ test("Saves a Tailscale network from one dialog and offers the next step", async
   );
   const secret = credentials("Tailscale").getByLabelText("Client Secret");
   await fill(secret, "tskey-client-office-secret");
-  click(
-    within(dialog).getByText("Allowed tags", {
-      selector: "summary",
-      exact: false,
-    }),
-  );
-  await fill(
-    within(dialog).getByLabelText("Allowed tags"),
-    "tag:okou, tag:office",
-  );
+  const tagsSummary = within(dialog).getByText("Allowed tags", {
+    selector: "summary",
+    exact: false,
+  });
+  click(tagsSummary);
+  const tags = within(dialog).getByLabelText("Allowed tags");
+  await fill(tags, "");
+  click(tagsSummary);
+  expect(tags).not.toBeVisible();
+
+  click(action("Add network", dialog));
+  expect(tags).toBeVisible();
+  expect(tags).toBeInvalid();
+  expect(secret).toHaveValue("tskey-client-office-secret");
+  await fill(tags, "tag:okou, tag:office");
   click(action("Get credentials", dialog));
   await within(dialog).findByRole("complementary");
   expect(within(dialog).getByLabelText("Network name")).toHaveValue(

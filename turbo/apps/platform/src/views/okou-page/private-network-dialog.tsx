@@ -188,7 +188,12 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
           }
         }}
       >
-        <details>
+        <details
+          onInvalidCapture={(event) => {
+            // Reveal the field before native validation focuses and reports it.
+            event.currentTarget.open = true;
+          }}
+        >
           <summary className="cursor-default rounded-lg py-1 text-sm text-muted-foreground hover:bg-gray-50">
             {t(($) => {
               return $.remoteControlSetup.allowedTags;
