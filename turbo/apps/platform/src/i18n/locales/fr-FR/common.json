@@ -2870,7 +2870,7 @@
           "unit": "par membre"
         },
         "pendingState": "{{amount}} en attente",
-        "rewardsNote": "Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
+        "rewardsNote": "Les crédits sont généralement versés dans les 10 minutes qui suivent la réalisation d’une tâche éligible. Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
         "slack": {
           "action": "Ajouter",
           "description": "Là où votre équipe travaille déjà",

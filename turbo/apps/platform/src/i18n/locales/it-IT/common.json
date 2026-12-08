@@ -2870,7 +2870,7 @@
           "unit": "per membro"
         },
         "pendingState": "{{amount}} in sospeso",
-        "rewardsNote": "I premi delle attività scadono 7 giorni dopo l’assegnazione. Il check-in si reimposta alle 00:00 UTC. Quelli di Slack vanno all’organizzazione; gli altri al tuo saldo personale.",
+        "rewardsNote": "Di solito i crediti compaiono nel saldo entro 10 minuti dal completamento di un’attività idonea. I premi delle attività scadono 7 giorni dopo l’assegnazione. Il check-in si reimposta alle 00:00 UTC. Quelli di Slack vanno all’organizzazione; gli altri al tuo saldo personale.",
         "slack": {
           "action": "Aggiungi",
           "description": "Dove il tuo team lavora già",
