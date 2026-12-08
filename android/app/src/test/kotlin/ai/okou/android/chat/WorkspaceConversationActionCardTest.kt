@@ -308,9 +308,20 @@ class WorkspaceConversationActionCardTest {
         ChatListApiFixture().use { fixture ->
             val email = AtomicReference(identity)
             val writes = AtomicInteger()
+            val reads = AtomicInteger()
+            val preflightStarted = CountDownLatch(1)
+            val releasePreflight = CountDownLatch(1)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
                 when (request.path) {
-                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(1, email.get())
+                    "/api/me/subscriptions/$accountId" -> {
+                        val response = subscriptionResponse(1, email.get())
+                        if (reads.incrementAndGet() == 2) {
+                            preflightStarted.countDown()
+                            check(releasePreflight.await(5, TimeUnit.SECONDS))
+                        }
+                        response
+                    }
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
                         writes.incrementAndGet()
                         jsonResponse("""{"outcome":"reset"}""")
@@ -318,12 +329,21 @@ class WorkspaceConversationActionCardTest {
                     else -> null
                 }
             }
-            render(fixture, "[Reset usage]($resetLink)")
+            render(fixture, "[Reset usage]($resetLink)", resetInvalidations = changes)
             tap("Reset usage")
             waitFor("This uses one reset credit for $identity.")
-            val replacement = "updated@example.test"
-            email.set(replacement)
-            tap("Reset usage", fromDialog = true)
+            val replacement = "newest@example.test"
+            email.set("updated@example.test")
+            try {
+                tap("Reset usage", fromDialog = true)
+                assertTrue(preflightStarted.await(5, TimeUnit.SECONDS))
+                compose.runOnIdle {
+                    email.set(replacement)
+                    check(changes.tryEmit(Unit))
+                }
+            } finally {
+                releasePreflight.countDown()
+            }
             waitFor(replacement)
             assertEquals(0, writes.get())
 

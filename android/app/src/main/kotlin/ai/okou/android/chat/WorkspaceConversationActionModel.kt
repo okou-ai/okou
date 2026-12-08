@@ -139,8 +139,11 @@ internal constructor(
     }
 
     private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
-        if (mutable.value[request]?.phase == Phase.Reading) refreshResetAgain.add(request)
-        else read(request)
+        when (mutable.value[request]?.phase) {
+            Phase.Reading,
+            Phase.CheckingReset -> refreshResetAgain.add(request)
+            else -> read(request)
+        }
     }
 
     internal fun read(request: ConversationWorkspaceRequest) {
@@ -162,14 +165,13 @@ internal constructor(
             } catch (error: ApiFailure) {
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
             } finally {
-                if (
-                    request is ConversationWorkspaceRequest.Reset &&
-                        refreshResetAgain.remove(request) &&
-                        request in visibleResets.keys
-                )
-                    read(request)
+                if (request is ConversationWorkspaceRequest.Reset) drainResetRefresh(request)
             }
         }
+    }
+
+    private fun drainResetRefresh(request: ConversationWorkspaceRequest.Reset) {
+        if (refreshResetAgain.remove(request) && request in visibleResets.keys) read(request)
     }
 
     internal fun cancel(request: ConversationWorkspaceRequest.Browser) {
@@ -266,9 +268,9 @@ internal constructor(
             entry.copy(phase = if (reviewed == null) Phase.Applying else Phase.CheckingReset)
         put(request, initial)
         viewModelScope.launch {
-            val submission =
-                if (reviewed == null) initial
-                else {
+            var submission = initial
+            try {
+                if (reviewed != null) {
                     val fresh =
                         try {
                             resetAccount(request)
@@ -286,13 +288,15 @@ internal constructor(
                         )
                         return@launch
                     }
-                    initial.copy(phase = Phase.Applying, account = fresh).also { put(request, it) }
+                    submission = initial.copy(phase = Phase.Applying, account = fresh)
+                    put(request, submission)
                 }
-            try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
                 put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
             } catch (error: ApiFailure) {
                 fail(request, submission, error, Phase.RetryApply)
+            } finally {
+                drainResetRefresh(request)
             }
         }
     }

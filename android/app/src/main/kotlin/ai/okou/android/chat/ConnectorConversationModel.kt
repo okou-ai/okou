@@ -203,7 +203,9 @@ internal constructor(
     ) {
         val entry = mutable.value.entries[id] ?: Entry(request)
         if (entry.request != request) return
-        if (refreshMember && entry.phase == Phase.Reading) {
+        if (
+            refreshMember && (entry.phase == Phase.Reading || entry.phase == Phase.CheckingPolicy)
+        ) {
             refreshMemberAgain.add(id)
             return
         }
@@ -267,10 +269,14 @@ internal constructor(
                 )
                 report(error)
             } finally {
-                if (refreshMemberAgain.remove(id) && id in visibleMembers.keys) {
-                    prepare(id, request, refreshMember = true)
-                }
+                drainMemberRefresh(id, request)
             }
+        }
+    }
+
+    private fun drainMemberRefresh(id: String, request: ConnectorConversationRequest) {
+        if (refreshMemberAgain.remove(id) && id in visibleMembers.keys) {
+            prepare(id, request, refreshMember = true)
         }
     }
 
@@ -454,6 +460,8 @@ internal constructor(
                     ),
                 )
                 report(error)
+            } finally {
+                drainMemberRefresh(id, entry.request)
             }
         }
     }
