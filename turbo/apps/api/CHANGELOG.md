@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.190.2](https://github.com/okou-ai/okou/compare/api-v2.190.1...api-v2.190.2) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.1
+    * @okouai/core bumped to 8.926.1
+    * @okouai/db bumped to 2.87.6
+    * @okouai/pi-agent-runtime bumped to 1.53.22
+
 ## [2.190.1](https://github.com/okou-ai/okou/compare/api-v2.190.0...api-v2.190.1) (2026-12-08)
 
 

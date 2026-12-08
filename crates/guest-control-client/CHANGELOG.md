@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.24.28](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.27...guest-control-client-v0.24.28) (2026-12-08)
+
 ## [0.24.27](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.26...guest-control-client-v0.24.27) (2026-12-07)
 
 ## [0.24.26](https://github.com/okou-ai/okou/compare/guest-control-client-v0.24.25...guest-control-client-v0.24.26) (2026-12-07)

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.90.0](https://github.com/okou-ai/okou/compare/ios-v0.89.1...ios-v0.90.0) (2026-12-08)
+
+
+### Features
+
+* **chat-events:** upgrade chat event schema to v9 and decouple agent_runs ([#54984](https://github.com/okou-ai/okou/issues/54984)) ([a52967c](https://github.com/okou-ai/okou/commit/a52967c5e2a8d78ad91002cb3c66f067361dbea8))
+
+
+### Bug Fixes
+
+* **ios:** recover realtime silently instead of showing a live-updates banner ([#55117](https://github.com/okou-ai/okou/issues/55117)) ([e845065](https://github.com/okou-ai/okou/commit/e8450657863a2279bd2dca99ea8b383296b5e742))
+* **ios:** show timed remote device access instead of off ([#55109](https://github.com/okou-ai/okou/issues/55109)) ([88c2fd9](https://github.com/okou-ai/okou/commit/88c2fd90c44d31d1252800823cf20de9617e8a1f))
+
 ## [0.89.1](https://github.com/okou-ai/okou/compare/ios-v0.89.0...ios-v0.89.1) (2026-12-08)
 
 

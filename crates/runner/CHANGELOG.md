@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.19...runner-rs-v0.259.20) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.18...runner-rs-v0.259.19) (2026-12-08)
 
 ### Release Dependencies

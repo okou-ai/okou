@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1244.1](https://github.com/okou-ai/okou/compare/app-v0.1244.0...app-v0.1244.1) (2026-12-08)
+
+
+### Performance Improvements
+
+* **app:** debounce connector catalog discovery search by 200ms ([#55110](https://github.com/okou-ai/okou/issues/55110)) ([cb061fa](https://github.com/okou-ai/okou/commit/cb061fa1e24f4fee943bc2a40250193d63fa5190))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.1
+    * @okouai/core bumped to 8.926.1
+    * @okouai/ui bumped to 1.27.14
+
 ## [0.1244.0](https://github.com/okou-ai/okou/compare/app-v0.1243.0...app-v0.1244.0) (2026-12-08)
 
 

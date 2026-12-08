@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.1](https://github.com/okou-ai/okou/compare/desktop-v0.62.0...desktop-v0.62.1) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
 ## [0.62.0](https://github.com/okou-ai/okou/compare/desktop-v0.61.0...desktop-v0.62.0) (2026-12-08)
 
 
