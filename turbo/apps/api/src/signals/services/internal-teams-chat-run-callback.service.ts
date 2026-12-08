@@ -1,10 +1,9 @@
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
 import { teamsDeliveryAccess$ } from "./teams-delivery-access.service";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import { teamsModelRecoveryCard } from "./teams-model-recovery-card";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -20,7 +19,7 @@ import {
   sendTeamsMessageReply,
 } from "../external/teams-bot-client";
 import { now } from "../../lib/time";
-import { settleIncludingAbort } from "../utils";
+import { settle, settleIncludingAbort } from "../utils";
 import { integrationAgentResponsePresentation } from "./integration-agent-response-presentation.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import {
@@ -367,104 +366,58 @@ const deliverClaimedTeamsChatCallback$ = command(
   },
 );
 
-/** Return the claimed outcome so cancellation cannot strand an attempted delivery. */
-const claimTeamsChatDelivery$ = command(
-  async (
-    { set },
-    callbackId: string,
-    signal: AbortSignal,
-  ): Promise<readonly ClaimedTeamsChatDelivery[]> => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    return await db
-      .update(agentRunCallbacks)
-      .set({ attempts: 1 })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "teams:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRunCallbacks.attempts, 0),
-        ),
-      )
-      .returning({
-        runId: agentRunCallbacks.runId,
-        payload: agentRunCallbacks.payload,
-      });
-  },
-);
-
-const tryTeamsChatDelivery$ = command(
-  ({ set }, callback: ClaimedTeamsChatDelivery, signal: AbortSignal) => {
-    return settleIncludingAbort(
-      set(deliverClaimedTeamsChatCallback$, { callback }, signal),
-    );
-  },
-);
-
-/** Finalization remains awaited even when the provider delivery was aborted. */
-const completeTeamsChatDelivery$ = command(
+export const dispatchTeamsChatDeliveryOnce$ = command(
   async (
     { set },
     args: {
-      readonly callbackId: string;
       readonly runId: string;
-      readonly startedAt: number;
+      readonly chatEventId: string;
+      readonly target: TeamsDeliveryTarget;
     },
-    delivery: Awaited<ReturnType<typeof tryTeamsChatDelivery$.write>>,
+    signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
+    const startedAt = now();
+    const delivery = await settle(
+      set(
+        deliverClaimedTeamsChatCallback$,
+        {
+          callback: {
+            runId: args.runId,
+            payload: { ...args.target, chatEventId: args.chatEventId },
+          },
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
     if (!delivery.ok) {
-      await db
-        .update(agentRunCallbacks)
-        .set({ status: "failed" })
-        .where(eq(agentRunCallbacks.id, args.callbackId));
       recordDelivery({
         runId: args.runId,
-        startedAt: args.startedAt,
+        startedAt,
         success: false,
         outcome: "failed",
       });
       L.warn("Canonical Teams delivery failed", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
         error: delivery.error,
       });
       return;
     }
 
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "delivered" })
-      .where(eq(agentRunCallbacks.id, args.callbackId));
     recordDelivery({
       runId: args.runId,
-      startedAt: args.startedAt,
+      startedAt,
       success: true,
       outcome: delivery.value,
     });
     if (delivery.value === "skipped_revoked") {
       L.debug("Skipped canonical Teams delivery after binding revocation", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
       });
     }
-  },
-);
-
-export const dispatchTeamsChatDeliveryOnce$ = command(
-  async ({ set }, callbackId: string, signal: AbortSignal): Promise<void> => {
-    const startedAt = now();
-    const [callback] = await set(claimTeamsChatDelivery$, callbackId, signal);
-    if (!callback) {
-      return;
-    }
-    const delivery = await set(tryTeamsChatDelivery$, callback, signal);
-    return await set(
-      completeTeamsChatDelivery$,
-      { callbackId, runId: callback.runId, startedAt },
-      delivery,
-    );
   },
 );
 

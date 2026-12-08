@@ -1,6 +1,4 @@
 import { CANCELLATION_RECOVERY_STALE_AFTER_MS } from "@okouai/api-contracts/contracts/runners";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
-import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import type { AgentRunLaunchSnapshot } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -10,14 +8,12 @@ import {
   and,
   asc,
   eq,
-  exists,
   gte,
   inArray,
   isNotNull,
   isNull,
   ne,
   or,
-  sql,
 } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
@@ -43,10 +39,6 @@ import {
   type ThreadlessRunCandidate,
 } from "./threadless-run-cleanup.service";
 
-import {
-  failInterruptedCallbackAttempts$,
-  failPendingInlineOnlyDeliveryCallbacksForDeletedThread$,
-} from "./agent-run-callback.service";
 import { dispatchCancelSideEffects$ } from "./run-cancel.service";
 import { cleanupExpiredOnboardingDrafts$ } from "./onboarding-draft.service";
 import { cleanupExpiredExportJobs$ } from "./user-export-cleanup.service";
@@ -123,25 +115,8 @@ function threadlessRunCandidateReadPlan() {
         ...THREADLESS_ACTIVE_RUN_STATUSES,
         ...THREADLESS_TERMINAL_RUN_STATUSES,
       ]),
+      gte(agentRuns.createdAt, forwardCutoff),
     ],
-    forwardCohort: gte(agentRuns.createdAt, forwardCutoff),
-    deletedThread: {
-      selection: { id: chatThreadEvents.id },
-      join: and(
-        eq(chatThreadEvents.userId, agentRuns.userId),
-        eq(chatThreadEvents.orgId, agentRuns.orgId),
-        eq(chatThreadEvents.kind, "deleted"),
-        gte(chatThreadEvents.createdAt, forwardCutoff),
-        eq(
-          sql`${agentRunCallbacks.payload}->>'threadId'`,
-          sql`${chatThreadEvents.chatThreadId}::text`,
-        ),
-      ),
-      condition: and(
-        eq(agentRunCallbacks.runId, agentRuns.id),
-        eq(agentRunCallbacks.internalKind, "chat"),
-      ),
-    },
   };
 }
 
@@ -395,16 +370,6 @@ const redriveTerminalLifecycle$ = command(
       signal,
     );
     signal.throwIfAborted();
-
-    await set(
-      failPendingInlineOnlyDeliveryCallbacksForDeletedThread$,
-      candidate.runId,
-      signal,
-    );
-    signal.throwIfAborted();
-
-    await set(failInterruptedCallbackAttempts$, candidate.runId, signal);
-    signal.throwIfAborted();
   },
 );
 
@@ -419,21 +384,7 @@ const cleanupThreadlessRuns$ = command(
       return await db
         .select(plan.selection)
         .from(agentRuns)
-        .where(
-          and(
-            ...plan.conditions,
-            or(
-              plan.forwardCohort,
-              exists(
-                db
-                  .select(plan.deletedThread.selection)
-                  .from(agentRunCallbacks)
-                  .innerJoin(chatThreadEvents, plan.deletedThread.join)
-                  .where(plan.deletedThread.condition),
-              ),
-            ),
-          ),
-        )
+        .where(and(...plan.conditions))
         .orderBy(asc(agentRuns.createdAt), asc(agentRuns.id))
         .limit(THREADLESS_RUN_SWEEP_LIMIT);
     })();

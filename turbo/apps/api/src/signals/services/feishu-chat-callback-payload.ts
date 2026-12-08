@@ -1,6 +1,18 @@
-import { array, boolean, object, string, type infer as zInfer } from "zod";
+import {
+  array,
+  boolean,
+  enum as zEnum,
+  object,
+  string,
+  type infer as zInfer,
+} from "zod";
 
-import { feishuRunFileSchema } from "./feishu-run-file-index";
+const feishuRunFileSchema = object({
+  fileId: string().min(1),
+  messageId: string().min(1),
+  fileKey: string().min(1),
+  type: zEnum(["file", "image"]),
+});
 
 export const feishuDeliveryTargetSchema = object({
   installationId: string(),

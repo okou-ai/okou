@@ -40,8 +40,8 @@ interface DiscordLaunchSource {
   readonly userId: string;
 }
 
-const loadDiscordQueuedContext$ = command(
-  async ({ get, set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+const loadDiscordStoredContext$ = command(
+  async ({ get }, args: DiscordLaunchSource, signal: AbortSignal) => {
     const db = get(db$);
     const [context] = await db
       .select({
@@ -94,7 +94,21 @@ const loadDiscordQueuedContext$ = command(
       }
       return null;
     }
-    const target = discordDeliveryTargetSchema.parse(context);
+    return {
+      context,
+      target: discordDeliveryTargetSchema.parse(context),
+    };
+  },
+);
+
+const loadDiscordQueuedContext$ = command(
+  async ({ set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+    const stored = await set(loadDiscordStoredContext$, args, signal);
+    signal.throwIfAborted();
+    if (!stored) {
+      return null;
+    }
+    const { context, target } = stored;
     const access = await set(
       loadDiscordChatRouteAccess$,
       {
@@ -107,6 +121,15 @@ const loadDiscordQueuedContext$ = command(
     );
     signal.throwIfAborted();
     return access ? { context, target, access } : null;
+  },
+);
+
+/** Reads the persisted Discord target without launch-time prompt access checks. */
+export const loadDiscordDeliveryTarget$ = command(
+  async ({ set }, args: DiscordLaunchSource, signal: AbortSignal) => {
+    const stored = await set(loadDiscordStoredContext$, args, signal);
+    signal.throwIfAborted();
+    return stored?.target ?? null;
   },
 );
 

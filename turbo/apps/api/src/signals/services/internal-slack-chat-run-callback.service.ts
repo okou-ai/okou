@@ -1,5 +1,5 @@
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
   MODEL_RECOVERY_ACTION,
   integrationModelRecoveryForDelivery$,
@@ -9,7 +9,6 @@ import {
   userFeatureSwitchRowCondition,
 } from "./feature-switch-scope";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -39,33 +38,13 @@ import {
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { createSlackClient } from "../external/slack-message-client";
 import { now } from "../../lib/time";
-import { settleIncludingAbort } from "../utils";
+import { settle } from "../utils";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 
 import { integrationAgentResponsePresentation } from "./integration-agent-response-presentation.service";
-import { slackChatCallbackPayloadSchema } from "./slack-chat-callback-payload";
+import type { SlackDeliveryTarget } from "./slack-chat-callback-payload";
 
 const L = logger("InternalCallbacksSlackChat");
-
-const markDelivered$ = command(
-  async ({ set }, callbackId: string): Promise<void> => {
-    const db = set(writeDb$);
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "delivered" })
-      .where(eq(agentRunCallbacks.id, callbackId));
-  },
-);
-
-const markFailed$ = command(
-  async ({ set }, callbackId: string): Promise<void> => {
-    const db = set(writeDb$);
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "failed" })
-      .where(eq(agentRunCallbacks.id, callbackId));
-  },
-);
 
 function recordDelivery(args: {
   readonly runId: string;
@@ -83,47 +62,25 @@ function recordDelivery(args: {
   });
 }
 
-interface ClaimedSlackChatDelivery {
+export interface SlackChatDeliveryInput {
   readonly runId: string;
-  readonly payload: unknown;
+  readonly chatEventId: string;
+  readonly target: SlackDeliveryTarget;
 }
-
-const claimSlackChatDelivery$ = command(
-  async (
-    { set },
-    callbackId: string,
-    signal: AbortSignal,
-  ): Promise<readonly ClaimedSlackChatDelivery[]> => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    return await db
-      .update(agentRunCallbacks)
-      .set({ attempts: 1 })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "slack:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRunCallbacks.attempts, 0),
-        ),
-      )
-      .returning({
-        runId: agentRunCallbacks.runId,
-        payload: agentRunCallbacks.payload,
-      });
-  },
-);
 
 const loadSlackChatDeliveryContext$ = command(
   async (
     { get },
     args: {
-      readonly callback: ClaimedSlackChatDelivery;
+      readonly delivery: SlackChatDeliveryInput;
     },
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const payload = slackChatCallbackPayloadSchema.parse(args.callback.payload);
+    const payload = {
+      ...args.delivery.target,
+      chatEventId: args.delivery.chatEventId,
+    };
     const [run] = await db
       .select({
         orgId: agentRuns.orgId,
@@ -141,7 +98,7 @@ const loadSlackChatDeliveryContext$ = command(
       )
       .where(
         and(
-          eq(agentRuns.id, args.callback.runId),
+          eq(agentRuns.id, args.delivery.runId),
           eq(agentRuns.triggerSource, "slack"),
         ),
       )
@@ -161,7 +118,7 @@ const loadSlackChatDeliveryContext$ = command(
       .where(
         and(
           eq(chatEvents.id, payload.chatEventId),
-          eq(chatEvents.runId, args.callback.runId),
+          eq(chatEvents.runId, args.delivery.runId),
           eq(chatEvents.chatThreadId, run.chatThreadId),
           chatEventTypeIn([
             "output.message",
@@ -329,11 +286,11 @@ const postSlackChatMessage$ = command(
   },
 );
 
-const deliverClaimedSlackChatCallback$ = command(
+const deliverSlackChatReply$ = command(
   async (
     { get, set },
     args: {
-      readonly callback: ClaimedSlackChatDelivery;
+      readonly delivery: SlackChatDeliveryInput;
     },
     signal: AbortSignal,
   ): Promise<"delivered" | "skipped_revoked"> => {
@@ -384,7 +341,7 @@ const deliverClaimedSlackChatCallback$ = command(
         readSlackResponsePresentation$,
         {
           orgId: run.orgId,
-          runId: args.callback.runId,
+          runId: args.delivery.runId,
           replyToMention:
             mentionerCount > 1 ? `<@${binding.slackUserId}>` : undefined,
         },
@@ -425,70 +382,45 @@ const deliverClaimedSlackChatCallback$ = command(
   },
 );
 
-const trySlackChatDelivery$ = command(
-  ({ set }, callback: ClaimedSlackChatDelivery, signal: AbortSignal) => {
-    return settleIncludingAbort(
-      set(deliverClaimedSlackChatCallback$, { callback }, signal),
-    );
-  },
-);
-
-/** A claimed callback must reach a terminal state even when delivery was aborted. */
-const completeSlackChatDelivery$ = command(
+export const dispatchSlackChatDeliveryOnce$ = command(
   async (
     { set },
-    args: {
-      readonly callbackId: string;
-      readonly runId: string;
-      readonly startedAt: number;
-    },
-    delivery: Awaited<ReturnType<typeof trySlackChatDelivery$.write>>,
+    args: SlackChatDeliveryInput,
+    signal: AbortSignal,
   ): Promise<void> => {
+    const startedAt = now();
+    const delivery = await settle(
+      set(deliverSlackChatReply$, { delivery: args }, signal),
+      signal,
+    );
+    signal.throwIfAborted();
     if (!delivery.ok) {
-      await set(markFailed$, args.callbackId);
       recordDelivery({
         runId: args.runId,
-        startedAt: args.startedAt,
+        startedAt,
         success: false,
         outcome: "failed",
       });
       L.warn("Canonical Slack delivery failed", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
         error: delivery.error,
       });
       return;
     }
 
-    await set(markDelivered$, args.callbackId);
     recordDelivery({
       runId: args.runId,
-      startedAt: args.startedAt,
+      startedAt,
       success: true,
       outcome: delivery.value,
     });
     if (delivery.value === "skipped_revoked") {
       L.debug("Skipped canonical Slack delivery after binding revocation", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
       });
     }
-  },
-);
-
-export const dispatchSlackChatDeliveryOnce$ = command(
-  async ({ set }, callbackId: string, signal: AbortSignal): Promise<void> => {
-    const startedAt = now();
-    const [callback] = await set(claimSlackChatDelivery$, callbackId, signal);
-    if (!callback) {
-      return;
-    }
-    const delivery = await set(trySlackChatDelivery$, callback, signal);
-    return await set(
-      completeSlackChatDelivery$,
-      { callbackId, runId: callback.runId, startedAt },
-      delivery,
-    );
   },
 );
 

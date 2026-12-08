@@ -8,11 +8,7 @@ import {
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
 import { monotonicNow } from "../../lib/time";
 import { command } from "ccstate";
-import { logger } from "../../lib/log";
 import { and, eq } from "drizzle-orm";
-import { object, string, uuid } from "zod";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
-import { settle } from "../utils";
 import {
   chatWechatContext,
   wechatConnections,
@@ -27,10 +23,7 @@ import {
   canonicalChatEventRunFailureId,
 } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
-import {
-  wechatDeliveryTargetSchema,
-  type WechatDeliveryTarget,
-} from "./wechat-chat-callback-payload";
+import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 interface WechatReplyRequest {
   readonly chatEventId: string;
   readonly chatThreadId: string;
@@ -39,8 +32,6 @@ interface WechatReplyRequest {
   readonly target: WechatDeliveryTarget;
   readonly content?: string;
 }
-
-const log = logger("api:wechat:delivery");
 
 const formatWechatReply$ = command(
   async (
@@ -215,65 +206,5 @@ const sendWechatReplyChunks$ = command(
         throw new Error(result.response.body.error.message);
       }
     }
-  },
-);
-
-const wechatReplyRequestSchema = object({
-  content: string().optional(),
-  chatEventId: uuid(),
-  chatThreadId: uuid(),
-  orgId: string(),
-  userId: string(),
-  target: wechatDeliveryTargetSchema,
-});
-
-/** Claim and send once. Failures are logged and never retried. */
-export const dispatchWechatChatDelivery$ = command(
-  async ({ set }, callbackId: string, signal: AbortSignal): Promise<void> => {
-    const db = set(writeDb$);
-    const [callback] = await db
-      .update(agentRunCallbacks)
-      .set({ attempts: 1 })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "wechat:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRunCallbacks.attempts, 0),
-        ),
-      )
-      .returning({ payload: agentRunCallbacks.payload });
-    signal.throwIfAborted();
-    if (!callback) {
-      return;
-    }
-
-    // Confirmed chunks are read from their receipts; unknown chunks are final.
-    const delivery = await settle(
-      set(
-        sendWechatChatReply$,
-        wechatReplyRequestSchema.parse(callback.payload),
-        signal,
-      ),
-      signal,
-    );
-    const owned = and(
-      eq(agentRunCallbacks.id, callbackId),
-      eq(agentRunCallbacks.status, "pending"),
-    );
-    if (!delivery.ok) {
-      await db.update(agentRunCallbacks).set({ status: "failed" }).where(owned);
-      signal.throwIfAborted();
-      log.error("WeChat reply delivery failed", {
-        callbackId,
-        error: delivery.error,
-      });
-      return;
-    }
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: delivery.value === "unknown" ? "failed" : "delivered" })
-      .where(owned);
-    signal.throwIfAborted();
   },
 );
