@@ -437,19 +437,27 @@ test("keyboard focus moves the highlight onto a remembered Drive row's action", 
 });
 
 test("hovering a remembered Drive action names the account it will use", async () => {
-  rememberOnlySavedDriveAccount();
+  const sdk = rememberOnlySavedDriveAccount();
   await setupPage({ context, path: "/", featureSwitches });
   const user = userEvent.setup();
-  const { upload } = await openSplitDriveRow(user);
+  const { add, upload } = await openSplitDriveRow(user);
   await user.hover(within(upload).getByText("Upload from Google Drive"));
-  await expect(
-    screen.findByText(personalDrive.externalEmail),
-  ).resolves.toBeVisible();
+  // The tooltip opens after a deliberate 500ms hover delay.
+  const tooltip = await screen.findByRole("tooltip", {}, { timeout: 2000 });
+  expect(tooltip).toHaveTextContent(personalDrive.externalEmail);
+
+  // The tooltip only names the account; clicking it does not upload.
+  await user.click(tooltip);
+  expect(add).toHaveAttribute("aria-expanded", "true");
 
   await user.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByRole("menu", { name: "Add" })).toBeNull();
   });
+  expect(
+    screen.queryByRole("dialog", { name: "Google file picker" }),
+  ).toBeNull();
+  expect(sdk.accessTokens).toHaveLength(0);
 });
 
 test("a Drive account list opened while accounts load stays open as the row splits", async () => {
@@ -473,12 +481,12 @@ test("a Drive account list opened while accounts load stays open as the row spli
   );
   await setupPage({ context, path: "/", featureSwitches });
   await clickUploadFromDrive();
-  const list = await findDriveMenu();
+  await findDriveMenu();
   await act(() => {
     loaded.resolve();
   });
   await findFastControl("menuitem", "Switch account");
-  expect(list).toBeInTheDocument();
+  await expect(findDriveMenu()).resolves.toBeVisible();
   await expect(
     findDriveAccount(personalDrive.externalEmail),
   ).resolves.toHaveAttribute("aria-checked", "true");

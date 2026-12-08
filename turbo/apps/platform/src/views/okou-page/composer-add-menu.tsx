@@ -118,35 +118,43 @@ function ComposerAddSplitAction({
   readonly row: HTMLDivElement | null;
 }) {
   const label = <ComposerAddMenuRowLabel item={item} />;
+  if (!current) {
+    return (
+      <DropdownMenuItem
+        disabled={item.disabled}
+        className={SPLIT_HALF_CLASS}
+        onClick={onSelect}
+      >
+        {label}
+      </DropdownMenuItem>
+    );
+  }
+  // The tooltip names the account and nothing more, so its popup stays out of
+  // the item's React tree, where a click on it would reach the item.
   return (
-    <DropdownMenuItem
-      disabled={item.disabled}
-      className={SPLIT_HALF_CLASS}
-      onClick={onSelect}
-    >
-      {current ? (
-        <Tooltip>
-          {/* The label, not the item, triggers the tooltip: keyboard focus on
-              the item would open it at once, and its Escape handling would
-              then keep the menu open. It bleeds into the item's padding so
-              the whole action half answers hover. */}
-          <TooltipTrigger
-            delay={500}
-            render={
-              <span className="-mx-2 flex min-w-0 flex-1 items-center gap-2 self-stretch px-2" />
-            }
-          >
-            {label}
-          </TooltipTrigger>
-          {/* 13px = the menu's 4px padding and 1px border plus an 8px gap. */}
-          <TooltipContent anchor={row} side="right" sideOffset={13}>
-            {current}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        label
-      )}
-    </DropdownMenuItem>
+    <Tooltip>
+      <DropdownMenuItem
+        disabled={item.disabled}
+        className={SPLIT_HALF_CLASS}
+        onClick={onSelect}
+      >
+        {/* The label, not the item, triggers the tooltip: keyboard focus on
+            the item would open it at once, and its Escape handling would then
+            keep the menu open. It bleeds into the item's side padding. */}
+        <TooltipTrigger
+          delay={500}
+          render={
+            <span className="-mx-2 flex min-w-0 flex-1 items-center gap-2 self-stretch px-2" />
+          }
+        >
+          {label}
+        </TooltipTrigger>
+      </DropdownMenuItem>
+      {/* 13px = the menu's 4px padding and 1px border plus an 8px gap. */}
+      <TooltipContent role="tooltip" anchor={row} side="right" sideOffset={13}>
+        {current}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
