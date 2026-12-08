@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推送记录</string>
     <string name="settings_feature_switches">功能开关</string>
-    <string name="settings_feature_switches_scope">配置保存在服务端，作用于当前工作区。部分开关会影响所有成员。</string>
     <string name="settings_feature_switches_search">搜索功能开关</string>
     <string name="settings_feature_switches_maintainer">负责人</string>
     <string name="settings_feature_switches_all_maintainers">全部负责人</string>

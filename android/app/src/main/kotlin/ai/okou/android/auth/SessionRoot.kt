@@ -518,7 +518,6 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.FeatureSwitches -> {
             if (showDeveloperOptions) {
                 ai.okou.android.settings.FeatureSwitchPage(
-                    workspaceName,
                     settings.featureSwitches,
                     actionsEnabled,
                     viewportHeight,
