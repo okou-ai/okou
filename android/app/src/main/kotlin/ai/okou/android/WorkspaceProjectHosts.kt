@@ -54,17 +54,10 @@ internal fun WorkspaceProjectCreationHost(
     if (editor != null) {
         CreateProjectSheet(
             editor,
-            creation?.phase,
+            creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
             canSubmit = workspaceReady && chats != null,
-            create = { name -> chats?.createProject(name) },
-            dismiss = {
-                val phase = chats?.uiState?.value?.projectList?.creation?.phase
-                if (phase?.inProgress != true && phase != ProjectCreatePhase.Confirmed) {
-                    val retain = phase == ProjectCreatePhase.Unconfirmed
-                    names.closeProjectCreation(editor, retain)
-                    if (!retain) chats?.dismissProjectCreation()
-                }
-            },
+            create = { name -> chats?.createProject(name, editor.fromThreadId) },
+            dismiss = { names.dismissProjectCreation(editor, chats) },
         )
     }
     LaunchedEffect(chats, names, creation) {

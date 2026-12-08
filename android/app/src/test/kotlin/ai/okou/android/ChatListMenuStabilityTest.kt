@@ -131,7 +131,7 @@ class ChatListMenuStabilityTest {
         }
         compose.onNodeWithText("Pin chat").assertIsDisplayed()
         compose.onNodeWithText("Mark as read").assertIsDisplayed()
-        compose.onNodeWithText("Move to Research").assertIsDisplayed()
+        compose.onNodeWithText("Move chat").assertIsDisplayed()
 
         // Same-group reorder finishing adds Pin into an already-open menu without closing it.
         compose.runOnIdle {

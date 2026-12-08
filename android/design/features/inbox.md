@@ -297,10 +297,15 @@ acknowledges the latest message before changing the mute state.
 Bulk read uses confirmed indicator refresh to update the list after the
 workspace write. A failed request reports `Couldn’t mark chats as read.`
 
-Start Move from the row or conversation menu. A sole destination can appear
-directly. For multiple destinations use the shared selection panel,
-with `Outside Projects` first for a chat currently in a Project. Cancel restores
-the origin. A move into a collapsed group moves focus to its header.
+Open the shared `Move chat` panel from the row or conversation menu. Show
+`Outside Projects` first when the chat is in a Project, then `New Project`,
+then active Projects in list order except the current one. Show the panel
+even when `New Project` is the only choice. Selecting an existing destination
+moves the chat directly. Selecting `New Project` opens the shared name form.
+`Create and move` creates the Project and moves the same chat in one operation.
+Keep the name on failure and reuse the original operation when checking or
+retrying an uncertain result. Cancel keeps the chat's current destination.
+A move into an existing collapsed group moves focus to its header.
 Retain Project expansion and list anchor. Preserve a global pin order
 across Project moves and deletion. Moving a pin relative to a visible
 neighbor preserves the order of other pins, including hidden ones, and

@@ -63,6 +63,7 @@
     <string name="chat_project_name">프로젝트 이름</string>
     <string name="chat_project_create">새 프로젝트</string>
     <string name="chat_project_create_confirm">만들기</string>
+    <string name="chat_project_create_and_move">만들고 이동</string>
     <string name="chat_project_creating">만드는 중…</string>
     <string name="chat_project_checking">확인 중…</string>
     <string name="chat_project_create_checking_status">프로젝트가 생성되었는지 확인하는 중</string>
@@ -72,8 +73,6 @@
     <string name="chat_project_rename_save">저장</string>
     <string name="chat_project_rename_pending">프로젝트 이름 변경 중…</string>
     <string name="chat_move_project">채팅 이동</string>
-    <string name="chat_move_project_outside">프로젝트 밖으로 이동</string>
-    <string name="chat_move_project_named">%1$s(으)로 이동</string>
     <string name="chat_project_outside">프로젝트 외부</string>
     <string name="chat_project_archive">프로젝트 보관</string>
     <string name="chat_project_restore">프로젝트 복원</string>

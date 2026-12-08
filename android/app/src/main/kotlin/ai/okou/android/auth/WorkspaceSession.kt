@@ -510,8 +510,8 @@ class CanonicalWorkspaceSession(
     override suspend fun deleteThread(threadId: String, eventId: String) =
         api.deleteThread(threadId, eventId)
 
-    override suspend fun createProject(projectId: String, name: String) =
-        api.createProject(projectId, name).asConfirmedProject(projectId)
+    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
+        api.createProject(projectId, name, fromThreadId).asConfirmedProject(projectId)
 
     override suspend fun projectDetail(projectId: String) =
         api.projectDetail(projectId).asConfirmedProject(projectId)

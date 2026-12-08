@@ -8,14 +8,18 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
@@ -35,6 +39,62 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1000dp-h800dp", application = ChatListApplication::class)
 internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
+    @Test
+    fun newProjectCanReceiveAnExistingChatWhenThereAreNoProjects() {
+        val app = compose.activity.application as ChatListApplication
+        val fixture = app.fixture
+        val events = fixture.rowEventTail()
+        val projectId = AtomicReference<String>()
+        fixture.projects = {
+            jsonResponse("""{"projects":[],"latestEventId":null,"latestSeqId":0}""")
+        }
+        fixture.commandResponse = { request ->
+            if (request.method == "POST" && request.path == "/api/projects") {
+                val body = request.jsonCommandBody()
+                val id = body.getValue("id").jsonPrimitive.content
+                check(body.getValue("eventId").jsonPrimitive.content == id)
+                check(body.getValue("fromThreadId").jsonPrimitive.content == CHAT_PERSONAL)
+                check(body.getValue("name").jsonPrimitive.content == "Field notes")
+                events +=
+                    24L to
+                        chatEventWire(
+                            id = id,
+                            seq = 24,
+                            kind = "project_updated",
+                            extra = ",\"projectId\":\"$id\"",
+                        )
+                projectId.set(id)
+                projectReceipt(id).setResponseCode(201)
+            } else null
+        }
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val chat = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+        fun openMoveCreation() {
+            chat.performTouchInput { longClick() }
+            compose.onNodeWithText("Move chat").performClick()
+            compose
+                .onNode(hasText("Outside Projects") and hasAnyAncestor(isDialog()))
+                .assertDoesNotExist()
+            compose.onNode(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
+        }
+        openMoveCreation()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(null, projectId.get())
+        chat.assertIsDisplayed()
+
+        openMoveCreation()
+        compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
+        compose.onNodeWithText("Create and move").performClick()
+        compose.waitUntil(10_000) {
+            val id = projectId.get() ?: return@waitUntil false
+            currentList()?.confirmedThreads?.any { it.id == CHAT_PERSONAL && it.projectId == id } ==
+                true
+        }
+        compose.waitUntilExactlyOneExists(createdProject(), 10_000)
+        chat.assertIsDisplayed()
+    }
+
     @Test
     fun confirmedCreationRevealsTheExpandedProjectBeforeRefreshWithoutChangingWideDetail() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

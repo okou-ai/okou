@@ -132,8 +132,11 @@ internal fun CreateProjectSheet(
         }
     val idleLabel =
         stringResource(
-            if (useNameOnly) R.string.composer_use_project_name
-            else R.string.chat_project_create_confirm,
+            when {
+                useNameOnly -> R.string.composer_use_project_name
+                editor.fromThreadId != null -> R.string.chat_project_create_and_move
+                else -> R.string.chat_project_create_confirm
+            },
         )
     val creatingLabel = stringResource(R.string.chat_project_creating)
     val checkingLabel = stringResource(R.string.chat_project_checking)

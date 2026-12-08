@@ -37,7 +37,12 @@ internal enum class ProjectCreatePhase {
         get() = this == Creating || this == Checking
 }
 
-internal data class ProjectCreation(val id: String, val name: String, val phase: ProjectCreatePhase)
+internal data class ProjectCreation(
+    val id: String,
+    val name: String,
+    val phase: ProjectCreatePhase,
+    val fromThreadId: String?,
+)
 
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
@@ -120,6 +125,7 @@ internal class ProjectListOwner(
     private val dispatcher: CoroutineDispatcher,
     private val wallMillis: () -> Long,
     private val syncChatsAfterDelete: suspend () -> Unit,
+    private val onChatMembershipChanged: () -> Unit,
     private val hasConfirmedProjectChildren: (String) -> Boolean,
     private val isListPaneOpen: () -> Boolean,
     private val visibleListFeedbackScope: () -> Any?,
@@ -168,7 +174,7 @@ internal class ProjectListOwner(
         val hasArchiveMetadata: Boolean,
     )
 
-    private data class CreateRequest(val id: String, val name: String)
+    private data class CreateRequest(val id: String, val name: String, val fromThreadId: String?)
 
     private data class ProjectRename(val id: String, val name: String, val eventId: String) {
         val submission: RenameSubmission
@@ -383,7 +389,7 @@ internal class ProjectListOwner(
             candidate
         }
 
-    fun createProject(input: String) {
+    fun createProject(input: String, fromThreadId: String?) {
         if (!current()) return
         val phase = state.creation?.phase
         val name = input.trim()
@@ -394,10 +400,12 @@ internal class ProjectListOwner(
         )
             return
         val retry = createRequest?.takeIf {
-            phase == ProjectCreatePhase.Unconfirmed && it.name == name
+            phase == ProjectCreatePhase.Unconfirmed &&
+                it.name == name &&
+                it.fromThreadId == fromThreadId
         }
         submitCreation(
-            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name),
+            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name, fromThreadId),
             checking = retry != null,
         )
     }
@@ -411,7 +419,10 @@ internal class ProjectListOwner(
     private fun submitCreation(request: CreateRequest, checking: Boolean) {
         createRequest = request
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
-        state = state.copy(creation = ProjectCreation(request.id, request.name, phase))
+        state =
+            state.copy(
+                creation = ProjectCreation(request.id, request.name, phase, request.fromThreadId),
+            )
         scope.launch {
             fun showPhase(phase: ProjectCreatePhase) {
                 val creation = checkNotNull(state.creation)
@@ -429,7 +440,11 @@ internal class ProjectListOwner(
                         observed
                             ?: try {
                                 showPhase(ProjectCreatePhase.Creating)
-                                service.createProject(request.id, request.name)
+                                service.createProject(
+                                    request.id,
+                                    request.name,
+                                    request.fromThreadId,
+                                )
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (
@@ -737,6 +752,10 @@ internal class ProjectListOwner(
                 createRequest = null
                 creation.copy(phase = ProjectCreatePhase.Confirmed)
             } else creation
+        val createdFromChat =
+            settledCreation?.fromThreadId != null &&
+                settledCreation.phase == ProjectCreatePhase.Confirmed &&
+                state.creation?.phase != ProjectCreatePhase.Confirmed
         state =
             snapshot.copy(
                 creation = settledCreation,
@@ -753,6 +772,7 @@ internal class ProjectListOwner(
                     (organization?.action as? Organization.Archive)?.takeIf { it.archived }?.id,
                 renamingId = pending?.id,
             )
+        if (createdFromChat) onChatMembershipChanged()
     }
 
     private fun submitProjectRename(rename: ProjectRename): Boolean {

@@ -4918,9 +4918,10 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         val row = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         row.performKeyInput { pressKey(Key.Menu) }
-        val move = compose.onNodeWithText("Move to Research")
+        val move = compose.onNodeWithText("Move chat")
         move.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         move.performKeyInput { pressKey(Key.Enter) }
+        chooseResearchByKeyboard()
 
         assertCollapsedProjectMove()
     }
@@ -4930,7 +4931,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     fun keyboardConversationMoveFocusesTheCollapsedDestinationInTheVisibleList() {
         prepareKeyboardProjectMove()
         openPersonalConversation()
-        chooseConversationMove("Move to Research")
+        chooseConversationMove()
 
         assertCollapsedProjectMove()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
@@ -4950,7 +4951,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
         compose.onNodeWithText("Research").assertIsDisplayed()
 
-        chooseConversationMove("Move to Research")
+        chooseConversationMove()
 
         assertCollapsedProjectMove()
         filterHeading.assert(hasText("Unread"))
@@ -4962,11 +4963,13 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     fun keyboardConversationMovePickerFocusesTheCollapsedDestinationInTheVisibleList() {
         prepareKeyboardProjectMove(includeSecondProject = true)
         openPersonalConversation()
-        chooseConversationMove("Move chat")
-
-        val research = compose.onNode(hasText("Research") and hasAnyAncestor(isDialog()))
-        research.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        research.performKeyInput { pressKey(Key.Enter) }
+        openConversationMovePicker()
+        val picker = hasAnyAncestor(isDialog())
+        val create = compose.onNode(hasText("New Project") and picker).getUnclippedBoundsInRoot()
+        val research = compose.onNode(hasText("Research") and picker).getUnclippedBoundsInRoot()
+        assertTrue(create.top < research.top)
+        compose.onNode(hasText("Archived destination") and picker).assertDoesNotExist()
+        chooseResearchByKeyboard()
 
         assertCollapsedProjectMove()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
@@ -4978,7 +4981,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     fun compactConversationMoveKeepsTheOriginFocusedAndSettlesSilently() {
         prepareKeyboardProjectMove()
         openPersonalConversation()
-        chooseConversationMove("Move to Research")
+        chooseConversationMove()
 
         assertMoveSettledSilently()
         compose.onNodeWithTag("chat_list").assertDoesNotExist()
@@ -5000,7 +5003,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
                 jsonResponse(
                     """{"projects":[
                       {"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},
-                      {"id":"77777777-7777-4777-8777-777777777777","name":"Delivery","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}
+                      {"id":"77777777-7777-4777-8777-777777777777","name":"Delivery","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},
+                      {"id":"88888888-8888-4888-8888-888888888888","name":"Archived destination","archived":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}
                     ],"latestEventId":null,"latestSeqId":0}""",
                 )
             }
@@ -5034,13 +5038,24 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.waitUntilExactlyOneExists(hasText("Hello history"), 10_000)
     }
 
-    private fun chooseConversationMove(label: String) {
+    private fun chooseConversationMove() {
+        openConversationMovePicker()
+        chooseResearchByKeyboard()
+    }
+
+    private fun openConversationMovePicker() {
         val actions = compose.onNodeWithContentDescription("Chat actions")
         actions.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         actions.performKeyInput { pressKey(Key.Enter) }
-        val move = compose.onNodeWithText(label)
+        val move = compose.onNodeWithText("Move chat")
         move.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         move.performKeyInput { pressKey(Key.Enter) }
+    }
+
+    private fun chooseResearchByKeyboard() {
+        val research = compose.onNode(hasText("Research") and hasAnyAncestor(isDialog()))
+        research.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        research.performKeyInput { pressKey(Key.Enter) }
     }
 
     private fun assertCollapsedProjectMove() {
@@ -5240,7 +5255,8 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             compose.onNode(archiveError).assertIsDisplayed()
             compose.onNode(projectError).assertDoesNotExist()
             personal.performTouchInput { longClick() }
-            compose.onNodeWithText("Move to Research").performClick()
+            compose.onNodeWithText("Move chat").performClick()
+            compose.onNode(hasText("Research") and hasAnyAncestor(isDialog())).performClick()
             compose.waitUntil(10_000) {
                 currentList()?.threads?.singleOrNull { it.id == CHAT_PERSONAL }?.projectId ==
                     CHAT_PROJECT

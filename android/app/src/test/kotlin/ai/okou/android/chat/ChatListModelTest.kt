@@ -2911,16 +2911,18 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListProjectCreationModelTest : ChatListModelTestFixture() {
     @Test
-    fun temporaryCreateFailuresUseTheSameOperationAndLookItUpBeforeRetrying() = runTest {
+    fun temporaryCreateAndMoveFailuresUseTheSameOperationAndLookItUpBeforeRetrying() = runTest {
         val calls = mutableListOf<Pair<String, String>>()
         val service =
             object : TestChatService() {
                 override suspend fun createProject(
                     projectId: String,
                     name: String,
+                    fromThreadId: String?,
                 ): ConfirmedProject {
                     calls += "POST" to projectId
                     assertEquals("Research", name)
+                    assertEquals(CHAT_PERSONAL, fromThreadId)
                     if (calls.count { it.first == "POST" } == 1)
                         throw ApiFailure.Http(503, null, null, null)
                     return ConfirmedProject(projectId, name, CHAT_DATE, CHAT_DATE, "a0")
@@ -2933,7 +2935,7 @@ internal class ChatListProjectCreationModelTest : ChatListModelTestFixture() {
             }
         withCatchUpModel(service) { model ->
             runCurrent()
-            model.createProject(" Research ")
+            model.createProject(" Research ", fromThreadId = CHAT_PERSONAL)
             runCurrent()
             val creation = checkNotNull(model.uiState.value.projectList.creation)
             assertEquals(ProjectCreatePhase.Checking, creation.phase)
@@ -2963,6 +2965,7 @@ internal class ChatListProjectCreationModelTest : ChatListModelTestFixture() {
                 override suspend fun createProject(
                     projectId: String,
                     name: String,
+                    fromThreadId: String?,
                 ): ConfirmedProject {
                     writes += projectId to name
                     if (writes.size == 1) throw ApiFailure.IncompatibleResponse()
@@ -3006,6 +3009,7 @@ internal class ChatListProjectCreationModelTest : ChatListModelTestFixture() {
                 override suspend fun createProject(
                     projectId: String,
                     name: String,
+                    fromThreadId: String?,
                 ): ConfirmedProject {
                     calls += "POST"
                     if (lookupPending) throw ApiFailure.Http(503, null, null, null)

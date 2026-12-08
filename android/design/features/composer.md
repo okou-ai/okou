@@ -156,8 +156,8 @@ Open the [shared selection panel](../shared/components.md#menus-panels-and-confi
 titled `Send to`, using the shared choice rows (56dp minimum height, 16dp
 horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
 labels, 24dp leading icons, and a 24dp trailing selection check slot). Show
-`Outside Projects` (`folder_open`), then available Projects (`folder`) in
-list order, then `New Project` (`create_new_folder`). Mark the current choice
+`Outside Projects` (`folder_open`), `New Project` (`create_new_folder`), then
+active Projects (`folder`) in list order. Mark the current choice
 with a check. Use the full-screen panel at compact height and let options
 scroll at large text sizes. Selection closes the panel. Cancel preserves the
 choice. Selecting New Project opens the name editor, focused and using
