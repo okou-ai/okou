@@ -1300,16 +1300,6 @@ const projectTaskInvoiceOffer$ = command(
       return;
     }
     const checkedAt = nowDate();
-    const current = terminal
-      ? null
-      : await currentTaskOfferInvoice(snapshot.id);
-    signal.throwIfAborted();
-    // This event never issues credits. The paid event commits the wallet and task receipt together.
-    if (current?.status === "paid") {
-      return;
-    }
-    const values = invoiceOfferValues(current, customerId, identity.rewardKey);
-    const { withdrawn } = values;
     if (
       !(await set(invoiceCustomerMatches$, {
         invoiceId: snapshot.id,
@@ -1319,30 +1309,49 @@ const projectTaskInvoiceOffer$ = command(
     ) {
       return;
     }
+    signal.throwIfAborted();
     const userId = snapshot.metadata.userId ?? null;
-    const data = {
+    const offer = {
       invoiceId: snapshot.id,
       orgId,
       userId,
       ...identity,
-      ...values,
       createdAt: new Date((snapshot.created ?? event.created) * 1000),
       updatedAt: checkedAt,
     };
+    const db = set(writeDb$);
+    if (!terminal) {
+      // An ID-only deletion must be able to withdraw the first draft while Stripe's read is in flight.
+      await db
+        .insert(billingTaskInvoiceOffers)
+        .values({ ...offer, credits: 0, withdrawn: false })
+        .onConflictDoNothing({ target: billingTaskInvoiceOffers.invoiceId });
+      signal.throwIfAborted();
+    }
+    const current = terminal
+      ? null
+      : await currentTaskOfferInvoice(snapshot.id);
+    signal.throwIfAborted();
+    // The paid event commits the wallet and task receipt together.
+    if (current?.status === "paid") {
+      return;
+    }
+    const values = invoiceOfferValues(current, customerId, identity.rewardKey);
+    const { withdrawn, credits, expiresAt } = values;
     const sameScope = eq(
       billingTaskInvoiceOffers.rewardKey,
       identity.rewardKey,
     );
-    const [changed] = await set(writeDb$)
+    const [changed] = await db
       .insert(billingTaskInvoiceOffers)
-      .values(data)
+      .values({ ...offer, ...values })
       .onConflictDoUpdate({
         target: billingTaskInvoiceOffers.invoiceId,
         set: {
-          credits: sql`CASE WHEN ${sameScope} THEN ${data.credits}::bigint ELSE 0 END`,
+          credits: sql`CASE WHEN ${sameScope} THEN ${credits}::bigint ELSE 0 END`,
           withdrawn: sql`${withdrawn}::boolean OR NOT (${sameScope})`,
           updatedAt: checkedAt,
-          expiresAt: data.expiresAt,
+          expiresAt,
         },
         setWhere: and(
           eq(billingTaskInvoiceOffers.withdrawn, false),

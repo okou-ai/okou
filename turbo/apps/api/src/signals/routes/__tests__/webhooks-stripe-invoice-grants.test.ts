@@ -8,6 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
 import {
   createConnectorBddApi,
@@ -382,6 +383,42 @@ test("takes the latest Stripe line on a reordered update and accepts an ID-only 
   await expect(
     taskProgress(context, w.admin, "connector"),
   ).resolves.toMatchObject({ rewardAmount: 0, offeredCount: 0 });
+});
+
+test("an ID-only deletion wins while the first draft lookup is still in flight", async () => {
+  const w = await workspace();
+  const invoice = grantInvoice(w.customer, singleCreditPrice, 137, {
+    type: "credit_purchase",
+    orgId: w.orgId,
+    userId: w.admin.userId,
+    taskKey: "connector",
+    taskInstance: "builtin:github",
+  });
+  const draft = { ...invoice, status: "draft" };
+  const lookupStarted = createDeferredPromise<void>(context.signal);
+  const stripeResponse = createDeferredPromise<typeof draft>(context.signal);
+  context.mocks.stripe.invoices.retrieve.mockImplementationOnce(() => {
+    lookupStarted.resolve(undefined);
+    return stripeResponse.promise;
+  });
+  const creation = deliver("invoice.created", draft);
+  await lookupStarted.promise;
+  await Promise.all([
+    creation,
+    deliver("invoice.deleted", {
+      id: invoice.id,
+      object: "invoice",
+      deleted: true,
+    }).finally(() => {
+      stripeResponse.resolve(draft);
+    }),
+  ]);
+  await expect(
+    taskProgress(context, w.admin, "connector"),
+  ).resolves.toMatchObject({
+    offeredCount: 0,
+    rewardAmount: 0,
+  });
 });
 
 test("only advertises a free reward and keeps the draft recipient fixed through payment", async () => {
