@@ -270,6 +270,120 @@ test.each([
   },
 );
 
+test.each([
+  { target: "user", taskKey: "connector", first: "legacy" },
+  { target: "user", taskKey: "connector", first: "offer" },
+  { target: "org", taskKey: "slack", first: "legacy" },
+  { target: "org", taskKey: "slack", first: "offer" },
+] as const)(
+  "links an advance $target offer to the same historical completion when $first pays first",
+  async ({ target, taskKey, first }) => {
+    const w = await workspace();
+    const beforeOrg = await w.status();
+    const beforeMember = await w.credits();
+    const completion =
+      target === "user"
+        ? `connector:${w.admin.userId}:builtin:github`
+        : `slack:T_${randomUUID()}`;
+    const draft = grantInvoice(w.customer, singleCreditPrice, 100, {
+      type: "credit_purchase",
+      orgId: w.orgId,
+      ...(target === "user" ? { userId: w.admin.userId } : {}),
+      taskKey,
+      taskInstance: randomUUID(),
+    });
+    const paid = {
+      ...draft,
+      metadata: { ...draft.metadata, taskCompletionKey: completion },
+    };
+    const legacy = () => {
+      return postTaskInvoicePaid(context.signal, {
+        orgId: w.orgId,
+        userId: w.admin.userId,
+        customerId: w.customer,
+        target,
+        rewardKey: completion,
+        credits: 100,
+      });
+    };
+    await deliver("invoice.updated", { ...draft, status: "draft" });
+    if (first === "legacy") {
+      await legacy();
+    }
+    await deliver("invoice.paid", paid);
+    if (first === "offer") {
+      await legacy();
+    }
+    await deliver("invoice.paid", paid);
+    await deliver("invoice.created", { ...draft, status: "draft" });
+    await expect(w.status()).resolves.toMatchObject({
+      credits: beforeOrg.credits + (target === "org" ? 100 : 0),
+    });
+    await expect(w.credits()).resolves.toMatchObject({
+      bonusCredits: beforeMember.bonusCredits + (target === "user" ? 100 : 0),
+    });
+    await expect(
+      taskProgress(context, w.admin, taskKey),
+    ).resolves.toMatchObject({
+      claimedCount: 1,
+      earnedCredits: 100,
+      offeredCount: 0,
+    });
+  },
+);
+
+test("arbitrates concurrent advance and direct invoices and still pays a different completion", async () => {
+  const w = await workspace();
+  const before = await w.credits();
+  const metadata = {
+    type: "credit_purchase",
+    orgId: w.orgId,
+    userId: w.admin.userId,
+    taskKey: "connector",
+  };
+  const first = `connector:${w.admin.userId}:builtin:example`;
+  const advance = grantInvoice(w.customer, singleCreditPrice, 100, {
+    ...metadata,
+    taskInstance: randomUUID(),
+    taskCompletionKey: first,
+  });
+  const direct = grantInvoice(w.customer, singleCreditPrice, 100, {
+    ...metadata,
+    taskInstance: first,
+  });
+  await Promise.all([
+    deliver("invoice.paid", advance),
+    deliver("invoice.paid", direct),
+  ]);
+  await deliver("invoice.updated", { ...advance, status: "draft" });
+  await deliver(
+    "invoice.paid",
+    grantInvoice(w.customer, singleCreditPrice, 100, {
+      ...metadata,
+      taskInstance: randomUUID(),
+      taskCompletionKey: first,
+    }),
+  );
+  await deliver(
+    "invoice.paid",
+    grantInvoice(w.customer, singleCreditPrice, 73, {
+      ...metadata,
+      taskInstance: randomUUID(),
+      taskCompletionKey: `connector:${w.admin.userId}:builtin:other`,
+    }),
+  );
+  await expect(w.credits()).resolves.toMatchObject({
+    bonusCredits: before.bonusCredits + 173,
+  });
+  await expect(
+    taskProgress(context, w.admin, "connector"),
+  ).resolves.toMatchObject({
+    claimedCount: 2,
+    earnedCredits: 173,
+    offeredCount: 0,
+  });
+});
+
 test("shows a task offer once a draft receives its item, then replaces it with the paid receipt", async () => {
   const w = await workspace();
   const initialMember = await w.credits();

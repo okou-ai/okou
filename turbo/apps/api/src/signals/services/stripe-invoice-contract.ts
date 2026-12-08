@@ -22,6 +22,15 @@ export function invoiceGrantPrice(priceId: string | null) {
   return match ? invoiceGrantPrices[match] : null;
 }
 
+export function scopedTaskRewardKey(
+  orgId: string,
+  userId: string | null,
+  taskKey: string,
+  instance: string | null,
+) {
+  return JSON.stringify([orgId, userId, taskKey, instance]);
+}
+
 export function taskInvoiceIdentity(metadata: Record<string, string> | null) {
   const parsed = invoiceGrantMetadata.safeParse(metadata);
   if (!parsed.success || !parsed.data.taskKey) {
@@ -30,12 +39,12 @@ export function taskInvoiceIdentity(metadata: Record<string, string> | null) {
   const { orgId, userId, taskKey, taskInstance } = parsed.data;
   return {
     questKey: taskKey,
-    rewardKey: JSON.stringify([
+    rewardKey: scopedTaskRewardKey(
       orgId,
       userId ?? null,
       taskKey,
       taskInstance ?? null,
-    ]),
+    ),
   };
 }
 
@@ -322,7 +331,8 @@ export function registeredInvoiceGrant(
     !role ||
     !parsed.success ||
     !customerId ||
-    (parsed.data.taskInstance && !parsed.data.taskKey)
+    (parsed.data.taskInstance && !parsed.data.taskKey) ||
+    (parsed.data.taskCompletionKey && !parsed.data.taskInstance)
   ) {
     return null;
   }

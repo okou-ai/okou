@@ -5,7 +5,11 @@ import {
   billingPlanGrantReceipts,
 } from "@okouai/db/schema/billing-invoice-grant";
 import { notifyInvoiceRewardChanged } from "../external/realtime";
-import { priorTaskReward } from "./invoice-task-receipt";
+import {
+  priorTaskReward,
+  taskCompletionIdentity,
+  type TaskInvoicePayment,
+} from "./invoice-task-receipt";
 import {
   invoiceGrantPrice,
   taskInvoiceIdentity,
@@ -764,8 +768,7 @@ const grantInvoiceMemberCredits$ = command(
       readonly legacy: boolean;
       readonly paidCents: number;
       readonly lineId?: string;
-      readonly taskPayment?: ReturnType<typeof taskInvoicePayment>;
-      readonly alternateRewardKey?: string | undefined;
+      readonly taskPayment?: TaskInvoicePayment | undefined;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -794,10 +797,7 @@ const grantInvoiceMemberCredits$ = command(
       }
       const payment = args.taskPayment;
       if (payment) {
-        if (
-          (await tx.execute(priorTaskReward(payment, args.alternateRewardKey)))
-            .rowCount
-        ) {
+        if ((await tx.execute(priorTaskReward(payment))).rowCount) {
           return;
         }
       }
@@ -829,7 +829,7 @@ const grantInvoiceMemberCredits$ = command(
       if (payment) {
         await tx
           .insert(getStartedTaskPayments)
-          .values(payment)
+          .values(payment.receipt)
           .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
       }
       signal.throwIfAborted();
@@ -1145,60 +1145,58 @@ const publishPlanGrantInvoice$ = command(
 );
 
 /** A verified paid invoice posts the task receipt in the same transaction as its credits. */
-function alternateTaskRewardKey(
-  invoice: InvoiceInput,
-  details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
-) {
-  const m = invoice.metadata;
-  if (m?.taskKey) {
-    return m.taskInstance;
-  }
-  const historical = isLegacyGrantInvoice(invoice)
-    ? legacyTaskInvoiceMetadata(m)
-    : undefined;
-  if (!historical) {
-    return undefined;
-  }
-  return JSON.stringify([
-    details.orgId,
-    details.kind === "credits" ? null : details.userId,
-    historical.questKey,
-    historical.rewardKey,
-  ]);
-}
-
 function taskInvoicePayment(
   invoice: InvoiceInput,
   details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
-) {
+): TaskInvoicePayment | undefined {
   const metadata = invoice.metadata;
+  if (!metadata) {
+    return undefined;
+  }
   const identity = taskInvoiceIdentity(metadata);
-  const task = identity
-    ? { ...identity, id: crypto.randomUUID() }
-    : isLegacyGrantInvoice(invoice)
+  const historical =
+    !identity && isLegacyGrantInvoice(invoice)
       ? legacyTaskInvoiceMetadata(metadata)
       : undefined;
+  const task = identity ?? historical;
   if (!task) {
     return undefined;
   }
+  const userId = details.kind === "credits" ? null : details.userId;
+  const completion = taskCompletionIdentity(
+    details.orgId,
+    userId,
+    task.questKey,
+    historical?.rewardKey ??
+      metadata.taskCompletionKey ??
+      metadata.taskInstance ??
+      null,
+  );
   return {
-    id: task.id,
-    invoiceId: invoice.id,
-    rewardKey: task.rewardKey,
-    sourceEventId: metadata?.taskSourceEventId
-      ? uuid().parse(metadata.taskSourceEventId)
-      : null,
-    questKey: task.questKey,
-    orgId: details.orgId,
-    beneficiaryUserId: details.kind === "credits" ? null : details.userId,
-    credits: details.credits,
-    grantedAt: invoice.status_transitions?.paid_at
-      ? new Date(invoice.status_transitions.paid_at * 1000)
-      : nowDate(),
-    expiresAt:
-      details.kind === "credits"
-        ? details.creditExpiresAt
-        : details.creditsExpiresAt,
+    completion,
+    receipt: {
+      // Older receipts keep their original claim or invoice identity. Advance
+      // receipts reserve the completion ID while rewardKey still names the offer.
+      id:
+        historical?.id ??
+        (metadata.taskCompletionKey ? completion.id : crypto.randomUUID()),
+      invoiceId: invoice.id,
+      rewardKey: task.rewardKey,
+      sourceEventId: metadata.taskSourceEventId
+        ? uuid().parse(metadata.taskSourceEventId)
+        : null,
+      questKey: task.questKey,
+      orgId: details.orgId,
+      beneficiaryUserId: userId,
+      credits: details.credits,
+      grantedAt: invoice.status_transitions?.paid_at
+        ? new Date(invoice.status_transitions.paid_at * 1000)
+        : nowDate(),
+      expiresAt:
+        details.kind === "credits"
+          ? details.creditExpiresAt
+          : details.creditsExpiresAt,
+    },
   };
 }
 
@@ -1479,7 +1477,6 @@ const settleCreditGrant$ = command(
               ? "get_started_reward"
               : "credit_purchase",
           taskPayment: taskInvoicePayment(invoice, details),
-          alternateRewardKey: alternateTaskRewardKey(invoice, details),
           expectedCustomerId: !legacy
             ? (details.customerId ?? undefined)
             : undefined,
@@ -1499,13 +1496,35 @@ const settleCreditGrant$ = command(
           lineId: invoice.lines.data[0]?.id,
           details,
           taskPayment: taskInvoicePayment(invoice, details),
-          alternateRewardKey: alternateTaskRewardKey(invoice, details),
         },
         signal,
       );
     }
     signal.throwIfAborted();
     if (invoice.metadata?.taskKey) {
+      const offer = taskInvoiceIdentity(invoice.metadata);
+      if (offer && invoice.metadata.taskCompletionKey) {
+        // The completion may already have a legacy receipt under another invoice.
+        // Keep the paid offer closed even if its first draft event arrives later.
+        const at = nowDate();
+        await set(writeDb$)
+          .insert(billingTaskInvoiceOffers)
+          .values({
+            ...offer,
+            invoiceId: invoice.id,
+            orgId: details.orgId,
+            userId: invoice.metadata.userId ?? null,
+            credits: 0,
+            withdrawn: true,
+            updatedAt: at,
+            createdAt: invoice.created ? new Date(invoice.created * 1000) : at,
+          })
+          .onConflictDoUpdate({
+            target: billingTaskInvoiceOffers.invoiceId,
+            set: { credits: 0, withdrawn: true, updatedAt: at },
+            setWhere: eq(billingTaskInvoiceOffers.withdrawn, false),
+          });
+      }
       await notifyInvoiceRewardChanged(
         details.orgId,
         invoice.metadata.userId ?? null,
