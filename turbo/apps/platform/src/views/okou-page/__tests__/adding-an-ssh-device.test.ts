@@ -320,10 +320,7 @@ test("an SSH connection added inside a device saves to that device and opens its
   });
   const user = userEvent.setup({ delay: null });
   const device = await screen.findByRole("dialog", { name: "Studio Mac" });
-  await user.click(await findFastControl("button", "Add connection", device));
-  await user.click(
-    await findFastControl("menuitem", /^SSH/, await screen.findByRole("menu")),
-  );
+  await user.click(await findFastControl("button", "SSH", device));
   await credentials();
   click(await findFastControl("button", "Add connection"));
   const returned = await screen.findByRole("dialog", { name: "Studio Mac" });

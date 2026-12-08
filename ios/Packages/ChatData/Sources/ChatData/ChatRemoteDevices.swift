@@ -76,14 +76,6 @@ public struct ChatRemoteDevices: Sendable {
       body: JSONEncoder().encode(policy.body))
   }
 
-  public func move(_ connection: ChatRemoteDevice.Connection, to deviceID: UUID) async throws {
-    let destination = deviceID.uuidString.lowercased()
-    let connectionID = connection.id.uuidString.lowercased()
-    try await client.data(
-      "/api/remote-devices/\(destination)/connections/\(connection.kind.rawValue)/\(connectionID)",
-      method: "PUT")
-  }
-
   public func approve(deviceID: UUID, threadID: UUID) async throws {
     try await client.data(
       "/api/chat-threads/\(threadID.uuidString.lowercased())/remote-device-approval",

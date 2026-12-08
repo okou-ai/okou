@@ -165,9 +165,7 @@ export function PhoneUseConnectorMenuSection({
   return enabled ? <PhoneUseDevices signals={signals} /> : null;
 }
 
-export function PhoneUseDeviceSetup({
-  onSelect,
-}: { readonly onSelect?: () => void } = {}) {
+export function PhoneUseDeviceSetup() {
   const { t } = useTranslation();
   const enabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.PhoneUse];
@@ -178,7 +176,6 @@ export function PhoneUseDeviceSetup({
     <Button
       variant="outline"
       className="h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left"
-      onClick={onSelect}
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
         <Smartphone size={18} aria-hidden />
@@ -190,9 +187,6 @@ export function PhoneUseDeviceSetup({
       </span>
     </Button>
   );
-  if (onSelect) {
-    return choice;
-  }
   return (
     <Dialog>
       <DialogTrigger render={choice} />

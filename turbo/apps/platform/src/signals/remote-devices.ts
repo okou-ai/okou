@@ -3,7 +3,6 @@ import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
-  RemoteDeviceConnection,
   RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
@@ -401,48 +400,5 @@ export const updateRemoteDeviceAccess$ = command(
     });
     signal.throwIfAborted();
     set(invalidateRemoteDeviceDirectory$);
-  },
-);
-
-export const moveRemoteDeviceConnection$ = command(
-  async (
-    { get, set },
-    connection: Pick<RemoteDeviceConnection, "id" | "kind">,
-    sourceId: string,
-    deviceId: string,
-    signal: AbortSignal,
-  ) => {
-    const owner = get(authenticatedSessionKey$);
-    const origin = get(searchParams$).toString();
-    await accept(
-      get(apiClient$)(remoteDevicesContract).moveConnection({
-        params: {
-          deviceId,
-          connectionId: connection.id,
-          kind: connection.kind,
-        },
-        body: undefined,
-        fetchOptions: { signal },
-      }),
-      [204],
-      signal,
-    );
-    signal.throwIfAborted();
-    set(invalidateRemoteDeviceDirectory$);
-    const params = new URLSearchParams(get(searchParams$));
-    if (
-      owner === get(authenticatedSessionKey$) &&
-      params.toString() === origin &&
-      (get(selectedRemoteDeviceId$) === sourceId ||
-        params.get("remoteResource") === `${connection.kind}:${connection.id}`)
-    ) {
-      params.set("remoteDevice", deviceId);
-      params.delete("remoteView");
-      params.delete("remoteCredential");
-      params.delete("remoteResource");
-      params.delete("returnNetwork");
-      params.delete("connectionSearch");
-      set(updateSearchParams$, params);
-    }
   },
 );
