@@ -247,6 +247,10 @@ internal fun ConversationCompletionRow(
         content = {
             ConversationFinishMark(completedAtMillis)
             if (followup != null && onFollowup != null) {
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    android.util.Log.i("FollowupProbe", "chip attached")
+                    onDispose { android.util.Log.i("FollowupProbe", "chip disposed") }
+                }
                 SuggestionChip(
                     onClick = {
                         android.util.Log.i("FollowupProbe", "chip callback")

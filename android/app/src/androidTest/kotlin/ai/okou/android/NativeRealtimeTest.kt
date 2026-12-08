@@ -273,12 +273,10 @@ class NativeRealtimeTest {
                     ),
                 )
             editor.click()
-            editor.text = "Keep this draft"
             ime(true)
             val expectedDraft = "Keep this draft\n$followupPrompt"
             followupRelease.countDown()
-            text(followupPrompt)
-            if (probeAttempt % 10 >= 5 || probeAttempt >= 20) {
+            fun drawnFrame() {
                 val drawn = CountDownLatch(1)
                 scenario.onActivity {
                     val decor = it.window.decorView
@@ -294,56 +292,51 @@ class NativeRealtimeTest {
                 check(drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
                 instrumentation.waitForIdleSync()
             }
+            val chip = text(followupPrompt)
+            drawnFrame()
+            val bounds = chip.visibleBounds
             step = "Tap the follow-up in the reply footer"
             android.util.Log.i(
                 "FollowupProbe",
-                "attempt=$probeAttempt; before label=${text(followupPrompt).visibleBounds}; editor=${device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))?.visibleBounds}",
+                "attempt=$probeAttempt; keyboard and row drawn; before label=$bounds",
             )
-            if (probeAttempt >= 20) {
-                val bounds = text(followupPrompt).visibleBounds
-                val entered = CountDownLatch(1)
-                val release = CountDownLatch(1)
+            if (probeAttempt < 20) {
+                editor.text = "Keep this draft"
+                if (probeAttempt >= 10) drawnFrame()
+                chip.click()
+            } else {
+                val downTime = android.os.SystemClock.uptimeMillis()
+                fun inject(action: Int) {
+                    val event =
+                        android.view.MotionEvent.obtain(
+                            downTime,
+                            android.os.SystemClock.uptimeMillis(),
+                            action,
+                            bounds.exactCenterX(),
+                            bounds.exactCenterY(),
+                            0,
+                        )
+                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try {
+                        check(instrumentation.uiAutomation.injectInputEvent(event, true))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                if (probeAttempt >= 25) {
+                    editor.text = "Keep this draft"
+                    drawnFrame()
+                }
+                inject(android.view.MotionEvent.ACTION_DOWN)
                 try {
                     if (probeAttempt < 25) {
-                        scenario.onActivity {
-                            it.window.decorView.post {
-                                entered.countDown()
-                                check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                            }
-                        }
-                        check(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                    }
-                    val downTime = android.os.SystemClock.uptimeMillis()
-                    for (action in
-                        listOf(
-                            android.view.MotionEvent.ACTION_DOWN,
-                            android.view.MotionEvent.ACTION_UP,
-                        )) {
-                        val event =
-                            android.view.MotionEvent.obtain(
-                                downTime,
-                                android.os.SystemClock.uptimeMillis(),
-                                action,
-                                bounds.exactCenterX(),
-                                bounds.exactCenterY(),
-                                0,
-                            )
-                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                        try {
-                            check(
-                                instrumentation.uiAutomation.injectInputEvent(
-                                    event,
-                                    probeAttempt >= 25,
-                                ),
-                            )
-                        } finally {
-                            event.recycle()
-                        }
+                        editor.text = "Keep this draft"
+                        drawnFrame()
                     }
                 } finally {
-                    release.countDown()
+                    inject(android.view.MotionEvent.ACTION_UP)
                 }
-            } else text(followupPrompt).click()
+            }
             condition("The suggestion fills a new line and focuses the draft") {
                 val input =
                     device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
