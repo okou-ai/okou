@@ -97,13 +97,34 @@ class ScreenshotScenario {
                         }
                         device.openChatListSettings(app)
                         val scroll =
-                            By.pkg(app.packageName).clazz("android.view.View").scrollable(true)
+                            By.pkg(app.packageName)
+                                .clazz("android.widget.ScrollView")
+                                .scrollable(true)
                         fun label(id: Int) = By.pkg(app.packageName).text(app.getString(id))
                         fun action(id: Int) =
                             By.pkg(app.packageName)
                                 .clickable(true)
                                 .enabled(true)
                                 .hasDescendant(label(id))
+                        fun awaitIme(visible: Boolean) {
+                            check(
+                                device.wait(
+                                    object : Condition<UiDevice, Boolean> {
+                                        override fun apply(value: UiDevice): Boolean {
+                                            var actual = false
+                                            scenario.onActivity {
+                                                actual =
+                                                    it.window.decorView.rootWindowInsets.isVisible(
+                                                        WindowInsets.Type.ime(),
+                                                    )
+                                            }
+                                            return actual == visible
+                                        }
+                                    },
+                                    10_000,
+                                ),
+                            )
+                        }
                         nav.reveal(
                                 scroll,
                                 action(R.string.settings_developer_options),
@@ -149,33 +170,10 @@ class ScreenshotScenario {
                                     10_000,
                                 ),
                             )
+                            awaitIme(true)
                             ScreenshotCapture.capture("switches-search.png")
-                            var ime = false
-                            scenario.onActivity {
-                                ime =
-                                    it.window.decorView.rootWindowInsets.isVisible(
-                                        WindowInsets.Type.ime(),
-                                    )
-                            }
-                            if (ime) {
-                                device.pressBack()
-                                check(
-                                    device.wait(
-                                        object : Condition<UiDevice, Boolean> {
-                                            override fun apply(value: UiDevice): Boolean {
-                                                var hidden = false
-                                                scenario.onActivity {
-                                                    hidden =
-                                                        !it.window.decorView.rootWindowInsets
-                                                            .isVisible(WindowInsets.Type.ime())
-                                                }
-                                                return hidden
-                                            }
-                                        },
-                                        10_000,
-                                    ),
-                                )
-                            }
+                            check(device.pressBack())
+                            awaitIme(false)
                             nav.await(
                                     By.pkg(app.packageName)
                                         .desc(app.getString(R.string.chat_search_clear)),
