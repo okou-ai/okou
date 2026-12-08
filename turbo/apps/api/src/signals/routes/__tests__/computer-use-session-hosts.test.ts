@@ -1,17 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
 import {
   computerUseCommandContract,
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
-import {
-  cliAuthApproveContract,
-  cliAuthDeviceContract,
-  cliAuthTokenContract,
-} from "@okouai/api-contracts/contracts/cli-auth";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -20,9 +16,10 @@ import {
   testContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
-import { cliAuthRoutes } from "../cli-auth";
 import { computerUseRoutes } from "../computer-use";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -1128,55 +1125,64 @@ describe("Native Computer Use session authentication", () => {
     expect(readBack?.displayName).toBe("Studio Mac");
   });
 
-  it("issues a desktop-host scoped token via device flow, runs full host lifecycle, isolates non-host routes, and honors revocation", async () => {
+  it("authenticates okou-gateway via Clerk OAuth okou:gateway:host scope, runs full host lifecycle, and enforces scope isolation", async () => {
+    const oauthIssuer = "https://clerk.gateway.example.test";
+    const oauthResource = "https://api.gateway.example.test/mcp";
+    const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const issuerKeyId = randomUUID();
+    mockEnv("MCP_RESOURCE_URL", oauthResource);
+    mockEnv("MCP_OAUTH_ISSUER", oauthIssuer);
+    server.use(
+      http.get("https://api.clerk.com/v1/jwks", () => {
+        return HttpResponse.json({
+          keys: [
+            {
+              ...issuerKeys.publicKey.export({ format: "jwk" }),
+              kid: issuerKeyId,
+              alg: "RS256",
+              use: "sig",
+            },
+          ],
+        });
+      }),
+    );
+
     const bdd = createBddApi(context);
     const owner = bdd.user({ orgRole: "org:admin" });
     if (!owner.orgId) {
       throw new Error("Expected an org admin");
     }
-    const cliDevice = setupApp({ context, routes: cliAuthRoutes })(
-      cliAuthDeviceContract,
-    );
-    const cliApprove = setupApp({ context, routes: cliAuthRoutes })(
-      cliAuthApproveContract,
-    );
-    const cliToken = setupApp({ context, routes: cliAuthRoutes })(
-      cliAuthTokenContract,
-    );
 
-    const started = await accept(cliDevice.create({ body: {} }), [200]);
-    setAuthToken(owner, `sess_${owner.userId}`);
-    await accept(
-      cliApprove.approve({
-        headers: sessionHeaders,
-        body: { device_code: started.body.device_code },
-      }),
-      [200],
-    );
-    const exchanged = await accept(
-      cliToken.exchange({
-        body: {
-          device_code: started.body.device_code,
-          scope: "desktop-host",
-        },
-      }),
-      [200],
-    );
-    expect(exchanged.body.access_token).toMatch(/^vm0_host_/u);
-
-    const hostHeaders = {
-      authorization: `Bearer ${exchanged.body.access_token}`,
+    const encode = (value: Record<string, unknown>) => {
+      return Buffer.from(JSON.stringify(value)).toString("base64url");
+    };
+    const mintOAuthHeaders = (scope: string, expiresInSeconds = 3600) => {
+      const nowSeconds = Math.floor(nowDate().getTime() / 1000);
+      const input = `${encode({
+        alg: "RS256",
+        kid: issuerKeyId,
+        typ: "at+jwt",
+      })}.${encode({
+        iss: oauthIssuer,
+        aud: oauthResource,
+        sub: owner.userId,
+        org_id: owner.orgId,
+        client_id: "RiFwZMIOtSyQVaC7",
+        scope,
+        iat: nowSeconds,
+        exp: nowSeconds + expiresInSeconds,
+      })}`;
+      const signature = sign(
+        "RSA-SHA256",
+        Buffer.from(input),
+        issuerKeys.privateKey,
+      ).toString("base64url");
+      return { authorization: `Bearer ${input}.${signature}` };
     };
 
-    // Desktop-host tokens must not authenticate ordinary user routes.
-    const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-      toAuth: () => {
-        return { userId: null };
-      },
-    });
-    await accept(authMe.me({ headers: hostHeaders }), [401]);
+    const hostHeaders = mintOAuthHeaders(
+      "openid profile offline_access user:org:read okou:gateway:host",
+    );
 
     // Clerk membership lookup succeeds for the owner's organization.
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
@@ -1201,28 +1207,43 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
+    // Gateway OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
+    const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
+    await accept(authMe.me({ headers: hostHeaders }), [401]);
+
+    // OAuth tokens lacking okou:gateway:host are rejected with 403.
+    const chatOnlyHeaders = mintOAuthHeaders("user:org:read okou:chat:read");
     const installationId = randomUUID();
     const shellPermissionId = randomUUID();
+    const registerBody = {
+      installationId,
+      livenessMode: "presence" as const,
+      presenceOnly: true,
+      hostName: "Linux Dev Box",
+      appVersion: "0.62.0",
+      osVersion: "Linux 6.8.0 (x86_64)",
+      supportedCapabilities: [
+        "directories.list",
+        "shell.cmd",
+        "shell.list",
+        "shell.status",
+        "shell.close",
+        `shell.permission:${shellPermissionId}`,
+      ],
+      permissions: { accessibility: false, screenRecording: false },
+    };
+    await accept(
+      sessionHosts().register({
+        headers: chatOnlyHeaders,
+        body: registerBody,
+      }),
+      [403],
+    );
+
     const registered = await accept(
       sessionHosts().register({
         headers: hostHeaders,
-        body: {
-          installationId,
-          livenessMode: "presence",
-          presenceOnly: true,
-          hostName: "Linux Dev Box",
-          appVersion: "0.62.0",
-          osVersion: "Linux 6.8.0 (x86_64)",
-          supportedCapabilities: [
-            "directories.list",
-            "shell.cmd",
-            "shell.list",
-            "shell.status",
-            "shell.close",
-            `shell.permission:${shellPermissionId}`,
-          ],
-          permissions: { accessibility: false, screenRecording: false },
-        },
+        body: registerBody,
       }),
       [200],
     );
@@ -1231,7 +1252,7 @@ describe("Native Computer Use session authentication", () => {
       presenceOnly: true,
     });
 
-    // Realtime token, next command claim, completion, and stop all work with the host token.
+    // Realtime token, next command claim, and stop all work with the OAuth host token.
     context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
       keyName: "test.key",
       ttl: 3_600_000,
@@ -1279,21 +1300,12 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(stopped.body).toMatchObject({ ok: true });
 
-    // Expired host tokens are rejected on registration and subsequent calls.
-    mockNow(nowDate().getTime() + 91 * 24 * 60 * 60 * 1000);
+    // Expired OAuth access tokens are rejected with 401.
+    const expiredHeaders = mintOAuthHeaders("okou:gateway:host", -60);
     await accept(
       sessionHosts().register({
-        headers: hostHeaders,
-        body: {
-          installationId,
-          livenessMode: "presence",
-          presenceOnly: true,
-          hostName: "Linux Dev Box",
-          appVersion: "0.62.0",
-          osVersion: "Linux 6.8.0 (x86_64)",
-          supportedCapabilities: ["directories.list"],
-          permissions: { accessibility: false, screenRecording: false },
-        },
+        headers: expiredHeaders,
+        body: registerBody,
       }),
       [401],
     );

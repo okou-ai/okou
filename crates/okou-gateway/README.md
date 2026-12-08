@@ -4,7 +4,7 @@ Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aar
 
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
-- **Device Flow login** (`okou-gateway login`): obtains a `desktop-host`-scoped credential (`vm0_host_...`) that can only call `/api/computer-use/hosts/*`.
+- **Clerk OAuth Device Flow login** (`okou-gateway login`): uses Clerk's OAuth 2.0 Device Authorization Grant (`okou:gateway:host` scope + `offline_access` refresh tokens) so credentials are scoped strictly to `/api/computer-use/hosts/*` and refresh automatically.
 - **Ably Presence & Realtime command notifications**: stays online via `presenceOnly` mode without high-frequency heartbeats.
 - **Desktop Shell (`shell.*`)**: persistent interactive PTY sessions (`bash` and `zsh`) with fd-3 metadata hooks and session-scoped process cleanup that preserves detached `setsid` jobs.
 - **Directory browsing (`directories.list`)**: enables local-development directory binding.

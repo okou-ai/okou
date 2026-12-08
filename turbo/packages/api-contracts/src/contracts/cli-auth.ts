@@ -1,9 +1,7 @@
-import { enum as zEnum, literal, number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 import { initContract, authHeadersSchema } from "./base";
 
 const c = initContract();
-
-export const cliAuthTokenScopeSchema = zEnum(["cli", "desktop-host"]);
 
 /**
  * OAuth-style error response schema for device flow
@@ -53,7 +51,6 @@ export const cliAuthTokenContract = c.router({
     path: "/api/cli/auth/token",
     body: object({
       device_code: string().min(1, "device_code is required"),
-      scope: cliAuthTokenScopeSchema.optional(),
     }),
     responses: {
       // Success - token issued

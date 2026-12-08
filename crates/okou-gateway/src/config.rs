@@ -7,29 +7,58 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const DEFAULT_API_URL: &str = "https://api.okou.ai";
-pub const DEFAULT_APP_URL: &str = "https://app.okou.ai";
+pub const PROD_OAUTH_ISSUER: &str = "https://clerk.okou.ai";
+pub const PROD_OAUTH_CLIENT_ID: &str = "FisY1lP8QRoJRT2H";
+pub const DEV_OAUTH_ISSUER: &str = "https://informed-calf-6.clerk.accounts.dev";
+pub const DEV_OAUTH_CLIENT_ID: &str = "RiFwZMIOtSyQVaC7";
+pub const GATEWAY_OAUTH_SCOPE: &str =
+    "openid profile offline_access user:org:read okou:gateway:host";
 pub const GATEWAY_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn default_client_id_for_issuer(issuer: &str) -> Option<&'static str> {
+    match issuer.trim_end_matches('/') {
+        PROD_OAUTH_ISSUER => Some(PROD_OAUTH_CLIENT_ID),
+        DEV_OAUTH_ISSUER => Some(DEV_OAUTH_CLIENT_ID),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayConfig {
     pub api_url: String,
-    pub app_url: String,
     pub installation_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_issuer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_token_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_resource: Option<String>,
 }
 
 impl Default for GatewayConfig {
     fn default() -> Self {
         Self {
             api_url: env_non_empty("OKOU_API_URL").unwrap_or_else(|| DEFAULT_API_URL.to_string()),
-            app_url: env_non_empty("OKOU_APP_URL").unwrap_or_else(|| DEFAULT_APP_URL.to_string()),
             installation_id: Uuid::new_v4().to_string(),
             host_name: None,
             token: None,
+            refresh_token: None,
+            expires_at: None,
+            oauth_issuer: None,
+            oauth_token_endpoint: None,
+            oauth_client_id: None,
+            oauth_resource: None,
         }
     }
 }
@@ -96,6 +125,36 @@ impl GatewayConfig {
                 .filter(|t| !t.is_empty())
                 .map(str::to_string)
         })
+    }
+
+    pub fn resolved_client_id(
+        &self,
+        override_client_id: Option<&str>,
+        issuer: &str,
+    ) -> Option<String> {
+        override_client_id
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+            .or_else(|| env_non_empty("OKOU_GATEWAY_CLIENT_ID"))
+            .or_else(|| {
+                self.oauth_client_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            })
+            .or_else(|| default_client_id_for_issuer(issuer).map(str::to_string))
+    }
+
+    pub fn clear_credentials(&mut self) {
+        self.token = None;
+        self.refresh_token = None;
+        self.expires_at = None;
+        self.oauth_issuer = None;
+        self.oauth_token_endpoint = None;
+        self.oauth_client_id = None;
+        self.oauth_resource = None;
     }
 }
 
@@ -235,10 +294,15 @@ mod tests {
         let path = dir.path().join("okou").join("gateway.json");
         let original = GatewayConfig {
             api_url: "https://api.example.test".to_string(),
-            app_url: "https://app.example.test".to_string(),
             installation_id: Uuid::new_v4().to_string(),
             host_name: Some("dev-linux".to_string()),
-            token: Some("vm0_host_secret".to_string()),
+            token: Some("eyJ.access.token".to_string()),
+            refresh_token: Some("rt_secret".to_string()),
+            expires_at: Some(1_800_000_000),
+            oauth_issuer: Some(PROD_OAUTH_ISSUER.to_string()),
+            oauth_token_endpoint: Some("https://clerk.okou.ai/oauth/token".to_string()),
+            oauth_client_id: Some(PROD_OAUTH_CLIENT_ID.to_string()),
+            oauth_resource: Some("https://api.okou.ai/mcp".to_string()),
         };
         original.save(&path).unwrap();
 

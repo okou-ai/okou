@@ -1,12 +1,17 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
-use okou_gateway::api::{ApiClient, DeviceTokenPoll};
-use okou_gateway::config::{GATEWAY_VERSION, GatewayConfig, config_path, home_dir};
+use okou_gateway::api::{
+    ApiClient, DeviceTokenPoll, OAuthRefreshConfig, TokenManager, now_unix_secs,
+};
+use okou_gateway::config::{
+    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, config_path, home_dir,
+};
 use okou_gateway::pipe_host::{daemonize_before_runtime, run_pipe_host};
 use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway};
 use okou_gateway::service::{
@@ -26,14 +31,17 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Sign in using the browser device flow and save a scoped desktop-host credential
+    /// Sign in using Clerk OAuth Device Authorization Grant and save scoped host credentials
     Login {
         /// Override Okou API base URL (default: https://api.okou.ai)
         #[arg(long)]
         api_url: Option<String>,
-        /// Override Okou Web App base URL (default: https://app.okou.ai)
+        /// Override OAuth issuer URL (discovered automatically from API metadata by default)
         #[arg(long)]
-        app_url: Option<String>,
+        issuer: Option<String>,
+        /// Override OAuth client ID (also configurable via OKOU_GATEWAY_CLIENT_ID)
+        #[arg(long)]
+        client_id: Option<String>,
         /// Optional friendly name shown for this host in Okou
         #[arg(long)]
         name: Option<String>,
@@ -136,9 +144,10 @@ async fn dispatch(command: Command) -> Result<(), String> {
     match command {
         Command::Login {
             api_url,
-            app_url,
+            issuer,
+            client_id,
             name,
-        } => run_login(api_url, app_url, name).await,
+        } => run_login(api_url, issuer, client_id, name).await,
         Command::Run {
             api_url,
             name,
@@ -158,7 +167,8 @@ async fn dispatch(command: Command) -> Result<(), String> {
 
 async fn run_login(
     api_url_override: Option<String>,
-    app_url_override: Option<String>,
+    issuer_override: Option<String>,
+    client_id_override: Option<String>,
     name_override: Option<String>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
@@ -166,30 +176,45 @@ async fn run_login(
     if let Some(url) = api_url_override {
         cfg.api_url = url;
     }
-    if let Some(url) = app_url_override {
-        cfg.app_url = url;
-    }
     if let Some(name) = name_override {
         cfg.host_name = Some(name);
     }
 
     let api = ApiClient::new(&cfg.api_url).map_err(|err| err.to_string())?;
+    let discovered = api
+        .discover_oauth(issuer_override.as_deref(), None)
+        .await
+        .map_err(|err| format!("Failed to discover OAuth configuration: {err}"))?;
+
+    let client_id = cfg
+        .resolved_client_id(client_id_override.as_deref(), &discovered.issuer)
+        .ok_or_else(|| {
+            format!(
+                "No default OAuth client ID is registered for issuer {}. Pass --client-id or set OKOU_GATEWAY_CLIENT_ID.",
+                discovered.issuer
+            )
+        })?;
+
     let started = api
-        .start_device_auth()
+        .start_device_auth(
+            &discovered.device_authorization_endpoint,
+            &client_id,
+            GATEWAY_OAUTH_SCOPE,
+            &discovered.resource,
+        )
         .await
         .map_err(|err| format!("Failed to start device login: {err}"))?;
 
-    let verification_url = format!(
-        "{}{}",
-        cfg.app_url.trim_end_matches('/'),
-        started.verification_path
-    );
+    let display_url = started
+        .verification_uri_complete
+        .as_deref()
+        .unwrap_or(&started.verification_uri);
     println!("Open this URL in your browser to authorize this host:");
-    println!("  {verification_url}?code={}", started.user_code);
-    println!("Device code: {}", started.user_code);
+    println!("  {display_url}");
+    println!("User code: {}", started.user_code);
     println!("Waiting for approval...");
 
-    let poll_interval = Duration::from_secs(started.interval.max(2));
+    let mut poll_interval = Duration::from_secs(started.interval.unwrap_or(5).max(2));
     let deadline = Instant::now() + Duration::from_secs(started.expires_in);
 
     loop {
@@ -198,13 +223,25 @@ async fn run_login(
         }
         tokio::time::sleep(poll_interval).await;
         match api
-            .poll_device_token(&started.device_code)
+            .poll_device_token(&discovered.token_endpoint, &client_id, &started.device_code)
             .await
             .map_err(|err| err.to_string())?
         {
             DeviceTokenPoll::Pending => continue,
+            DeviceTokenPoll::SlowDown => {
+                poll_interval += Duration::from_secs(5);
+                continue;
+            }
             DeviceTokenPoll::Issued(issued) => {
                 cfg.token = Some(issued.access_token);
+                cfg.refresh_token = issued.refresh_token;
+                cfg.expires_at = issued
+                    .expires_in
+                    .map(|secs| now_unix_secs().saturating_add(secs));
+                cfg.oauth_issuer = Some(discovered.issuer);
+                cfg.oauth_token_endpoint = Some(discovered.token_endpoint);
+                cfg.oauth_client_id = Some(client_id);
+                cfg.oauth_resource = Some(discovered.resource);
                 cfg.save(&path).map_err(|err| err.to_string())?;
                 println!(
                     "Signed in successfully. Credentials saved to {}",
@@ -232,9 +269,38 @@ async fn run_foreground(
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    let token = cfg.resolved_token().ok_or_else(|| {
-        "Not signed in. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
-    })?;
+    let env_token = std::env::var("OKOU_GATEWAY_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let token_manager = if let Some(static_tok) = env_token {
+        Arc::new(TokenManager::static_token(static_tok).map_err(|err| err.to_string())?)
+    } else {
+        let token = cfg.resolved_token().ok_or_else(|| {
+            "Not signed in. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
+        })?;
+        let refresh_config = match (
+            cfg.oauth_token_endpoint.clone(),
+            cfg.oauth_client_id.clone(),
+        ) {
+            (Some(token_endpoint), Some(client_id)) => Some(OAuthRefreshConfig {
+                token_endpoint,
+                client_id,
+                resource: cfg.oauth_resource.clone(),
+            }),
+            _ => None,
+        };
+        Arc::new(
+            TokenManager::from_config(
+                token,
+                cfg.refresh_token.clone(),
+                cfg.expires_at,
+                refresh_config,
+                Some(path.clone()),
+            )
+            .map_err(|err| err.to_string())?,
+        )
+    };
     let api_url = api_url_override.unwrap_or_else(|| cfg.api_url.clone());
     let host_name = cfg.resolved_host_name(name_override.as_deref());
     let home = home_dir().map_err(|err| err.to_string())?;
@@ -251,7 +317,7 @@ async fn run_foreground(
     run_gateway(
         GatewayRuntimeOptions {
             api_url,
-            token,
+            token_manager,
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
@@ -368,7 +434,7 @@ fn run_status() -> Result<(), String> {
 fn run_logout() -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let mut cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    cfg.token = None;
+    cfg.clear_credentials();
     cfg.save(&path).map_err(|err| err.to_string())?;
     println!("Cleared saved credentials in {}", path.display());
     Ok(())

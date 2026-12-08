@@ -15,6 +15,8 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use okou_gateway::api::{ApiClient, DeviceTokenPoll, OAuthRefreshConfig, TokenManager};
+use okou_gateway::config::GatewayConfig;
 use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway};
 
 #[tokio::test]
@@ -132,7 +134,7 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
         .mock_async(move |when, then| {
             when.method(POST)
                 .path("/api/computer-use/hosts/register")
-                .header("authorization", "Bearer vm0_host_test_token");
+                .header("authorization", "Bearer clerk_oauth_test_token");
             then.status(200).json_body(json!({
                 "hostId": host_id_reg,
                 "connectionGeneration": 1,
@@ -280,7 +282,9 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
         run_gateway(
             GatewayRuntimeOptions {
                 api_url: api_server.base_url(),
-                token: "vm0_host_test_token".to_string(),
+                token_manager: Arc::new(
+                    TokenManager::static_token("clerk_oauth_test_token".to_string()).unwrap(),
+                ),
                 installation_id: Uuid::new_v4().to_string(),
                 host_name: "Linux CI Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
@@ -346,4 +350,260 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
 
     // Verify graceful stop was reported to API.
     assert!(*stop_called.lock().unwrap());
+}
+
+#[tokio::test]
+async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens() {
+    let oauth_server = MockServer::start_async().await;
+    let api_server = MockServer::start_async().await;
+
+    let issuer_url = oauth_server.base_url();
+    let api_resource = format!("{}/mcp", api_server.base_url());
+
+    // 1. Protected resource metadata on Okou API + Authorization server metadata on Clerk.
+    let issuer_for_prm = issuer_url.clone();
+    let resource_for_prm = api_resource.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(GET)
+                .path("/.well-known/oauth-protected-resource/mcp");
+            then.status(200).json_body(json!({
+                "resource": resource_for_prm,
+                "authorization_servers": [issuer_for_prm],
+            }));
+        })
+        .await;
+
+    let issuer_for_as = issuer_url.clone();
+    let device_ep = format!("{issuer_url}/oauth/device_authorization");
+    let token_ep = format!("{issuer_url}/oauth/token");
+    let device_ep_for_as = device_ep.clone();
+    let token_ep_for_as = token_ep.clone();
+    oauth_server
+        .mock_async(move |when, then| {
+            when.method(GET)
+                .path("/.well-known/oauth-authorization-server");
+            then.status(200).json_body(json!({
+                "issuer": issuer_for_as,
+                "device_authorization_endpoint": device_ep_for_as,
+                "token_endpoint": token_ep_for_as,
+            }));
+        })
+        .await;
+
+    // 2. Device authorization start + pending/slow_down/issued token polling + refresh_token exchange.
+    oauth_server
+        .mock_async(|when, then| {
+            when.method(POST).path("/oauth/device_authorization");
+            then.status(200).json_body(json!({
+                "device_code": "dev-code-123",
+                "user_code": "ABCD-EFGH",
+                "verification_uri": "https://accounts.example.test/device",
+                "verification_uri_complete": "https://accounts.example.test/device?user_code=ABCD-EFGH",
+                "expires_in": 600,
+                "interval": 5
+            }));
+        })
+        .await;
+
+    let poll_calls = Arc::new(Mutex::new(0usize));
+    let poll_calls_mock = poll_calls.clone();
+    oauth_server
+        .mock_async(move |when, then| {
+            when.method(POST).path("/oauth/token");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let body = String::from_utf8_lossy(req.body().as_ref()).to_string();
+                if body.contains("grant_type=refresh_token") {
+                    assert!(body.contains("refresh_token=rt_initial"));
+                    return HttpMockResponse::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(
+                            json!({
+                                "access_token": "at_refreshed",
+                                "refresh_token": "rt_rotated",
+                                "expires_in": 3600
+                            })
+                            .to_string(),
+                        )
+                        .build();
+                }
+                let mut n = poll_calls_mock.lock().unwrap();
+                *n += 1;
+                match *n {
+                    1 => HttpMockResponse::builder()
+                        .status(400)
+                        .header("content-type", "application/json")
+                        .body(r#"{"error":"authorization_pending"}"#)
+                        .build(),
+                    2 => HttpMockResponse::builder()
+                        .status(400)
+                        .header("content-type", "application/json")
+                        .body(r#"{"error":"slow_down"}"#)
+                        .build(),
+                    _ => HttpMockResponse::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(
+                            json!({
+                                "access_token": "at_initial",
+                                "refresh_token": "rt_initial",
+                                "expires_in": 3600
+                            })
+                            .to_string(),
+                        )
+                        .build(),
+                }
+            });
+        })
+        .await;
+
+    let unauth_client = ApiClient::new(api_server.base_url()).unwrap();
+    let discovered = unauth_client.discover_oauth(None, None).await.unwrap();
+    assert_eq!(discovered.resource, api_resource);
+    assert_eq!(discovered.device_authorization_endpoint, device_ep);
+    assert_eq!(discovered.token_endpoint, token_ep);
+
+    let started = unauth_client
+        .start_device_auth(
+            &discovered.device_authorization_endpoint,
+            "test-client-id",
+            "openid profile offline_access user:org:read okou:gateway:host",
+            &discovered.resource,
+        )
+        .await
+        .unwrap();
+    assert_eq!(started.user_code, "ABCD-EFGH");
+
+    assert!(matches!(
+        unauth_client
+            .poll_device_token(
+                &discovered.token_endpoint,
+                "test-client-id",
+                &started.device_code
+            )
+            .await
+            .unwrap(),
+        DeviceTokenPoll::Pending
+    ));
+    assert!(matches!(
+        unauth_client
+            .poll_device_token(
+                &discovered.token_endpoint,
+                "test-client-id",
+                &started.device_code
+            )
+            .await
+            .unwrap(),
+        DeviceTokenPoll::SlowDown
+    ));
+    let issued = match unauth_client
+        .poll_device_token(
+            &discovered.token_endpoint,
+            "test-client-id",
+            &started.device_code,
+        )
+        .await
+        .unwrap()
+    {
+        DeviceTokenPoll::Issued(tok) => tok,
+        other => panic!("expected Issued, got {other:?}"),
+    };
+    assert_eq!(issued.access_token, "at_initial");
+    assert_eq!(issued.refresh_token.as_deref(), Some("rt_initial"));
+
+    // 3. Verify 401 triggers refresh_token exchange, retries the API request, and persists rotated token.
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let cfg_path = tmp_dir.path().join("gateway.json");
+    let cfg = GatewayConfig {
+        api_url: api_server.base_url(),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: Some("refresh-test".to_string()),
+        token: Some(issued.access_token.clone()),
+        refresh_token: issued.refresh_token.clone(),
+        expires_at: None,
+        oauth_issuer: Some(discovered.issuer.clone()),
+        oauth_token_endpoint: Some(discovered.token_endpoint.clone()),
+        oauth_client_id: Some("test-client-id".to_string()),
+        oauth_resource: Some(discovered.resource.clone()),
+    };
+    cfg.save(&cfg_path).unwrap();
+
+    let host_id = Uuid::new_v4().to_string();
+    let host_id_mock = host_id.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path("/api/computer-use/hosts/register");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let headers = req.headers();
+                let auth = headers
+                    .iter()
+                    .find(|(k, _)| k.as_str().eq_ignore_ascii_case("authorization"))
+                    .and_then(|(_, v)| v.to_str().ok())
+                    .unwrap_or("");
+                if auth == "Bearer at_initial" {
+                    return HttpMockResponse::builder()
+                        .status(401)
+                        .header("content-type", "application/json")
+                        .body(r#"{"error":{"code":"UNAUTHORIZED","message":"expired"}}"#)
+                        .build();
+                }
+                assert_eq!(auth, "Bearer at_refreshed");
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(
+                        json!({
+                            "hostId": host_id_mock,
+                            "connectionGeneration": 1,
+                            "livenessMode": "presence",
+                            "presenceOnly": true,
+                            "commandNotifications": {
+                                "channelName": "ch-1",
+                                "eventName": "commands_changed"
+                            }
+                        })
+                        .to_string(),
+                    )
+                    .build()
+            });
+        })
+        .await;
+
+    let manager = Arc::new(
+        TokenManager::from_config(
+            "at_initial".to_string(),
+            Some("rt_initial".to_string()),
+            None,
+            Some(OAuthRefreshConfig {
+                token_endpoint: discovered.token_endpoint,
+                client_id: "test-client-id".to_string(),
+                resource: Some(discovered.resource),
+            }),
+            Some(cfg_path.clone()),
+        )
+        .unwrap(),
+    );
+    let authed_client = ApiClient::with_token_manager(api_server.base_url(), manager).unwrap();
+    let reg = authed_client
+        .register_host(&okou_gateway::api::HostRegisterBody {
+            installation_id: cfg.installation_id.clone(),
+            liveness_mode: "presence",
+            presence_only: true,
+            host_name: "refresh-test".to_string(),
+            app_version: "0.62.0".to_string(),
+            os_version: "Linux".to_string(),
+            supported_capabilities: vec!["directories.list".to_string()],
+            permissions: okou_gateway::api::HostPermissions {
+                accessibility: false,
+                screen_recording: false,
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(reg.host_id, host_id);
+
+    let reloaded = GatewayConfig::load_or_default(&cfg_path).unwrap();
+    assert_eq!(reloaded.token.as_deref(), Some("at_refreshed"));
+    assert_eq!(reloaded.refresh_token.as_deref(), Some("rt_rotated"));
 }

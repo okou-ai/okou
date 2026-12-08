@@ -1,7 +1,7 @@
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { desktopDirectoryCommandTransforms } from "@okouai/api-contracts/client-transforms/desktop-directories";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
@@ -13,24 +13,16 @@ import {
 import { conflict, notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { isDesktopHostToken, verifyDesktopHostToken } from "../auth/tokens";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { authorization$, setResHeader$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
+import { setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   createComputerUseHostRealtimeToken,
   publishUserSignal,
 } from "../external/realtime";
 import {
-  cliTokenRecord,
-  getMemberRoleAndUpdateCache$,
-  updateCliTokenLastUsedAt$,
-} from "../services/auth.service";
-import {
-  desktopHostSessionId,
+  oauthHostSessionId,
   resolveComputerUseHost$,
-  type ComputerUseSessionIdentity,
 } from "../services/computer-use-host-auth.service";
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
@@ -42,6 +34,8 @@ import {
   claimNextComputerUseHostCommand$,
   completeComputerUseHostCommand$,
 } from "../services/computer-use.service";
+
+const GATEWAY_HOST_OAUTH_SCOPE = "okou:gateway:host";
 
 const invalidSession = Object.freeze({
   status: 401 as const,
@@ -59,101 +53,60 @@ const invalidConnection = Object.freeze(
     "Computer-use host connection is no longer authorized",
   ),
 );
-const hostTokenIdentity$ = state<ComputerUseSessionIdentity | null>(null);
 
 const identity$ = computed((get) => {
-  const hostTokenIdentity = get(hostTokenIdentity$);
-  if (hostTokenIdentity) {
-    return hostTokenIdentity;
-  }
   const auth = get(organizationAuthContext$);
-  return auth.tokenType === "session" && auth.sessionId
-    ? { userId: auth.userId, orgId: auth.orgId, sessionId: auth.sessionId }
-    : null;
-});
-
-const handleClerkError$ = command(({ set }, error: unknown) => {
-  const rateLimit = clerkRateLimit(error);
-  if (rateLimit) {
-    set(setResHeader$, "Retry-After", String(rateLimit.retryAfterSeconds));
+  if (auth.tokenType === "session" && auth.sessionId) {
     return {
-      status: 429 as const,
-      body: {
-        error: {
-          code: "TOO_MANY_REQUESTS" as const,
-          message: "Authentication provider is rate limited",
-        },
-      },
+      userId: auth.userId,
+      orgId: auth.orgId,
+      sessionId: auth.sessionId,
     };
   }
-  if (clerkReadUnavailable(error)) {
-    return providerUnavailable(
-      "Authentication provider is temporarily unavailable",
-    );
+  if (auth.tokenType === "oauth") {
+    return {
+      userId: auth.userId,
+      orgId: auth.orgId,
+      sessionId: oauthHostSessionId(auth.clientId),
+    };
   }
-  throw error;
+  return null;
 });
 
 function sessionRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
-  const clerkSessionHandler$ = authRoute(
+  return authRoute(
     {
       requireOrganization: true,
       missingOrganizationStatus: 401,
-      accept: ["session"],
+      accept: ["session", "oauth"],
+      oauthScope: GATEWAY_HOST_OAUTH_SCOPE,
     },
     command(async ({ set }, signal: AbortSignal) => {
       const result = await settle(set(handler$, signal), signal);
       if (result.ok) {
         return result.value;
       }
-      return set(handleClerkError$, result.error);
+      const rateLimit = clerkRateLimit(result.error);
+      if (rateLimit) {
+        set(setResHeader$, "Retry-After", String(rateLimit.retryAfterSeconds));
+        return {
+          status: 429 as const,
+          body: {
+            error: {
+              code: "TOO_MANY_REQUESTS" as const,
+              message: "Authentication provider is rate limited",
+            },
+          },
+        };
+      }
+      if (clerkReadUnavailable(result.error)) {
+        return providerUnavailable(
+          "Authentication provider is temporarily unavailable",
+        );
+      }
+      throw result.error;
     }),
   );
-
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    const authHeader = get(authorization$);
-    if (authHeader?.startsWith("Bearer ")) {
-      const token = authHeader.substring(7);
-      if (isDesktopHostToken(token)) {
-        const result = await settle(
-          (async () => {
-            const hostAuth = verifyDesktopHostToken(token);
-            if (!hostAuth) {
-              return invalidSession;
-            }
-            const resolved = await get(cliTokenRecord(hostAuth));
-            signal.throwIfAborted();
-            if (!resolved) {
-              return invalidSession;
-            }
-            const membership = await set(
-              getMemberRoleAndUpdateCache$,
-              resolved.orgId,
-              resolved.userId,
-              signal,
-            );
-            if (membership.kind !== "member") {
-              return invalidSession;
-            }
-            waitUntil(set(updateCliTokenLastUsedAt$, hostAuth.tokenId, signal));
-            set(hostTokenIdentity$, {
-              userId: resolved.userId,
-              orgId: resolved.orgId,
-              sessionId: desktopHostSessionId(hostAuth.tokenId),
-            });
-            return await set(handler$, signal);
-          })(),
-          signal,
-        );
-        if (result.ok) {
-          return result.value;
-        }
-        return set(handleClerkError$, result.error);
-      }
-    }
-
-    return await set(clerkSessionHandler$, signal);
-  });
 }
 
 const registerBody$ = bodyResultOf(contract.register);

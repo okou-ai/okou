@@ -197,7 +197,6 @@ export function cliTokenRecord(
       .where(
         and(
           eq(cliTokens.id, cliAuth.tokenId),
-          eq(cliTokens.userId, cliAuth.userId),
           gt(cliTokens.expiresAt, currentDate),
         ),
       )

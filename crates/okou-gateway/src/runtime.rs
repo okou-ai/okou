@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::api::{
     ApiClient, ApiError, ClaimedCommand, CommandErrorPayload, CompleteCommandBody, HostPermissions,
-    HostRegisterBody, HostRegisterResponse, HostRuntimeBody,
+    HostRegisterBody, HostRegisterResponse, HostRuntimeBody, TokenManager,
 };
 use crate::config::{GATEWAY_VERSION, os_version_string};
 use crate::directories::{DIRECTORIES_LIST_CAPABILITY, DirectoryBrowser};
@@ -19,7 +19,7 @@ use crate::shell::{SHELL_CAPABILITIES, ShellSessions};
 
 pub struct GatewayRuntimeOptions {
     pub api_url: String,
-    pub token: String,
+    pub token_manager: Arc<TokenManager>,
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
@@ -33,7 +33,8 @@ pub async fn run_gateway(
     options: GatewayRuntimeOptions,
     shutdown: CancellationToken,
 ) -> Result<(), String> {
-    let api = ApiClient::new(&options.api_url).map_err(|err| err.to_string())?;
+    let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
+        .map_err(|err| err.to_string())?;
     let shell_permission_id = if options.enable_shell {
         Some(Uuid::new_v4().to_string())
     } else {
@@ -65,7 +66,7 @@ pub async fn run_gateway(
         permissions: permissions.clone(),
     };
 
-    let registration = register_with_retry(&api, &options.token, &register_body, &shutdown).await?;
+    let registration = register_with_retry(&api, &register_body, &shutdown).await?;
     let Some(registration) = registration else {
         shells.retire_all("host_stopped").await;
         return Ok(());
@@ -93,15 +94,13 @@ pub async fn run_gateway(
     // Start Ably presence + command notification subscription.
     let mut ably_sub = {
         let api_for_token = api.clone();
-        let token_for_ably = options.token.clone();
         let host_id_for_ably = host_id.clone();
         let mut config = SubscribeConfig::new(
             Box::new(move || {
                 let api = api_for_token.clone();
-                let token = token_for_ably.clone();
                 let host_id = host_id_for_ably.clone();
                 Box::pin(async move {
-                    api.fetch_realtime_token(&token, &host_id, generation)
+                    api.fetch_realtime_token(&host_id, generation)
                         .await
                         .map_err(|err| Box::new(err) as ably_subscriber::BoxError)
                 })
@@ -130,7 +129,7 @@ pub async fn run_gateway(
             let _ = sub.close_and_wait().await;
         }
         shells.retire_all("host_stopped").await;
-        let _ = api.stop_host(&options.token, &host_id, generation).await;
+        let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
     }
 
@@ -141,7 +140,6 @@ pub async fn run_gateway(
     // Ably failed to connect initially.
     let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
         let api_hb = api.clone();
-        let token_hb = options.token.clone();
         let host_id_hb = host_id.clone();
         let runtime_body = HostRuntimeBody {
             installation_id: options.installation_id.clone(),
@@ -161,7 +159,7 @@ pub async fn run_gateway(
                 tokio::select! {
                     _ = cancel_hb.cancelled() => break,
                     _ = interval.tick() => {
-                        match api_hb.heartbeat_host(&token_hb, &host_id_hb, &runtime_body).await {
+                        match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
                             Ok(resp) => {
                                 if resp.has_pending_commands {
                                     drain_hb.notify_one();
@@ -187,7 +185,6 @@ pub async fn run_gateway(
     // Command drain worker: serializes command claims and completions (at most one running per host).
     let drain_handle = {
         let api_drain = api.clone();
-        let token_drain = options.token.clone();
         let host_id_drain = host_id.clone();
         let caps_drain = capabilities.clone();
         let dirs_drain = directories.clone();
@@ -205,7 +202,7 @@ pub async fn run_gateway(
                 while !cancel_drain.is_cancelled() {
                     let claim_started = Instant::now();
                     match api_drain
-                        .claim_next_command(&token_drain, &host_id_drain, generation, &caps_drain)
+                        .claim_next_command(&host_id_drain, generation, &caps_drain)
                         .await
                     {
                         Ok(resp) if resp.status == "idle" => break,
@@ -231,12 +228,7 @@ pub async fn run_gateway(
                                 },
                             };
                             if let Err(err) = api_drain
-                                .complete_command(
-                                    &token_drain,
-                                    &host_id_drain,
-                                    &cmd.id,
-                                    &complete_body,
-                                )
+                                .complete_command(&host_id_drain, &cmd.id, &complete_body)
                                 .await
                             {
                                 if matches!(err, ApiError::Conflict) {
@@ -278,7 +270,7 @@ pub async fn run_gateway(
                         Some(AblyEvent::Connected) => {
                             tracing::info!("Ably presence active and subscribed");
                             let _ = api
-                                .report_connection_event(&options.token, &host_id, generation, "ready", None)
+                                .report_connection_event(&host_id, generation, "ready", None)
                                 .await;
                             drain_notify.notify_one();
                         }
@@ -292,13 +284,13 @@ pub async fn run_gateway(
                         Some(AblyEvent::Disconnected { reason }) => {
                             tracing::warn!(?reason, "Ably disconnected; waiting for reconnect");
                             let _ = api
-                                .report_connection_event(&options.token, &host_id, generation, "unavailable", None)
+                                .report_connection_event(&host_id, generation, "unavailable", None)
                                 .await;
                         }
                         Some(AblyEvent::Error { code, message }) => {
                             tracing::error!(code, %message, "Ably terminal error");
                             let _ = api
-                                .report_connection_event(&options.token, &host_id, generation, "unavailable", Some(code))
+                                .report_connection_event(&host_id, generation, "unavailable", Some(code))
                                 .await;
                             *fatal_tx.lock().await = Some(format!("Realtime error ({code}): {message}"));
                             runtime_cancel.cancel();
@@ -325,7 +317,7 @@ pub async fn run_gateway(
     }
     let _ = drain_handle.await;
 
-    if let Err(err) = api.stop_host(&options.token, &host_id, generation).await {
+    if let Err(err) = api.stop_host(&host_id, generation).await {
         tracing::warn!(error = %err, "Failed to report host stop");
     }
 
@@ -348,7 +340,6 @@ pub fn supported_capabilities(shell_permission_id: Option<&str>) -> Vec<String> 
 
 async fn register_with_retry(
     api: &ApiClient,
-    token: &str,
     body: &HostRegisterBody,
     shutdown: &CancellationToken,
 ) -> Result<Option<HostRegisterResponse>, String> {
@@ -357,7 +348,7 @@ async fn register_with_retry(
         if shutdown.is_cancelled() {
             return Ok(None);
         }
-        match api.register_host(token, body).await {
+        match api.register_host(body).await {
             Ok(resp) => return Ok(Some(resp)),
             Err(err) if is_fatal_authority(&err) => return Err(err.to_string()),
             Err(err) => {

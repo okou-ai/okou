@@ -1,6 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, gt, isNull, getTableColumns, sql } from "drizzle-orm";
-import { cliTokens } from "@okouai/db/schema/cli-tokens";
+import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 
 import { nowDate } from "../../lib/time";
@@ -13,18 +12,17 @@ import {
   verifyClerkComputerUseSession,
 } from "../external/clerk";
 
-const DESKTOP_HOST_SESSION_PREFIX = "host:";
+const OAUTH_HOST_SESSION_PREFIX = "oauth:";
 
-export function desktopHostSessionId(tokenId: string): string {
-  return `${DESKTOP_HOST_SESSION_PREFIX}${tokenId}`;
+export function oauthHostSessionId(clientId: string): string {
+  return `${OAUTH_HOST_SESSION_PREFIX}${clientId}`;
 }
 
-export function parseDesktopHostTokenId(sessionId: string): string | null {
-  if (!sessionId.startsWith(DESKTOP_HOST_SESSION_PREFIX)) {
-    return null;
-  }
-  const tokenId = sessionId.slice(DESKTOP_HOST_SESSION_PREFIX.length);
-  return tokenId.length > 0 ? tokenId : null;
+export function isOAuthHostSessionId(sessionId: string): boolean {
+  return (
+    sessionId.startsWith(OAUTH_HOST_SESSION_PREFIX) &&
+    sessionId.length > OAUTH_HOST_SESSION_PREFIX.length
+  );
 }
 
 export interface ComputerUseSessionIdentity {
@@ -40,27 +38,11 @@ export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
 
 export const verifyComputerUseHostSession$ = command(
   async (
-    { get },
+    _accessor,
     identity: ComputerUseSessionIdentity,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const tokenId = parseDesktopHostTokenId(identity.sessionId);
-    if (tokenId !== null) {
-      const [record] = await get(db$)
-        .select({ id: cliTokens.id })
-        .from(cliTokens)
-        .where(
-          and(
-            eq(cliTokens.id, tokenId),
-            eq(cliTokens.userId, identity.userId),
-            gt(cliTokens.expiresAt, nowDate()),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!record) {
-        return false;
-      }
+    if (isOAuthHostSessionId(identity.sessionId)) {
       return await verifyClerkComputerUseMembership(identity, signal);
     }
     return await verifyClerkComputerUseSession(identity, signal);
