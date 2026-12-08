@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.259.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.10...runner-rs-v0.259.11) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share sse event completion at end of stream ([#55011](https://github.com/okou-ai/okou/issues/55011)) ([90edbbb](https://github.com/okou-ai/okou/commit/90edbbb84a65193dbe38c9c6004ab6a3a64209b5))
+
 ## [0.259.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.9...runner-rs-v0.259.10) (2026-12-08)
 
 ## [0.259.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.8...runner-rs-v0.259.9) (2026-12-08)

@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.4](https://github.com/okou-ai/okou/compare/api-v2.187.3...api-v2.187.4) (2026-12-08)
+
+
+### Performance Improvements
+
+* **api:** remove automatic outbound http tracing ([#55004](https://github.com/okou-ai/okou/issues/55004)) ([fec1b3a](https://github.com/okou-ai/okou/commit/fec1b3a4390c4c9299ee5ac712b72dee3ba9c6b3))
+
 ## [2.187.3](https://github.com/okou-ai/okou/compare/api-v2.187.2...api-v2.187.3) (2026-12-08)
 
 

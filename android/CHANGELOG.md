@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.99.2](https://github.com/okou-ai/okou/compare/android-v0.99.1...android-v0.99.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** release mute actions before indicator refresh ([#55000](https://github.com/okou-ai/okou/issues/55000)) ([06286a7](https://github.com/okou-ai/okou/commit/06286a76828232936aad55aa6f880663cb32fe4c))
+
+
+### Refactoring
+
+* **android:** reconcile project chats across workspace panes ([#55008](https://github.com/okou-ai/okou/issues/55008)) ([c9384dc](https://github.com/okou-ai/okou/commit/c9384dceb7fa440b478ab9cbc7cdb6f820796c23))
+
 ## [0.99.1](https://github.com/okou-ai/okou/compare/android-v0.99.0...android-v0.99.1) (2026-12-08)
 
 
