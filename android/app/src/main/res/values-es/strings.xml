@@ -140,4 +140,19 @@
     <string name="push_channel_chat_runs_description">Respuestas completadas y fallidas</string>
     <string name="conversation_action_unavailable_title">Acción no disponible</string>
     <string name="conversation_action_unavailable_description">Esta acción no pertenece a este chat o ya no es válida.</string>
+    <string name="chat_remote_access">Acceso a dispositivo remoto</string>
+    <string name="chat_remote_allow">Permitir durante 1 hora</string>
+    <string name="chat_remote_checking">Comprobando la solicitud…</string>
+    <string name="chat_remote_check_failed">No se pudo comprobar esta solicitud.</string>
+    <string name="chat_remote_approving">Permitiendo el acceso…</string>
+    <string name="chat_remote_approval_failed">No se pudo conectar con Okou.</string>
+    <string name="chat_remote_approval_unconfirmed">No se pudo confirmar el acceso. Pide una nueva solicitud.</string>
+    <string name="chat_remote_allowed">Acceso permitido</string>
+    <string name="chat_remote_sending_followup">Acceso permitido. Enviando el mensaje de seguimiento…</string>
+    <string name="chat_remote_followup_unconfirmed">Acceso permitido. No se pudo confirmar el mensaje de seguimiento.</string>
+    <string name="chat_remote_retry_followup">Reintentar el envío</string>
+    <string name="chat_remote_followup_sent">Mensaje de seguimiento enviado</string>
+    <string name="chat_remote_cancelled">Solicitud cancelada</string>
+    <string name="chat_remote_browser_handoff">Autoriza %1$s en tu navegador.</string>
+    <string name="chat_remote_open_in_browser">Abrir en el navegador</string>
 </resources>

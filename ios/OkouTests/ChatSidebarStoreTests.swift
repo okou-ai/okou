@@ -118,15 +118,17 @@ final class ChatSidebarStoreTests: XCTestCase {
     let old = fixture.workspace()
     let replacement = fixture.workspace()
     defer {
-      old.close()
-      replacement.close()
+      let closing = old.close()
+      await replacement.close().value
+      await closing.value
     }
     await old.prepareWorkspaceComposer()
     await old.list.refresh()
     old.sidebar.select(.archived)
     XCTAssertEqual(try snapshot(old).filter, .archived)
-    old.close()
+    let closing = old.close()
     XCTAssertThrowsError(try snapshot(old))
+    await closing.value
 
     await replacement.prepareWorkspaceComposer()
     await replacement.list.refresh()

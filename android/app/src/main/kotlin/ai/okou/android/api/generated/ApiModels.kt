@@ -16172,6 +16172,50 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("ios") IOS,
+    @SerialName("ssh") SSH,
+    @SerialName("vnc") VNC,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `id`: String,
+    val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `displayName`: String,
+    val `lastSeenAt`: String?,
+    val `sshDependencyIds`: List<String>,
+)
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItem(
+    val `id`: String,
+    val `displayName`: String,
+    val `accessAllowed`: Boolean,
+    val `accessExpiresAt`: String?,
+    val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+)
+
+@Serializable
+data class RemoteDeviceDirectory(
+    val `devices`: List<RemoteDeviceDirectoryDevicesItem>,
+)
+
+@Serializable
+data class ApproveRemoteDeviceRequest(
+    val `deviceId`: String,
+)
+
+@Serializable
+data class RemoteDevice(
+    val `id`: String,
+    val `displayName`: String,
+    val `accessAllowed`: Boolean,
+    val `accessExpiresAt`: String?,
+)
+
+@Serializable
 data class OnboardingStatus(
     val `needsOnboarding`: Boolean,
     val `onboardingComplete`: Boolean,

@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">Redefinir o uso?</string>
     <string name="settings_account_reset_action">Redefinir o uso</string>
     <string name="settings_account_resetting">Redefinindo…</string>
-    <string name="settings_account_reset_available">Redefinições disponíveis · %1$s</string>
+    <string name="settings_account_reset_available">Redefinições disponíveis</string>
     <string name="settings_account_reset_expires_today">Expira hoje às %1$s</string>
     <string name="settings_account_reset_expires">Expira em %1$s às %2$s</string>
     <string name="settings_account_reset_confirm">Usa 1 crédito de redefinição para zerar as janelas de uso atuais de %1$s (%2$s restantes). Essa ação não pode ser desfeita.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Cota temporariamente indisponível</string>
     <string name="settings_quota_resets_today">É redefinida hoje às %1$s</string>
     <string name="settings_quota_resets">É redefinida em %1$s às %2$s</string>
-    <string name="settings_provider_credit_balance">Créditos de %1$s · %2$s</string>
+    <string name="settings_provider_credit_balance">Créditos de %1$s</string>
     <string name="settings_credits_unlimited">Ilimitados</string>
     <string name="settings_credits_unavailable_value">Indisponível</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Opções do desenvolvedor</string>
     <string name="settings_developer_build_commit">Commit da compilação</string>
     <string name="settings_push_diagnostics">Diagnóstico de notificações push</string>
-    <string name="settings_push_diagnostics_device">Status das notificações do dispositivo</string>
-    <string name="settings_push_diagnostics_registration">Registro de notificações push</string>
-    <string name="settings_push_diagnostics_receipt">Última notificação push recebida</string>
+    <string name="settings_push_diagnostics_registration">Resultado do registro</string>
+    <string name="settings_push_diagnostics_receipt">Processamento push</string>
     <string name="settings_push_diagnostics_checking">Verificando…</string>
-    <string name="settings_push_diagnostics_play_services">Serviços do Google Play: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">Notificações do app: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Canal de execuções de chat: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Serviços do Google Play</string>
+    <string name="settings_push_diagnostics_app_permission">Notificações do app</string>
+    <string name="settings_push_diagnostics_channel">Canal de execuções de chat</string>
     <string name="settings_push_diagnostics_not_applicable">Não se aplica</string>
     <string name="settings_push_diagnostics_channel_missing">Não criado</string>
-    <string name="settings_push_diagnostics_no_event">Nenhum evento nesta sessão</string>
+    <string name="settings_push_diagnostics_no_event">Sem registro</string>
     <string name="settings_push_diagnostics_registered">Registrado</string>
     <string name="settings_push_diagnostics_not_registered">Não registrado</string>
     <string name="settings_push_diagnostics_sync_failed">Falha na sincronização do registro</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">Ignorada na sessão atual</string>
     <string name="settings_push_diagnostics_foreground">Ignorada porque o espaço de trabalho estava em primeiro plano</string>
     <string name="settings_push_diagnostics_available">Disponível</string>
+    <string name="settings_push_diagnostics_recent">Registros push recentes</string>
 </resources>

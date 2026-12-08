@@ -1,5 +1,4 @@
 import { automationWorkflowJoinCondition } from "./workflow-visibility";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import {
@@ -8,7 +7,7 @@ import {
   workflowWebhookAutomations,
   workflowWebhookDeliveries,
 } from "@okouai/db/schema/workflow";
-import { and, eq, not, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
   GmailAutomationBindingChangedError,
   GmailAutomationSourceChangedError,
@@ -19,13 +18,11 @@ import { GoogleMeetAutomationSourceChangedError } from "./workflow-google-meet-q
 import { NotionAutomationSourceChangedError } from "./workflow-notion-queue.service";
 import type { RunWorkflowAutomationNowArgs } from "./workflow-automation-enqueue.service";
 
-export class ChatRunFinishedAutomationAlreadyAdmittedError extends Error {}
 export class ChatRunFinishedAutomationBindingChangedError extends Error {}
 
 export type WorkflowQueueReceipt =
   | {
       readonly kind: "chat-run-finished";
-      readonly sourceCallbackId: string;
       readonly runId: string;
     }
   | {
@@ -39,7 +36,6 @@ export type WorkflowQueueReceipt =
     };
 
 export type WorkflowSourceFailure =
-  | { readonly kind: "chat-run-finished" }
   | { readonly kind: "chat-run-finished-binding" }
   | { readonly kind: "gmail" }
   | { readonly kind: "gmail-binding" }
@@ -56,7 +52,6 @@ export interface WorkflowSourceAdmissionPlan {
     readonly statement: SQL;
     readonly failure?: WorkflowSourceFailure;
   }[];
-  readonly callbackDuplicateSql?: SQL;
   readonly gmailDuplicateSql?: SQL;
 }
 
@@ -102,9 +97,6 @@ export function workflowSourceAdmissionError(
   failure: WorkflowSourceFailure,
 ): Error {
   switch (failure.kind) {
-    case "chat-run-finished": {
-      return new Error("Chat run finished admission lost its source callback");
-    }
     case "chat-run-finished-binding": {
       return new ChatRunFinishedAutomationBindingChangedError(
         "Chat run finished automation binding changed before admission",
@@ -134,18 +126,7 @@ export function workflowSourceAdmissionError(
   }
 }
 
-function callbackReceiptCondition(
-  source: Extract<WorkflowQueueReceipt, { kind: "chat-run-finished" }>,
-) {
-  return and(
-    eq(agentRunCallbacks.id, source.sourceCallbackId),
-    eq(agentRunCallbacks.runId, source.runId),
-    eq(agentRunCallbacks.internalKind, "chat"),
-  );
-}
-
 export function workflowCallbackReceiptPlan(
-  source: Extract<WorkflowQueueReceipt, { kind: "chat-run-finished" }>,
   binding: WorkflowAutomationBinding,
 ): WorkflowSourceAdmissionPlan {
   const { automation } = binding;
@@ -153,8 +134,6 @@ export function workflowCallbackReceiptPlan(
     AND ${workflowAutomations.kind} = 'event'
     AND ${workflowAutomations.eventType} = 'chat-run-finished'
     AND ${workflowAutomations.eventConfig} IS NOT DISTINCT FROM ${JSON.stringify(automation.eventConfig)}::jsonb`;
-  const receipts = sql`coalesce(${agentRunCallbacks.payload}->'chatRunFinishedAutomationIds', '[]'::jsonb)`;
-  const recorded = sql`${receipts} @> to_jsonb(ARRAY[${automation.id}::text])`;
   return {
     steps: [
       {
@@ -164,17 +143,7 @@ export function workflowCallbackReceiptPlan(
         statement: sql`SELECT 1 FROM chat_run_finished_current_binding`,
         failure: { kind: "chat-run-finished-binding" },
       },
-      {
-        statement: sql`UPDATE ${agentRunCallbacks}
-        SET payload = jsonb_set(${agentRunCallbacks.payload}, '{chatRunFinishedAutomationIds}', ${receipts} || to_jsonb(${automation.id}::text))
-        WHERE ${and(callbackReceiptCondition(source), not(recorded))}
-          AND EXISTS (SELECT 1 FROM chat_run_finished_current_binding)
-        RETURNING id`,
-        failure: { kind: "chat-run-finished" },
-      },
     ],
-    callbackDuplicateSql: sql`SELECT ${agentRunCallbacks.id} FROM ${agentRunCallbacks}
-      WHERE ${and(callbackReceiptCondition(source), recorded)} LIMIT 1`,
   };
 }
 

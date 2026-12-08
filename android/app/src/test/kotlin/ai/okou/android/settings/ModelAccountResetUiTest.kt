@@ -171,11 +171,9 @@ class ModelAccountResetUiTest {
             }
         }
 
-        compose.onNodeWithText("Resets available · 2").assertExists()
-        compose.onNodeWithText("Resets available · 1").assertExists()
-        compose.onNodeWithText("Resets available · 0").assertDoesNotExist()
-        compose.onNodeWithText("Resets available · 3").assertDoesNotExist()
-        compose.onNodeWithText("Resets available · 5").assertDoesNotExist()
+        compose.onAllNodesWithText("Resets available").assertCountEquals(2)
+        compose.onNode(hasText("Resets available") and hasText("2")).assertExists()
+        compose.onNode(hasText("Resets available") and hasText("1")).assertExists()
         compose.onAllNodesWithText("Reset usage").assertCountEquals(2)
         compose.onAllNodesWithText("Expires", substring = true).assertCountEquals(1)
     }
@@ -347,7 +345,7 @@ class ModelAccountResetUiTest {
             }
         }
 
-        val inlineMeta = compose.onNodeWithText("Resets available · 2").getUnclippedBoundsInRoot()
+        val inlineMeta = compose.onNodeWithText("Resets available").getUnclippedBoundsInRoot()
         val inlineAction = compose.onNodeWithText("Reset usage").getUnclippedBoundsInRoot()
         val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
         val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
@@ -355,7 +353,7 @@ class ModelAccountResetUiTest {
             shortQuota.getUnclippedBoundsInRoot().right <=
                 weeklyQuota.getUnclippedBoundsInRoot().left,
         )
-        assertTrue(inlineAction.left >= inlineMeta.right)
+        assertTrue(inlineAction.top >= inlineMeta.bottom)
         assertTrue(inlineAction.bottom - inlineAction.top >= 48.dp)
 
         compose.runOnIdle {
@@ -381,8 +379,7 @@ class ModelAccountResetUiTest {
                     .onNodeWithText("ChatGPT credits", substring = true)
                     .assertIsDisplayed()
                     .getUnclippedBoundsInRoot()
-            val stackedMeta =
-                compose.onNodeWithText("Resets available · 2").getUnclippedBoundsInRoot()
+            val stackedMeta = compose.onNodeWithText("Resets available").getUnclippedBoundsInRoot()
             val stackedExpiry =
                 compose.onNodeWithText("Expires", substring = true).getUnclippedBoundsInRoot()
             val stackedAction =

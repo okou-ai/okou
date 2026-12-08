@@ -12,7 +12,7 @@ final class ChatSearchResourceTests: XCTestCase {
   func testWorkspaceTitleSearchOrderingLimitAndThreadOpeningPreservesHistory() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.search.present()
@@ -51,7 +51,6 @@ final class ChatSearchResourceTests: XCTestCase {
   func testOpeningSearchResultAwaitsAnAlreadyRunningListRefresh() async {
     let started = expectation(description: "Startup list request is in flight")
     let gate = SearchResponseGate()
-    defer { gate.open() }
     let requests = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       if let empty = emptySearchResources(request) { return empty }
@@ -77,7 +76,11 @@ final class ChatSearchResourceTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      gate.open()
+      await closing.value
+    }
     let startup = Task { await store.list.refresh() }
     addTeardownBlock {
       startup.cancel()
@@ -167,7 +170,6 @@ final class ChatSearchResourceTests: XCTestCase {
   func testDismissedSearchCannotNavigateWhenItsPendingListReadFinishes() async throws {
     let started = expectation(description: "Search is refreshing a missing result's thread")
     let gate = SearchResponseGate()
-    defer { gate.open() }
     let fixture = ChatHTTPFixture { request in
       if let empty = emptySearchResources(request) { return empty }
       switch request.url?.path {
@@ -184,7 +186,11 @@ final class ChatSearchResourceTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      gate.open()
+      await closing.value
+    }
     store.search.present()
     let opening = Task { await store.openSearchResult(SearchUnreadFixture.id(2)) }
     await fulfillment(of: [started], timeout: 2)
@@ -217,7 +223,7 @@ final class ChatSearchResourceTests: XCTestCase {
     }
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, readRetrySleep: { _ in })
-    defer { store.close() }
+    defer { await store.close().value }
     store.search.present()
     let failed = await store.openSearchResult(SearchUnreadFixture.id(2))
     XCTAssertFalse(failed)

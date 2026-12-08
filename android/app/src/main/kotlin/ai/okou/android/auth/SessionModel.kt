@@ -19,6 +19,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
+import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
@@ -97,6 +98,7 @@ data class ReadyWorkspace(
     val entries: WorkspaceEntryModels,
     internal val namePresentation: WorkspaceNamePresentation,
     val forYou: ai.okou.android.foryou.ForYouModel? = null,
+    val remoteDeviceActions: RemoteDeviceActionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -165,6 +167,7 @@ sealed interface OpeningWorkspace {
         val entries: WorkspaceEntryModels,
         internal val namePresentation: WorkspaceNamePresentation,
         val forYou: ai.okou.android.foryou.ForYouModel?,
+        val remoteDeviceActions: RemoteDeviceActionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -215,6 +218,11 @@ private class EntrySelection(
 
 private class VerifiedWorkspaceAccess(val membership: MembershipAccess?)
 
+private class RemoteDeviceActionRecovery(
+    val identity: WorkspaceIdentity,
+    val entries: List<RemoteDeviceActionModel.Entry>,
+)
+
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
 
@@ -258,6 +266,7 @@ class SessionModel(
     private var membershipsComplete = false
     private var workspace: WorkspaceSession? = null
     private var presentation: ViewModelStore? = null
+    private var deviceActionRecovery: RemoteDeviceActionRecovery? = null
     private var requiredUpdate = false
     private var workspaceSetupReturn: Long? = null
     private var entrySelection: EntrySelection? = null
@@ -292,12 +301,21 @@ class SessionModel(
         }
     }
 
-    private fun retire() {
+    private fun retire(reauthorizing: Boolean = false) {
         val state = mutable.value
         val ready = state.ready
         val opened = state.opening as? OpeningWorkspace.Authorized
         val cached = state.opening as? OpeningWorkspace.Cached
         val identity = ready?.identity ?: opened?.identity ?: cached?.identity
+        if (reauthorizing) {
+            val actions = ready?.remoteDeviceActions ?: opened?.remoteDeviceActions
+            if (identity != null && actions != null) {
+                deviceActionRecovery =
+                    RemoteDeviceActionRecovery(identity, actions.recoveryEntries())
+            }
+        } else {
+            deviceActionRecovery = null
+        }
         if (identity != null) {
             val key = identity.userId to identity.workspaceId
             val filter = (ready?.chats ?: opened?.chats ?: cached?.chats)?.uiState?.value?.filter
@@ -555,7 +573,15 @@ class SessionModel(
             }
         }
         observed = snapshot
-        retire()
+        retire(
+            reauthorizing =
+                snapshot.complete &&
+                    !snapshot.failed &&
+                    session?.workspaceId != null &&
+                    session.active &&
+                    session.sameSignIn(previousSession) &&
+                    session.workspaceId == previousSession?.workspaceId,
+        )
         when {
             snapshot.failed ->
                 publishSessionState(SessionUiState(generation, SessionStage.Unavailable))
@@ -693,7 +719,7 @@ class SessionModel(
                             requireCurrent(ticket, snapshot)
                             if (verified.membership != knownAccess) {
                                 instructionsDrafts.forgetConfirmed(preparedIdentity)
-                                retire()
+                                retire(reauthorizing = true)
                                 prepare(snapshot, verifiedAccess = verified)
                                 return@launch
                             }
@@ -727,6 +753,7 @@ class SessionModel(
                 }
                 val role = fastAccess?.role ?: membership?.role
                 if (initialIdentity == null || role == null) {
+                    deviceActionRecovery = null
                     initialIdentity?.let {
                         composerJournal.discardFirstInputs(it)
                         instructionsDrafts.forgetWorkspace(it)
@@ -807,6 +834,24 @@ class SessionModel(
                 }
                 val forYou =
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
+                val recoveredDeviceActions =
+                    deviceActionRecovery?.takeIf { it.identity == identity }?.entries.orEmpty()
+                deviceActionRecovery = null
+                val remoteDeviceActions =
+                    owner.remoteDevices?.let { service ->
+                        store.workspaceModel {
+                            RemoteDeviceActionModel(
+                                service,
+                                owner,
+                                chats.remoteDeviceChanges,
+                                onContinuationAccepted = chats::refreshAfterSend,
+                                onSessionFailure = { error ->
+                                    workspaceFailure(ticket, snapshot, error)
+                                },
+                                recoveredEntries = recoveredDeviceActions,
+                            )
+                        }
+                    }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -821,6 +866,7 @@ class SessionModel(
                             ?: store.entryModels(owner, identity, role, chats, ticket, snapshot),
                         store.workspaceModel { WorkspaceNamePresentation() },
                         forYou,
+                        remoteDeviceActions,
                     )
                 entrySelection = null
                 setUiState(
@@ -866,7 +912,7 @@ class SessionModel(
                         return@launch
                     }
                     val state = mutable.value
-                    retire()
+                    retire(reauthorizing = initialIdentity != null)
                     publishSessionState(
                         SessionUiState(
                             generation,
@@ -1229,6 +1275,7 @@ class SessionModel(
                         opened.entries,
                         namePresentation = opened.namePresentation,
                         forYou = opened.forYou,
+                        remoteDeviceActions = opened.remoteDeviceActions,
                     ),
                 working = false,
                 cachedPreferences = null,
@@ -1338,7 +1385,7 @@ class SessionModel(
             cancelNotificationSwitch()
             notificationTaps?.clear()
         }
-        retire()
+        retire(reauthorizing = stage == SessionStage.Unavailable)
         publishSessionState(SessionUiState(generation, stage))
         return true
     }

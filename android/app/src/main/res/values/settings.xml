@@ -52,7 +52,7 @@
     <string name="settings_account_reset_title">Reset usage?</string>
     <string name="settings_account_reset_action">Reset usage</string>
     <string name="settings_account_resetting">Resetting…</string>
-    <string name="settings_account_reset_available">Resets available · %1$s</string>
+    <string name="settings_account_reset_available">Resets available</string>
     <string name="settings_account_reset_expires_today">Expires today at %1$s</string>
     <string name="settings_account_reset_expires">Expires %1$s at %2$s</string>
     <string name="settings_account_reset_confirm">Use 1 reset credit to reset current usage windows for %1$s (%2$s remaining). This cannot be undone.</string>
@@ -67,7 +67,7 @@
     <string name="settings_quota_unavailable">Quota temporarily unavailable</string>
     <string name="settings_quota_resets_today">Resets today at %1$s</string>
     <string name="settings_quota_resets">Resets %1$s at %2$s</string>
-    <string name="settings_provider_credit_balance">%1$s credits · %2$s</string>
+    <string name="settings_provider_credit_balance">%1$s credits</string>
     <string name="settings_credits_unlimited">Unlimited</string>
     <string name="settings_credits_unavailable_value">Unavailable</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -129,16 +129,15 @@
     <string name="settings_developer_options">Developer options</string>
     <string name="settings_developer_build_commit">Build commit</string>
     <string name="settings_push_diagnostics">Push diagnostics</string>
-    <string name="settings_push_diagnostics_device">Device notification status</string>
-    <string name="settings_push_diagnostics_registration">Push registration</string>
-    <string name="settings_push_diagnostics_receipt">Last received push</string>
+    <string name="settings_push_diagnostics_registration">Registration result</string>
+    <string name="settings_push_diagnostics_receipt">Push handling</string>
     <string name="settings_push_diagnostics_checking">Checking…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play services: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">App notifications: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Chat runs channel: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play services</string>
+    <string name="settings_push_diagnostics_app_permission">App notifications</string>
+    <string name="settings_push_diagnostics_channel">Chat runs channel</string>
     <string name="settings_push_diagnostics_not_applicable">Not applicable</string>
     <string name="settings_push_diagnostics_channel_missing">Not created</string>
-    <string name="settings_push_diagnostics_no_event">No event in this session</string>
+    <string name="settings_push_diagnostics_no_event">No record</string>
     <string name="settings_push_diagnostics_registered">Registered</string>
     <string name="settings_push_diagnostics_not_registered">Not registered</string>
     <string name="settings_push_diagnostics_sync_failed">Registration sync failed</string>
@@ -147,4 +146,5 @@
     <string name="settings_push_diagnostics_session_rejected">Skipped for current session</string>
     <string name="settings_push_diagnostics_foreground">Skipped while workspace was in the foreground</string>
     <string name="settings_push_diagnostics_available">Available</string>
+    <string name="settings_push_diagnostics_recent">Recent push records</string>
 </resources>

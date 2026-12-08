@@ -152,8 +152,8 @@ class DeveloperOptionsSettingsUiTest {
             )
             compose.onNodeWithText(BuildConfig.GIT_COMMIT_SHA).assertIsDisplayed()
             compose.onNodeWithText("Push diagnostics").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Push registration").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Last received push").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Registration result").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Push handling").performScrollTo().assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(developerRow and isFocused(), 10_000)

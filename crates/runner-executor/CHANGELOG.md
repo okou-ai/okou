@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.11...runner-executor-v0.29.12) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** clarify rootfs directory descriptor ownership ([#54972](https://github.com/okou-ai/okou/issues/54972)) ([d3193f0](https://github.com/okou-ai/okou/commit/d3193f05c21bc4b13fc27016d3f1fc6955e7129b))
+
 ## [0.29.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.10...runner-executor-v0.29.11) (2026-12-07)
 
 ## [0.29.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.9...runner-executor-v0.29.10) (2026-12-07)

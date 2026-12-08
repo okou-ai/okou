@@ -23,6 +23,23 @@ internal sealed interface ConversationActionBlock {
     val originalUrl: String
 
     data class Unavailable(override val originalUrl: String) : ConversationActionBlock
+
+    data class RemoteDevice(
+        override val originalUrl: String,
+        val request: RemoteDeviceRequest,
+    ) : ConversationActionBlock
+
+    data class RemoteAuthorization(
+        override val originalUrl: String,
+        val kind: RemoteAuthorizationKind,
+    ) : ConversationActionBlock
+}
+
+internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
+    ComputerUse("/computer-use/authorize/"),
+    DesktopShell("/computer-use/shell/authorize/"),
+    Ssh("/ssh/authorize/"),
+    Vnc("/vnc/authorize/"),
 }
 
 internal object TrustedPlatformUrls {
@@ -385,6 +402,8 @@ private val connectorActionPath =
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
 private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)$")
+private val computerUseAuthorizationToken =
+    Regex("^vm0_computer_use_authorization_request_[A-Za-z0-9_-]{43}$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -440,9 +459,11 @@ private fun isValidConnectorSlug(value: String?): Boolean =
         connectorSlugPattern.matches(value)
 
 private fun isValidOptionalCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
+    if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {
+        return true
+    }
     val callbackPrompt = url.queryParameter("callbackPrompt")
     val threadId = url.queryParameter("threadId")
-    if (callbackPrompt == null && threadId == null) return true
     return callbackPrompt != null &&
         callbackPrompt.isNotBlank() &&
         threadId != null &&
@@ -473,10 +494,8 @@ private fun isValidMemberOwner(url: HttpUrl, context: ConversationActionContext)
 }
 
 /**
- * Classifies fail-closed conversation action URLs in Slice 1. Returns
- * [ConversationActionBlock.Unavailable] when a recognized claim-bearing action URL is malformed,
- * retired, cross-chat, or cross-member. Valid future-slice action URLs return null so they remain
- * clickable links opening Web until Slices 2-4 upgrade them to interactive cards.
+ * Classifies native conversation actions and keeps malformed, retired, or mismatched claims inert.
+ * Valid actions handled by the browser can remain ordinary links.
  */
 internal fun classifyConversationActionUrl(
     value: String,
@@ -546,17 +565,45 @@ internal fun classifyConversationActionUrl(
 
     if (isRemoteDeviceApprovalUrl(url)) {
         val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
-        val deviceId = searchUrl.queryParameter("remoteDeviceApproval")
-        val actionId = searchUrl.queryParameter("actionId")
+        val deviceId = searchUrl.queryParameter("remoteDeviceApproval") ?: return invalid
+        val actionId = searchUrl.queryParameter("actionId") ?: return invalid
         val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
         val valid =
-            chatActionIdMatches(threadId, context.threadId) &&
+            searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                chatActionIdMatches(threadId, context.threadId) &&
                 isStrictUuid(deviceId) &&
                 isStrictUuid(actionId) &&
                 reason.length in 1..MaxReasonLength &&
                 isValidOptionalCallback(searchUrl, context)
-        return if (valid) null else invalid
+        if (!valid) return invalid
+        return ConversationActionBlock.RemoteDevice(
+            value,
+            RemoteDeviceRequest(
+                context.threadId.lowercase(Locale.ROOT),
+                deviceId.lowercase(Locale.ROOT),
+                actionId.lowercase(Locale.ROOT),
+                reason,
+                searchUrl.queryParameter("callbackPrompt"),
+            ),
+        )
     }
+
+    RemoteAuthorizationKind.entries
+        .firstOrNull { path.startsWith(it.pathPrefix) }
+        ?.let { kind ->
+            val id = path.removePrefix(kind.pathPrefix)
+            val validId =
+                if (kind == RemoteAuthorizationKind.ComputerUse)
+                    computerUseAuthorizationToken.matches(id)
+                else isStrictUuid(id)
+            return if (
+                validId &&
+                    searchUrl.querySize == searchUrl.queryParameterNames.size &&
+                    isValidOptionalCallback(searchUrl, context)
+            )
+                ConversationActionBlock.RemoteAuthorization(value, kind)
+            else invalid
+        }
 
     if (path == PermissionBatchPath) {
         return if (isValidPermissionBatchUrl(value, url, searchUrl, context)) null else invalid

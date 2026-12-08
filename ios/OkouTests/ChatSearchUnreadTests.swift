@@ -13,7 +13,7 @@ final class ChatSearchUnreadTests: XCTestCase {
   func testBulkReadBlocksConcurrentChangesAndRecoversAfterFailure() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     let otherThread = try XCTUnwrap(
@@ -51,13 +51,16 @@ final class ChatSearchUnreadTests: XCTestCase {
     let fixture = SearchUnreadFixture()
     let started = expectation(description: "Automatic read started")
     let gate = SearchResponseGate()
-    defer { gate.open() }
     fixture.state.value.withLock {
       $0.readGate = gate
       $0.readStarted = { started.fulfill() }
     }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      gate.open()
+      await closing.value
+    }
     await store.refresh()
     store.setPhase(.active)
     store.selectChat(SearchUnreadFixture.id(1))
@@ -288,7 +291,7 @@ final class ChatSearchUnreadTests: XCTestCase {
   func testFailedManualActionKeepsAuthoritativeStateAndCanRetry() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     let thread = try XCTUnwrap(store.list.threads.first { $0.id == SearchUnreadFixture.id(2) })
     fixture.state.value.withLock { $0.failWrites = true }
@@ -305,7 +308,7 @@ final class ChatSearchUnreadTests: XCTestCase {
   func testLostUnreadResponseDoesNotLetAutomaticReadOverwriteServerSuccess() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.setPhase(.active)
     store.selectChat(SearchUnreadFixture.id(1))
@@ -372,7 +375,8 @@ final class ChatSearchUnreadTests: XCTestCase {
     addTeardownBlock { @MainActor in
       gate.open()
       freshGate.open()
-      withExtendedLifetime(fixture) { store.close() }
+      await store.close().value
+      withExtendedLifetime(fixture) {}
     }
     await store.list.refresh()
     let thread = try XCTUnwrap(store.list.threads.first)
@@ -412,7 +416,7 @@ final class ChatSearchUnreadTests: XCTestCase {
   func testUnreadFilterMatchesPWABusyMutedArchivedBoundariesAndBulkReadScope() async throws {
     let fixture = SearchUnreadFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.sidebar.select(.unread)
@@ -438,7 +442,7 @@ final class ChatSearchUnreadTests: XCTestCase {
     let fixture = SearchUnreadFixture()
     fixture.state.value.withLock { $0.omitThreadIndicators = true }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     XCTAssertFalse(store.list.threads.contains(where: \.isUnread))
     let thread = try XCTUnwrap(store.list.threads.first { $0.id == SearchUnreadFixture.id(1) })

@@ -18,7 +18,6 @@ import { chatInputEnqueueCommits$ } from "./chat-input-enqueue-observation";
 import { formatIntegrationRunError$ } from "./integration-run-errors.service";
 import { initializeMemberMemory$ } from "./member-memory-initialization.service";
 import { settleRejectedAutomationInput$ } from "./workflow-schedule-failure.service";
-import type { AgentRunCallbackPayload } from "@okouai/db/jsonb-contracts/agent-run-callback";
 import { emailDeliveryTargetSchema } from "./email-chat-callback-payload";
 import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
@@ -147,16 +146,13 @@ import {
 } from "@okouai/db/schema/chat-thread-event";
 import {
   type QueuedChatPromptData,
-  queuedChatRunCallbackInputs,
   type QueuedLaunchMaterial,
   type QueuedPromptLaunchContext,
   queuedPromptRejectionContext,
-  type RunLaunchCallbackRecord,
   deliverQueuedPromptRejection$,
   deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
 } from "./internal-chat-run-callback.service";
-import { FEISHU_RUN_FILE_INDEX_KIND } from "./feishu-run-file-index";
 import { pendingLaunchBillingAttributionSql } from "./pending-launch-billing-plan";
 import {
   type PendingLaunchClaim,
@@ -207,7 +203,6 @@ import type {
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 
 import { billingRunAttribution } from "@okouai/db/runtime/billing-run-attribution";
@@ -240,7 +235,6 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   boolean,
   discriminatedUnion,
-  json,
   literal,
   object,
   strictObject,
@@ -509,8 +503,6 @@ function buildWorkflowAutomationQueuedLaunchMaterial(args: {
   readonly workflowName: string | null;
   readonly eventType: string | null;
   readonly eventPayload: WorkflowAutomationEventPayload | null;
-  readonly automation: LaunchAutomation;
-  readonly chatThreadId: string;
 }): WorkflowAutomationQueuedLaunchMaterial | null {
   if (
     args.workflowName === null ||
@@ -521,10 +513,6 @@ function buildWorkflowAutomationQueuedLaunchMaterial(args: {
   }
   const eventType = workflowAutomationEventTypeSchema.parse(args.eventType);
   return {
-    callbacks: buildWorkflowAutomationCallbacks(
-      args.automation,
-      args.chatThreadId,
-    ),
     ...EVENT_POLICY[eventType],
   };
 }
@@ -550,7 +538,6 @@ type QueuedAutomationLaunch =
       readonly automation: LaunchAutomation;
       readonly chatThreadId: string;
       readonly apiStartTime: number;
-      readonly callbacks: readonly RunLaunchCallbackRecord[];
       readonly autonomyBudget: number;
       readonly recordLastRunId: boolean;
       readonly recordLastRunAt: boolean;
@@ -613,7 +600,6 @@ interface ThreadRunContext {
     readonly args: ThreadRunPersistenceArgs;
   };
   readonly identity: ThreadLaunchCommitInput["identity"];
-  readonly callbacks: ThreadLaunchCommitInput["callbacks"];
   readonly launch: ThreadLaunchCommitInput["launch"];
   readonly codexImageModelChanged: boolean;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
@@ -660,7 +646,6 @@ function finalizeClaimRunContext(
       createArgs: context.input.args,
       context: context.input.context,
       identity: context.identity,
-      callbacks: context.callbacks,
       launch: context.launch,
       timing,
     }),
@@ -687,42 +672,8 @@ type ClaimLaunchRecord =
     };
 
 interface WorkflowAutomationQueuedLaunchMaterial {
-  readonly callbacks: ReturnType<typeof buildWorkflowAutomationCallbacks>;
   readonly recordLastRunId: boolean;
   readonly recordLastRunAt: boolean;
-}
-
-function buildWorkflowAutomationCallbacks(
-  automation: LaunchAutomation,
-  chatThreadId: string,
-): RunLaunchCallbackRecord[] {
-  const callbacks: RunLaunchCallbackRecord[] = [];
-  if (automation.kind === "schedule") {
-    if (automation.scheduleType === "loop") {
-      callbacks.push({
-        internalKind: "workflow-automation:loop",
-        payload: {
-          automationId: automation.id,
-        },
-      });
-    } else {
-      callbacks.push({
-        internalKind: "workflow-automation:cron",
-        payload: {
-          automationId: automation.id,
-          timezone: automation.timezone,
-          ...(automation.cronExpression
-            ? { cronExpression: automation.cronExpression }
-            : {}),
-        },
-      });
-    }
-  }
-  callbacks.push({
-    internalKind: "chat",
-    payload: { threadId: chatThreadId },
-  });
-  return callbacks;
 }
 
 function claimCommitInput(input: RunPlan): ThreadRunContext["input"] {
@@ -1390,26 +1341,6 @@ export function createThreadClaimRunObjects(
       !("status" in model) && args.queuedMessage.autonomyBudget.kind === "ok"
     );
   });
-  const promptCallbacks$ = computed(async (get) => {
-    if (await get(earlyPromptAssembly$)) {
-      return [];
-    }
-    const [args, material] = await Promise.all([
-      get(promptArgs$),
-      get(availablePromptMaterial$),
-    ]);
-    if (!material) {
-      return [];
-    }
-    if (!material.ok) {
-      throw material.error;
-    }
-    return queuedChatRunCallbackInputs({
-      threadId: args.threadId,
-      queuedMessageId: args.queuedMessage.id,
-      delivery: material.value.launch.delivery,
-    });
-  });
   const automationSource$ = computed(async (get) => {
     const snapshot = await get(threadContext.automationSnapshot$);
     if (snapshot?.target) {
@@ -1513,8 +1444,6 @@ export function createThreadClaimRunObjects(
         workflowName: event.workflowName,
         eventType: event.eventType,
         eventPayload: await get(threadContext.automationPayload$),
-        automation: target.automation,
-        chatThreadId: event.chatThreadId,
       });
       if (!material) {
         return {
@@ -1542,7 +1471,6 @@ export function createThreadClaimRunObjects(
         automation: target.automation,
         chatThreadId: event.chatThreadId,
         apiStartTime: head.apiStartTime,
-        callbacks: material.callbacks,
         autonomyBudget: autonomyBudget.autonomyBudget,
         recordLastRunId: material.recordLastRunId,
         recordLastRunAt: material.recordLastRunAt,
@@ -1603,10 +1531,6 @@ export function createThreadClaimRunObjects(
       };
     },
   );
-  const automationCallbacks$ = computed(async (get) => {
-    const launch = await get(automationLaunch$);
-    return launch.kind === "launch" ? launch.callbacks : [];
-  });
   const isAutomation$ = computed(async (get) => {
     return (await get(head$)).contextType === "automation";
   });
@@ -1630,13 +1554,6 @@ export function createThreadClaimRunObjects(
       (await get(isAutomation$)) ? automationModelReady$ : promptReady$,
     );
   });
-  const callbackInputs$ = computed(
-    async (get): Promise<readonly RunLaunchCallbackRecord[]> => {
-      return (await get(isAutomation$))
-        ? get(automationCallbacks$)
-        : get(promptCallbacks$);
-    },
-  );
   const automationContinuation$ = computed(async (get) => {
     if (await get(isAutomation$)) {
       return get(threadContext.threadContinuation$);
@@ -2247,21 +2164,6 @@ export function createThreadClaimRunObjects(
       });
     },
   );
-  const preparedCallbacks$ = computed(async (get) => {
-    const callbacks = await get(callbackInputs$);
-    return callbacks.map((callback): PreparedLaunchCallback => {
-      // Normalize payloads to JSON: omit optional fields and serialize Dates.
-      const serializedPayload = JSON.stringify(callback.payload);
-      const payload =
-        serializedPayload === undefined
-          ? null
-          : json().parse(JSON.parse(serializedPayload) as unknown);
-      return {
-        internalKind: callback.internalKind,
-        payload,
-      };
-    });
-  });
   const prepareRunnerStorage$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
       const timing = get(threadContext.dispatchTiming$);
@@ -2398,36 +2300,28 @@ export function createThreadClaimRunObjects(
         signal.throwIfAborted();
       }
       const timing = get(threadContext.dispatchTiming$);
-      const [{ plan: input, runnerLaunch }, callbacks, assembly] =
-        await timing.measure(
-          "api_dispatch_prepare_launch_resources_join",
-          "nested",
-          () => {
-            return joinAll([
-              timing.measure(
-                "api_dispatch_prepare_launch_runner_resources",
-                "nested",
-                () => {
-                  return set(prepareRunnerResources$, signal);
-                },
-              ),
-              timing.measure(
-                "api_dispatch_prepare_launch_callbacks",
-                "nested",
-                () => {
-                  return get(preparedCallbacks$);
-                },
-              ),
-              timing.measure(
-                "api_dispatch_prepare_launch_assembly",
-                "nested",
-                () => {
-                  return get(assembly$);
-                },
-              ),
-            ]);
-          },
-        );
+      const [{ plan: input, runnerLaunch }, assembly] = await timing.measure(
+        "api_dispatch_prepare_launch_resources_join",
+        "nested",
+        () => {
+          return joinAll([
+            timing.measure(
+              "api_dispatch_prepare_launch_runner_resources",
+              "nested",
+              () => {
+                return set(prepareRunnerResources$, signal);
+              },
+            ),
+            timing.measure(
+              "api_dispatch_prepare_launch_assembly",
+              "nested",
+              () => {
+                return get(assembly$);
+              },
+            ),
+          ]);
+        },
+      );
       signal.throwIfAborted();
       if (assembly.kind !== "assembled") {
         return assembly;
@@ -2451,7 +2345,6 @@ export function createThreadClaimRunObjects(
         kind: "prepared" as const,
         input,
         runnerLaunch,
-        callbacks,
         assembly,
       };
     },
@@ -2529,7 +2422,7 @@ export function createThreadClaimRunObjects(
         );
         return null;
       }
-      const { input, runnerLaunch, callbacks, assembly } = resources;
+      const { input, runnerLaunch, assembly } = resources;
       const { predecessorImageModel } = input.args.threadContinuation;
       const { launchSnapshot, selectedImageModel } = input.persisted;
       const { runId } = get(runIds$);
@@ -2555,7 +2448,6 @@ export function createThreadClaimRunObjects(
               {
                 input: claimCommitInput(input),
                 identity: { runId },
-                callbacks,
                 launch: runnerLaunch,
                 codexImageModelChanged:
                   launchSnapshot.framework === "codex" &&
@@ -2641,12 +2533,11 @@ export function createThreadClaimRunObjects(
       signal: AbortSignal,
     ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
       signal.throwIfAborted();
-      const { input, identity, callbacks, launch } = context;
+      const { input, identity, launch } = context;
       const commit: ThreadLaunchCommitInput = {
         createArgs: input.args,
         context: input.context,
         identity,
-        callbacks,
         launch,
         timing: timing.run,
       };
@@ -3078,11 +2969,6 @@ interface PreparedRunnerLaunch {
   readonly memoryMount: AcceptedMemoryMount;
 }
 
-interface PreparedLaunchCallback {
-  readonly internalKind: RunLaunchCallbackRecord["internalKind"];
-  readonly payload: AgentRunCallbackPayload;
-}
-
 interface QueueFirstRunClaimLost {
   readonly kind: "queue-first-claim-lost";
 }
@@ -3146,7 +3032,6 @@ interface ThreadLaunchCommitInput {
   readonly createArgs: ThreadRunPersistenceArgs;
   readonly context: ThreadRunPersistenceContext;
   readonly identity: LaunchRunIdentity;
-  readonly callbacks: readonly PreparedLaunchCallback[];
   readonly launch: PreparedRunnerLaunch;
   readonly timing: ApiDispatchTimingCollector;
 }
@@ -3160,7 +3045,6 @@ interface LaunchRunRowsArgs {
   readonly modelProvider: ThreadRunPersistenceContext["modelProvider"];
   readonly modelSelection: ModelFirstPin;
   readonly selectedImageModel: ImageModel | null;
-  readonly callbacks: readonly PreparedLaunchCallback[];
   readonly chatThreadId: string;
   readonly agentRunMetadata: AgentRunMetadata;
   readonly apiStartTime: number;
@@ -3276,7 +3160,6 @@ function preparedLaunchRowsArgs(
     modelProvider: commit.context.modelProvider,
     modelSelection: commit.createArgs.modelSelection,
     selectedImageModel: commit.context.selectedImageModel,
-    callbacks: commit.callbacks,
     chatThreadId: commit.createArgs.chatThreadId,
     agentRunMetadata: commit.createArgs.agentRunMetadata,
     apiStartTime: commit.createArgs.apiStartTime,
@@ -3323,38 +3206,6 @@ function returnedCteId(cte: ReturnedIdCte): SQL {
   // Child mutations read the returned key so their dependency is explicit;
   // data-modifying CTE declaration order alone does not order execution.
   return sql`(SELECT ${returnedCteColumn(cte, "id")} FROM ${cte})`;
-}
-
-function appendLaunchCallbackCte(args: {
-  readonly ctes: WithSubquery[];
-  readonly callbacks: readonly PreparedLaunchCallback[];
-  readonly insertedRun: ReturnedIdCte;
-}): void {
-  if (args.callbacks.length === 0) {
-    return;
-  }
-  for (const [index, callback] of args.callbacks.entries()) {
-    args.ctes.push(
-      new QueryBuilder()
-        .$with(`inserted_launch_callback_${String(index)}`, {})
-        .as(
-          pendingLaunchInsertSql(
-            agentRunCallbacks,
-            {
-              runId: returnedCteId(args.insertedRun),
-              internalKind: callback.internalKind,
-              payload: callback.payload,
-              // The file index is available as soon as the Run is published.
-              ...(callback.internalKind === FEISHU_RUN_FILE_INDEX_KIND
-                ? { status: "delivered" }
-                : {}),
-            },
-            ["runId"],
-            sql`EXISTS (SELECT 1 FROM ${args.insertedRun})`,
-          ),
-        ),
-    );
-  }
 }
 
 function launchThreadBindingCte({
@@ -3428,11 +3279,6 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
   // Its returned row need not participate in the final result join.
   ctes.push(insertedDiagnosticRegistration);
 
-  appendLaunchCallbackCte({
-    ctes,
-    callbacks: rowsArgs.callbacks,
-    insertedRun,
-  });
   return {
     rowsArgs,
     createdAt,

@@ -1,7 +1,7 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { settle } from "../utils";
+import { isAbortError, settle, settleIncludingAbort } from "../utils";
 import { optionalEnv } from "../../lib/env";
-import { boolean, number, object, enum as zEnum } from "zod";
+import { boolean, literal, number, object, enum as zEnum } from "zod";
 
 const DEFAULT_TELEGRAM_API_BASE = "https://api.telegram.org/bot";
 
@@ -299,6 +299,55 @@ export async function deleteMessage(
   }
 }
 
+type TelegramResponseFailureReason = "provider_rejected" | "http_error";
+
+const transportCode = zEnum([
+  "EAI_AGAIN",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENETUNREACH",
+  "EPIPE",
+  "ETIMEDOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_ABORTED",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+  "ABORT_ERR",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+]);
+
+export class TelegramSendFailure extends Error {
+  readonly transportCode: string | undefined;
+
+  constructor(
+    readonly reason:
+      | TelegramResponseFailureReason
+      | "no_response"
+      | "unreadable_response"
+      | "invalid_receipt",
+    readonly httpStatus?: number,
+    error?: unknown,
+  ) {
+    super(`Telegram sendMessage failed: ${reason}`);
+    this.name = isAbortError(error) ? "AbortError" : "TelegramSendFailure";
+    const cause = error instanceof Error ? error.cause : undefined;
+    for (const source of [cause, error]) {
+      if (typeof source === "object" && source !== null && "code" in source) {
+        const code = transportCode.safeParse(source.code);
+        if (code.success) {
+          this.transportCode = code.data;
+          break;
+        }
+      }
+    }
+  }
+}
+
 export type SendTelegramMessageResult =
   | {
       readonly kind: "ok";
@@ -307,6 +356,7 @@ export type SendTelegramMessageResult =
     }
   | {
       readonly kind: "telegram-error";
+      readonly reason: TelegramResponseFailureReason;
       readonly status: number;
       readonly description: string | undefined;
     };
@@ -335,10 +385,13 @@ export async function answerTelegramCallbackQuery(
   );
 }
 
-interface TelegramSentMessage {
-  readonly message_id: number;
-  readonly chat: { readonly id: number };
-}
+const sentMessageReceipt = object({
+  ok: literal(true),
+  result: object({
+    message_id: number().int().nonnegative(),
+    chat: object({ id: number().int() }),
+  }),
+});
 
 /**
  * Send a Telegram message using the bot API and surface upstream HTTP status
@@ -371,7 +424,7 @@ export async function sendMessage(
     payload.reply_markup = options.replyMarkup;
   }
 
-  const responseResult = await settle(
+  const responseResult = await settleIncludingAbort(
     accept(
       fetch(buildTelegramApiUrl(token, "sendMessage"), {
         method: "POST",
@@ -386,43 +439,49 @@ export async function sendMessage(
     response = responseResult.value;
   } else {
     if (!(responseResult.error instanceof HttpStatusError)) {
-      throw responseResult.error;
+      throw new TelegramSendFailure(
+        "no_response",
+        undefined,
+        responseResult.error,
+      );
     }
     response = responseResult.error.response;
   }
 
-  const data: unknown = await response.json();
-
-  if (!responseResult.ok) {
+  const body = await settleIncludingAbort(response.json());
+  if (!body.ok) {
+    throw new TelegramSendFailure(
+      "unreadable_response",
+      response.status,
+      body.error,
+    );
+  }
+  const data: unknown = body.value;
+  const rejected = isTelegramApiErrorPayload(data);
+  if (rejected || !responseResult.ok) {
     const description =
-      data && typeof data === "object" && "description" in data
-        ? typeof (data as { description: unknown }).description === "string"
-          ? ((data as { description: string }).description as string)
-          : undefined
+      typeof data === "object" &&
+      data !== null &&
+      "description" in data &&
+      typeof data.description === "string"
+        ? data.description
         : undefined;
     return {
       kind: "telegram-error",
+      reason: rejected ? "provider_rejected" : "http_error",
       status: response.status,
       description,
     };
   }
 
-  if (isTelegramApiErrorPayload(data)) {
-    return {
-      kind: "telegram-error",
-      status: response.status,
-      description: data.description,
-    };
+  const receipt = sentMessageReceipt.safeParse(data);
+  if (!receipt.success) {
+    throw new TelegramSendFailure("invalid_receipt", response.status);
   }
-
-  const success = data as {
-    readonly ok: true;
-    readonly result: TelegramSentMessage;
-  };
   return {
     kind: "ok",
-    messageId: success.result.message_id,
-    chatId: String(success.result.chat.id),
+    messageId: receipt.data.result.message_id,
+    chatId: String(receipt.data.result.chat.id),
   };
 }
 

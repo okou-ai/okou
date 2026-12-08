@@ -1,11 +1,16 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.updates.AppUpdateSettings
+import ai.okou.android.updates.UpdateCheck
+import ai.okou.android.updates.UpdateTransfer
+import ai.okou.android.updates.UpdateUiState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -129,6 +134,16 @@ class SettingsDetailLayoutTest {
                     Column(Modifier.width(width.intValue.dp)) {
                         SettingsGroup {
                             SettingsRow("Language", leading = {}, value = "English")
+                            SettingsDetailRow("Purchased credits", "1,234,567.89")
+                            AppUpdateSettings(
+                                UpdateUiState(
+                                    installedVersion = "1.0.0",
+                                    check = UpdateCheck.Checked,
+                                    transfer = UpdateTransfer.Idle,
+                                    sdk = 35,
+                                ),
+                                open = {},
+                            )
                             SettingsRow(
                                 "Inline override",
                                 leading = {},
@@ -149,17 +164,23 @@ class SettingsDetailLayoutTest {
         }
 
         assertPlacement("Language", "English", stacked = true)
+        assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
+        assertPlacement("App updates", "Up to date", stacked = true)
         assertPlacement("test@example.com", "Currently in use", stacked = true)
         assertPlacement("Inline override", "Inline", stacked = false)
         compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
         compose.runOnIdle { width.intValue = 312 }
         assertPlacement("Language", "English", stacked = false)
+        assertPlacement("Purchased credits", "1,234,567.89", stacked = false)
+        assertPlacement("App updates", "Up to date", stacked = false)
         assertPlacement("test@example.com", "Currently in use", stacked = true)
         assertPlacement("Stacked override", "Below", stacked = true)
 
         compose.runOnIdle { fontScale.floatValue = 1.31f }
         assertPlacement("Language", "English", stacked = true)
+        assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
+        assertPlacement("App updates", "Up to date", stacked = true)
         assertPlacement("test@example.com", "Currently in use", stacked = true)
     }
 

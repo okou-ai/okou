@@ -22,6 +22,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
+import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
@@ -88,6 +89,7 @@ abstract class SessionModelTestFixture {
         var closed = false
         private val canonical = CanonicalWorkspaceSession(identity, tokens, ::testImageContext)
         override val artifacts = canonical.artifacts
+        override var remoteDevices: RemoteDeviceActionService? = null
 
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 

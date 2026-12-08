@@ -1,8 +1,8 @@
 import { command, computed } from "ccstate";
 import { integrationsTeamsDownloadFileContract } from "@okouai/api-contracts/contracts/integrations";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { chatTeamsContext } from "@okouai/db/schema/chat-teams-context";
 import { and, eq } from "drizzle-orm";
-import { object } from "zod";
 
 import { inferMimetype } from "../../lib/mimetype";
 import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
@@ -16,7 +16,6 @@ import {
   teamsFileTokenPayloadSchema,
   type TeamsFileTokenPayload,
 } from "../services/teams-file-token";
-import { teamsDeliveryTargetSchema } from "../services/teams-chat-callback-payload";
 import type { RouteEntry } from "../route-entry";
 import { safeUriComponentDecode } from "../utils";
 import {
@@ -25,9 +24,6 @@ import {
 } from "../services/teams-message-target.service";
 
 const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-const teamsChatCallbackPayloadSchema = object({
-  teamsDelivery: teamsDeliveryTargetSchema.optional(),
-});
 
 const EXTENSION_BY_CONTENT_TYPE: Readonly<Record<string, string>> = {
   "application/json": "json",
@@ -113,29 +109,31 @@ const teamsFilePayloadForRun$ = computed(async (get) => {
   if (!input?.runId) {
     return null;
   }
-  const [callback] = await get(db$)
-    .select({ payload: agentRunCallbacks.payload })
-    .from(agentRunCallbacks)
+  const [context] = await get(db$)
+    .select({
+      tenantId: chatTeamsContext.tenantId,
+      conversationId: chatTeamsContext.conversationId,
+      messageFiles: chatTeamsContext.messageFiles,
+    })
+    .from(chatEvents)
+    .innerJoin(chatTeamsContext, eq(chatTeamsContext.id, chatEvents.contextId))
     .where(
-      and(
-        eq(agentRunCallbacks.runId, input.runId),
-        eq(agentRunCallbacks.internalKind, "chat"),
-      ),
+      and(eq(chatEvents.id, input.runId), eq(chatEvents.contextType, "teams")),
     )
     .limit(1);
-  if (!callback) {
+  if (!context?.messageFiles) {
     return null;
   }
-  const parsed = teamsChatCallbackPayloadSchema.safeParse(callback.payload);
-  const file = parsed.success
-    ? parsed.data.teamsDelivery?.files?.find((candidate) => {
-        return candidate.fileId === input.fileId;
-      })
-    : undefined;
-  return file && parsed.success
+  const file = context.messageFiles.find((candidate) => {
+    return candidate.fileId === input.fileId;
+  });
+  return file
     ? {
-        file: teamsFileTokenPayloadSchema.parse(file),
-        delivery: parsed.data.teamsDelivery,
+        file: teamsFileTokenPayloadSchema.parse(file.payload),
+        delivery: {
+          tenantId: context.tenantId,
+          conversationId: context.conversationId,
+        },
       }
     : null;
 });

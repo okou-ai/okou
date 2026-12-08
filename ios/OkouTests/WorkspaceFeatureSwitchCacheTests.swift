@@ -40,10 +40,16 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
         readRetrySleep: { _ in })
     }
     let first = open()
+    defer { await first.close().value }
     _ = try await first.settingsResources.store.get(first.settingsResources.featureSwitches).value
     await first.close().value
 
     let reopened = open()
+    defer {
+      let closing = reopened.close()
+      refresh.open()
+      await closing.value
+    }
     let resources = reopened.settingsResources
     let live = try resources.store.get(resources.featureSwitches)
     let available = expectation(description: "The cached switches are usable before HTTP returns")
@@ -66,7 +72,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     await reopened.close().value
 
     let offline = open()
-    defer { offline.close() }
+    defer { await offline.close().value }
     let pending = try offline.settingsResources.store.get(offline.settingsResources.featureSwitches)
     let beforeFailure = try await offline.settingsResources.availableFeatureSwitches()
     XCTAssertEqual(beforeFailure.effectiveSwitches, [:])

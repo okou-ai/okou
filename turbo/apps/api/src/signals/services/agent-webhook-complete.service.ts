@@ -16,7 +16,10 @@ import {
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import type { infer as zInfer } from "zod";
@@ -389,7 +392,9 @@ const dispatchTerminalCompleteSideEffects$ = command(
         dispatchRunCallbacks$,
         {
           runId: input.runId,
+          status: input.status,
           skipChatCallback: input.skipChatCallback,
+          settleWorkflowAutomation: input.firstTerminalTransition,
         },
         signal,
       ),
@@ -589,31 +594,28 @@ function recordCompletionCommitOutcome(
   }
 }
 
-/** A retried completion only dispatches a chat callback nobody has attempted. */
-function createUnattemptedTerminalChatCallback(runId: string) {
-  return computed(async (get): Promise<string | undefined> => {
+/** A retried completion only dispatches terminal chat work if no terminal event landed yet. */
+function createTerminalChatEventExists(runId: string) {
+  return computed(async (get): Promise<boolean> => {
     const db = get(db$);
-    const [callback] = await db
-      .select({ id: agentRunCallbacks.id })
-      .from(agentRunCallbacks)
+    const [marker] = await db
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
       .where(
         and(
-          eq(agentRunCallbacks.runId, runId),
-          eq(agentRunCallbacks.internalKind, "chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRunCallbacks.attempts, 0),
+          eq(chatEvents.runId, runId),
+          chatEventTerminalPredicate(chatEvents.eventType),
         ),
       )
       .limit(1);
-    return callback?.id;
+    return marker !== undefined;
   });
 }
 
 /** One validated completion request owns this graph and its lazy post-commit read. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
-  const unattemptedTerminalChatCallback$ =
-    createUnattemptedTerminalChatCallback(runId);
+  const terminalChatEventExists$ = createTerminalChatEventExists(runId);
   const complete$ = command(
     async (
       { get, set },
@@ -721,8 +723,9 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       recordCompletionCommitOutcome(input, commit);
       const dispatchUnattemptedChatCallback =
         !commit.transitioned &&
+        commit.run.chatThreadId !== null &&
         (commit.run.status === "completed" || commit.run.status === "failed") &&
-        (await get(unattemptedTerminalChatCallback$)) !== undefined;
+        !(await get(terminalChatEventExists$));
       signal.throwIfAborted();
       return completionResponse(
         input.body.runId,

@@ -25,7 +25,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
 
@@ -51,7 +51,7 @@ final class WorkspaceNewChatTests: XCTestCase {
       return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     store.selectedThreadID = storeThreadID
     store.newChatDraft = "Old draft"
 
@@ -73,7 +73,6 @@ final class WorkspaceNewChatTests: XCTestCase {
   func testDelayedCreateResponsePreservesOneLatestThreadFromList() async throws {
     let createStarted = expectation(description: "Create has committed but its response is delayed")
     let releaseCreateResponse = HTTPResponseGate()
-    defer { releaseCreateResponse.open() }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/v2/models" where request.httpMethod == "GET": return userModelsResponse()
@@ -96,7 +95,11 @@ final class WorkspaceNewChatTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseCreateResponse.open()
+      await closing.value
+    }
     let creation = Task { await store.createChat() }
     await fulfillment(of: [createStarted], timeout: 2)
 

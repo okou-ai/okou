@@ -2,7 +2,6 @@ import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import {
   chatEvents,
   chatEventTerminalPredicate,
@@ -48,25 +47,6 @@ export function integrationCompletionFallbackReadPlan(eventId: string) {
   };
 }
 
-export function runLifecycleMarkerReadPlan(
-  runId: string,
-  eventType: "run.completed" | "run.cancelled" | "run.failed",
-) {
-  return {
-    columns: {
-      id: chatEvents.id,
-      seqId: chatEvents.seqId,
-      createdAt: chatEvents.createdAt,
-      failureReason: chatEvents.failureReason,
-    },
-    condition: and(
-      eq(chatEvents.runId, runId),
-      eq(chatEvents.eventType, eventType),
-    ),
-    limit: 1,
-  };
-}
-
 export interface ChatThreadForRunRow {
   readonly chatThreadId: string;
   readonly userId: string;
@@ -89,19 +69,19 @@ export interface ChatRunInfo {
   readonly autonomyBudget: number | null;
 }
 
+export type TerminalChatRunInputContextType =
+  typeof chatEvents.$inferSelect.contextType;
+
 export type TerminalChatCallbackContext =
   | { readonly kind: "not-chat-run" }
   | { readonly kind: "missing-thread"; readonly persistedThreadId: string }
-  | {
-      readonly kind: "missing-source-callback";
-      readonly persistedThreadId: string;
-    }
   | {
       readonly kind: "ready";
       readonly persistedThreadId: string;
       readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
-      readonly sourceCallbackId: string;
+      readonly inputContextType: TerminalChatRunInputContextType;
+      readonly inputContextId: string | null;
     };
 
 export const loadTerminalChatCallbackContext$ = command(
@@ -110,8 +90,6 @@ export const loadTerminalChatCallbackContext$ = command(
     args: {
       readonly runId: string;
       readonly callbackStatus: "completed" | "failed";
-      readonly payloadThreadId: string;
-      readonly sourceCallbackId: string;
     },
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackContext> => {
@@ -136,7 +114,8 @@ export const loadTerminalChatCallbackContext$ = command(
         joinedProjectId: chatThreads.projectId,
         joinedMuted: chatThreads.muted,
         joinedHidden: chatThreads.hidden,
-        sourceCallbackId: agentRunCallbacks.id,
+        inputContextType: chatEvents.contextType,
+        inputContextId: chatEvents.contextId,
       })
       .from(agentRuns)
       .leftJoin(
@@ -148,11 +127,10 @@ export const loadTerminalChatCallbackContext$ = command(
         ),
       )
       .leftJoin(
-        agentRunCallbacks,
+        chatEvents,
         and(
-          eq(agentRunCallbacks.id, args.sourceCallbackId),
-          eq(agentRunCallbacks.runId, agentRuns.id),
-          eq(agentRunCallbacks.internalKind, "chat"),
+          eq(chatEvents.id, agentRuns.id),
+          eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
         ),
       )
       .where(eq(agentRuns.id, args.runId))
@@ -174,21 +152,9 @@ export const loadTerminalChatCallbackContext$ = command(
       log.debug("Skipping terminal chat callback for missing chat thread", {
         runId: args.runId,
         status: args.callbackStatus,
-        payloadThreadId: args.payloadThreadId,
-      });
-      return { kind: "missing-thread", persistedThreadId };
-    }
-
-    if (persistedThreadId !== args.payloadThreadId) {
-      log.warn("Chat callback payload thread does not match run mapping", {
-        runId: args.runId,
-        payloadThreadId: args.payloadThreadId,
         chatThreadId: persistedThreadId,
       });
-    }
-
-    if (!row.sourceCallbackId) {
-      return { kind: "missing-source-callback", persistedThreadId };
+      return { kind: "missing-thread", persistedThreadId };
     }
 
     return {
@@ -214,7 +180,8 @@ export const loadTerminalChatCallbackContext$ = command(
         muted: row.joinedMuted,
         hidden: row.joinedHidden,
       },
-      sourceCallbackId: row.sourceCallbackId,
+      inputContextType: row.inputContextType,
+      inputContextId: row.inputContextId,
     };
   },
 );

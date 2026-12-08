@@ -42,7 +42,7 @@ final class WorkspaceStoreTests: XCTestCase {
       directory: directory)
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, draftStorage: storage)
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh()
     await store.activateDrafts()
@@ -65,7 +65,6 @@ final class WorkspaceStoreTests: XCTestCase {
     let cacheDirectory = CacheTestDirectory(owner: self)
     let warmingScheduled = expectation(description: "History warming is scheduled")
     let releaseWarming = HTTPResponseGate()
-    defer { releaseWarming.open() }
     let ids = (1...102).map { String(format: "72000000-0000-4000-8000-%012d", $0) }
     let activeID = ids[0]
     let batchStarted = expectation(description: "Unopened chats are warmed in one batch")
@@ -99,7 +98,11 @@ final class WorkspaceStoreTests: XCTestCase {
         await releaseWarming.wait()
         try Task.checkCancellation()
       })
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseWarming.open()
+      await closing.value
+    }
     await store.refresh([.startup])
     XCTAssertNil(store.selectedConversation)
     await fulfillment(of: [warmingScheduled], timeout: 3)
@@ -114,7 +117,6 @@ final class WorkspaceStoreTests: XCTestCase {
     let cacheDirectory = CacheTestDirectory(owner: self)
     let warmingScheduled = expectation(description: "History warming is scheduled")
     let releaseWarming = HTTPResponseGate()
-    defer { releaseWarming.open() }
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       requests.withLock { $0.append(request.url?.path ?? "") }
@@ -139,7 +141,11 @@ final class WorkspaceStoreTests: XCTestCase {
         await releaseWarming.wait()
         try Task.checkCancellation()
       })
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseWarming.open()
+      await closing.value
+    }
     await store.refresh([.startup])
     await fulfillment(of: [warmingScheduled], timeout: 3)
     releaseWarming.open()
@@ -188,7 +194,7 @@ final class WorkspaceStoreTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
 
     store.selectedThreadID = storeThreadID
@@ -287,7 +293,7 @@ final class WorkspaceStoreTests: XCTestCase {
         }
       }
       let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-      defer { store.close() }
+      defer { await store.close().value }
       await store.refresh()
       let thread = try XCTUnwrap(store.list.threads.first)
       store.conversation(for: thread.id)?.draft = "Check status"
@@ -361,7 +367,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL,
       cache: cache, conversationLimit: 1)
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(storeThreadID)
     let original = try XCTUnwrap(store.selectedConversation)
@@ -404,7 +410,7 @@ final class WorkspaceStoreTests: XCTestCase {
         }
       }
       let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-      defer { store.close() }
+      defer { await store.close().value }
       if endpoint == "/api/indicators" {
         await store.refresh()
       } else {
@@ -429,7 +435,6 @@ final class WorkspaceRefreshTests: XCTestCase {
     let pendingSidebar = Mutex(false)
     let sidebarStarted = expectation(description: "Sidebar indicators are held")
     let releaseSidebar = HTTPResponseGate()
-    defer { releaseSidebar.open() }
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Priority conversation")
@@ -465,7 +470,11 @@ final class WorkspaceRefreshTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseSidebar.open()
+      await closing.value
+    }
     store.setPhase(.active)
     await store.list.refresh()
     store.selectedThreadID = storeThreadID
@@ -476,7 +485,6 @@ final class WorkspaceRefreshTests: XCTestCase {
     pendingSidebar.withLock { $0 = true }
     let refresh = Task { await store.refresh() }
     addTeardownBlock { @MainActor in
-      store.close()
       refresh.cancel()
       releaseSidebar.open()
       await refresh.value
@@ -534,7 +542,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       directory: directory)
     let store = WorkspaceStore(
       client: fixture.client, webURL: fixture.baseURL, draftStorage: storage)
-    defer { store.close() }
+    defer { await store.close().value }
     store.setPhase(.active)
     await store.refresh()
     store.selectChat(storeThreadID)
@@ -558,7 +566,6 @@ final class WorkspaceRefreshTests: XCTestCase {
   func testRefreshDuringOldHistoryReadRendersFinalAnswer() async throws {
     let oldReadStarted = expectation(description: "The old history response is in flight")
     let releaseOldResponse = HTTPResponseGate()
-    defer { releaseOldResponse.open() }
     let historyReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
@@ -605,7 +612,11 @@ final class WorkspaceRefreshTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseOldResponse.open()
+      await closing.value
+    }
     await store.list.refresh()
     store.selectedThreadID = storeThreadID
     let initialRead = Task { await store.conversation(for: storeThreadID)?.refresh() }
@@ -638,7 +649,6 @@ final class WorkspaceRefreshTests: XCTestCase {
   func testRefreshDuringOldListReadRendersLatestTitle() async throws {
     let oldReadStarted = expectation(description: "The old chat list response is in flight")
     let releaseOldResponse = HTTPResponseGate()
-    defer { releaseOldResponse.open() }
     let snapshotReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
@@ -661,7 +671,11 @@ final class WorkspaceRefreshTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      releaseOldResponse.open()
+      await closing.value
+    }
     let initialRead = Task { await store.refresh() }
     await fulfillment(of: [oldReadStarted], timeout: 2)
 
@@ -727,7 +741,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       }
     }
     let store = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL)
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(storeThreadID)
     let selected = try XCTUnwrap(store.selectedConversation)
