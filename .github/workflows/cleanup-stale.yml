@@ -296,12 +296,31 @@ jobs:
             let deleted = 0, skipped = 0;
             const failed = [];
 
+            // Retry only reads: a lost delete response must not replay against a recreated ref.
+            const retryDelays = [1000, 4000, 9000];
+            async function retryRead(read) {
+              for (let attempt = 0; ; attempt++) {
+                try {
+                  return await read();
+                } catch (error) {
+                  const delay = retryDelays[attempt];
+                  if (!(error?.status >= 500 && error.status <= 599) ||
+                      error.name === 'AbortError' || delay === undefined) {
+                    throw error;
+                  }
+
+                  core.warning(`GitHub read failed (${error.status}); retry ${attempt + 1}/${retryDelays.length} in ${delay / 1000}s: ${error.message}`);
+                  await new Promise(resolve => setTimeout(resolve, delay));
+                }
+              }
+            }
+
             // Get all branches
-            const branches = await github.paginate(github.rest.repos.listBranches, {
+            const branches = await retryRead(() => github.paginate(github.rest.repos.listBranches, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               per_page: 100
-            });
+            }));
 
             for (const branch of branches) {
               const branchName = branch.name;
@@ -313,13 +332,13 @@ jobs:
 
               try {
                 // Check for open PRs with this branch as head
-                const openPRs = await github.rest.pulls.list({
+                const openPRs = await retryRead(() => github.rest.pulls.list({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   head: `${context.repo.owner}:${branchName}`,
                   state: 'open',
                   per_page: 1
-                });
+                }));
 
                 if (openPRs.data.length > 0) {
                   skipped++;
@@ -327,13 +346,13 @@ jobs:
                 }
 
                 // Check for closed PRs (only delete if a closed PR exists)
-                const closedPRs = await github.rest.pulls.list({
+                const closedPRs = await retryRead(() => github.rest.pulls.list({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   head: `${context.repo.owner}:${branchName}`,
                   state: 'closed',
                   per_page: 1
-                });
+                }));
 
                 if (closedPRs.data.length === 0) {
                   // No PR exists - skip (might be a direct push)
