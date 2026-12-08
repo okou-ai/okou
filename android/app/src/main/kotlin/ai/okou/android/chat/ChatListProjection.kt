@@ -52,6 +52,14 @@ internal class ChatListProjection {
     private var rowEdits = emptyList<PendingRowEdit>()
     private var detachedProjectIds = emptySet<String>()
 
+    private class PinOrdering(
+        val baseline: ReplayedChats,
+        val pinEdits: List<ChatRowEdit>,
+        val order: ProjectedPinOrder,
+    )
+
+    private var pinOrdering: PinOrdering? = null
+
     private data class ModelReceipt(
         val edit: ConversationModelEdit,
         val cursorAtAcknowledgement: Long,
@@ -109,7 +117,23 @@ internal class ChatListProjection {
         val visibleEdits =
             if (rowEdits.isEmpty()) emptyList() else rowEdits.mapNotNull { it.visibleEdit }
         val recentThreads = outgoingActivity.values.toList().asReversed().map { it.threadId }
-        val projected = confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+        val projected =
+            if (recentThreads.isEmpty() && visibleEdits.none { it.field == ChatRowField.Pin }) {
+                pinOrdering = null
+                confirmedRows.withLocalChanges(visibleEdits, recentThreads)
+            } else {
+                val pinEdits = visibleEdits.filter { it.field == ChatRowField.Pin }
+                val cached = pinOrdering?.takeIf {
+                    it.baseline === confirmedRows && it.pinEdits == pinEdits
+                }
+                val rows =
+                    confirmedRows.withLocalChanges(visibleEdits, recentThreads, cached?.order)
+                if (cached == null) {
+                    pinOrdering =
+                        PinOrdering(confirmedRows, pinEdits, ProjectedPinOrder(rows.threads))
+                }
+                rows
+            }
         return if (detachedProjectIds.isEmpty()) projected
         else projected.withoutProjects(detachedProjectIds)
     }

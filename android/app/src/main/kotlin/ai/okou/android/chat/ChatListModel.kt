@@ -88,7 +88,7 @@ internal constructor(
 enum class ChatRowAction(
     internal val updatesChat: Boolean = true,
     internal val updatesIndicators: Boolean = true,
-    internal val changesPinOrder: Boolean = false,
+    internal val requiresPinGroup: Boolean = false,
 ) {
     MarkRead(updatesChat = false),
     MarkUnread(updatesChat = false),
@@ -99,10 +99,10 @@ enum class ChatRowAction(
     Delete,
     Rename(updatesIndicators = false),
     MoveProject(updatesIndicators = false),
-    Pin(updatesIndicators = false, changesPinOrder = true),
-    Unpin(updatesIndicators = false, changesPinOrder = true),
-    MovePinUp(updatesIndicators = false, changesPinOrder = true),
-    MovePinDown(updatesIndicators = false, changesPinOrder = true),
+    Pin(updatesIndicators = false, requiresPinGroup = true),
+    Unpin(updatesIndicators = false),
+    MovePinUp(updatesIndicators = false, requiresPinGroup = true),
+    MovePinDown(updatesIndicators = false, requiresPinGroup = true),
 }
 
 internal data class ChatProjectDestination(val id: String?, val name: String?)
@@ -881,7 +881,7 @@ class ChatListModel(
             return false
         val movingProject = action == ChatRowAction.MoveProject
         val pinGroup =
-            if (action.changesPinOrder) chatListGroups(state).firstOrNull { thread in it.threads }
+            if (action.requiresPinGroup) chatListGroups(state).firstOrNull { thread in it.threads }
             else null
         val index = pinGroup?.threads?.indexOf(thread) ?: -1
         if (action !in state.rowActions(thread, pinGroup, index)) return false
