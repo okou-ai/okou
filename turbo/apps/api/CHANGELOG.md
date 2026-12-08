@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.188.0](https://github.com/okou-ai/okou/compare/api-v2.187.7...api-v2.188.0) (2026-12-08)
+
+
+### Features
+
+* enable thread workspace and remote devices feature switches ([#55045](https://github.com/okou-ai/okou/issues/55045)) ([30f3b8c](https://github.com/okou-ai/okou/commit/30f3b8cfab74284ffad10217b6350f8be9bceae3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.923.0
+    * @okouai/db bumped to 2.86.4
+    * @okouai/pi-agent-runtime bumped to 1.53.15
+
 ## [2.187.7](https://github.com/okou-ai/okou/compare/api-v2.187.6...api-v2.187.7) (2026-12-08)
 
 
