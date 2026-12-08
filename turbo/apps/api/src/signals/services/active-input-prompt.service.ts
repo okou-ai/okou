@@ -119,6 +119,7 @@ export function activeInputSourceFields() {
     contextId: chatEvents.contextId,
     userMessage: canonicalChatEventUserMessage(),
     modelSelection: canonicalChatInputModelSelection(),
+    autonomyBudget: chatEvents.autonomyBudget,
   };
 }
 
