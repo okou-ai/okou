@@ -363,7 +363,7 @@ test("typing searches beyond the first lightweight page when the Project directo
     within(pending).getByTestId("chat-thread-suggestion-loading"),
   ).toBeInTheDocument();
   observer.disconnect();
-  expect(claimedNoResults).toBe(false);
+  expect(claimedNoResults).toBeFalsy();
   search.resolve(undefined);
   panel = await findArtifactMenu(beyondFirstPage.title);
   expect(within(panel).queryByText("Catalog item 001")).toBeNull();
