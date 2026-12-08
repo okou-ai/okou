@@ -1,0 +1,2 @@
+ALTER TABLE "computer_use_hosts" ADD COLUMN "gateway_credential_hash" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "idx_computer_use_hosts_gateway_credential_hash" ON "computer_use_hosts" USING btree ("gateway_credential_hash") WHERE gateway_credential_hash IS NOT NULL AND revoked_at IS NULL;

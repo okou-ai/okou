@@ -1,17 +1,14 @@
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use ably_subscriber::TokenRequest;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Mutex;
 
-use crate::config::GatewayConfig;
+use crate::config::validate_https_or_loopback;
 
 const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
-const PROACTIVE_REFRESH_MARGIN_SECS: u64 = 60;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -31,6 +28,8 @@ pub enum ApiError {
     Transport(#[from] reqwest::Error),
     #[error("Invalid API response: {0}")]
     Decode(String),
+    #[error("Invalid endpoint URL: {0}")]
+    InvalidUrl(String),
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -77,8 +76,6 @@ pub struct OAuthTokenResponse {
     #[serde(default)]
     pub expires_in: Option<u64>,
     #[serde(default)]
-    pub refresh_token: Option<String>,
-    #[serde(default)]
     pub scope: Option<String>,
 }
 
@@ -91,195 +88,18 @@ pub enum DeviceTokenPoll {
     Expired(String),
 }
 
-#[derive(Debug, Clone)]
-pub struct OAuthRefreshConfig {
-    pub token_endpoint: String,
-    pub client_id: String,
-    pub resource: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-struct AuthState {
-    access_token: String,
-    refresh_token: Option<String>,
-    expires_at: Option<u64>,
-    refresh_config: Option<OAuthRefreshConfig>,
-    config_path: Option<PathBuf>,
-}
-
 pub struct TokenManager {
-    state: Mutex<AuthState>,
-    http: reqwest::Client,
+    credential: String,
 }
 
 impl TokenManager {
     pub fn static_token(token: String) -> Result<Self, ApiError> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()?;
-        Ok(Self {
-            state: Mutex::new(AuthState {
-                access_token: token,
-                refresh_token: None,
-                expires_at: None,
-                refresh_config: None,
-                config_path: None,
-            }),
-            http,
-        })
-    }
-
-    pub fn from_config(
-        access_token: String,
-        refresh_token: Option<String>,
-        expires_at: Option<u64>,
-        refresh_config: Option<OAuthRefreshConfig>,
-        config_path: Option<PathBuf>,
-    ) -> Result<Self, ApiError> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()?;
-        Ok(Self {
-            state: Mutex::new(AuthState {
-                access_token,
-                refresh_token,
-                expires_at,
-                refresh_config,
-                config_path,
-            }),
-            http,
-        })
+        Ok(Self { credential: token })
     }
 
     pub async fn bearer_token(&self) -> Result<String, ApiError> {
-        let mut state = self.state.lock().await;
-        if let Some(expires_at) = state.expires_at
-            && now_unix_secs().saturating_add(PROACTIVE_REFRESH_MARGIN_SECS) >= expires_at
-            && state.refresh_token.is_some()
-            && state.refresh_config.is_some()
-        {
-            self.refresh_locked(&mut state).await?;
-        }
-        Ok(state.access_token.clone())
+        Ok(self.credential.clone())
     }
-
-    pub async fn refresh_after_unauthorized(
-        &self,
-        failed_token: &str,
-    ) -> Result<Option<String>, ApiError> {
-        let mut state = self.state.lock().await;
-        // Another concurrent request may have already rotated the token.
-        if state.access_token != failed_token {
-            return Ok(Some(state.access_token.clone()));
-        }
-        if state.refresh_token.is_none() || state.refresh_config.is_none() {
-            return Ok(None);
-        }
-        self.refresh_locked(&mut state).await?;
-        Ok(Some(state.access_token.clone()))
-    }
-
-    async fn refresh_locked(&self, state: &mut AuthState) -> Result<(), ApiError> {
-        let Some(refresh_token) = state.refresh_token.clone() else {
-            return Err(ApiError::Unauthorized);
-        };
-        let Some(cfg) = state.refresh_config.clone() else {
-            return Err(ApiError::Unauthorized);
-        };
-
-        let refreshed = exchange_refresh_token(&self.http, &cfg, &refresh_token).await?;
-        let new_expires_at = refreshed
-            .expires_in
-            .map(|secs| now_unix_secs().saturating_add(secs));
-        state.access_token = refreshed.access_token;
-        if let Some(rotated) = refreshed.refresh_token
-            && !rotated.trim().is_empty()
-        {
-            state.refresh_token = Some(rotated);
-        }
-        state.expires_at = new_expires_at;
-
-        if let Some(ref path) = state.config_path {
-            persist_refreshed_config(
-                path,
-                &state.access_token,
-                state.refresh_token.as_deref(),
-                state.expires_at,
-            );
-        }
-        tracing::info!("Refreshed Clerk OAuth access token");
-        Ok(())
-    }
-}
-
-fn persist_refreshed_config(
-    path: &Path,
-    access_token: &str,
-    refresh_token: Option<&str>,
-    expires_at: Option<u64>,
-) {
-    match GatewayConfig::load_or_default(path) {
-        Ok(mut cfg) => {
-            cfg.token = Some(access_token.to_string());
-            if let Some(rt) = refresh_token {
-                cfg.refresh_token = Some(rt.to_string());
-            }
-            cfg.expires_at = expires_at;
-            if let Err(err) = cfg.save(path) {
-                tracing::warn!(error = %err, "Failed to save refreshed OAuth credentials");
-            }
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, "Failed to reload gateway config for refreshed token");
-        }
-    }
-}
-
-async fn exchange_refresh_token(
-    http: &reqwest::Client,
-    cfg: &OAuthRefreshConfig,
-    refresh_token: &str,
-) -> Result<OAuthTokenResponse, ApiError> {
-    let mut form: Vec<(&str, &str)> = vec![
-        ("grant_type", "refresh_token"),
-        ("client_id", &cfg.client_id),
-        ("refresh_token", refresh_token),
-    ];
-    if let Some(ref resource) = cfg.resource {
-        form.push(("resource", resource));
-    }
-    let resp = http
-        .post(&cfg.token_endpoint)
-        .header(
-            reqwest::header::CONTENT_TYPE,
-            "application/x-www-form-urlencoded",
-        )
-        .body(encode_form(&form))
-        .timeout(Duration::from_secs(15))
-        .send()
-        .await?;
-    let status = resp.status();
-    let bytes = resp.bytes().await?;
-    if status.is_success() {
-        return serde_json::from_slice(&bytes).map_err(|err| ApiError::Decode(err.to_string()));
-    }
-    if (status == StatusCode::BAD_REQUEST || status == StatusCode::UNAUTHORIZED)
-        && let Ok(oauth_err) = serde_json::from_slice::<OAuthErrorBody>(&bytes)
-        && matches!(
-            oauth_err.error.as_str(),
-            "invalid_grant" | "invalid_token" | "unauthorized_client" | "access_denied"
-        )
-    {
-        return Err(ApiError::Unauthorized);
-    }
-    Err(classify_error(status, &bytes))
-}
-
-pub fn now_unix_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -319,6 +139,13 @@ pub struct HostRuntimeBody {
 pub struct CommandNotificationsInfo {
     pub channel_name: String,
     pub event_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostEnrollResponse {
+    pub host_id: String,
+    pub host_credential: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -418,11 +245,13 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(base_url: impl Into<String>) -> Result<Self, ApiError> {
+        let raw = base_url.into();
+        let validated = validate_https_or_loopback(&raw, "API").map_err(ApiError::InvalidUrl)?;
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()?;
         Ok(Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            base_url: validated.as_str().trim_end_matches('/').to_string(),
             http,
             tokens: None,
         })
@@ -432,11 +261,13 @@ impl ApiClient {
         base_url: impl Into<String>,
         tokens: Arc<TokenManager>,
     ) -> Result<Self, ApiError> {
+        let raw = base_url.into();
+        let validated = validate_https_or_loopback(&raw, "API").map_err(ApiError::InvalidUrl)?;
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()?;
         Ok(Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            base_url: validated.as_str().trim_end_matches('/').to_string(),
             http,
             tokens: Some(tokens),
         })
@@ -472,6 +303,8 @@ impl ApiClient {
             }
         };
 
+        let issuer_url =
+            validate_https_or_loopback(&issuer, "OAuth issuer").map_err(ApiError::InvalidUrl)?;
         let as_url = format!("{issuer}/.well-known/oauth-authorization-server");
         let resp = self.http.get(&as_url).send().await?;
         let as_meta: OAuthAuthorizationServerMetadata = decode_json_response(resp).await?;
@@ -480,8 +313,32 @@ impl ApiClient {
                 "Authorization server {issuer} does not advertise device_authorization_endpoint"
             ))
         })?;
+        let device_url =
+            validate_https_or_loopback(&device_endpoint, "OAuth device authorization endpoint")
+                .map_err(ApiError::InvalidUrl)?;
+        let token_url = validate_https_or_loopback(&as_meta.token_endpoint, "OAuth token endpoint")
+            .map_err(ApiError::InvalidUrl)?;
+        if device_url.origin() != issuer_url.origin() {
+            return Err(ApiError::InvalidUrl(
+                "OAuth device_authorization_endpoint origin does not match issuer".to_string(),
+            ));
+        }
+        if token_url.origin() != issuer_url.origin() {
+            return Err(ApiError::InvalidUrl(
+                "OAuth token_endpoint origin does not match issuer".to_string(),
+            ));
+        }
+        let resolved_issuer = as_meta.issuer.unwrap_or(issuer);
+        let resolved_issuer_url =
+            validate_https_or_loopback(&resolved_issuer, "OAuth issuer metadata")
+                .map_err(ApiError::InvalidUrl)?;
+        if resolved_issuer_url.origin() != issuer_url.origin() {
+            return Err(ApiError::InvalidUrl(
+                "OAuth metadata issuer origin does not match discovered issuer".to_string(),
+            ));
+        }
         Ok(DiscoveredOAuth {
-            issuer: as_meta.issuer.unwrap_or(issuer),
+            issuer: resolved_issuer,
             resource,
             device_authorization_endpoint: device_endpoint,
             token_endpoint: as_meta.token_endpoint,
@@ -560,6 +417,24 @@ impl ApiClient {
         Err(classify_error(status, &body))
     }
 
+    /// Exchange a one-time in-memory Clerk OAuth access token for a per-host credential.
+    pub async fn enroll_host(
+        &self,
+        oauth_access_token: &str,
+        body: &HostRegisterBody,
+    ) -> Result<HostEnrollResponse, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/enroll", self.base_url);
+        let resp = self
+            .http
+            .post(&url)
+            .bearer_auth(oauth_access_token)
+            .timeout(Duration::from_secs(15))
+            .json(body)
+            .send()
+            .await?;
+        decode_json_response(resp).await
+    }
+
     async fn authed_post_bytes<B: Serialize>(
         &self,
         url: &str,
@@ -580,21 +455,6 @@ impl ApiClient {
             .await?;
         let status = resp.status();
         let bytes = resp.bytes().await?;
-        if status == StatusCode::UNAUTHORIZED
-            && let Some(refreshed) = tokens.refresh_after_unauthorized(&token).await?
-        {
-            let retry_resp = self
-                .http
-                .post(url)
-                .bearer_auth(&refreshed)
-                .timeout(timeout)
-                .json(body)
-                .send()
-                .await?;
-            let retry_status = retry_resp.status();
-            let retry_bytes = retry_resp.bytes().await?;
-            return Ok((retry_status, retry_bytes));
-        }
         Ok((status, bytes))
     }
 
@@ -737,6 +597,18 @@ impl ApiClient {
         });
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
+            .await?;
+        if status.is_success() || status == StatusCode::UNAUTHORIZED {
+            return Ok(());
+        }
+        Err(classify_error(status, &bytes))
+    }
+
+    pub async fn revoke_host(&self, host_id: &str) -> Result<(), ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{host_id}/revoke", self.base_url);
+        let payload = serde_json::json!({});
+        let (status, bytes) = self
+            .authed_post_bytes(&url, &payload, Duration::from_secs(10))
             .await?;
         if status.is_success() || status == StatusCode::UNAUTHORIZED {
             return Ok(());

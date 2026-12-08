@@ -14,7 +14,7 @@ import {
 import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { and, eq, exists, getTableName, isNull, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { array, boolean, object, uuid } from "zod";
+import { array, boolean, number, object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
@@ -26,6 +26,7 @@ import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$, type Db } from "../external/db";
 import {
   publishChatThreadDetailChangedSafely,
+  publishComputerUseAccessRevokedSafely,
   publishPhoneUseDevicesChanged,
   publishRemoteDevicesChangedSafely,
   publishUserSignal,
@@ -289,6 +290,32 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!row) {
     return missing;
   }
+  if (body.data.mode === "denied") {
+    const hosts = await get(db$)
+      .select({
+        id: computerUseHosts.id,
+        connectionGeneration: computerUseHosts.connectionGeneration,
+      })
+      .from(computerUseHosts)
+      .where(
+        and(
+          eq(computerUseHosts.remoteDeviceId, deviceId),
+          eq(computerUseHosts.orgId, owner.orgId),
+          eq(computerUseHosts.userId, owner.userId),
+          eq(computerUseHosts.status, "online"),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      );
+    signal.throwIfAborted();
+    for (const host of hosts) {
+      publishComputerUseAccessRevokedSafely({
+        userId: owner.userId,
+        orgId: owner.orgId,
+        hostId: host.id,
+        connectionGeneration: host.connectionGeneration,
+      });
+    }
+  }
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();
   return { status: 200 as const, body: remoteDeviceView(row) };
@@ -296,6 +323,8 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const deletionResult = object({
   desktop_changed: boolean(),
+  desktop_host_ids: array(uuid()),
+  desktop_host_generations: array(number().int()),
   ios_changed: boolean(),
   ssh_ids: array(uuid()),
   vnc_ids: array(uuid()),
@@ -316,7 +345,7 @@ async function deleteRemoteDeviceRows(
     ), desktop AS (
       DELETE FROM ${connectionTables.desktop}
       WHERE remote_device_id = (SELECT id FROM target)
-      RETURNING id
+      RETURNING id, connection_generation
     ), desktop_commands AS (
       DELETE FROM ${computerUseCommands}
       WHERE host_id IN (SELECT id FROM desktop)
@@ -343,6 +372,8 @@ async function deleteRemoteDeviceRows(
       RETURNING id
     )
     SELECT EXISTS (SELECT FROM desktop) AS desktop_changed,
+           ARRAY(SELECT id FROM desktop ORDER BY id) AS desktop_host_ids,
+           ARRAY(SELECT connection_generation FROM desktop ORDER BY id) AS desktop_host_generations,
            EXISTS (SELECT FROM ios) AS ios_changed,
            ARRAY(SELECT id FROM ssh) AS ssh_ids,
            ARRAY(SELECT id FROM vnc) AS vnc_ids
@@ -379,6 +410,18 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [result] = deleted.value;
   if (!result) {
     return missing;
+  }
+  for (let index = 0; index < result.desktop_host_ids.length; index += 1) {
+    const hostId = result.desktop_host_ids[index];
+    const connectionGeneration = result.desktop_host_generations[index];
+    if (hostId !== undefined && connectionGeneration !== undefined) {
+      publishComputerUseAccessRevokedSafely({
+        userId: owner.userId,
+        orgId: owner.orgId,
+        hostId,
+        connectionGeneration,
+      });
+    }
   }
   await Promise.all([
     publishRemoteDevicesChangedSafely(owner),

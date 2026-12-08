@@ -25,7 +25,10 @@ type Role = "client" | "host";
 
 interface Relay {
   readonly url: string;
-  readonly pipeUrl: string;
+  readonly createPipeUrls: (port: number) => {
+    readonly clientUrl: string;
+    readonly hostUrl: string;
+  };
   /** Abruptly cuts a role's connection, as a network drop would. */
   readonly drop: (role: Role) => void;
   /** Stops answering and forwarding for a role, like a link that died silently. */
@@ -42,12 +45,14 @@ interface Relay {
 
 const PAIRED = JSON.stringify({ type: "paired" });
 
-function testPipeGrant() {
+function testPipeGrant(port = 3000) {
   return {
     pipeId: randomBytes(32).toString("base64url"),
     sub: "org_test:user_test",
+    port,
     exp: Math.floor(Date.now() / 1000) + 3600,
-    sig: randomBytes(32).toString("base64url"),
+    clientSig: randomBytes(32).toString("base64url"),
+    hostSig: randomBytes(32).toString("base64url"),
   };
 }
 
@@ -57,24 +62,27 @@ function testPipeGrant() {
 // socket close is a drop, and only a peer's close message ends the pipe.
 function startRelay(): Promise<Relay> {
   const relayServer = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-  const grant = testPipeGrant();
+  const grants = new Map<string, ReturnType<typeof testPipeGrant>>();
   const pipes = new Map<string, Map<Role, RelaySocket>>();
   const frozen = new Set<RelaySocket>();
   const muted = new Set<Role>();
   const forwarded = new Map<Role, number>();
   relayServer.on("connection", (socket, request) => {
     const url = new URL(request.url ?? "/", "http://relay");
+    const role: Role =
+      url.searchParams.get("role") === "host" ? "host" : "client";
+    const grant = grants.get(url.pathname);
+    const expectedSig = role === "host" ? grant?.hostSig : grant?.clientSig;
     if (
-      url.pathname !== `/v1/pipes/${grant.pipeId}` ||
+      !grant ||
       url.searchParams.get("sub") !== grant.sub ||
+      url.searchParams.get("port") !== String(grant.port) ||
       url.searchParams.get("exp") !== String(grant.exp) ||
-      url.searchParams.get("sig") !== grant.sig
+      url.searchParams.get("sig") !== expectedSig
     ) {
       socket.close(4401, "Unauthorized");
       return;
     }
-    const role: Role =
-      url.searchParams.get("role") === "host" ? "host" : "client";
     const peers = pipes.get(url.pathname) ?? new Map<Role, RelaySocket>();
     pipes.set(url.pathname, peers);
     peers.get(role)?.close(4409, "Replaced by a newer connection");
@@ -124,7 +132,14 @@ function startRelay(): Promise<Relay> {
       const url = `ws://127.0.0.1:${port}`;
       resolve({
         url,
-        pipeUrl: buildSignedPipeUrl(grant, url),
+        createPipeUrls: (remotePort) => {
+          const grant = testPipeGrant(remotePort);
+          grants.set(`/v1/pipes/${grant.pipeId}`, grant);
+          return {
+            clientUrl: buildSignedPipeUrl(grant, "client", url),
+            hostUrl: buildSignedPipeUrl(grant, "host", url),
+          };
+        },
         drop: (role) => {
           for (const peers of pipes.values()) peers.get(role)?.terminate();
         },
@@ -178,14 +193,16 @@ afterEach(async () => {
 });
 
 async function connectToInProcessHost(
-  options: PipeConnectionOptions = {},
+  options: PipeConnectionOptions & { readonly port?: number } = {},
 ): Promise<PipeConnection> {
+  const { port = 3000, ...connectionOptions } = options;
+  const { clientUrl, hostUrl } = relay.createPipeUrls(port);
   connection = await connectPipe(
-    relay.pipeUrl,
-    async (pipeUrl) => {
-      const { log: _clientLog, ...hostOptions } = options;
+    clientUrl,
+    async () => {
+      const { log: _clientLog, ...hostOptions } = connectionOptions;
       runPipeHost(
-        pipeUrl,
+        hostUrl,
         (message) => {
           hostLog.push(message);
         },
@@ -199,7 +216,7 @@ async function connectToInProcessHost(
         },
       );
     },
-    options,
+    connectionOptions,
   );
   return connection;
 }
@@ -270,7 +287,7 @@ describe("okou pipe", () => {
   it("forwards a sandbox port to the host's loopback, larger than the windows", async () => {
     // Echo server standing in for a development server on the computer.
     const echo = await echoServer();
-    const pipe = await connectToInProcessHost();
+    const pipe = await connectToInProcessHost({ port: echo.port });
     const forward = await serveForward(pipe, 0, echo.port, () => {});
     const localPort = (forward.address() as AddressInfo).port;
 
@@ -295,7 +312,7 @@ describe("okou pipe", () => {
         dropped += 1;
       }
     });
-    const pipe = await connectToInProcessHost();
+    const pipe = await connectToInProcessHost({ port: echo.port });
     const forward = await serveForward(pipe, 0, echo.port, () => {});
     const localPort = (forward.address() as AddressInfo).port;
 
@@ -313,6 +330,7 @@ describe("okou pipe", () => {
     const echo = await echoServer();
     const messages: string[] = [];
     const pipe = await connectToInProcessHost({
+      port: echo.port,
       heartbeatIntervalMs: 50,
       relaySilenceTimeoutMs: 300,
       log: (message) => {
@@ -388,7 +406,7 @@ describe("okou pipe", () => {
 
   it("carries more concurrent connections than the old 16-stream limit", async () => {
     const echo = await echoServer();
-    const pipe = await connectToInProcessHost();
+    const pipe = await connectToInProcessHost({ port: echo.port });
     const forward = await serveForward(pipe, 0, echo.port, () => {});
     const localPort = (forward.address() as AddressInfo).port;
 
@@ -421,7 +439,7 @@ describe("okou pipe", () => {
         socket.end(`received ${size} bytes`);
       });
     });
-    const pipe = await connectToInProcessHost();
+    const pipe = await connectToInProcessHost({ port: responder.port });
     const forward = await serveForward(pipe, 0, responder.port, () => {});
     const localPort = (forward.address() as AddressInfo).port;
 
@@ -466,20 +484,35 @@ describe("okou pipe", () => {
         resolve();
       });
     });
-    const pipe = await connectToInProcessHost();
+    const pipe = await connectToInProcessHost({ port: unusedPort });
 
     await expect(pipe.openStream({ v: 1, port: unusedPort })).rejects.toThrow(
       `Could not connect to localhost:${unusedPort}`,
     );
   });
+
+  it("rejects opening a port other than the signed port in the grant", async () => {
+    const echo = await echoServer();
+    const otherPort = echo.port === 65535 ? 65534 : echo.port + 1;
+    const pipe = await connectToInProcessHost({ port: otherPort });
+
+    await expect(pipe.openStream({ v: 1, port: echo.port })).rejects.toThrow(
+      "Port not authorized by pipe grant",
+    );
+    echo.close();
+  });
 });
 
 describe("pipe host launch command", () => {
-  it("writes the host script and starts it detached with the pipe URL", async () => {
-    // Stand-in host script: records its arguments where the test can read them.
-    const marker = join(directory, "started.txt");
-    const script = `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, process.argv[2]);\n`;
-    const pipeUrl = buildSignedPipeUrl(testPipeGrant(), "wss://pipe.okou.site");
+  it("writes the host script and passes the pipe URL over stdin instead of argv", async () => {
+    // Stand-in host script: records stdin and argv[2] where the test can read them.
+    const marker = join(directory, "started.json");
+    const script = `import { readFileSync, writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, JSON.stringify({ stdin: readFileSync(0, "utf8").trim(), argv2: process.argv[2] ?? null }));\n`;
+    const pipeUrl = buildSignedPipeUrl(
+      testPipeGrant(3000),
+      "host",
+      "wss://pipe.okou.site",
+    );
     const command = buildHostLaunchCommand(script, pipeUrl);
 
     const { stdout } = await execFileAsync("sh", ["-c", command], {
@@ -496,19 +529,24 @@ describe("pipe host launch command", () => {
           return "";
         });
       })
-      .toBe(pipeUrl);
+      .toBe(JSON.stringify({ stdin: pipeUrl, argv2: null }));
   });
 
-  it("prefers OKOU_GATEWAY_BIN without requiring Node.js", async () => {
-    const marker = join(directory, "gateway-args.txt");
+  it("prefers OKOU_GATEWAY_BIN without requiring Node.js and passes pipe URL over stdin", async () => {
+    const argsMarker = join(directory, "gateway-args.txt");
+    const stdinMarker = join(directory, "gateway-stdin.txt");
     const fakeGateway = join(directory, "okou-gateway");
     await writeFile(
       fakeGateway,
-      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(marker)}\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsMarker)}\ncat > ${JSON.stringify(stdinMarker)}\n`,
     );
     await chmod(fakeGateway, 0o755);
 
-    const pipeUrl = buildSignedPipeUrl(testPipeGrant(), "wss://pipe.okou.site");
+    const pipeUrl = buildSignedPipeUrl(
+      testPipeGrant(3000),
+      "host",
+      "wss://pipe.okou.site",
+    );
     const command = buildHostLaunchCommand("ignored-node-script", pipeUrl);
 
     const { stdout } = await execFileAsync("sh", ["-c", command], {
@@ -520,19 +558,32 @@ describe("pipe host launch command", () => {
     });
 
     expect(stdout).toContain("okou-pipe-host-ready-42");
-    const recorded = (await readFile(marker, "utf8")).trim().split("\n");
-    expect(recorded).toEqual([
+    const recordedArgs = (await readFile(argsMarker, "utf8"))
+      .trim()
+      .split("\n");
+    expect(recordedArgs).toEqual([
       "pipe-host",
       "--daemonize",
       "--log",
       join(directory, ".okou/pipe/host.log"),
-      pipeUrl,
     ]);
+    const recordedStdin = (await readFile(stdinMarker, "utf8")).trim();
+    expect(recordedStdin).toBe(pipeUrl);
   });
 
-  it("rejects URLs that would need shell quoting", () => {
+  it("rejects URLs that would need shell quoting or use plaintext ws:// to non-loopback hosts", () => {
     expect(() => {
       return buildHostLaunchCommand("", "wss://pipe.okou.site/v1/pipes/'x'");
     }).toThrow("Unexpected pipe URL");
+    expect(() => {
+      return buildHostLaunchCommand("", "ws://pipe.okou.site/v1/pipes/abc");
+    }).toThrow("Unexpected pipe URL");
+    expect(() => {
+      return buildSignedPipeUrl(
+        testPipeGrant(3000),
+        "client",
+        "ws://pipe.okou.site",
+      );
+    }).toThrow("must use wss://");
   });
 });

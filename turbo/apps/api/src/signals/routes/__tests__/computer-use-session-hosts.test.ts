@@ -5,6 +5,7 @@ import {
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
+import { computerUseAccessRevokedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -26,6 +27,7 @@ import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -1126,7 +1128,7 @@ describe("Native Computer Use session authentication", () => {
     expect(readBack?.displayName).toBe("Studio Mac");
   });
 
-  it("authenticates okou-gateway via Clerk OAuth okou:gateway:host scope, runs full host lifecycle, and enforces scope isolation", async () => {
+  it("enrolls okou-gateway via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
     const oauthIssuer = "https://clerk.gateway.example.test";
     const oauthResource = "https://api.gateway.example.test/mcp";
     const issuerKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -1181,8 +1183,8 @@ describe("Native Computer Use session authentication", () => {
       return { authorization: `Bearer ${input}.${signature}` };
     };
 
-    const hostHeaders = mintOAuthHeaders(
-      "openid profile offline_access user:org:read okou:gateway:host",
+    const oauthHeaders = mintOAuthHeaders(
+      "openid profile user:org:read okou:gateway:host",
     );
 
     // Clerk membership lookup succeeds for the owner's organization.
@@ -1210,17 +1212,17 @@ describe("Native Computer Use session authentication", () => {
 
     // Gateway OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
     const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
-    await accept(authMe.me({ headers: hostHeaders }), [401]);
+    await accept(authMe.me({ headers: oauthHeaders }), [401]);
 
-    // OAuth tokens lacking okou:gateway:host are rejected with 403.
+    // OAuth tokens lacking okou:gateway:host are rejected on /enroll with 403.
     const chatOnlyHeaders = mintOAuthHeaders("user:org:read okou:chat:read");
-    const installationId = randomUUID();
+    const installationIdA = randomUUID();
     const shellPermissionId = randomUUID();
-    const registerBody = {
-      installationId,
+    const registerBodyA = {
+      installationId: installationIdA,
       livenessMode: "presence" as const,
       presenceOnly: true,
-      hostName: "Linux Dev Box",
+      hostName: "Linux Dev Box A",
       appVersion: "0.62.0",
       osVersion: "Linux 6.8.0 (x86_64)",
       supportedCapabilities: [
@@ -1234,32 +1236,140 @@ describe("Native Computer Use session authentication", () => {
       permissions: { accessibility: false, screenRecording: false },
     };
     await accept(
-      sessionHosts().register({
+      sessionHosts().enroll({
         headers: chatOnlyHeaders,
-        body: registerBody,
+        body: {
+          installationId: installationIdA,
+          hostName: "Linux Dev Box A",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          permissions: { accessibility: false, screenRecording: false },
+        },
       }),
       [403],
     );
 
-    const registered = await accept(
+    // OAuth tokens are rejected directly on /register (must exchange via /enroll for a per-host credential).
+    await accept(
       sessionHosts().register({
-        headers: hostHeaders,
-        body: registerBody,
+        headers: oauthHeaders,
+        body: registerBodyA,
+      }),
+      [401],
+    );
+
+    // Enroll Host A and Host B to verify strict per-host credential isolation.
+    const enrolledA = await accept(
+      sessionHosts().enroll({
+        headers: oauthHeaders,
+        body: {
+          installationId: installationIdA,
+          hostName: "Linux Dev Box A",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          permissions: { accessibility: false, screenRecording: false },
+        },
       }),
       [200],
     );
-    expect(registered.body).toMatchObject({
+    expect(enrolledA.body.hostCredential).toMatch(/^okou_gw_/u);
+    const hostAHeaders = {
+      authorization: `Bearer ${enrolledA.body.hostCredential}`,
+    };
+
+    const installationIdB = randomUUID();
+    const enrolledB = await accept(
+      sessionHosts().enroll({
+        headers: oauthHeaders,
+        body: {
+          installationId: installationIdB,
+          hostName: "Linux Dev Box B",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [200],
+    );
+    expect(enrolledB.body.hostId).not.toBe(enrolledA.body.hostId);
+    expect(enrolledB.body.hostCredential).not.toBe(
+      enrolledA.body.hostCredential,
+    );
+    const hostBHeaders = {
+      authorization: `Bearer ${enrolledB.body.hostCredential}`,
+    };
+
+    // Host A registers with its own per-host credential.
+    const registeredA = await accept(
+      sessionHosts().register({
+        headers: hostAHeaders,
+        body: registerBodyA,
+      }),
+      [200],
+    );
+    expect(registeredA.body).toMatchObject({
+      hostId: enrolledA.body.hostId,
       livenessMode: "presence",
       presenceOnly: true,
     });
 
-    // Realtime token, next command claim, and stop all work with the OAuth host token.
+    const registeredB = await accept(
+      sessionHosts().register({
+        headers: hostBHeaders,
+        body: {
+          ...registerBodyA,
+          installationId: installationIdB,
+          hostName: "Linux Dev Box B",
+        },
+      }),
+      [200],
+    );
+    expect(registeredB.body.hostId).toBe(enrolledB.body.hostId);
+
+    // Host A's credential MUST NOT operate on Host B's routes (403).
+    await accept(
+      sessionHosts().realtimeToken({
+        headers: hostAHeaders,
+        params: { hostId: registeredB.body.hostId },
+        body: { connectionGeneration: registeredB.body.connectionGeneration },
+      }),
+      [403],
+    );
+    await accept(
+      sessionHosts().next({
+        headers: hostAHeaders,
+        params: { hostId: registeredB.body.hostId },
+        body: {
+          connectionGeneration: registeredB.body.connectionGeneration,
+          supportedCapabilities: ["directories.list"],
+        },
+      }),
+      [403],
+    );
+    await accept(
+      sessionHosts().stop({
+        headers: hostAHeaders,
+        params: { hostId: registeredB.body.hostId },
+        body: { connectionGeneration: registeredB.body.connectionGeneration },
+      }),
+      [403],
+    );
+    await accept(
+      sessionHosts().revoke({
+        headers: hostAHeaders,
+        params: { hostId: registeredB.body.hostId },
+        body: {},
+      }),
+      [403],
+    );
+
+    // Realtime token, next command claim, and stop all work on Host A with Host A's credential.
     context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
       keyName: "test.key",
       ttl: 3_600_000,
       timestamp: nowDate().getTime(),
       capability: JSON.stringify({
-        [registered.body.commandNotifications.channelName]: [
+        [registeredA.body.commandNotifications.channelName]: [
           "subscribe",
           "presence",
         ],
@@ -1270,9 +1380,9 @@ describe("Native Computer Use session authentication", () => {
     });
     const rt = await accept(
       sessionHosts().realtimeToken({
-        headers: hostHeaders,
-        params: { hostId: registered.body.hostId },
-        body: { connectionGeneration: registered.body.connectionGeneration },
+        headers: hostAHeaders,
+        params: { hostId: registeredA.body.hostId },
+        body: { connectionGeneration: registeredA.body.connectionGeneration },
       }),
       [200],
     );
@@ -1280,10 +1390,10 @@ describe("Native Computer Use session authentication", () => {
 
     const idle = await accept(
       sessionHosts().next({
-        headers: hostHeaders,
-        params: { hostId: registered.body.hostId },
+        headers: hostAHeaders,
+        params: { hostId: registeredA.body.hostId },
         body: {
-          connectionGeneration: registered.body.connectionGeneration,
+          connectionGeneration: registeredA.body.connectionGeneration,
           supportedCapabilities: ["directories.list"],
         },
       }),
@@ -1293,20 +1403,104 @@ describe("Native Computer Use session authentication", () => {
 
     const stopped = await accept(
       sessionHosts().stop({
-        headers: hostHeaders,
-        params: { hostId: registered.body.hostId },
-        body: { connectionGeneration: registered.body.connectionGeneration },
+        headers: hostAHeaders,
+        params: { hostId: registeredA.body.hostId },
+        body: { connectionGeneration: registeredA.body.connectionGeneration },
       }),
       [200],
     );
     expect(stopped.body).toMatchObject({ ok: true });
 
-    // Expired OAuth access tokens are rejected with 401.
-    const expiredHeaders = mintOAuthHeaders("okou:gateway:host", -60);
+    // A stopped (non-revoked) gateway host can reconnect with its per-host credential.
+    const reconnectedA = await accept(
+      sessionHosts().register({
+        headers: hostAHeaders,
+        body: registerBodyA,
+      }),
+      [200],
+    );
+    expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
+
+    // Revoking an online Host A publishes accessRevoked to its active channel and permanently invalidates its credential (no resurrection).
+    const revoked = await accept(
+      sessionHosts().revoke({
+        headers: hostAHeaders,
+        params: { hostId: reconnectedA.body.hostId },
+        body: {},
+      }),
+      [200],
+    );
+    expect(revoked.body).toMatchObject({ ok: true });
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: reconnectedA.body.commandNotifications.channelName,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBeGreaterThanOrEqual(1);
+
     await accept(
       sessionHosts().register({
+        headers: hostAHeaders,
+        body: registerBodyA,
+      }),
+      [401],
+    );
+
+    // Deleting Host B via remoteDevices permanently invalidates Host B's credential as well.
+    setAuthToken(owner, `sess_${randomUUID()}`);
+    const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const directory = await accept(
+      remoteDevices.list({ headers: sessionHeaders }),
+      [200],
+    );
+    const deviceB = directory.body.devices.find((device) => {
+      return device.connections.some((channel) => {
+        return channel.id === registeredB.body.hostId;
+      });
+    });
+    expect(deviceB).toBeDefined();
+    if (!deviceB) {
+      throw new Error("Expected Host B device in remote devices directory");
+    }
+    await accept(
+      remoteDevices.delete({
+        headers: sessionHeaders,
+        params: { deviceId: deviceB.id },
+      }),
+      [204],
+    );
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: registeredB.body.commandNotifications.channelName,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBeGreaterThanOrEqual(1);
+    await accept(
+      sessionHosts().register({
+        headers: hostBHeaders,
+        body: {
+          ...registerBodyA,
+          installationId: installationIdB,
+          hostName: "Linux Dev Box B",
+        },
+      }),
+      [401],
+    );
+
+    // Expired OAuth access tokens are rejected on /enroll with 401.
+    const expiredHeaders = mintOAuthHeaders("okou:gateway:host", -60);
+    await accept(
+      sessionHosts().enroll({
         headers: expiredHeaders,
-        body: registerBody,
+        body: {
+          installationId: randomUUID(),
+          hostName: "Expired Box",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          permissions: { accessibility: false, screenRecording: false },
+        },
       }),
       [401],
     );

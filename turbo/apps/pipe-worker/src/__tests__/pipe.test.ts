@@ -17,7 +17,8 @@ const TEST_SIGNING_SECRET = Buffer.from(
     32,
   ),
 ).toString("hex");
-const PIPE_GRANT_TTL_SECONDS = 3 * 60 * 60;
+const PIPE_GRANT_TTL_SECONDS = 60 * 60;
+const TEST_PIPE_PORT = 3000;
 const TEST_ORG_ID = "org_test_123";
 const TEST_USER_ID = "user_test_456";
 const TEST_SUBJECT = `${TEST_ORG_ID}:${TEST_USER_ID}`;
@@ -127,25 +128,33 @@ function pipeId(): string {
 
 function signPipe(
   id: string,
+  role: "client" | "host",
+  port = TEST_PIPE_PORT,
   exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
   secretHex = TEST_SIGNING_SECRET,
   sub = TEST_SUBJECT,
-): { readonly sub: string; readonly exp: number; readonly sig: string } {
+): {
+  readonly sub: string;
+  readonly port: number;
+  readonly exp: number;
+  readonly sig: string;
+} {
   const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
-    .update(`v2:${id}:${sub}:${exp}`)
+    .update(`v3:${id}:${sub}:${role}:${port}:${exp}`)
     .digest("base64url");
-  return { sub, exp, sig };
+  return { sub, port, exp, sig };
 }
 
 function signedPipeUrl(
   origin: URL,
   id: string,
-  role: string,
-  grant = signPipe(id),
+  role: "client" | "host",
+  grant = signPipe(id, role),
 ): URL {
   const url = new URL(`/v1/pipes/${id}`, origin);
   url.searchParams.set("role", role);
   url.searchParams.set("sub", grant.sub);
+  url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
   url.searchParams.set("sig", grant.sig);
   return url;
@@ -159,8 +168,8 @@ interface Peer {
 
 function connect(
   id: string,
-  role: string,
-  grant = signPipe(id),
+  role: "client" | "host",
+  grant = signPipe(id, role),
 ): Promise<Peer> {
   return openPeer(signedPipeUrl(baseUrl, id, role, grant));
 }
@@ -318,12 +327,21 @@ describe("pipe relay", () => {
     try {
       const localBaseUrl = await localMiniflare.ready;
       const pairedId = pipeId();
-      const pairedGrant = signPipe(pairedId);
       const client = await openPeer(
-        signedPipeUrl(localBaseUrl, pairedId, "client", pairedGrant),
+        signedPipeUrl(
+          localBaseUrl,
+          pairedId,
+          "client",
+          signPipe(pairedId, "client"),
+        ),
       );
       const host = await openPeer(
-        signedPipeUrl(localBaseUrl, pairedId, "host", pairedGrant),
+        signedPipeUrl(
+          localBaseUrl,
+          pairedId,
+          "host",
+          signPipe(pairedId, "host"),
+        ),
       );
       await client.next();
       await host.next();
@@ -351,16 +369,17 @@ describe("pipe relay", () => {
 
   it("keeps the peer open while the other side reconnects with the same grant", async () => {
     const id = pipeId();
-    const grant = signPipe(id);
-    const client = await connect(id, "client", grant);
-    const firstHost = await connect(id, "host", grant);
+    const clientGrant = signPipe(id, "client");
+    const hostGrant = signPipe(id, "host");
+    const client = await connect(id, "client", clientGrant);
+    const firstHost = await connect(id, "host", hostGrant);
     await client.next();
     await firstHost.next();
 
     // Any close without a close request is a drop, whatever its code.
     firstHost.socket.close(1000, "network went away");
     await firstHost.closed;
-    const host = await connect(id, "host", grant);
+    const host = await connect(id, "host", hostGrant);
 
     expect(JSON.parse(String(await host.next()))).toEqual({ type: "paired" });
     expect(JSON.parse(String(await client.next()))).toEqual({
@@ -375,10 +394,10 @@ describe("pipe relay", () => {
   it("closes connected peers at the signed expiry", async () => {
     const id = pipeId();
     // Allow both connections at least two seconds before the signed expiry.
-    const grant = signPipe(id, Math.ceil(Date.now() / 1000) + 2);
+    const exp = Math.ceil(Date.now() / 1000) + 2;
     const [client, host] = await Promise.all([
-      connect(id, "client", grant),
-      connect(id, "host", grant),
+      connect(id, "client", signPipe(id, "client", TEST_PIPE_PORT, exp)),
+      connect(id, "host", signPipe(id, "host", TEST_PIPE_PORT, exp)),
     ]);
     const paired = JSON.stringify({ type: "paired" });
     expect(await client.next()).toBe(paired);
@@ -547,20 +566,44 @@ describe("pipe relay", () => {
           authBase,
           id,
           "client",
-          signPipe(id, nowSeconds + 60, "ff".repeat(32)),
+          signPipe(
+            id,
+            "client",
+            TEST_PIPE_PORT,
+            nowSeconds + 60,
+            "ff".repeat(32),
+          ),
         ).href,
         { headers: { Upgrade: "websocket" } },
       );
       expect(wrongKey.status).toBe(401);
 
       const replayedAcrossPipe = await authMiniflare.dispatchFetch(
-        signedPipeUrl(authBase, id, "client", signPipe(otherId)).href,
+        signedPipeUrl(authBase, id, "client", signPipe(otherId, "client")).href,
         { headers: { Upgrade: "websocket" } },
       );
       expect(replayedAcrossPipe.status).toBe(401);
 
+      // Role isolation: a host signature must not authenticate a client role, and vice versa.
+      const hostSigAsClient = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "client", signPipe(id, "host")).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(hostSigAsClient.status).toBe(401);
+
+      const clientSigAsHost = await authMiniflare.dispatchFetch(
+        signedPipeUrl(authBase, id, "host", signPipe(id, "client")).href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(clientSigAsHost.status).toBe(401);
+
       const expired = await authMiniflare.dispatchFetch(
-        signedPipeUrl(authBase, id, "client", signPipe(id, nowSeconds)).href,
+        signedPipeUrl(
+          authBase,
+          id,
+          "client",
+          signPipe(id, "client", TEST_PIPE_PORT, nowSeconds),
+        ).href,
         { headers: { Upgrade: "websocket" } },
       );
       expect(expired.status).toBe(401);
@@ -570,13 +613,34 @@ describe("pipe relay", () => {
           authBase,
           id,
           "client",
-          signPipe(id, nowSeconds + PIPE_GRANT_TTL_SECONDS + 600),
+          signPipe(
+            id,
+            "client",
+            TEST_PIPE_PORT,
+            nowSeconds + PIPE_GRANT_TTL_SECONDS + 600,
+          ),
         ).href,
         { headers: { Upgrade: "websocket" } },
       );
       expect(overLived.status).toBe(401);
 
-      const validGrant = signPipe(id);
+      const validGrant = signPipe(id, "client");
+      const swappedPortUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      swappedPortUrl.searchParams.set("port", String(TEST_PIPE_PORT + 1));
+      const swappedPort = await authMiniflare.dispatchFetch(
+        swappedPortUrl.href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(swappedPort.status).toBe(401);
+
+      const missingPortUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      missingPortUrl.searchParams.delete("port");
+      const missingPort = await authMiniflare.dispatchFetch(
+        missingPortUrl.href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(missingPort.status).toBe(401);
+
       const duplicateExpUrl = signedPipeUrl(authBase, id, "client", validGrant);
       duplicateExpUrl.searchParams.append("exp", String(validGrant.exp + 10));
       const duplicateExp = await authMiniflare.dispatchFetch(
@@ -592,6 +656,7 @@ describe("pipe relay", () => {
       const nonCanonical = await authMiniflare.dispatchFetch(
         signedPipeUrl(authBase, id, "client", {
           sub: validGrant.sub,
+          port: validGrant.port,
           exp: validGrant.exp,
           sig: nonCanonicalSig,
         }).href,
@@ -629,6 +694,8 @@ describe("pipe relay", () => {
       ]) {
         const badSubGrant = signPipe(
           id,
+          "client",
+          TEST_PIPE_PORT,
           nowSeconds + PIPE_GRANT_TTL_SECONDS,
           TEST_SIGNING_SECRET,
           badSub,
@@ -652,18 +719,29 @@ describe("pipe relay", () => {
 
   it("emits one structured pipe.closed summary with orgId, userId, directional traffic, reconnects, and latency", async () => {
     const id = pipeId();
-    const grant = signPipe(
+    const exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS;
+    const clientGrant = signPipe(
       id,
-      Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
+      "client",
+      TEST_PIPE_PORT,
+      exp,
+      TEST_SIGNING_SECRET,
+      "org_acme:user_alice",
+    );
+    const hostGrant = signPipe(
+      id,
+      "host",
+      TEST_PIPE_PORT,
+      exp,
       TEST_SIGNING_SECRET,
       "org_acme:user_alice",
     );
 
-    const client = await connect(id, "client", grant);
+    const client = await connect(id, "client", clientGrant);
     // Sent before host connects: counted as dropped.
     client.socket.send(new Uint8Array([10, 20, 30, 40]));
 
-    const firstHost = await connect(id, "host", grant);
+    const firstHost = await connect(id, "host", hostGrant);
     await client.next();
     await firstHost.next();
 
@@ -680,7 +758,7 @@ describe("pipe relay", () => {
     // Host drops and reconnects; additional traffic flows on the new socket.
     firstHost.socket.close(1000, "transient drop");
     await firstHost.closed;
-    const secondHost = await connect(id, "host", grant);
+    const secondHost = await connect(id, "host", hostGrant);
     await secondHost.next();
     await client.next();
 
@@ -726,13 +804,16 @@ describe("pipe relay", () => {
       summary.pairLatencyMs ?? 0,
     );
     expect(parsePipeClosedLogs(id)).toHaveLength(1);
-    expect(JSON.stringify(summary)).not.toContain(grant.sig);
+    expect(JSON.stringify(summary)).not.toContain(clientGrant.sig);
+    expect(JSON.stringify(summary)).not.toContain(hostGrant.sig);
   });
 
   it("emits an unpaired_disconnect summary when a lone peer disconnects before pairing", async () => {
     const id = pipeId();
     const grant = signPipe(
       id,
+      "client",
+      TEST_PIPE_PORT,
       Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
       TEST_SIGNING_SECRET,
       "org_solo:user_bob",

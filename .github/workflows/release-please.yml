@@ -1292,12 +1292,6 @@ jobs:
           set -euo pipefail
           rustup target add "$TARGET_TRIPLE"
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
-        with:
-          workspaces: crates -> target
-          shared-key: okou-gateway-${{ matrix.target }}-${{ hashFiles('crates/Cargo.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
       - name: Build okou-gateway release binary
         env:
           TARGET_TRIPLE: ${{ matrix.target }}
@@ -1344,6 +1338,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1393,6 +1389,16 @@ jobs:
           sha256sum -c SHA256SUMS
           cp ../../crates/okou-gateway/install.sh install.sh
           chmod 755 install.sh
+
+      - name: Attest okou-gateway release artifacts
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            dist/okou-gateway/okou-gateway-linux-x86_64
+            dist/okou-gateway/okou-gateway-linux-aarch64
+            dist/okou-gateway/okou-gateway-darwin-arm64
+            dist/okou-gateway/okou-gateway-darwin-x86_64
+            dist/okou-gateway/SHA256SUMS
 
       - name: Upload assets to GitHub Release
         env:

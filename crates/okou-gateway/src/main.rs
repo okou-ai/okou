@@ -1,3 +1,4 @@
+use std::io::{self, BufRead};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -7,13 +8,14 @@ use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
 use okou_gateway::api::{
-    ApiClient, DeviceTokenPoll, OAuthRefreshConfig, TokenManager, now_unix_secs,
+    ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
 };
 use okou_gateway::config::{
-    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, config_path, home_dir,
+    GATEWAY_OAUTH_SCOPE, GATEWAY_VERSION, GatewayConfig, audit_log_path, config_path, home_dir,
+    os_version_string, pipe_pids_dir,
 };
 use okou_gateway::pipe_host::{daemonize_before_runtime, run_pipe_host};
-use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway};
+use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway, supported_capabilities};
 use okou_gateway::service::{
     InstallOptions, install_user_service, service_file_path, uninstall_user_service,
 };
@@ -31,7 +33,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Sign in using Clerk OAuth Device Authorization Grant and save scoped host credentials
+    /// Sign in using Clerk OAuth Device Authorization Grant and enroll a per-host credential
     Login {
         /// Override Okou API base URL (default: https://api.okou.ai)
         #[arg(long)]
@@ -57,11 +59,12 @@ enum Command {
         /// Disable Desktop Shell commands (advertise only directory listing)
         #[arg(long)]
         no_shell: bool,
+        /// Restrict directory listing (`directories.list`) to this root directory
+        #[arg(long)]
+        allow_dir: Option<PathBuf>,
     },
-    /// Serve the host end of an `okou pipe` relay connection (loopback targets only)
+    /// Serve the host end of an `okou pipe` relay connection (reads signed URL from stdin)
     PipeHost {
-        /// Presigned WebSocket URL issued by Okou API
-        pipe_url: String,
         /// Detach into a background session (`setsid`) before connecting
         #[arg(long)]
         daemonize: bool,
@@ -77,35 +80,59 @@ enum Command {
         /// Disable Desktop Shell commands in the installed service
         #[arg(long)]
         no_shell: bool,
+        /// Restrict directory listing (`directories.list`) to this root directory
+        #[arg(long)]
+        allow_dir: Option<PathBuf>,
     },
     /// Remove the installed user background service definition
     Uninstall,
     /// Show current login, configuration, and service status
     Status,
-    /// Remove saved desktop-host credentials from local configuration
+    /// Revoke this host's credential on the server and clear local configuration
     Logout,
+}
+
+fn read_pipe_url_from_stdin() -> Result<String, String> {
+    let mut line = String::new();
+    io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .map_err(|err| format!("Failed to read pipe URL from stdin: {err}"))?;
+    let trimmed = line.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("Expected a signed pipe URL on stdin".to_string());
+    }
+    Ok(trimmed)
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    // Handle `--daemonize` before creating the Tokio runtime because `fork()`
-    // must run while the process is single-threaded.
-    if let Command::PipeHost {
-        daemonize: true,
-        ref log,
-        ..
-    } = cli.command
-    {
-        match daemonize_before_runtime(log.as_deref()) {
-            Ok(true) => return ExitCode::SUCCESS,
-            Ok(false) => {}
+    // For `pipe-host`, read the signed URL from stdin BEFORE daemonizing (which
+    // redirects stdin to `/dev/null`) and BEFORE starting the Tokio runtime
+    // (because `fork()` must run single-threaded).
+    let pipe_url_from_stdin = if let Command::PipeHost { daemonize, ref log } = cli.command {
+        let url = match read_pipe_url_from_stdin() {
+            Ok(url) => url,
             Err(err) => {
-                eprintln!("okou-gateway pipe-host: failed to daemonize: {err}");
+                eprintln!("okou-gateway pipe-host: {err}");
                 return ExitCode::FAILURE;
             }
+        };
+        if daemonize {
+            match daemonize_before_runtime(log.as_deref()) {
+                Ok(true) => return ExitCode::SUCCESS,
+                Ok(false) => {}
+                Err(err) => {
+                    eprintln!("okou-gateway pipe-host: failed to daemonize: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
         }
-    }
+        Some(url)
+    } else {
+        None
+    };
 
     init_tracing();
 
@@ -120,7 +147,7 @@ fn main() -> ExitCode {
         }
     };
 
-    match runtime.block_on(dispatch(cli.command)) {
+    match runtime.block_on(dispatch(cli.command, pipe_url_from_stdin)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("okou-gateway: {message}");
@@ -140,7 +167,7 @@ fn init_tracing() {
         .try_init();
 }
 
-async fn dispatch(command: Command) -> Result<(), String> {
+async fn dispatch(command: Command, pipe_url: Option<String>) -> Result<(), String> {
     match command {
         Command::Login {
             api_url,
@@ -152,16 +179,22 @@ async fn dispatch(command: Command) -> Result<(), String> {
             api_url,
             name,
             no_shell,
-        } => run_foreground(api_url, name, no_shell).await,
-        Command::PipeHost { pipe_url, .. } => {
-            let reason = run_pipe_host(&pipe_url).await?;
+            allow_dir,
+        } => run_foreground(api_url, name, no_shell, allow_dir).await,
+        Command::PipeHost { .. } => {
+            let url = pipe_url.ok_or_else(|| "Missing pipe URL".to_string())?;
+            let reason = run_pipe_host(&url).await?;
             tracing::info!(%reason, "Pipe host exited");
             Ok(())
         }
-        Command::Install { name, no_shell } => run_install(name, no_shell),
+        Command::Install {
+            name,
+            no_shell,
+            allow_dir,
+        } => run_install(name, no_shell, allow_dir),
         Command::Uninstall => run_uninstall(),
         Command::Status => run_status(),
-        Command::Logout => run_logout(),
+        Command::Logout => run_logout().await,
     }
 }
 
@@ -233,18 +266,30 @@ async fn run_login(
                 continue;
             }
             DeviceTokenPoll::Issued(issued) => {
-                cfg.token = Some(issued.access_token);
-                cfg.refresh_token = issued.refresh_token;
-                cfg.expires_at = issued
-                    .expires_in
-                    .map(|secs| now_unix_secs().saturating_add(secs));
-                cfg.oauth_issuer = Some(discovered.issuer);
-                cfg.oauth_token_endpoint = Some(discovered.token_endpoint);
-                cfg.oauth_client_id = Some(client_id);
-                cfg.oauth_resource = Some(discovered.resource);
+                // Use the short-lived OAuth access token strictly in memory to enroll
+                // this host and mint a per-host credential; never write OAuth tokens to disk.
+                let enroll_body = HostRegisterBody {
+                    installation_id: cfg.installation_id.clone(),
+                    liveness_mode: "presence",
+                    presence_only: true,
+                    host_name: cfg.resolved_host_name(None),
+                    app_version: GATEWAY_VERSION.to_string(),
+                    os_version: os_version_string(),
+                    supported_capabilities: supported_capabilities(None),
+                    permissions: HostPermissions {
+                        accessibility: false,
+                        screen_recording: false,
+                    },
+                };
+                let enrolled = api
+                    .enroll_host(&issued.access_token, &enroll_body)
+                    .await
+                    .map_err(|err| format!("Failed to enroll host: {err}"))?;
+                cfg.host_id = Some(enrolled.host_id);
+                cfg.host_credential = Some(enrolled.host_credential);
                 cfg.save(&path).map_err(|err| err.to_string())?;
                 println!(
-                    "Signed in successfully. Credentials saved to {}",
+                    "Enrolled host successfully. Per-host credential saved to {}",
                     path.display()
                 );
                 println!(
@@ -266,41 +311,15 @@ async fn run_foreground(
     api_url_override: Option<String>,
     name_override: Option<String>,
     no_shell: bool,
+    allow_dir: Option<PathBuf>,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    let env_token = std::env::var("OKOU_GATEWAY_TOKEN")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
-    let token_manager = if let Some(static_tok) = env_token {
-        Arc::new(TokenManager::static_token(static_tok).map_err(|err| err.to_string())?)
-    } else {
-        let token = cfg.resolved_token().ok_or_else(|| {
-            "Not signed in. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
-        })?;
-        let refresh_config = match (
-            cfg.oauth_token_endpoint.clone(),
-            cfg.oauth_client_id.clone(),
-        ) {
-            (Some(token_endpoint), Some(client_id)) => Some(OAuthRefreshConfig {
-                token_endpoint,
-                client_id,
-                resource: cfg.oauth_resource.clone(),
-            }),
-            _ => None,
-        };
-        Arc::new(
-            TokenManager::from_config(
-                token,
-                cfg.refresh_token.clone(),
-                cfg.expires_at,
-                refresh_config,
-                Some(path.clone()),
-            )
-            .map_err(|err| err.to_string())?,
-        )
-    };
+    let credential = cfg.resolved_credential().ok_or_else(|| {
+        "Not enrolled. Run `okou-gateway login` (or set OKOU_GATEWAY_TOKEN).".to_string()
+    })?;
+    let token_manager =
+        Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
     let api_url = api_url_override.unwrap_or_else(|| cfg.api_url.clone());
     let host_name = cfg.resolved_host_name(name_override.as_deref());
     let home = home_dir().map_err(|err| err.to_string())?;
@@ -321,6 +340,9 @@ async fn run_foreground(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
+            allowed_dir: allow_dir,
+            audit_log_path: audit_log_path().ok(),
+            pipe_pids_dir: pipe_pids_dir().ok(),
             gateway_bin,
             enable_shell: !no_shell,
             ably_host: None,
@@ -354,7 +376,11 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-fn run_install(name: Option<String>, no_shell: bool) -> Result<(), String> {
+fn run_install(
+    name: Option<String>,
+    no_shell: bool,
+    allow_dir: Option<PathBuf>,
+) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-gateway binary: {err}"))?;
@@ -364,6 +390,7 @@ fn run_install(name: Option<String>, no_shell: bool) -> Result<(), String> {
             executable,
             host_name: name,
             no_shell,
+            allow_dir,
         },
     )
     .map_err(|err| err.to_string())?;
@@ -411,9 +438,12 @@ fn run_status() -> Result<(), String> {
     println!("API URL:         {}", cfg.api_url);
     println!("Host name:       {}", cfg.resolved_host_name(None));
     println!("Installation ID: {}", cfg.installation_id);
+    if let Some(ref host_id) = cfg.host_id {
+        println!("Host ID:         {host_id}");
+    }
     println!(
-        "Signed in:       {}",
-        if cfg.resolved_token().is_some() {
+        "Enrolled:        {}",
+        if cfg.resolved_credential().is_some() {
             "yes"
         } else {
             "no"
@@ -431,9 +461,22 @@ fn run_status() -> Result<(), String> {
     Ok(())
 }
 
-fn run_logout() -> Result<(), String> {
+async fn run_logout() -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let mut cfg = GatewayConfig::load_or_default(&path).map_err(|err| err.to_string())?;
+    if let (Some(host_id), Some(credential)) = (cfg.host_id.clone(), cfg.resolved_credential()) {
+        let tokens =
+            Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
+        if let Ok(api) = ApiClient::with_token_manager(&cfg.api_url, tokens) {
+            if let Err(err) = api.revoke_host(&host_id).await {
+                eprintln!(
+                    "Warning: failed to revoke host credential on server ({err}); clearing local config anyway"
+                );
+            } else {
+                println!("Revoked host credential on server for host {host_id}");
+            }
+        }
+    }
     cfg.clear_credentials();
     cfg.save(&path).map_err(|err| err.to_string())?;
     println!("Cleared saved credentials in {}", path.display());

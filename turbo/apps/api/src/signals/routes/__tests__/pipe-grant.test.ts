@@ -1,6 +1,7 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -9,6 +10,7 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { computerUseRoutes } from "../computer-use";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -18,10 +20,12 @@ import {
 } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
-const PIPE_GRANT_TTL_SECONDS = 3 * 60 * 60;
+const PIPE_GRANT_TTL_SECONDS = 60 * 60;
+const TEST_PORT = 3000;
 
 function orgActor(actor: ApiTestUser) {
   if (!actor.orgId) {
@@ -42,8 +46,9 @@ describe("Desktop Shell pipe relay grant route", () => {
   const chatFixture = createChatEventsFixture(context);
   const webhooks = createWebhookCallbackApi(context);
   const authOrg = createAuthOrgBddApi(context);
+  const hosts = createPublicComputerUseHosts(context);
 
-  it("mints an HKDF-signed 3-hour pipe grant for an authorized agent Run and rejects non-agent or missing-capability callers", async () => {
+  it("mints role- and port-bound HKDF-signed 1-hour pipe grants only for authorized hosts and rejects unauthorized callers", async () => {
     const member = bdd.user();
     let restoreExternal = captureConnectorExternalState(context);
     let acceptedTime = now();
@@ -114,9 +119,15 @@ describe("Desktop Shell pipe relay grant route", () => {
     const client = setupApp({ context, routes: computerUseRoutes })(
       desktopShellContract,
     );
+    const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
 
     // 1. Unauthenticated caller -> 401
-    await accept(client.createPipe({ headers: {}, body: {} }), [401]);
+    await accept(
+      client.createPipe({ headers: {}, body: { port: TEST_PORT } }),
+      [401],
+    );
 
     // 2. Human Clerk session -> 403 (accept: ["agent"])
     const memberIdentity = orgActor(member);
@@ -124,7 +135,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: "Bearer clerk-session" },
-        body: {},
+        body: { port: TEST_PORT },
       }),
       [403],
     );
@@ -136,7 +147,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${cliToken.token}` },
-        body: {},
+        body: { port: TEST_PORT },
       }),
       [403],
     );
@@ -162,7 +173,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     const missingCapability = await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${unprivilegedOkouToken}` },
-        body: {},
+        body: { port: TEST_PORT },
       }),
       [403],
     );
@@ -174,7 +185,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${unprivilegedExec.sandboxToken}` },
-        body: {},
+        body: { port: TEST_PORT },
       }),
       [403],
     );
@@ -187,10 +198,45 @@ describe("Desktop Shell pipe relay grant route", () => {
     );
     activeRuns.delete(unprivilegedLaunch.runId);
 
-    // 5. Authorized agent Run with RemoteDevices (grants computer-use:shell:write) -> 200
+    // 5. Authorized agent Run with RemoteDevices (grants computer-use:shell:write)
     await updateFeatureSwitchesForUser(context, memberIdentity, {
       [FeatureSwitchKey.RemoteDevices]: true,
     });
+    const shellPermissionId = randomUUID();
+    const onlineHost = await hosts.start(
+      member,
+      (fn) => {
+        return fn();
+      },
+      {
+        hostName: "Pipe Target Mac",
+        supportedCapabilities: [
+          "shell.cmd",
+          "shell.list",
+          "shell.status",
+          "shell.close",
+          `shell.permission:${shellPermissionId}`,
+        ],
+      },
+    );
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    const devicesList = await accept(
+      remoteDevices.list({
+        headers: { authorization: "Bearer clerk-session" },
+      }),
+      [200],
+    );
+    const hostDevice = devicesList.body.devices.find((device) => {
+      return device.connections.some((channel) => {
+        return channel.id === onlineHost.hostId;
+      });
+    });
+    if (!hostDevice) {
+      throw new Error(
+        "Expected online host device in remote devices directory",
+      );
+    }
+
     const authorizedLaunch = await chatFixture.sendChatRun(member, {
       prompt: "Forward a Desktop port",
       model: null,
@@ -202,7 +248,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     await accept(
       client.createPipe({
         headers: { authorization: `Bearer ${authorizedExec.sandboxToken}` },
-        body: {},
+        body: { hostId: onlineHost.hostId, port: TEST_PORT },
       }),
       [403],
     );
@@ -211,11 +257,31 @@ describe("Desktop Shell pipe relay grant route", () => {
       throw new Error("Expected authorized execution OKOU_TOKEN");
     }
 
+    // Without active Remote Device authorization, pipe grant creation is rejected with 403.
+    await accept(
+      client.createPipe({
+        headers: { authorization: `Bearer ${authorizedToken}` },
+        body: { hostId: onlineHost.hostId, port: TEST_PORT },
+      }),
+      [403],
+    );
+
+    // Grant access to the Remote Device -> pipe grant succeeds with role- and port-bound HMACs.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: hostDevice.id },
+        body: { mode: "always" },
+      }),
+      [200],
+    );
+
     const grantTimeMs = now();
     acceptedTime = grantTimeMs;
     const request = {
       headers: { authorization: `Bearer ${authorizedToken}` },
-      body: {},
+      body: { hostId: onlineHost.hostId, port: TEST_PORT },
     };
     const first = await withMockNowForTest(grantTimeMs, () => {
       return accept(client.createPipe(request), [200]);
@@ -228,6 +294,7 @@ describe("Desktop Shell pipe relay grant route", () => {
     expect(first.body.sub).toBe(
       `${memberIdentity.orgId}:${memberIdentity.userId}`,
     );
+    expect(first.body.port).toBe(TEST_PORT);
     expect(first.body.exp).toBe(
       Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );
@@ -241,9 +308,30 @@ describe("Desktop Shell pipe relay grant route", () => {
         32,
       ),
     );
-    const expectedSig = createHmac("sha256", expectedKey)
-      .update(`v2:${first.body.pipeId}:${first.body.sub}:${first.body.exp}`)
+    const expectedClientSig = createHmac("sha256", expectedKey)
+      .update(
+        `v3:${first.body.pipeId}:${first.body.sub}:client:${TEST_PORT}:${first.body.exp}`,
+      )
       .digest("base64url");
-    expect(first.body.sig).toBe(expectedSig);
+    const expectedHostSig = createHmac("sha256", expectedKey)
+      .update(
+        `v3:${first.body.pipeId}:${first.body.sub}:host:${TEST_PORT}:${first.body.exp}`,
+      )
+      .digest("base64url");
+    expect(first.body.clientSig).toBe(expectedClientSig);
+    expect(first.body.hostSig).toBe(expectedHostSig);
+    expect(first.body.clientSig).not.toBe(first.body.hostSig);
+
+    // Revoking Remote Device access immediately blocks subsequent pipe grants.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await accept(
+      remoteDevices.setAccess({
+        headers: { authorization: "Bearer clerk-session" },
+        params: { deviceId: hostDevice.id },
+        body: { mode: "denied" },
+      }),
+      [200],
+    );
+    await accept(client.createPipe(request), [403]);
   });
 });

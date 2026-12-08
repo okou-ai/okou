@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { infer as zInfer } from "zod";
 import type { desktopShellSessionSchema } from "@okouai/api-contracts/contracts/desktop-shell-schemas";
 import {
+  computerUseAccessRevokedEvent,
   computerUseCommandResultChangedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandsChangedEvent,
@@ -1232,9 +1233,40 @@ describe("Desktop Shell command pipeline", () => {
           hostId: host.hostId,
           kind: "shell.cmd",
         });
+        const secretOutput = "secret-shell-output-token";
+        await fixture.computerUse.completeComputerUseCommandWith(
+          host.connection,
+          claimed.command.id,
+          {
+            status: "succeeded",
+            result: {
+              outputBase64: Buffer.from(secretOutput, "utf8").toString(
+                "base64",
+              ),
+              session: shellSessionFixture(randomUUID()),
+            },
+          },
+        );
+        const shellAudit = await fixture.computerUse.listComputerUseAuditEvents(
+          fixture.member,
+          { commandId: claimed.command.id },
+        );
+        expect(shellAudit.auditEvents).toHaveLength(1);
+        expect(shellAudit.auditEvents[0]).toMatchObject({
+          commandId: claimed.command.id,
+          hostId: host.hostId,
+          kind: "shell.cmd",
+          event: "completed",
+          redactedResult: expect.objectContaining({
+            outputBytes: Buffer.byteLength(secretOutput, "utf8"),
+          }),
+        });
+        const serializedAudit = JSON.stringify(shellAudit.auditEvents[0]);
+        expect(serializedAudit).not.toContain(secretOutput);
+        expect(serializedAudit).not.toContain("outputBase64");
       }
 
-      // Denying Remote Device access before dispatch blocks claim and permanently fails queued Shell.
+      // Denying Remote Device access before dispatch blocks claim, fails queued Shell, and notifies the host.
       const queuedAfter =
         await fixture.computerUse.requestCreateDesktopShellCommand(
           { bearer: run.token },
@@ -1246,6 +1278,17 @@ describe("Desktop Shell command pipeline", () => {
           [200],
         );
       await setAccess(device.id, { mode: "denied" });
+      await flushWaitUntilForTest();
+      expect(
+        channelsPublishedTo(context.mocks, computerUseAccessRevokedEvent),
+      ).toContain(
+        computerUseHostChannelName(
+          memberIdentity.userId,
+          memberIdentity.orgId,
+          host.hostId,
+          host.connection.connectionGeneration,
+        ),
+      );
       await expect(
         fixture.computerUse.claimNextComputerUseCommand(
           host.connection,

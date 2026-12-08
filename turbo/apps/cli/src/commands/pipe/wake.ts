@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { desktopShellResultSchema } from "@okouai/api-contracts/contracts/desktop-shell";
 import { createDesktopShellCommand } from "../../lib/api/domains/computer-use";
+import { isAllowedPipeRelayUrl } from "../../lib/pipe/client";
 import { waitForComputerUseCommand } from "../computer-use/wait-for-command";
 
 // Desktop Shell accepts commands up to 64,000 characters.
@@ -13,10 +14,18 @@ const STARTED_ECHO = 'echo "okou-pipe-host-ready-$((40 + 2))"';
 
 // Starts the host in its own session (setsid via `detached`): closing the
 // Desktop Shell session kills its process group, including `nohup … &` jobs.
+// Passes the signed pipe URL via an unlinked 0600 stdin file descriptor so it
+// never appears in process argv (`ps` / `/proc/<pid>/cmdline`).
 const DETACHED_LAUNCHER = [
   'if(typeof WebSocket!=="function"){console.error("okou pipe: Node.js 22 or newer is required on this computer");process.exit(3)}',
-  'const log=require("node:fs").openSync(process.argv[3],"a")',
-  'require("node:child_process").spawn(process.execPath,[process.argv[1],process.argv[2]],{detached:true,stdio:["ignore",log,log]}).unref()',
+  'const fs=require("node:fs"),p=require("node:path"),c=require("node:crypto")',
+  'const url=fs.readFileSync(0,"utf8").trim()',
+  'const tmp=p.join(p.dirname(process.argv[2]),".url-"+c.randomBytes(12).toString("hex"))',
+  'const w=fs.openSync(tmp,"wx",0o600);fs.writeSync(w,url+"\\n");fs.closeSync(w)',
+  'const r=fs.openSync(tmp,"r");fs.unlinkSync(tmp)',
+  'const log=fs.openSync(process.argv[2],"a",0o600)',
+  'require("node:child_process").spawn(process.execPath,[process.argv[1]],{detached:true,stdio:[r,log,log]}).unref()',
+  "fs.closeSync(r);fs.closeSync(log)",
 ].join(";");
 
 /**
@@ -25,12 +34,18 @@ const DETACHED_LAUNCHER = [
  * (`OKOU_GATEWAY_BIN` or on `PATH`, no Node.js required) and falls back to the
  * self-contained Node.js 22+ `pipe-host.js` script on machines running only
  * the macOS GUI Desktop app.
+ *
+ * The signed host URL is piped over stdin via shell-builtin `printf` so it is
+ * never exposed in process argument lists.
  */
 export function buildHostLaunchCommand(
   hostScript: string,
   pipeUrl: string,
 ): string {
-  if (!/^wss?:\/\/[A-Za-z0-9.:/_?=&%-]+$/.test(pipeUrl)) {
+  if (
+    !/^wss?:\/\/[A-Za-z0-9.:/_?=&%-]+$/.test(pipeUrl) ||
+    !isAllowedPipeRelayUrl(pipeUrl)
+  ) {
     throw new Error("Unexpected pipe URL");
   }
   const digest = createHash("sha256")
@@ -43,14 +58,18 @@ export function buildHostLaunchCommand(
   const temp = `"$HOME/.okou/pipe/host-${digest}.mjs.$$"`;
   const launch = [
     `if [ -n "\${OKOU_GATEWAY_BIN:-}" ] && [ -x "$OKOU_GATEWAY_BIN" ]; then`,
-    `"$OKOU_GATEWAY_BIN" pipe-host --daemonize --log ${logFile} '${pipeUrl}';`,
+    `printf '%s\\n' '${pipeUrl}' | "$OKOU_GATEWAY_BIN" pipe-host --daemonize --log ${logFile};`,
     `elif command -v okou-gateway >/dev/null 2>&1; then`,
-    `okou-gateway pipe-host --daemonize --log ${logFile} '${pipeUrl}';`,
+    `printf '%s\\n' '${pipeUrl}' | okou-gateway pipe-host --daemonize --log ${logFile};`,
     `else`,
-    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && mv -f ${temp} ${script} && node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' ${logFile};`,
+    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && chmod 600 ${temp} && mv -f ${temp} ${script} && printf '%s\\n' '${pipeUrl}' | node -e '${DETACHED_LAUNCHER}' ${script} ${logFile};`,
     `fi`,
   ].join(" ");
-  const command = [`mkdir -p ${directory}`, launch, STARTED_ECHO]
+  const command = [
+    `mkdir -p ${directory} && chmod 700 ${directory}`,
+    launch,
+    STARTED_ECHO,
+  ]
     .join(" && ")
     .concat("; exit");
   if (command.length > MAX_SHELL_COMMAND_LENGTH) {

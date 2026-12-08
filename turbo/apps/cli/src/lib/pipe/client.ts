@@ -14,32 +14,65 @@ export function pipeRelayUrl(): string {
   return process.env.OKOU_PIPE_RELAY_URL ?? DEFAULT_PIPE_RELAY_URL;
 }
 
-/** Builds an authenticated relay WebSocket URL from an API-issued pipe grant. */
+export function isAllowedPipeRelayUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === "wss:") {
+    return true;
+  }
+  if (parsed.protocol === "ws:") {
+    return (
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "::1" ||
+      parsed.hostname === "[::1]"
+    );
+  }
+  return false;
+}
+
+/** Builds an authenticated role- and port-bound relay WebSocket URL from an API-issued pipe grant. */
 export function buildSignedPipeUrl(
   grant: DesktopShellPipeGrant,
+  role: "client" | "host",
   relayUrl = pipeRelayUrl(),
 ): string {
+  if (!isAllowedPipeRelayUrl(relayUrl)) {
+    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+  }
   const url = new URL(`/v1/pipes/${grant.pipeId}`, relayUrl);
+  url.searchParams.set("role", role);
   url.searchParams.set("sub", grant.sub);
+  url.searchParams.set("port", String(grant.port));
   url.searchParams.set("exp", String(grant.exp));
-  url.searchParams.set("sig", grant.sig);
+  url.searchParams.set(
+    "sig",
+    role === "client" ? grant.clientSig : grant.hostSig,
+  );
   return url.toString();
 }
 
-/** Starts the host end of `pipeUrl` on the target computer. */
-export type WakeHost = (pipeUrl: string) => Promise<void>;
+/** Starts the host end of the pipe on the target computer. */
+export type WakeHost = () => Promise<void>;
 
 /**
  * Opens a client pipe, wakes the host, and waits until both ends are paired.
  */
 export async function connectPipe(
-  pipeUrl: string,
+  clientUrl: string,
   wakeHost: WakeHost,
   options: PipeConnectionOptions = {},
 ): Promise<PipeConnection> {
-  const connection = await PipeConnection.open(pipeUrl, "client", options);
+  if (!isAllowedPipeRelayUrl(clientUrl)) {
+    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+  }
+  const connection = await PipeConnection.open(clientUrl, "client", options);
   try {
-    await wakeHost(pipeUrl);
+    await wakeHost();
     await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
   } catch (error) {
     connection.close("Pipe setup failed");

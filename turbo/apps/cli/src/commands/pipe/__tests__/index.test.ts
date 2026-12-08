@@ -14,8 +14,9 @@ const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
 const TEST_PIPE_SUB = "org_test:user_test";
-const TEST_PIPE_SIG = "A".repeat(43);
-const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
+const TEST_PIPE_CLIENT_SIG = "C".repeat(43);
+const TEST_PIPE_HOST_SIG = "H".repeat(43);
+const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 60 * 60;
 
 function createSandboxToken(capabilities: readonly string[]): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
@@ -38,16 +39,22 @@ function startLocalRelay(): Promise<{
   relayServer.on("connection", (socket, request) => {
     connections += 1;
     const url = new URL(request.url ?? "/", "http://relay");
+    const role: "client" | "host" =
+      url.searchParams.get("role") === "host" ? "host" : "client";
+    const expectedSig =
+      role === "host" ? TEST_PIPE_HOST_SIG : TEST_PIPE_CLIENT_SIG;
+    const port = Number(url.searchParams.get("port"));
     if (
       url.searchParams.get("sub") !== TEST_PIPE_SUB ||
       url.searchParams.get("exp") !== String(TEST_PIPE_EXP) ||
-      url.searchParams.get("sig") !== TEST_PIPE_SIG
+      url.searchParams.get("sig") !== expectedSig ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535
     ) {
       socket.close(1008, "Unauthorized");
       return;
     }
-    const role: "client" | "host" =
-      url.searchParams.get("role") === "host" ? "host" : "client";
     const peers =
       pipes.get(url.pathname) ?? new Map<"client" | "host", RelaySocket>();
     pipes.set(url.pathname, peers);
@@ -138,12 +145,18 @@ let relay: Awaited<ReturnType<typeof startLocalRelay>>;
 beforeEach(async () => {
   relay = await startLocalRelay();
   server.use(
-    http.post(`${API_BASE}/shell/pipes`, () => {
+    http.post(`${API_BASE}/shell/pipes`, async ({ request }) => {
+      const body = (await request.json()) as {
+        port?: number;
+        hostId?: string;
+      };
       return HttpResponse.json({
         pipeId: randomBytes(32).toString("base64url"),
         sub: TEST_PIPE_SUB,
+        port: body.port ?? 3000,
         exp: TEST_PIPE_EXP,
-        sig: TEST_PIPE_SIG,
+        clientSig: TEST_PIPE_CLIENT_SIG,
+        hostSig: TEST_PIPE_HOST_SIG,
       });
     }),
     ws.link(`${relay.url}/*`).addEventListener("connection", ({ server }) => {
@@ -315,10 +328,11 @@ describe("okou pipe command", () => {
 
     expect(hostState.pipeUrl).toBeDefined();
     const terminatorUrl = new URL(hostState.pipeUrl!);
+    expect(terminatorUrl.searchParams.get("role")).toBe("host");
     expect(terminatorUrl.searchParams.get("sub")).toBe(TEST_PIPE_SUB);
+    expect(terminatorUrl.searchParams.get("port")).toBe(String(remotePort));
     expect(terminatorUrl.searchParams.get("exp")).toBe(String(TEST_PIPE_EXP));
-    expect(terminatorUrl.searchParams.get("sig")).toBe(TEST_PIPE_SIG);
-    terminatorUrl.searchParams.set("role", "host");
+    expect(terminatorUrl.searchParams.get("sig")).toBe(TEST_PIPE_HOST_SIG);
     const terminator = new WebSocket(terminatorUrl);
     terminator.addEventListener("open", () => {
       terminator.send(

@@ -1,9 +1,10 @@
-use std::fs;
-use std::io;
-use std::os::unix::fs::PermissionsExt;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 use uuid::Uuid;
 
 pub const DEFAULT_API_URL: &str = "https://api.okou.ai";
@@ -11,8 +12,9 @@ pub const PROD_OAUTH_ISSUER: &str = "https://clerk.okou.ai";
 pub const PROD_OAUTH_CLIENT_ID: &str = "FisY1lP8QRoJRT2H";
 pub const DEV_OAUTH_ISSUER: &str = "https://informed-calf-6.clerk.accounts.dev";
 pub const DEV_OAUTH_CLIENT_ID: &str = "RiFwZMIOtSyQVaC7";
-pub const GATEWAY_OAUTH_SCOPE: &str =
-    "openid profile offline_access user:org:read okou:gateway:host";
+// Used only once in memory during `okou-gateway login` to enroll this host and
+// mint a per-host credential; no offline_access refresh token is requested or stored.
+pub const GATEWAY_OAUTH_SCOPE: &str = "openid profile user:org:read okou:gateway:host";
 pub const GATEWAY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn default_client_id_for_issuer(issuer: &str) -> Option<&'static str> {
@@ -23,27 +25,79 @@ pub fn default_client_id_for_issuer(issuer: &str) -> Option<&'static str> {
     }
 }
 
+pub fn is_loopback_host(url: &Url) -> bool {
+    matches!(
+        url.host_str(),
+        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
+    )
+}
+
+/// Require HTTPS for remote endpoints; permit plaintext HTTP only on loopback for local dev/tests.
+pub fn validate_https_or_loopback(raw: &str, label: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw).map_err(|err| format!("Invalid {label} URL: {err}"))?;
+    match parsed.scheme() {
+        "https" => Ok(parsed),
+        "http" if is_loopback_host(&parsed) => Ok(parsed),
+        scheme => Err(format!(
+            "{label} URL must use https:// (got {scheme}:// for non-loopback host)"
+        )),
+    }
+}
+
+/// Require WSS for remote pipe relays; permit plaintext WS only on loopback for local dev/tests.
+pub fn validate_wss_or_loopback(raw: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw).map_err(|err| format!("Invalid pipe URL: {err}"))?;
+    match parsed.scheme() {
+        "wss" => Ok(parsed),
+        "ws" if is_loopback_host(&parsed) => Ok(parsed),
+        scheme => Err(format!(
+            "Pipe relay URL must use wss:// (got {scheme}:// for non-loopback host)"
+        )),
+    }
+}
+
+/// Create a private (`0700`) directory without a world-readable race window and verify its mode.
+pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    if !dir.exists() {
+        DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    let mode = fs::metadata(dir)?.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "Refusing to use directory with unsafe permissions ({mode:o}): {}",
+                dir.display()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Atomically create a new `0600` file so secrets are never world-readable, even briefly.
+pub fn write_private_file_new(path: &Path, content: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayConfig {
     pub api_url: String,
     pub installation_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oauth_issuer: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oauth_token_endpoint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oauth_client_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub oauth_resource: Option<String>,
+    pub host_credential: Option<String>,
 }
 
 impl Default for GatewayConfig {
@@ -51,14 +105,9 @@ impl Default for GatewayConfig {
         Self {
             api_url: env_non_empty("OKOU_API_URL").unwrap_or_else(|| DEFAULT_API_URL.to_string()),
             installation_id: Uuid::new_v4().to_string(),
+            host_id: None,
             host_name: None,
-            token: None,
-            refresh_token: None,
-            expires_at: None,
-            oauth_issuer: None,
-            oauth_token_endpoint: None,
-            oauth_client_id: None,
-            oauth_resource: None,
+            host_credential: None,
         }
     }
 }
@@ -79,8 +128,7 @@ impl GatewayConfig {
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            ensure_private_dir(parent)?;
         }
         let encoded = serde_json::to_vec_pretty(self).map_err(|err| {
             io::Error::new(
@@ -96,9 +144,14 @@ impl GatewayConfig {
             Uuid::new_v4()
         );
         let tmp_path = path.with_file_name(tmp_name);
-        fs::write(&tmp_path, encoded)?;
-        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))?;
-        fs::rename(&tmp_path, path)?;
+        if let Err(err) = write_private_file_new(&tmp_path, &encoded) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
         Ok(())
     }
 
@@ -117,9 +170,9 @@ impl GatewayConfig {
             .unwrap_or_else(default_host_name)
     }
 
-    pub fn resolved_token(&self) -> Option<String> {
+    pub fn resolved_credential(&self) -> Option<String> {
         env_non_empty("OKOU_GATEWAY_TOKEN").or_else(|| {
-            self.token
+            self.host_credential
                 .as_deref()
                 .map(str::trim)
                 .filter(|t| !t.is_empty())
@@ -137,24 +190,12 @@ impl GatewayConfig {
             .filter(|v| !v.is_empty())
             .map(str::to_string)
             .or_else(|| env_non_empty("OKOU_GATEWAY_CLIENT_ID"))
-            .or_else(|| {
-                self.oauth_client_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_string)
-            })
             .or_else(|| default_client_id_for_issuer(issuer).map(str::to_string))
     }
 
     pub fn clear_credentials(&mut self) {
-        self.token = None;
-        self.refresh_token = None;
-        self.expires_at = None;
-        self.oauth_issuer = None;
-        self.oauth_token_endpoint = None;
-        self.oauth_client_id = None;
-        self.oauth_resource = None;
+        self.host_id = None;
+        self.host_credential = None;
     }
 }
 
@@ -169,6 +210,21 @@ pub fn config_path() -> io::Result<PathBuf> {
         .join(".config")
         .join("okou")
         .join("gateway.json"))
+}
+
+pub fn config_dir() -> io::Result<PathBuf> {
+    let path = config_path()?;
+    path.parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Config path has no parent"))
+}
+
+pub fn audit_log_path() -> io::Result<PathBuf> {
+    Ok(config_dir()?.join("audit.jsonl"))
+}
+
+pub fn pipe_pids_dir() -> io::Result<PathBuf> {
+    Ok(config_dir()?.join("pipes"))
 }
 
 pub fn home_dir() -> io::Result<PathBuf> {
@@ -295,14 +351,9 @@ mod tests {
         let original = GatewayConfig {
             api_url: "https://api.example.test".to_string(),
             installation_id: Uuid::new_v4().to_string(),
+            host_id: Some(Uuid::new_v4().to_string()),
             host_name: Some("dev-linux".to_string()),
-            token: Some("eyJ.access.token".to_string()),
-            refresh_token: Some("rt_secret".to_string()),
-            expires_at: Some(1_800_000_000),
-            oauth_issuer: Some(PROD_OAUTH_ISSUER.to_string()),
-            oauth_token_endpoint: Some("https://clerk.okou.ai/oauth/token".to_string()),
-            oauth_client_id: Some(PROD_OAUTH_CLIENT_ID.to_string()),
-            oauth_resource: Some("https://api.okou.ai/mcp".to_string()),
+            host_credential: Some("okou_gw_secret_credential".to_string()),
         };
         original.save(&path).unwrap();
 
@@ -311,6 +362,23 @@ mod tests {
 
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        let dir_mode = fs::metadata(path.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+    }
+
+    #[test]
+    fn rejects_plaintext_non_loopback_urls() {
+        assert!(validate_https_or_loopback("https://api.okou.ai", "API").is_ok());
+        assert!(validate_https_or_loopback("http://127.0.0.1:3000", "API").is_ok());
+        assert!(validate_https_or_loopback("http://api.okou.ai", "API").is_err());
+
+        assert!(validate_wss_or_loopback("wss://pipe.okou.site/v1/pipes/x").is_ok());
+        assert!(validate_wss_or_loopback("ws://127.0.0.1:9999/v1/pipes/x").is_ok());
+        assert!(validate_wss_or_loopback("ws://pipe.okou.site/v1/pipes/x").is_err());
     }
 
     #[test]

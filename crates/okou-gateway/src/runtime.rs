@@ -1,11 +1,14 @@
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ably_subscriber::{Event as AblyEvent, SubscribeConfig};
 use chrono::{DateTime, Utc};
-use serde_json::Value;
-use tokio::sync::Notify;
+use serde_json::{Value, json};
+use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -13,9 +16,12 @@ use crate::api::{
     ApiClient, ApiError, ClaimedCommand, CommandErrorPayload, CompleteCommandBody, HostPermissions,
     HostRegisterBody, HostRegisterResponse, HostRuntimeBody, TokenManager,
 };
-use crate::config::{GATEWAY_VERSION, os_version_string};
+use crate::config::{GATEWAY_VERSION, ensure_private_dir, os_version_string};
 use crate::directories::{DIRECTORIES_LIST_CAPABILITY, DirectoryBrowser};
+use crate::pipe_host::terminate_active_pipe_hosts;
 use crate::shell::{SHELL_CAPABILITIES, ShellSessions};
+
+pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 
 pub struct GatewayRuntimeOptions {
     pub api_url: String,
@@ -23,10 +29,30 @@ pub struct GatewayRuntimeOptions {
     pub installation_id: String,
     pub host_name: String,
     pub home_dir: PathBuf,
+    pub allowed_dir: Option<PathBuf>,
+    pub audit_log_path: Option<PathBuf>,
+    pub pipe_pids_dir: Option<PathBuf>,
     pub gateway_bin: Option<PathBuf>,
     pub enable_shell: bool,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
+}
+
+fn append_audit_entry(path: &Path, entry: &Value) {
+    if let Some(parent) = path.parent()
+        && ensure_private_dir(parent).is_err()
+    {
+        return;
+    }
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)
+        && let Ok(line) = serde_json::to_string(entry)
+    {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 pub async fn run_gateway(
@@ -41,14 +67,25 @@ pub async fn run_gateway(
         None
     };
 
-    let directories = Arc::new(DirectoryBrowser::new(options.home_dir.clone()));
+    // When `--no-shell` is enabled, confine directory browsing to `$HOME` by default
+    // unless an explicit `--allow-dir` root is supplied.
+    let dir_boundary = options
+        .allowed_dir
+        .clone()
+        .or_else(|| (!options.enable_shell).then(|| options.home_dir.clone()));
+    let directories = Arc::new(DirectoryBrowser::new(
+        options.home_dir.clone(),
+        dir_boundary,
+    ));
     let shells = ShellSessions::new(
         options.home_dir.clone(),
         options.gateway_bin.clone(),
         shell_permission_id.clone(),
     );
 
-    let capabilities = supported_capabilities(shell_permission_id.as_deref());
+    let capabilities = Arc::new(RwLock::new(supported_capabilities(
+        shell_permission_id.as_deref(),
+    )));
     let os_version = os_version_string();
     let permissions = HostPermissions {
         accessibility: false,
@@ -62,13 +99,16 @@ pub async fn run_gateway(
         host_name: options.host_name.clone(),
         app_version: GATEWAY_VERSION.to_string(),
         os_version: os_version.clone(),
-        supported_capabilities: capabilities.clone(),
+        supported_capabilities: capabilities.read().await.clone(),
         permissions: permissions.clone(),
     };
 
     let registration = register_with_retry(&api, &register_body, &shutdown).await?;
     let Some(registration) = registration else {
         shells.retire_all("host_stopped").await;
+        if let Some(ref pids_dir) = options.pipe_pids_dir {
+            terminate_active_pipe_hosts(pids_dir);
+        }
         return Ok(());
     };
 
@@ -129,6 +169,9 @@ pub async fn run_gateway(
             let _ = sub.close_and_wait().await;
         }
         shells.retire_all("host_stopped").await;
+        if let Some(ref pids_dir) = options.pipe_pids_dir {
+            terminate_active_pipe_hosts(pids_dir);
+        }
         let _ = api.stop_host(&host_id, generation).await;
         return Ok(());
     }
@@ -141,15 +184,11 @@ pub async fn run_gateway(
     let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
         let api_hb = api.clone();
         let host_id_hb = host_id.clone();
-        let runtime_body = HostRuntimeBody {
-            installation_id: options.installation_id.clone(),
-            connection_generation: generation,
-            host_name: options.host_name.clone(),
-            app_version: GATEWAY_VERSION.to_string(),
-            os_version: os_version.clone(),
-            supported_capabilities: capabilities.clone(),
-            permissions: permissions.clone(),
-        };
+        let installation_id_hb = options.installation_id.clone();
+        let host_name_hb = options.host_name.clone();
+        let os_version_hb = os_version.clone();
+        let caps_hb = capabilities.clone();
+        let perms_hb = permissions.clone();
         let drain_hb = drain_notify.clone();
         let cancel_hb = runtime_cancel.clone();
         let fatal_hb = fatal_tx.clone();
@@ -159,6 +198,15 @@ pub async fn run_gateway(
                 tokio::select! {
                     _ = cancel_hb.cancelled() => break,
                     _ = interval.tick() => {
+                        let runtime_body = HostRuntimeBody {
+                            installation_id: installation_id_hb.clone(),
+                            connection_generation: generation,
+                            host_name: host_name_hb.clone(),
+                            app_version: GATEWAY_VERSION.to_string(),
+                            os_version: os_version_hb.clone(),
+                            supported_capabilities: caps_hb.read().await.clone(),
+                            permissions: perms_hb.clone(),
+                        };
                         match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
                             Ok(resp) => {
                                 if resp.has_pending_commands {
@@ -189,6 +237,7 @@ pub async fn run_gateway(
         let caps_drain = capabilities.clone();
         let dirs_drain = directories.clone();
         let shells_drain = shells.clone();
+        let audit_path_drain = options.audit_log_path.clone();
         let notify_drain = drain_notify.clone();
         let cancel_drain = runtime_cancel.clone();
         let fatal_drain = fatal_tx.clone();
@@ -201,8 +250,9 @@ pub async fn run_gateway(
                 }
                 while !cancel_drain.is_cancelled() {
                     let claim_started = Instant::now();
+                    let current_caps = caps_drain.read().await.clone();
                     match api_drain
-                        .claim_next_command(&host_id_drain, generation, &caps_drain)
+                        .claim_next_command(&host_id_drain, generation, &current_caps)
                         .await
                     {
                         Ok(resp) if resp.status == "idle" => break,
@@ -210,9 +260,14 @@ pub async fn run_gateway(
                             let Some(cmd) = resp.command else {
                                 break;
                             };
+                            let exec_started = Instant::now();
                             let outcome =
                                 execute_command(&cmd, claim_started, &dirs_drain, &shells_drain)
                                     .await;
+                            let duration_ms = exec_started.elapsed().as_millis();
+                            if let Some(ref audit_path) = audit_path_drain {
+                                record_command_audit(audit_path, &cmd, &outcome, duration_ms);
+                            }
                             let complete_body = match outcome {
                                 Ok(result) => CompleteCommandBody {
                                     connection_generation: generation,
@@ -260,7 +315,8 @@ pub async fn run_gateway(
         })
     };
 
-    // Main event loop: forward Ably notifications into `drain_notify` and report transitions.
+    // Main event loop: forward Ably notifications into `drain_notify`, enforce
+    // immediate revocation signals, and report transitions.
     if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
@@ -275,7 +331,31 @@ pub async fn run_gateway(
                             drain_notify.notify_one();
                         }
                         Some(AblyEvent::Message(msg)) => {
-                            if msg.name.as_deref().is_none()
+                            if msg.name.as_deref() == Some(ACCESS_REVOKED_EVENT) {
+                                tracing::warn!("Access revoked by server; retiring active shells and pipes");
+                                let new_perm = shells.retire_active_sessions("access_revoked").await;
+                                if let Some(ref pids_dir) = options.pipe_pids_dir {
+                                    terminate_active_pipe_hosts(pids_dir);
+                                }
+                                let updated_caps = supported_capabilities(new_perm.as_deref());
+                                *capabilities.write().await = updated_caps.clone();
+                                let sync_body = HostRuntimeBody {
+                                    installation_id: options.installation_id.clone(),
+                                    connection_generation: generation,
+                                    host_name: options.host_name.clone(),
+                                    app_version: GATEWAY_VERSION.to_string(),
+                                    os_version: os_version.clone(),
+                                    supported_capabilities: updated_caps,
+                                    permissions: permissions.clone(),
+                                };
+                                if let Err(err) = api.sync_host_state(&host_id, &sync_body).await
+                                    && is_fatal_authority(&err)
+                                {
+                                    *fatal_tx.lock().await = Some(err.to_string());
+                                    runtime_cancel.cancel();
+                                    break;
+                                }
+                            } else if msg.name.as_deref().is_none()
                                 || msg.name.as_deref() == Some(event_name.as_str())
                             {
                                 drain_notify.notify_one();
@@ -309,8 +389,11 @@ pub async fn run_gateway(
         runtime_cancel.cancelled().await;
     }
 
-    // Graceful shutdown: retire shell sessions, let any in-flight command finish, then stop host.
+    // Graceful shutdown: retire shell sessions, stop active pipes, let in-flight command finish, then stop host.
     shells.retire_all("host_stopped").await;
+    if let Some(ref pids_dir) = options.pipe_pids_dir {
+        terminate_active_pipe_hosts(pids_dir);
+    }
     runtime_cancel.cancel();
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
@@ -325,6 +408,42 @@ pub async fn run_gateway(
         return Err(fatal);
     }
     Ok(())
+}
+
+fn record_command_audit(
+    audit_path: &Path,
+    cmd: &ClaimedCommand,
+    outcome: &Result<Value, CommandErrorPayload>,
+    duration_ms: u128,
+) {
+    let ts = Utc::now().to_rfc3339();
+    let entry = match outcome {
+        Ok(result) => {
+            let session = result.get("session");
+            json!({
+                "ts": ts,
+                "commandId": cmd.id,
+                "kind": cmd.kind,
+                "status": "succeeded",
+                "durationMs": duration_ms,
+                "sessionId": session.and_then(|s| s.get("id")).and_then(Value::as_str),
+                "cwd": session.and_then(|s| s.get("cwd")).and_then(Value::as_str),
+                "exitCode": session.and_then(|s| s.get("exitCode")).and_then(Value::as_i64),
+                "reason": result.get("reason").and_then(Value::as_str),
+            })
+        }
+        Err(err) => {
+            json!({
+                "ts": ts,
+                "commandId": cmd.id,
+                "kind": cmd.kind,
+                "status": "failed",
+                "durationMs": duration_ms,
+                "errorCode": err.code,
+            })
+        }
+    };
+    append_audit_entry(audit_path, &entry);
 }
 
 pub fn supported_capabilities(shell_permission_id: Option<&str>) -> Vec<String> {

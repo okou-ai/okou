@@ -4,11 +4,11 @@ Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aar
 
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
-- **Clerk OAuth Device Flow login** (`okou-gateway login`): uses Clerk's OAuth 2.0 Device Authorization Grant (`okou:gateway:host` scope + `offline_access` refresh tokens) so credentials are scoped strictly to `/api/computer-use/hosts/*` and refresh automatically.
-- **Ably Presence & Realtime command notifications**: stays online via `presenceOnly` mode without high-frequency heartbeats.
-- **Desktop Shell (`shell.*`)**: persistent interactive PTY sessions (`bash` and `zsh`) with fd-3 metadata hooks and session-scoped process cleanup that preserves detached `setsid` jobs.
-- **Directory browsing (`directories.list`)**: enables local-development directory binding.
-- **Built-in Pipe host (`okou-gateway pipe-host`)**: loopback-only multiplexed WebSocket relay client compatible with `okou pipe forward`, eliminating the Node.js 22+ host dependency.
+- **Per-host credential enrollment** (`okou-gateway login`): uses Clerk's OAuth 2.0 Device Authorization Grant (`okou:gateway:host` scope, no `offline_access`) strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/gateway.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
+- **Ably Presence & Realtime command/revocation notifications**: stays online via `presenceOnly` mode without high-frequency heartbeats and immediately terminates active PTY sessions and `pipe-host` processes on `accessRevoked`.
+- **Desktop Shell (`shell.*`)**: persistent interactive PTY sessions (`bash` and `zsh`) with fd-3 metadata hooks, atomic `0700`/`0600` temp files, local JSONL audit log (`~/.config/okou/audit.jsonl`), and session-scoped process cleanup that preserves detached `setsid` jobs until revoked or stopped.
+- **Directory browsing (`directories.list`)**: enables local-development directory binding (`--allow-dir <path>` restricts browsing to one root; `--no-shell` confines to `$HOME` by default).
+- **Built-in Pipe host (`okou-gateway pipe-host`)**: loopback-only, single-port-authorized multiplexed WebSocket relay client reading its role- and port-signed `wss://` URL from `stdin` (never argv), with bounded receive-window backpressure.
 
 ## Install
 

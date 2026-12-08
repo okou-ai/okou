@@ -4446,6 +4446,13 @@
       "when": 1796735255136,
       "tag": "1713_chat_event_v9_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 1714,
+      "version": "7",
+      "when": 1796748051961,
+      "tag": "1714_add_gateway_credential_hash",
+      "breakpoints": true
     }
   ]
 }

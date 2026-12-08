@@ -30,6 +30,7 @@ const c = initContract();
 export type SessionOutputDelta = zInfer<typeof sessionOutputDeltaSchema>;
 
 export const computerUseCommandsChangedEvent = "commandsChanged";
+export const computerUseAccessRevokedEvent = "accessRevoked";
 export const computerUseCommandResultChangedEvent = "resultChanged";
 
 /** One command's result; unrelated user and host events are outside this scope. */

@@ -124,6 +124,19 @@ export const computerUseHostsContract: ClientDescriptor<
 export const computerUseSessionHostsContract: ClientDescriptor<
   typeof OriginalComputerUseSessionHostsContract
 > = {
+  enroll: {
+    method: "POST",
+    path: "/api/computer-use/hosts/enroll",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      426: true,
+      429: true,
+      503: true,
+    },
+  },
   register: {
     method: "POST",
     path: "/api/computer-use/hosts/register",
@@ -200,6 +213,18 @@ export const computerUseSessionHostsContract: ClientDescriptor<
   stop: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/stop",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+  revoke: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/revoke",
     statuses: {
       200: true,
       401: true,

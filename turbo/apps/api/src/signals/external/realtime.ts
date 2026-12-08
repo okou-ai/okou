@@ -11,6 +11,7 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseCommandsChangedEvent,
+  computerUseAccessRevokedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandResultChangedEvent,
   type RealtimeSubscription,
@@ -344,6 +345,34 @@ export function publishComputerUseCommandsChangedSafely(target: {
         channelName,
       });
     }),
+  );
+}
+
+/** Notify an online host immediately when its access or credential is revoked. */
+export function publishComputerUseAccessRevokedSafely(target: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly hostId: string;
+  readonly connectionGeneration: number;
+}): void {
+  const channelName = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  waitUntil(
+    tapError(
+      ablyClient()
+        .channels.get(channelName)
+        .publish(computerUseAccessRevokedEvent, null),
+      (error) => {
+        L.warn("Unable to publish computer-use access revocation", {
+          error,
+          channelName,
+        });
+      },
+    ),
   );
 }
 

@@ -553,6 +553,9 @@ public actor HostRuntime {
           scheduleNotificationReport("ready", connection: connection)
         case .refresh:
           requestCommandRefresh(generation: current, connection: connection)
+        case .accessRevoked:
+          await executor.retireShellSessions(reason: "access_revoked")
+          await refreshAdvertisement()
         case .unavailable(let message, let code):
           notificationReady = false
           if connection.usesPresence {
