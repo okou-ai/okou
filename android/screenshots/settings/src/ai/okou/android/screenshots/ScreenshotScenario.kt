@@ -131,13 +131,18 @@ class ScreenshotScenario {
                         )
                         ScreenshotCapture.capture("accounts-large-action.png")
                     } else {
-                        await(detail(R.string.settings_account_reset_available))
+                        await(
+                            By.pkg(app.packageName)
+                                .text(
+                                    app.getString(R.string.settings_account_reset_available, "3"),
+                                ),
+                        )
                         ScreenshotCapture.capture("accounts-$suffix.png")
                     }
                 }
                 openPage(R.string.settings_credit_balance, large, suffix) {
                     await(detail(R.string.settings_credit_purchased))
-                    if (!large) await(detail(R.string.settings_credit_top_up))
+                    if (!large) reveal(detail(R.string.settings_credit_top_up))
                     ScreenshotCapture.capture(
                         if (large) "credits-large.png" else "credits-$suffix.png",
                     )
