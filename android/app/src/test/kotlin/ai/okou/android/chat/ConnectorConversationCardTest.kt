@@ -254,8 +254,34 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun batchRetryKeepsPriorGrantsAndFollowupRetryOnlySendsTheMessage() {
+    fun batchApprovalRequiresConfirmationWhenAnotherPermissionBecomesMissing() {
         val apiFixture = PermissionApi()
+        apiFixture.setGrant("slack", "messages:read")
+        withPermissions(apiFixture) { service ->
+            renderActionCard(service, batchRequest()) { AcceptedInput(checkNotNull(it.threadId)) }
+            compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Currently allowed").assertIsDisplayed()
+            apiFixture.setGrant("slack", null)
+
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntil(10_000) {
+                apiFixture.writes.isNotEmpty() ||
+                    compose.onAllNodes(hasText("Currently allowed")).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(emptyList<String>(), apiFixture.writes.toList())
+
+            compose.onNodeWithText("24 hours").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            assertEquals(listOf("github:7d", "slack:7d"), apiFixture.writes.toList())
+        }
+    }
+
+    @Test
+    fun batchRetryKeepsPriorGrantsAndFollowupRetryOnlySendsTheMessage() {
+        val apiFixture = PermissionApi(failFirstSlackWrite = true)
         val sent = CopyOnWriteArrayList<String>()
         withPermissions(apiFixture) { service ->
             val block = batchRequest()
@@ -355,7 +381,7 @@ class ConnectorConversationCardTest {
         }
     }
 
-    private class PermissionApi : Dispatcher() {
+    private class PermissionApi(private val failFirstSlackWrite: Boolean = false) : Dispatcher() {
         val writes = CopyOnWriteArrayList<String>()
         private val grants = ConcurrentHashMap<String, String>()
         private val slackWrites = AtomicInteger()
@@ -391,7 +417,9 @@ class ConnectorConversationCardTest {
                     val grant = body.getValue("grants").jsonArray.single().jsonObject
                     val duration = grant.getValue("expiresIn").jsonPrimitive.content
                     writes += "$slug:$duration"
-                    if (slug == "slack" && slackWrites.getAndIncrement() == 0)
+                    if (
+                        slug == "slack" && failFirstSlackWrite && slackWrites.getAndIncrement() == 0
+                    )
                         return MockResponse().setResponseCode(503)
                     grants[slug] = grant.getValue("permission").jsonPrimitive.content
                     rules(slug)

@@ -700,9 +700,10 @@ selector. Use the server's active permission snapshot and save only the
 reviewed rules. Use one review and confirmation for the batch and retain
 confirmed groups during retry.
 
-When the user chooses Continue on an already satisfied account or permission
-request, refresh the policy. If a write is needed, show the updated review and
-wait for explicit Allow or Deny confirmation.
+Refresh the policy before acting. If any permission shown as already
+satisfied now needs a write, show the updated review and wait for another
+Allow or Deny confirmation. Apply the same rule when an account that showed
+Continue now needs approval.
 
 After a confirmed connection or policy write, reconcile the follow-up using
 the original chat input ID. Offer a follow-up retry if delivery is uncertain.

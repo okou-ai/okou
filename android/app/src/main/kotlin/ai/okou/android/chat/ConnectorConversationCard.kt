@@ -174,11 +174,7 @@ internal fun ConnectorConversationCard(
                         phase == Phase.ReadFailed -> model.prepare(id, request)
                         phase == Phase.RetryFollowup -> model.retryFollowup(id)
                         action is Authorize -> model.openAuthorization(id, account)
-                        action is MemberApproval ->
-                            model.confirmPolicy(
-                                id,
-                                changesConfirmed = entry?.needsPolicyChange == true,
-                            )
+                        action is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
                         action is Permissions -> review = true
                     }
                 },
@@ -199,7 +195,7 @@ internal fun ConnectorConversationCard(
             action,
             entry,
             onDismiss = { review = false },
-            onConfirm = { confirmed, duration -> model.confirmPolicy(id, confirmed, duration) },
+            onConfirm = { duration -> model.confirmPolicy(id, entry, duration) },
         )
     } else if (
         review &&
@@ -272,7 +268,7 @@ private fun PermissionReviewSheet(
     action: Permissions,
     entry: ConnectorConversationModel.Entry,
     onDismiss: () -> Unit,
-    onConfirm: (Boolean, PermissionDuration?) -> Unit,
+    onConfirm: (PermissionDuration?) -> Unit,
 ) {
     var duration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     var expanded by remember { mutableStateOf(false) }
@@ -290,7 +286,7 @@ private fun PermissionReviewSheet(
                     Text(stringResource(R.string.settings_cancel))
                 }
                 Button(
-                    onClick = { onConfirm(needed, duration.takeIf { needed && action.allow }) },
+                    onClick = { onConfirm(duration.takeIf { needed && action.allow }) },
                     enabled = !busy,
                 ) {
                     Text(

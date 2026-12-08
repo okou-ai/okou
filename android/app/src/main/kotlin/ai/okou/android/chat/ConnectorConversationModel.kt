@@ -81,11 +81,21 @@ internal constructor(
         val selectedDuration: PermissionDuration? = null,
         val connectedAccountId: String? = null,
     ) {
+        val permissionsNeedingChange: Set<Permission>
+            get() {
+                val action = request.action as? Permissions ?: return emptySet()
+                return permissions
+                    .filter { it.allowed != action.allow }
+                    .mapTo(mutableSetOf()) {
+                        it.permission
+                    }
+            }
+
         val needsPolicyChange: Boolean
             get() =
                 when (val action = request.action) {
                     is MemberApproval -> member?.enabled == false
-                    is Permissions -> permissions.any { it.allowed != action.allow }
+                    is Permissions -> permissionsNeedingChange.isNotEmpty()
                     else -> false
                 }
     }
@@ -291,13 +301,16 @@ internal constructor(
 
     internal fun confirmPolicy(
         id: String,
-        changesConfirmed: Boolean,
+        reviewed: Entry,
         duration: PermissionDuration? = null,
     ) {
         val entry = mutable.value.entries[id] ?: return
-        if (entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed) return
+        if (entry != reviewed || entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed)
+            return
         val action = entry.request.action
         if (action !is MemberApproval && action !is Permissions) return
+        val changesConfirmed = reviewed.needsPolicyChange
+        val reviewedPermissions = reviewed.permissionsNeedingChange
         val selected = entry.selectedDuration ?: duration.takeIf { changesConfirmed }
         val pending =
             entry.copy(
@@ -319,8 +332,15 @@ internal constructor(
                     put(id, pending.copy(phase = Phase.Unavailable))
                     return@launch
                 }
-                if (review.needsPolicyChange && !changesConfirmed) {
-                    put(id, review.copy(phase = Phase.Ready))
+                val pendingPermissions = review.permissionsNeedingChange
+                val needsNewConfirmation =
+                    when (action) {
+                        is MemberApproval -> review.needsPolicyChange && !changesConfirmed
+                        is Permissions -> !reviewedPermissions.containsAll(pendingPermissions)
+                        else -> false
+                    }
+                if (needsNewConfirmation) {
+                    put(id, review.copy(phase = Phase.Ready, selectedDuration = null))
                     return@launch
                 }
                 put(id, review)
@@ -331,7 +351,13 @@ internal constructor(
                             if (!action.custom)
                                 onConnectorChanged(action.connector, action.connectionId)
                         }
-                        is Permissions -> applyPermissions(id, action, selected ?: action.duration)
+                        is Permissions ->
+                            applyPermissions(
+                                id,
+                                pendingPermissions,
+                                action.allow,
+                                selected ?: action.duration,
+                            )
                         else -> Unit
                     }
                 }
@@ -356,17 +382,14 @@ internal constructor(
 
     private suspend fun applyPermissions(
         id: String,
-        action: Permissions,
+        pending: Set<Permission>,
+        allow: Boolean,
         duration: PermissionDuration,
     ) {
-        for ((slug, items) in action.items.groupBy { it.slug }) {
-            val before = mutable.value.entries.getValue(id)
-            val known = before.permissions.associate { it.permission to it.allowed }
-            val permissions = items.filter { known[it] != action.allow }.map { it.name }
-            if (permissions.isEmpty()) continue
-            val rules = actions.patch(slug, permissions, action.allow, duration)
-            if (!permissions.all { rules[it] == action.allow })
-                throw ApiFailure.IncompatibleResponse()
+        for ((slug, items) in pending.groupBy { it.slug }) {
+            val permissions = items.map { it.name }
+            val rules = actions.patch(slug, permissions, allow, duration)
+            if (!permissions.all { rules[it] == allow }) throw ApiFailure.IncompatibleResponse()
             val current = mutable.value.entries.getValue(id)
             put(
                 id,
