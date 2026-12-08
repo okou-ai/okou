@@ -34,7 +34,7 @@ ably = "2.2.0"
 sentry-android = "8.67.0"
 sentry-gradle = "6.28.0"
 firebase-messaging = "26.0.2"
-play-services-base = "18.9.0"
+play-services-base = "18.11.1"
 
 [libraries]
 # Spotless reads the version and resolves the formatter. Android Lint reads the Maven coordinate.
