@@ -577,6 +577,15 @@ function shouldHandleStripeBillingEvent(event: StripeWebhookEvent): boolean {
   if (metadataCandidates === null) {
     return true;
   }
+  if (
+    event.kind === "invoice.deleted" &&
+    !event.object.metadata &&
+    !event.object.parent
+  ) {
+    // An ID-only deletion has no preview tag. The offer handler can only
+    // withdraw an invoice ID already recorded in this preview.
+    return true;
+  }
   // Archival identity is isolated by billing component, not by whole event.
   return metadataCandidates.some((metadata) => {
     return isCurrentStripePreviewMetadata(metadata);

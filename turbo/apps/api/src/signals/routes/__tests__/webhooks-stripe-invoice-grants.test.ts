@@ -5,7 +5,7 @@ import { cronReconcileBillingEntitlementsContract } from "@okouai/api-contracts/
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
@@ -450,14 +450,18 @@ test("shows a task offer once a draft receives its item, then replaces it with t
   });
 });
 
-test("takes the latest Stripe line on a reordered update and accepts an ID-only deletion", async () => {
+test("handles reordered updates and ID-only deletions within the owning preview", async () => {
   const w = await workspace();
+  mockEnv("ENV", "preview");
+  mockOptionalEnv("OKOU_PREVIEW_JOB_REF", "pr-42");
   const invoice = grantInvoice(w.customer, singleCreditPrice, 120, {
     type: "credit_purchase",
     orgId: w.orgId,
     userId: w.admin.userId,
     taskKey: "connector",
     taskInstance: "same-second",
+    vm0_environment: "preview",
+    job_ref: "pr-42",
   });
   const draft = { ...invoice, status: "draft" };
   const withOlderAmount = {
@@ -472,6 +476,15 @@ test("takes the latest Stripe line on a reordered update and accepts an ID-only 
   await deliver("invoice.created", draft);
   context.mocks.stripe.invoices.retrieve.mockResolvedValueOnce(draft);
   await deliver("invoice.updated", withOlderAmount);
+  await deliver("invoice.deleted", {
+    ...draft,
+    metadata: { ...draft.metadata, job_ref: "pr-43" },
+  });
+  await deliver("invoice.deleted", {
+    id: `${invoice.id}_unrelated`,
+    object: "invoice",
+    deleted: true,
+  });
   await expect(
     taskProgress(context, w.admin, "connector"),
   ).resolves.toMatchObject({ rewardAmount: 120, offeredCount: 1 });
