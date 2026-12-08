@@ -2,7 +2,10 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEventTerminalPredicate,
+  chatEvents,
+} from "@okouai/db/schema/chat-event";
 import { chatEventSequences } from "@okouai/db/schema/chat-event-sequence";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import {
@@ -18,6 +21,7 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
   exists,
   inArray,
@@ -64,8 +68,6 @@ import {
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
 import { queuedThreadInputCondition } from "./chat-queued-event.service";
-import { runOwnedChatEventCondition } from "./chat-event-type.service";
-import { visibleChatEventCondition } from "./chat-event-visibility.service";
 import {
   contextJsonProjection,
   contextJsonRows,
@@ -238,51 +240,26 @@ function predecessorImageModelSql() {
 
 function threadPromptHistorySql() {
   const query = new QueryBuilder();
-  const predecessor = exists(
-    query
-      .select({ id: agentRuns.id })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, chatThreads.frameworkSessionRunId),
-          eq(agentRuns.chatThreadId, chatThreads.id),
-          eq(agentRuns.userId, chatThreads.userId),
-          eq(agentRuns.status, "completed"),
-          exists(
-            query
-              .select({ id: chatEvents.id })
-              .from(chatEvents)
-              .where(
-                and(
-                  eq(chatEvents.chatThreadId, agentRuns.chatThreadId),
-                  eq(chatEvents.runId, agentRuns.id),
-                  runOwnedChatEventCondition(),
-                  visibleChatEventCondition(),
-                ),
-              ),
-          ),
-        ),
+  const latestTerminalEventType = query
+    .select({ eventType: chatEvents.eventType })
+    .from(chatEvents)
+    .where(
+      and(
+        eq(chatEvents.chatThreadId, chatThreads.id),
+        chatEventTerminalPredicate(chatEvents.eventType),
       ),
-  );
-  // Incomplete recovery needs an event in this Chat that can anchor a Run.
-  // Leave visibility and status checks to recovery when such an event exists.
-  const hasRunEvents = exists(
-    query
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, chatThreads.id),
-          isNotNull(chatEvents.runId),
-          runOwnedChatEventCondition(),
-        ),
-      ),
-  );
-  return sql`CASE
-    WHEN ${isNotNull(chatThreads.frameworkSessionRunId)} AND ${predecessor}
-      THEN 'completed_predecessor'
-    WHEN NOT ${hasRunEvents} THEN 'no_run_events'
-    ELSE 'read'
+    )
+    // Match `idx_chat_events_thread_run_terminal_created` DESC NULLS LAST order.
+    .orderBy(
+      sql`${chatEvents.createdAt} DESC NULLS LAST`,
+      desc(chatEvents.seqId),
+    )
+    .limit(1);
+  return sql`CASE (${latestTerminalEventType})
+    WHEN 'run.completed' THEN 'completed_predecessor'
+    WHEN 'run.failed' THEN 'read'
+    WHEN 'run.cancelled' THEN 'read'
+    ELSE 'no_run_events'
   END`;
 }
 
