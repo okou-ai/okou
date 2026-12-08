@@ -175,19 +175,12 @@ const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
     deny: { mode: "denied" },
   });
 
-function remoteDeviceAccessUntilText(expiresAt: string | null): string | null {
-  if (!expiresAt) {
-    return null;
-  }
-  const formatted = formatLocalDateTime(expiresAt);
-  if (!formatted) {
-    return null;
-  }
+function remoteDeviceAccessUntilText(expiresAt: string): string {
   return i18n.t(
     ($) => {
       return $.remoteDevices.accessUntil;
     },
-    { time: formatted },
+    { time: formatLocalDateTime(expiresAt) },
   );
 }
 
@@ -978,10 +971,11 @@ function DeviceCard({
     ),
   ];
   const summary = allowed
-    ? (remoteDeviceAccessUntilText(device.accessExpiresAt) ??
-      t(($) => {
-        return $.connectors.permissions.always;
-      }))
+    ? device.accessExpiresAt
+      ? remoteDeviceAccessUntilText(device.accessExpiresAt)
+      : t(($) => {
+          return $.connectors.permissions.always;
+        })
     : t(($) => {
         return $.remoteDevices.off;
       });

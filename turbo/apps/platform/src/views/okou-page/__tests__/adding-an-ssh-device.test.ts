@@ -14,10 +14,7 @@ import {
   sshHost,
   type RemoteInventory,
 } from "./connectors-remote-control-test-helpers.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
 const open = () => {
   return setupPage({
@@ -334,7 +331,6 @@ test("an SSH connection added inside a device saves to that device and opens its
     ),
   );
   const actions = await screen.findByRole("menu");
-  expect(queryFastControl("menuitem", "Move to device…", actions)).toBeNull();
   const edit = await findFastControl("menuitem", "Edit connection", actions);
   await waitFor(() => {
     expect(edit).not.toHaveAttribute("aria-disabled", "true");

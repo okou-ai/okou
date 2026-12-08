@@ -68,10 +68,10 @@ function padTwo(value: number): string {
 }
 
 /** Static local `yyyy-MM-dd HH:mm` timestamp for access expiry labels that do not tick. */
-export function formatLocalDateTime(value: string): string | null {
+export function formatLocalDateTime(value: string): string {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) {
-    return null;
+    throw new RangeError(`Invalid timestamp: ${value}`);
   }
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())} ${padTwo(date.getHours())}:${padTwo(date.getMinutes())}`;

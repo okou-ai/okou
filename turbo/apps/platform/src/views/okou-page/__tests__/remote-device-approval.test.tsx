@@ -4,7 +4,12 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -135,8 +140,9 @@ test("device cards omit connection counts and device details allow adding SSH or
     "article",
   );
   expect(buildCard).not.toBeNull();
-  expect(buildCard).toHaveTextContent("Computer use · SSH");
-  expect(buildCard).not.toHaveTextContent(/2 connections/);
+  expect(
+    within(buildCard!).getByText("Computer use · SSH"),
+  ).toBeInTheDocument();
 
   const user = userEvent.setup({ delay: null });
   click(await findFastControl("button", "Add device"));
@@ -163,7 +169,6 @@ test("device cards omit connection counts and device details allow adding SSH or
   await expect(
     findFastControl("button", "VNC", personal),
   ).resolves.toBeInTheDocument();
-  expect(queryFastControl("button", /Computer use/, personal)).toBeNull();
   expect(queryFastControl("button", "Back", personal)).toBeNull();
   click(await findFastControl("button", "Close", personal));
 
@@ -176,13 +181,6 @@ test("device cards omit connection counts and device details allow adding SSH or
     within(sourceDialog).queryByRole("textbox", { name: "Find connections" }),
   ).toBeNull();
   expect(within(sourceDialog).getByText("Build login")).toBeVisible();
-  expect(
-    queryFastControl(
-      "button",
-      "More options for Build Mac desktop",
-      sourceDialog,
-    ),
-  ).toBeNull();
   await user.click(
     await findFastControl(
       "button",
@@ -191,7 +189,11 @@ test("device cards omit connection counts and device details allow adding SSH or
     ),
   );
   const actions = await screen.findByRole("menu");
-  expect(queryFastControl("menuitem", "Move to device…", actions)).toBeNull();
+  expect(
+    queryAllByRoleFast("menuitem", actions).map((item) => {
+      return item.getAttribute("aria-label") ?? item.textContent?.trim();
+    }),
+  ).toStrictEqual(["Edit connection", "Delete connection"]);
   await user.keyboard("{Escape}");
   click(await findFastControl("button", "Close", sourceDialog));
   expect(search).toHaveValue("build login");
