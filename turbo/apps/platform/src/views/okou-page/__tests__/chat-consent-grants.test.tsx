@@ -26,10 +26,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { changeChatThreadList } from "../../../mocks/mock-helpers.ts";
 import { chatListThread, chatListEvent } from "./chat-list-test-helpers.ts";
-import {
-  openBrowserChat,
-  remoteBrowserInput,
-} from "./conversation-browser-fixtures.ts";
+import { openBrowserChat } from "./conversation-browser-fixtures.ts";
 import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
 
 const context = testContext();
@@ -304,7 +301,20 @@ test.each(cases)(
       release = context.mocks.deferred<void>();
     let enabled = initial,
       expire = false;
-    const confirmed = context.mocks.deferred<void>();
+    const changeReadback = context.mocks.deferred<void>();
+    const restoreReadback = context.mocks.deferred<void>();
+    function observeReadback(seqId: number, fromSnapshot: boolean) {
+      if (
+        seqId === 2 &&
+        fromSnapshot === snapshot &&
+        !changeReadback.settled()
+      ) {
+        changeReadback.resolve();
+      }
+      if (seqId === 3 && !restoreReadback.settled()) {
+        restoreReadback.resolve();
+      }
+    }
     const events: ChatThreadEvent[] = [];
     const thread = chatListThread(24, "Invoice review", {
       id: RUN_THREAD_ID,
@@ -336,16 +346,16 @@ test.each(cases)(
             },
           );
           context.mocks.api(chatThreadsContract.snapshot, ({ respond }) => {
-            if (snapshot && events.length === 1) {
-              confirmed.resolve();
-            }
+            const latest = events.at(-1);
+            const latestSeqId = latest?.seqId ?? 1;
+            observeReadback(latestSeqId, true);
             return respond(
               200,
               mockChatThreadSnapshotResponse(context, {
                 chatThreads: [{ ...thread, cloudBrowserEnabled: enabled }],
-                latestSeqId: events.at(-1)?.seqId ?? 1,
+                latestSeqId,
                 latestEventId:
-                  events.at(-1)?.id ?? "71111111-1111-4111-a111-111111111111",
+                  latest?.id ?? "71111111-1111-4111-a111-111111111111",
               }),
             );
           });
@@ -361,39 +371,33 @@ test.each(cases)(
                   },
                 });
               }
-              if (
-                !snapshot &&
-                events.some((e) => {
-                  return e.seqId === 2 && e.seqId > (query.sinceSeqId ?? 0);
-                })
-              ) {
-                confirmed.resolve();
-              }
-              return respond(200, {
-                events: events.filter((e) => {
-                  return e.seqId > (query.sinceSeqId ?? 0);
-                }),
-                hasMore: false,
+              const unread = events.filter((event) => {
+                return event.seqId > (query.sinceSeqId ?? 0);
               });
+              for (const event of unread) {
+                observeReadback(event.seqId, false);
+              }
+              return respond(200, { events: unread, hasMore: false });
             },
           );
         },
       },
     );
     click(view.open);
+    const browser = within(
+      await screen.findByRole("complementary", { name: "Cloud browser" }),
+    );
+    const inputName = "Remote browser input";
+    const deniedMessage = "Cloud browser is not enabled for this chat";
     async function authorization(on: boolean) {
-      if (on) {
-        await remoteBrowserInput();
-      } else {
-        await screen.findAllByText(
-          "Cloud browser is not enabled for this chat",
-        );
-      }
-      expect(Boolean(screen.queryByLabelText("Remote browser input"))).toBe(on);
-      expect(
-        screen.queryAllByText("Cloud browser is not enabled for this chat")
-          .length > 0,
-      ).toBe(!on);
+      await waitFor(() => {
+        const input = browser.queryByRole<HTMLInputElement>("textbox", {
+          name: inputName,
+        });
+        expect(input?.disabled).toBe(on ? false : undefined);
+        expect(browser.queryByText(deniedMessage) !== null).toBe(!on);
+      });
+      expect(browser.queryByLabelText(inputName) !== null).toBe(on);
     }
     await authorization(initial);
     click(await findFastControl("button", "Connectors"));
@@ -419,9 +423,12 @@ test.each(cases)(
     expire = snapshot;
     release.resolve();
     publish(!initial, first, 2);
-    await confirmed.promise;
+    await changeReadback.promise;
     await authorization(!initial);
+    // The second list refresh can be throttled behind the first. Wait for its
+    // readback before checking the browser response and input state.
     publish(initial, crypto.randomUUID(), 3);
+    await restoreReadback.promise;
     await authorization(initial);
     await waitFor(() => {
       return expect(toggle).toHaveAttribute("aria-checked", String(initial));
