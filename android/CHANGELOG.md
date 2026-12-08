@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.100.1](https://github.com/okou-ai/okou/compare/android-v0.100.0...android-v0.100.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** keep streaming replies steady as the transcript grows ([#55036](https://github.com/okou-ai/okou/issues/55036)) ([6ac35d0](https://github.com/okou-ai/okou/commit/6ac35d01730cef302800f3bf4958a4b5bf050817))
+
 ## [0.100.0](https://github.com/okou-ai/okou/compare/android-v0.99.3...android-v0.100.0) (2026-12-08)
 
 

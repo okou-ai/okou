@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.7](https://github.com/okou-ai/okou/compare/api-v2.187.6...api-v2.187.7) (2026-12-08)
+
+
+### Refactoring
+
+* **api:** retire zero100 checkout fulfillment ([#55037](https://github.com/okou-ai/okou/issues/55037)) ([26c5058](https://github.com/okou-ai/okou/commit/26c50583ae7e746dab6b5fe0be0c56e20652c20b))
+
 ## [2.187.6](https://github.com/okou-ai/okou/compare/api-v2.187.5...api-v2.187.6) (2026-12-08)
 
 
