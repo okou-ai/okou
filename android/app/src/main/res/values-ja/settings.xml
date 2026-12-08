@@ -143,4 +143,25 @@
     <string name="settings_push_diagnostics_foreground">ワークスペースが前面にあったためスキップされました</string>
     <string name="settings_push_diagnostics_available">利用可能</string>
     <string name="settings_push_diagnostics_recent">最近のプッシュ記録</string>
+    <string name="settings_feature_switches">機能スイッチ</string>
+    <string name="settings_feature_switches_search">機能スイッチを検索</string>
+    <string name="settings_feature_switches_maintainer">担当者</string>
+    <string name="settings_feature_switches_all_maintainers">すべての担当者</string>
+    <string name="settings_feature_switches_maintainer_value">担当者：%1$s</string>
+    <string name="settings_feature_switches_reset">すべてリセット</string>
+    <string name="settings_feature_switches_reset_title">すべての機能スイッチをリセットしますか？</string>
+    <string name="settings_feature_switches_reset_body">%1$s の個人設定とワークスペースの共有設定を削除し、サーバーの既定値を適用します。開発者向けオプションが非表示になる場合があります。</string>
+    <string name="settings_feature_switches_debug_off_title">開発者向けオプションをオフにしますか？</string>
+    <string name="settings_feature_switches_debug_off">オフにする</string>
+    <string name="settings_feature_switches_debug_off_body">開発者向けオプションを閉じて非表示にします。Web Lab を利用できる場合は、そこで _debug スイッチを再度オンにできます。</string>
+    <string name="settings_feature_switches_empty">一致する機能スイッチはありません</string>
+    <string name="settings_feature_switches_refreshing">機能スイッチを更新中</string>
+    <string name="settings_feature_switches_save_failed">機能スイッチを保存できませんでした。</string>
+    <string name="settings_feature_switches_unconfirmed">変更を確認できませんでした。現在のサーバー設定を確認しています。</string>
+    <string name="settings_feature_switches_refresh_failed">更新できませんでした。確認済みの設定は引き続き表示されます。</string>
+    <string name="settings_feature_switches_released">公開済み</string>
+    <string name="settings_feature_switches_beta">ベータ</string>
+    <string name="settings_feature_switches_alpha">アルファ</string>
+    <string name="settings_feature_switches_internal">内部</string>
+    <string name="settings_feature_switches_pending">サーバーの確認待ちです。このページを開き直すと再確認できます。</string>
 </resources>

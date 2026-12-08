@@ -143,4 +143,25 @@
     <string name="settings_push_diagnostics_foreground">工作區在前景，已略過</string>
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推播紀錄</string>
+    <string name="settings_feature_switches">功能開關</string>
+    <string name="settings_feature_switches_search">搜尋功能開關</string>
+    <string name="settings_feature_switches_maintainer">負責人</string>
+    <string name="settings_feature_switches_all_maintainers">所有負責人</string>
+    <string name="settings_feature_switches_maintainer_value">負責人：%1$s</string>
+    <string name="settings_feature_switches_reset">全部還原預設值</string>
+    <string name="settings_feature_switches_reset_title">還原所有功能開關？</string>
+    <string name="settings_feature_switches_reset_body">清除你在 %1$s 的個人覆寫設定及工作區共用覆寫設定，套用伺服器預設值。開發人員選項可能會被隱藏。</string>
+    <string name="settings_feature_switches_debug_off_title">關閉開發人員選項？</string>
+    <string name="settings_feature_switches_debug_off">關閉</string>
+    <string name="settings_feature_switches_debug_off_body">這會關閉開發人員選項並隱藏入口。如可使用 Web Lab，可在那裡重新開啟 _debug 開關。</string>
+    <string name="settings_feature_switches_empty">沒有符合的功能開關</string>
+    <string name="settings_feature_switches_refreshing">正在重新整理功能開關</string>
+    <string name="settings_feature_switches_save_failed">無法儲存功能開關。</string>
+    <string name="settings_feature_switches_unconfirmed">無法確認變更結果，正在核對伺服器目前設定。</string>
+    <string name="settings_feature_switches_refresh_failed">無法重新整理功能開關，仍可查看已確認的設定。</string>
+    <string name="settings_feature_switches_released">已發佈</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">內部</string>
+    <string name="settings_feature_switches_pending">變更仍待伺服器確認。重新進入此頁即可再次核對。</string>
 </resources>

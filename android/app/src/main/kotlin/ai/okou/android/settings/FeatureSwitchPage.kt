@@ -1,0 +1,274 @@
+package ai.okou.android.settings
+
+import ai.okou.android.ContentEmpty
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.R
+import ai.okou.android.SettingsChoicePanel
+import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsSection
+import ai.okou.android.SettingsSwitchRow
+import ai.okou.android.SettingsTrigger
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
+import ai.okou.android.committedSearchText
+import ai.okou.android.rememberContentPresentationSkeleton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.flow.filterNotNull
+
+@Composable
+internal fun FeatureSwitchToolbar(
+    model: FeatureSwitchSettings,
+    workspace: String,
+    enabled: Boolean,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    var menu by remember(model) { mutableStateOf(false) }
+    var confirm by remember(model) { mutableStateOf(false) }
+    val canChange = enabled && state.catalog.value != null && state.pending == null
+    IconButton(onClick = { menu = true }) {
+        Icon(painterResource(R.drawable.ic_more_horiz), stringResource(R.string.chat_more_actions))
+    }
+    if (menu) {
+        WorkspaceMenu(
+            listOf(
+                WorkspaceMenuItem(
+                    stringResource(R.string.settings_feature_switches_reset),
+                    enabled = canChange,
+                ) {
+                    menu = false
+                    confirm = true
+                },
+            ),
+            close = { menu = false },
+        )
+    }
+    if (confirm) {
+        OkouConfirmationDialog(
+            stringResource(R.string.settings_feature_switches_reset_title),
+            stringResource(R.string.settings_feature_switches_reset),
+            onDismiss = { confirm = false },
+            onConfirm = {
+                confirm = false
+                model.resetAll()
+            },
+            confirmEnabled = canChange,
+        ) {
+            Text(stringResource(R.string.settings_feature_switches_reset_body, workspace))
+        }
+    }
+}
+
+@Composable
+internal fun FeatureSwitchPage(
+    model: FeatureSwitchSettings,
+    actionsEnabled: Boolean,
+    viewportHeight: Dp,
+) {
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    DisposableEffect(model) {
+        model.show(foreground = active)
+        onDispose { model.hide() }
+    }
+    DisposableEffect(model, active) {
+        model.setForeground(active)
+        onDispose { model.setForeground(false) }
+    }
+    val state by model.state.collectAsStateWithLifecycle()
+    FeatureSwitchContent(state, actionsEnabled, viewportHeight, model::toggle)
+}
+
+@Composable
+internal fun FeatureSwitchContent(
+    state: FeatureSwitchState,
+    actionsEnabled: Boolean,
+    viewportHeight: Dp,
+    toggle: (String, Boolean) -> Unit,
+) {
+    val input = remember { TextFieldState() }
+    var query by remember { mutableStateOf("") }
+    var maintainer by remember { mutableStateOf<String?>(null) }
+    var confirmDebugOff by remember { mutableStateOf(false) }
+    LaunchedEffect(input) {
+        snapshotFlow { input.committedSearchText() }.filterNotNull().collect { query = it }
+    }
+    if (state.pending != null && state.catalog.unavailable) {
+        SettingsDetailStatus(stringResource(R.string.settings_feature_switches_pending))
+    }
+    val catalog = state.catalog.value
+    if (catalog == null) {
+        if (state.catalog.initialFailure) SettingsReadError()
+        else
+            SettingsPlaceholder(
+                visible = rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt),
+            )
+        return
+    }
+    val maintainers = catalog.items.map { it.maintainer }.distinct().sorted()
+    val selectedMaintainer = maintainer.takeIf { it in maintainers }
+    val all = stringResource(R.string.settings_feature_switches_all_maintainers)
+    val maintainerTitle = stringResource(R.string.settings_feature_switches_maintainer)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkspaceSearchInput(
+            input,
+            stringResource(R.string.settings_feature_switches_search),
+            onClear = { input.clearText() },
+        )
+        SettingsTrigger(
+            content = { dismiss ->
+                SettingsChoicePanel(
+                    maintainerTitle,
+                    dismiss,
+                    selectedMaintainer ?: "",
+                    { it.isEmpty() || it in maintainers },
+                ) { focus ->
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .selectableGroup(),
+                    ) {
+                        SettingsChoiceRow(
+                            all,
+                            selectedMaintainer == null,
+                            true,
+                            {
+                                maintainer = null
+                                dismiss()
+                            },
+                            focus(""),
+                        )
+                        maintainers.forEach { owner ->
+                            SettingsChoiceRow(
+                                owner,
+                                selectedMaintainer == owner,
+                                true,
+                                {
+                                    maintainer = owner
+                                    dismiss()
+                                },
+                                focus(owner),
+                            )
+                        }
+                    }
+                }
+            },
+        ) { modifier, open ->
+            FilterChip(
+                selected = selectedMaintainer != null,
+                onClick = open,
+                modifier = modifier,
+                label = {
+                    Text(
+                        stringResource(
+                            R.string.settings_feature_switches_maintainer_value,
+                            selectedMaintainer ?: all,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+    val needle = query.trim()
+    val filtered =
+        catalog.items.filter { item ->
+            (selectedMaintainer == null || item.maintainer == selectedMaintainer) &&
+                (item.key.contains(needle, ignoreCase = true) ||
+                    item.description.contains(needle, ignoreCase = true) ||
+                    item.maintainer.contains(needle, ignoreCase = true))
+        }
+    if (filtered.isEmpty()) {
+        ContentEmpty(
+            R.string.settings_feature_switches_empty,
+            viewportHeight,
+            illustrationLayout = ai.okou.android.ContentIllustrationLayout.Section,
+        )
+    }
+    val canChange = actionsEnabled && state.pending == null
+    for (stage in LabFeatureSwitchesItemsItemRolloutStage.entries) {
+        val items = filtered.filter { it.rolloutStage == stage }.sortedBy { it.key.lowercase() }
+        if (items.isEmpty()) continue
+        SettingsSection(stringResource(stage.label())) {
+            SettingsGroup {
+                items.forEachIndexed { index, item ->
+                    key(item.key) {
+                        if (index > 0) HorizontalDivider()
+                        val pending = state.pending as? FeatureSwitchChange.Toggle
+                        SettingsSwitchRow(
+                            item.key,
+                            leading = {},
+                            checked =
+                                if (pending?.key == item.key && !state.catalog.unavailable)
+                                    pending.enabled
+                                else item.enabled,
+                            onCheckedChange =
+                                if (canChange)
+                                    { enabled ->
+                                        if (item.key == "_debug" && !enabled) confirmDebugOff = true
+                                        else toggle(item.key, enabled)
+                                    }
+                                else null,
+                            supportingText = item.description,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (confirmDebugOff) {
+        OkouConfirmationDialog(
+            stringResource(R.string.settings_feature_switches_debug_off_title),
+            stringResource(R.string.settings_feature_switches_debug_off),
+            onDismiss = { confirmDebugOff = false },
+            onConfirm = {
+                confirmDebugOff = false
+                toggle("_debug", false)
+            },
+            confirmEnabled = canChange,
+        ) {
+            Text(stringResource(R.string.settings_feature_switches_debug_off_body))
+        }
+    }
+}
+
+private fun LabFeatureSwitchesItemsItemRolloutStage.label(): Int =
+    when (this) {
+        LabFeatureSwitchesItemsItemRolloutStage.RELEASED ->
+            R.string.settings_feature_switches_released
+        LabFeatureSwitchesItemsItemRolloutStage.BETA -> R.string.settings_feature_switches_beta
+        LabFeatureSwitchesItemsItemRolloutStage.ALPHA -> R.string.settings_feature_switches_alpha
+        LabFeatureSwitchesItemsItemRolloutStage.INTERNAL ->
+            R.string.settings_feature_switches_internal
+    }

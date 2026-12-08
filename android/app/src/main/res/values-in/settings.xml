@@ -143,4 +143,25 @@
     <string name="settings_push_diagnostics_foreground">Dilewati karena ruang kerja berada di latar depan</string>
     <string name="settings_push_diagnostics_available">Tersedia</string>
     <string name="settings_push_diagnostics_recent">Catatan push terbaru</string>
+    <string name="settings_feature_switches">Sakelar fitur</string>
+    <string name="settings_feature_switches_search">Cari sakelar fitur</string>
+    <string name="settings_feature_switches_maintainer">Penanggung jawab</string>
+    <string name="settings_feature_switches_all_maintainers">Semua penanggung jawab</string>
+    <string name="settings_feature_switches_maintainer_value">Penanggung jawab: %1$s</string>
+    <string name="settings_feature_switches_reset">Reset semua</string>
+    <string name="settings_feature_switches_reset_title">Reset semua sakelar fitur?</string>
+    <string name="settings_feature_switches_reset_body">Hapus pengaturan khusus Anda dan pengaturan bersama di %1$s. Default server akan berlaku. Opsi developer mungkin disembunyikan.</string>
+    <string name="settings_feature_switches_debug_off_title">Nonaktifkan opsi developer?</string>
+    <string name="settings_feature_switches_debug_off">Nonaktifkan</string>
+    <string name="settings_feature_switches_debug_off_body">Opsi developer akan ditutup dan disembunyikan. Aktifkan kembali sakelar _debug di Web Lab jika tersedia.</string>
+    <string name="settings_feature_switches_empty">Tidak ada sakelar fitur yang cocok</string>
+    <string name="settings_feature_switches_refreshing">Memperbarui sakelar fitur</string>
+    <string name="settings_feature_switches_save_failed">Tidak dapat menyimpan sakelar fitur.</string>
+    <string name="settings_feature_switches_unconfirmed">Perubahan belum dikonfirmasi. Memeriksa pengaturan server saat ini.</string>
+    <string name="settings_feature_switches_refresh_failed">Tidak dapat memperbarui sakelar fitur. Pengaturan terkonfirmasi tetap terlihat.</string>
+    <string name="settings_feature_switches_released">Dirilis</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Internal</string>
+    <string name="settings_feature_switches_pending">Menunggu konfirmasi server. Buka kembali halaman ini untuk memeriksa.</string>
 </resources>

@@ -143,4 +143,25 @@
     <string name="settings_push_diagnostics_foreground">Übersprungen, da der Arbeitsbereich im Vordergrund war</string>
     <string name="settings_push_diagnostics_available">Verfügbar</string>
     <string name="settings_push_diagnostics_recent">Letzte Push-Einträge</string>
+    <string name="settings_feature_switches">Funktionsschalter</string>
+    <string name="settings_feature_switches_search">Funktionsschalter suchen</string>
+    <string name="settings_feature_switches_maintainer">Verantwortlich</string>
+    <string name="settings_feature_switches_all_maintainers">Alle Verantwortlichen</string>
+    <string name="settings_feature_switches_maintainer_value">Verantwortlich: %1$s</string>
+    <string name="settings_feature_switches_reset">Alle zurücksetzen</string>
+    <string name="settings_feature_switches_reset_title">Alle Funktionsschalter zurücksetzen?</string>
+    <string name="settings_feature_switches_reset_body">Deine Überschreibungen und die gemeinsamen Überschreibungen in %1$s löschen. Serverstandards werden angewendet. Entwickleroptionen können ausgeblendet werden.</string>
+    <string name="settings_feature_switches_debug_off_title">Entwickleroptionen ausschalten?</string>
+    <string name="settings_feature_switches_debug_off">Ausschalten</string>
+    <string name="settings_feature_switches_debug_off_body">Dies schließt und verbirgt die Entwickleroptionen. Bei verfügbarem Web Lab kannst du dort den Schalter _debug erneut aktivieren.</string>
+    <string name="settings_feature_switches_empty">Keine passenden Funktionsschalter</string>
+    <string name="settings_feature_switches_refreshing">Funktionsschalter werden aktualisiert</string>
+    <string name="settings_feature_switches_save_failed">Funktionsschalter konnte nicht gespeichert werden.</string>
+    <string name="settings_feature_switches_unconfirmed">Änderung nicht bestätigt. Aktuelle Servereinstellungen werden geprüft.</string>
+    <string name="settings_feature_switches_refresh_failed">Aktualisierung fehlgeschlagen. Bestätigte Einstellungen bleiben sichtbar.</string>
+    <string name="settings_feature_switches_released">Veröffentlicht</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Intern</string>
+    <string name="settings_feature_switches_pending">Serverbestätigung steht aus. Öffne diese Seite zur erneuten Prüfung.</string>
 </resources>

@@ -15,6 +15,43 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 
 internal class SettingsApiFixture(api: ChatListApiFixture) {
+    @Volatile var labReadStatus = 200
+    @Volatile var featureWriteStatus = 200
+    @Volatile var applyFeatureSwitchBeforeError = false
+    val labReads = AtomicInteger()
+    val featureWrites = CopyOnWriteArrayList<Map<String, Boolean>>()
+    val featureResets = AtomicInteger()
+    var labItems =
+        listOf(
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "_debug",
+                false,
+                "ethan@okou.ai",
+                "Show developer diagnostics and debug controls.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "mcpFormElicitation",
+                false,
+                "liangyou@okou.ai",
+                "Answer MCP tool forms in chat or on a standalone page.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.BETA,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "futureFeature",
+                false,
+                "liangyou@okou.ai",
+                "A server-added feature with a long description that wraps without losing its original content.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.ALPHA,
+            ),
+            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+                "remoteDevices",
+                true,
+                "liangyou@okou.ai",
+                "Manage remote connections and access at the device level.",
+                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.RELEASED,
+            ),
+        )
     @Volatile var activeAccount = primaryAccount
     @Volatile var activeGoogleAiAccount = primaryGoogleAiAccount
     @Volatile var googleAiLinked = false
@@ -89,6 +126,56 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 path == "/api/feature-switches/enabled" -> {
                     featureSwitchReads.incrementAndGet()
                     jsonResponse(Json.encodeToString(mapOf("enabled" to enabledFeatureSwitches)))
+                }
+                path == "/api/feature-switches/lab" -> {
+                    labReads.incrementAndGet()
+                    if (labReadStatus != 200) failed(labReadStatus)
+                    else
+                        jsonResponse(
+                            Json.encodeToString(
+                                ai.okou.android.api.generated.LabFeatureSwitches(
+                                    labItems.map {
+                                        it.copy(enabled = it.key in enabledFeatureSwitches)
+                                    },
+                                ),
+                            ),
+                        )
+                }
+                path == "/api/feature-switches" && request.method == "POST" -> {
+                    val patch =
+                        Json.decodeFromString<
+                                ai.okou.android.api.generated.UpdateFeatureSwitchesRequest,
+                            >(
+                                request.body.readUtf8(),
+                            )
+                            .switches
+                    featureWrites += patch
+                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError) {
+                        enabledFeatureSwitches =
+                            (enabledFeatureSwitches.toSet() + patch.filterValues { it }.keys -
+                                    patch.filterValues { !it }.keys)
+                                .toList()
+                    }
+                    if (featureWriteStatus != 200) failed(featureWriteStatus)
+                    else
+                        jsonResponse(
+                            Json.encodeToString(
+                                mapOf(
+                                    "switches" to patch,
+                                    "effectiveSwitches" to
+                                        labItems.associate {
+                                            it.key to (it.key in enabledFeatureSwitches)
+                                        },
+                                ),
+                            ),
+                        )
+                }
+                path == "/api/feature-switches" && request.method == "DELETE" -> {
+                    featureResets.incrementAndGet()
+                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError)
+                        enabledFeatureSwitches = listOf("remoteDevices")
+                    if (featureWriteStatus != 200) failed(featureWriteStatus)
+                    else jsonResponse("""{"deleted":true}""")
                 }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]

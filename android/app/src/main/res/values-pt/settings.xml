@@ -143,4 +143,25 @@
     <string name="settings_push_diagnostics_foreground">Ignorada porque o espaço de trabalho estava em primeiro plano</string>
     <string name="settings_push_diagnostics_available">Disponível</string>
     <string name="settings_push_diagnostics_recent">Registros push recentes</string>
+    <string name="settings_feature_switches">Controles de recursos</string>
+    <string name="settings_feature_switches_search">Buscar recursos</string>
+    <string name="settings_feature_switches_maintainer">Responsável</string>
+    <string name="settings_feature_switches_all_maintainers">Todos os responsáveis</string>
+    <string name="settings_feature_switches_maintainer_value">Responsável: %1$s</string>
+    <string name="settings_feature_switches_reset">Redefinir tudo</string>
+    <string name="settings_feature_switches_reset_title">Redefinir todos os recursos?</string>
+    <string name="settings_feature_switches_reset_body">Limpar suas configurações e as compartilhadas de %1$s. Os padrões do servidor serão aplicados. As opções do desenvolvedor podem ser ocultadas.</string>
+    <string name="settings_feature_switches_debug_off_title">Desativar opções do desenvolvedor?</string>
+    <string name="settings_feature_switches_debug_off">Desativar</string>
+    <string name="settings_feature_switches_debug_off_body">Isso fecha e oculta as opções do desenvolvedor. Você pode reativar o interruptor _debug no Web Lab, se disponível.</string>
+    <string name="settings_feature_switches_empty">Nenhum recurso correspondente</string>
+    <string name="settings_feature_switches_refreshing">Atualizando recursos</string>
+    <string name="settings_feature_switches_save_failed">Não foi possível salvar o recurso.</string>
+    <string name="settings_feature_switches_unconfirmed">Não foi possível confirmar a alteração. Verificando as configurações do servidor.</string>
+    <string name="settings_feature_switches_refresh_failed">Não foi possível atualizar. As configurações confirmadas continuam visíveis.</string>
+    <string name="settings_feature_switches_released">Lançados</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Internos</string>
+    <string name="settings_feature_switches_pending">Aguardando confirmação do servidor. Reabra esta página para verificar.</string>
 </resources>

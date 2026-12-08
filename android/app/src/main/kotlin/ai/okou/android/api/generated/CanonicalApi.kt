@@ -426,6 +426,22 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
     ): Response<EnabledFeatureSwitches>
 
+    @GET("/api/feature-switches/lab")
+    suspend fun `labFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<LabFeatureSwitches>
+
+    @POST("/api/feature-switches")
+    suspend fun `updateFeatureSwitches`(
+        @Header("Authorization") token: String,
+        @Body body: UpdateFeatureSwitchesRequest,
+    ): Response<FeatureSwitches>
+
+    @DELETE("/api/feature-switches")
+    suspend fun `resetFeatureSwitches`(
+        @Header("Authorization") token: String,
+    ): Response<DeletedFeatureSwitches>
+
     @GET("/api/preferences/morning-brief")
     suspend fun `morningBriefPreference`(
         @Header("Authorization") token: String,

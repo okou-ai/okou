@@ -417,6 +417,55 @@ End the page after the recent push records card without an explanatory footer.
 Records remain process-local and clear when the login session changes. Opening
 the page does not start a registration sync or send a notification.
 
+## Feature switches in Developer options
+
+Under the existing `_debug` gate, place `Feature switches` after Build commit
+and before push diagnostics. Use a Settings row without a repeated leading
+icon and with the standard navigation chevron. Open a nested child page; Back
+returns to Developer options with its scroll position and entry focus retained.
+
+Start the child page with shared search and a default Material 3 `FilterChip` maintainer
+selector without a leading check icon, opening the shared choice panel. Search keys,
+descriptions and maintainers locally after IME composition commits. Group the
+available server catalog in Released, Beta, Alpha and Internal order, omitting
+empty groups. Use the exact technical key as the bodyLarge row title, the
+server description as wrapping bodyMedium supporting text, and the default
+Material 3 Switch. The whole row owns one toggle action; do not repeat icons.
+Retain ordinary Settings surfaces, spacing, focus and 320dp/200% text wrapping.
+
+Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
+silently; expired reentry uses first-read feedback. Foreground return retains
+current content, showing refresh progress only when stale. Do not expire an
+unresolved mutation's last confirmed values while reconciling. Do not load
+the catalog during startup. Each toggle submits
+only its target key and value and immediately shows pending feedback. Serialize
+management mutations. Server-confirmed effective states own feature behavior;
+never persist a pending choice as confirmed. Keep search, scroll and Back usable.
+Preserve a successful write when a metadata refresh fails. After an uncertain
+write, read back authoritative state before enabling more mutations; if this
+read fails, retain the unresolved state until a normal entry/foreground refresh.
+Show the last confirmed switch values, disable management controls and explain
+that server confirmation is pending while this reconciliation cannot complete.
+Use the shared loading, first-read failure, refresh feedback and source Snackbar
+patterns, without a bespoke retry control or routine success Snackbar.
+
+Keep workspace context and shared effects in the reset confirmation. Put `Reset all`
+in the child TopAppBar overflow menu. Confirm with the workspace
+name and explain that it clears this member's overrides and shared workspace
+overrides regardless of the active search/filter; it does not turn every switch
+off. The current API has no single-switch default/reset operation or per-item
+scope metadata, so do not invent three-state controls or personal-scope badges.
+Confirm turning `_debug` off. Once the server confirms debug access is off,
+leave either developer destination for Settings Overview and focus a stable
+visible entry. Ordinary Back preserves the parent context. Retire pending
+dialogs/results on actual account, workspace or authorization replacement.
+
+Acceptance includes dynamic keys, filter/search and IME, patch-only and duplicate
+actions, rejected and uncertain writes, confirmed writes followed by failed
+refresh, shared reset, debug revocation, Back/focus, light/dark and narrow/large
+text. Native screenshots use synthetic records and do not establish production
+account changes or cross-device immediate propagation.
+
 ## Acceptance scenarios
 
 - Change setting scope, switch workspace, and visit Settings across

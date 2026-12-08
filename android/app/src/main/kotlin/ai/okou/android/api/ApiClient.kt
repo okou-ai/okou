@@ -554,6 +554,17 @@ class ApiClient(
 
     suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
 
+    internal suspend fun labFeatureSwitches() = read { labFeatureSwitches(it) }
+
+    internal suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) = write {
+        updateFeatureSwitches(
+            it,
+            ai.okou.android.api.generated.UpdateFeatureSwitchesRequest(switches),
+        )
+    }
+
+    internal suspend fun resetFeatureSwitches() = write { resetFeatureSwitches(it) }
+
     internal suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
 
     internal suspend fun setMorningBriefPreference(enabled: Boolean) = write {

@@ -546,6 +546,22 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: featureSwitchesContract.enabled,
   },
   {
+    name: "labFeatureSwitches",
+    response: "LabFeatureSwitches",
+    route: featureSwitchesContract.lab,
+  },
+  {
+    name: "updateFeatureSwitches",
+    request: "UpdateFeatureSwitchesRequest",
+    response: "FeatureSwitches",
+    route: featureSwitchesContract.update,
+  },
+  {
+    name: "resetFeatureSwitches",
+    response: "DeletedFeatureSwitches",
+    route: featureSwitchesContract.delete,
+  },
+  {
     name: "morningBriefPreference",
     response: "MorningBriefPreference",
     route: morningBriefPreferenceContract.get,
@@ -1292,6 +1308,21 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "EnabledFeatureSwitches",
     schema: featureSwitchesContract.enabled.responses[200],
+    direction: "output",
+  },
+  {
+    name: "LabFeatureSwitches",
+    schema: featureSwitchesContract.lab.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateFeatureSwitchesRequest",
+    schema: featureSwitchesContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "DeletedFeatureSwitches",
+    schema: featureSwitchesContract.delete.responses[200],
     direction: "output",
   },
   {
