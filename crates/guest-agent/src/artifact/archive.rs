@@ -388,10 +388,7 @@ pub(super) fn create_archive(
     }
     #[cfg(target_os = "linux")]
     {
-        let root = open_artifact_root(root_path)?;
-        if files.is_empty() {
-            ensure_readable_artifact_root(&root, root_path)?;
-        }
+        let root = prepare_archive_root(root_path, files)?;
 
         let output = File::create(tar_path).map_err(|source| ArchiveError::CreateOutput {
             path: tar_path.to_owned(),
@@ -445,10 +442,7 @@ pub(super) fn validate_archive_inputs(
     }
     #[cfg(target_os = "linux")]
     {
-        let root = open_artifact_root(root_path)?;
-        if files.is_empty() {
-            ensure_readable_artifact_root(&root, root_path)?;
-        }
+        let root = prepare_archive_root(root_path, files)?;
 
         for file in files {
             validate_archive_file(&root, file)?;
@@ -568,9 +562,12 @@ fn archive_relative_path(path: &str) -> Result<&Path, ArchiveError> {
 }
 
 #[cfg(target_os = "linux")]
-fn ensure_readable_artifact_root(root: &Dir, path: &Path) -> Result<(), ArchiveError> {
-    read_artifact_root(root, path)?;
-    Ok(())
+fn prepare_archive_root(path: &Path, files: &[FileEntry]) -> Result<Dir, ArchiveError> {
+    let root = open_artifact_root(path)?;
+    if files.is_empty() {
+        read_artifact_root(&root, path)?;
+    }
+    Ok(root)
 }
 
 #[cfg(target_os = "linux")]
