@@ -96,7 +96,7 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun aRetryWithoutAReceiptUsesTheSameRequestAndOversizePreservesSelection() = runTest {
+    fun anUnconfirmedCreateLocksTheOriginalRequestAndOversizePreservesSelection() = runTest {
         val service = ShareService().apply { failBeforeCreate = true }
         val prompt = message(1, HistoryRole.User)
         val visit =
@@ -115,6 +115,10 @@ class ConversationSharingTest {
         visit.review()
         visit.create()
         assertEquals(ConversationShareProblem.Unconfirmed, visit.settled().problem)
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        visit.backFromPanel()
+        assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
+        assertEquals(ConversationSharePanel.Review, visit.state.value.panel)
         service.failBeforeCreate = false
         service.rejectSize = true
         visit.create()
@@ -124,6 +128,15 @@ class ConversationSharingTest {
         assertEquals(ConversationSharePanel.Review, oversized.panel)
         assertEquals(2, service.attempts.size)
         assertEquals(service.attempts[0], service.attempts[1])
+
+        visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
+        visit.create()
+        assertEquals(ConversationShareProblem.TooLarge, visit.settled().problem)
+        assertEquals(2, service.attempts.size)
+        visit.backFromPanel()
+        visit.toggle(prompt.id)
+        assertNull(visit.state.value.panel)
+        assertEquals(emptySet<String>(), visit.state.value.selected)
     }
 
     @Test

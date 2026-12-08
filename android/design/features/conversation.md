@@ -594,8 +594,8 @@ Earlier releases use `Reply copied` once in a Snackbar.
 
 Open selection from More in a confirmed chat with shareable content. Keep the
 chat in the same pane and start at its current reading position. Use the small
-app bar with Close, Share conversation, and a `TextButton` for Select all or
-Deselect all. Replace the composer with a bottom action row showing the
+app bar with Close, the default `titleLarge` for Share conversation, and a
+`TextButton` for Select all or Deselect all. Replace the composer with a bottom action row showing the
 number selected and a filled Preview button. Preview is disabled at zero.
 Preserve the composer draft and the original reading anchor on exit.
 
@@ -622,16 +622,17 @@ can open each of the three scopes. Workspace members refers to the source
 workspace. Anyone with the link allows viewing without signing in. Create
 link publishes only the selected content. Future messages never join it.
 
-Show progress at Create link and reconcile an uncertain result by its
-original ID under the [shared write rules](../shared/state-and-feedback.md).
-Keep the preview, selections and scope on recoverable failures. If the
+Show progress at Create link. If the outcome is uncertain, keep the original
+selection and audience fixed. Try again checks the original ID and reuses the
+same request if eligible under the [shared write rules](../shared/state-and-feedback.md).
+Keep the preview, selection, and audience on recoverable failures. If the
 selection is too large, let Back return to edit it. Present the confirmed link
 and its scope, with Copy link and Manage access. For a link that others can
 view, Share link opens the Android chooser with the confirmed address.
-Scope edits retain the same link
-and take effect in the UI after server confirmation. Completed links also
-appear in Conversation resources. Closing a panel before creation returns to
-selection. Done or Back after creation returns to the original chat.
+Scope edits retain the same link and take effect in the UI after server
+confirmation. Completed links also appear in Conversation resources. Closing
+the preview before creation returns to selection. Closing an unconfirmed
+operation or the link result returns to the original chat.
 
 ### Share acceptance
 
@@ -644,9 +645,10 @@ selection. Done or Back after creation returns to the original chat.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
-- Hold creation pending, then lose its response. Check the original share ID
-  before any safe retry. Verify the selection remains editable after a
-  definitive rejection and that access loss retires the share visit.
+- Hold creation pending, then lose its response. Verify that the selection
+  and audience remain fixed and Try again checks the original share ID before
+  any safe resend. Verify a size rejection stays visible when changing the
+  audience, Back returns to the selection, and access loss retires the share visit.
 
 ## Links and cards
 

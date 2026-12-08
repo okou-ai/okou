@@ -217,7 +217,7 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
     val busy = state.progress != null
     val accessUnconfirmed = state.problem == ConversationShareProblem.AccessUnconfirmed
     val close =
-        if (panel == ConversationSharePanel.Link || accessUnconfirmed) onDone
+        if (panel == ConversationSharePanel.Link || state.outcomeUnconfirmed) onDone
         else visit::backFromPanel
     val label =
         when (state.progress) {
@@ -226,7 +226,9 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
             ConversationShareProgress.Saving -> R.string.settings_saving
             else ->
                 when (panel) {
-                    ConversationSharePanel.Review -> R.string.conversation_share_create
+                    ConversationSharePanel.Review ->
+                        if (state.outcomeUnconfirmed) R.string.retry
+                        else R.string.conversation_share_create
                     ConversationSharePanel.Link -> R.string.chat_attachment_done
                     ConversationSharePanel.Access ->
                         if (accessUnconfirmed) R.string.chat_rename_check_result
@@ -268,9 +270,7 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
                     enabled =
                         !busy &&
                             when (panel) {
-                                ConversationSharePanel.Review ->
-                                    state.selected.isNotEmpty() &&
-                                        state.problem != ConversationShareProblem.TooLarge
+                                ConversationSharePanel.Review -> state.canCreate
                                 ConversationSharePanel.Link -> true
                                 ConversationSharePanel.Access ->
                                     state.link != null &&
@@ -304,7 +304,11 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
                             Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        ShareAudienceOptions(state.audience, !busy, visit::selectAudience)
+                        ShareAudienceOptions(
+                            state.audience,
+                            state.canSelectAudience,
+                            visit::selectAudience,
+                        )
                         HorizontalDivider()
                     }
                     items(selected, key = { it.message.id }) { row ->
@@ -323,7 +327,7 @@ internal fun ConversationShareActions(visit: ConversationShareVisit, onDone: () 
                 if (state.link != null)
                     ShareAudienceOptions(
                         state.audience,
-                        !busy && !accessUnconfirmed,
+                        state.canSelectAudience,
                         visit::selectAudience,
                     )
             }

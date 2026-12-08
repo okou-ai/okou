@@ -2556,10 +2556,14 @@ internal fun OkouApp(
             selectedDestination != null -> selectedDestination?.projectId
             else -> newChat?.projectId ?: thread?.projectId
         }
-    val projectSubtitle = projectId?.let { id ->
-        list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
-    }
-    val useConversationTitleStyle = settings == null && target != WorkspaceTarget.ForYou
+    val projectSubtitle =
+        projectId
+            ?.takeIf { settings == null && shareVisit == null }
+            ?.let { id ->
+                list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
+            }
+    val useConversationTitleStyle =
+        settings == null && target != WorkspaceTarget.ForYou && shareVisit == null
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
@@ -2576,7 +2580,7 @@ internal fun OkouApp(
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (settings != null || projectSubtitle == null) titleLineHeight.toDp()
+                if (projectSubtitle == null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
@@ -2856,7 +2860,7 @@ internal fun OkouApp(
                 title =
                     if (shareVisit != null) stringResource(R.string.conversation_share_title)
                     else title,
-                subtitle = projectSubtitle.takeIf { settings == null && shareVisit == null },
+                subtitle = projectSubtitle,
                 titleStyle =
                     if (useConversationTitleStyle) conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,

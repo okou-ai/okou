@@ -246,6 +246,7 @@ write budget intact.
 | [Send in an existing chat](../features/composer.md#send-and-queue)                  | Same message receipt or delivery, safely resendable under deduplication or confirmed nonexecution  |
 | [Standalone Project creation](../features/inbox.md#project-management)              | Same creation and Project identity                                                                 |
 | [First send in a new chat](../features/composer.md#first-send-confirmation)         | Original chat, message, and any new Project. Reuse the in-memory submission and keep newer drafts. |
+| [Share conversation](../features/conversation.md#share-conversation)                | Original share ID, selection, and audience. A resend keeps the original request.                   |
 | [Reset usage and continue](../features/conversation.md#failed-replies-and-recovery) | Original reset for the same account, consuming at most one allowance across retries                |
 | [Connector authorization](../features/connectors.md#authorization)                  | Original OAuth or device-code attempt and its confirmed account                                    |
 

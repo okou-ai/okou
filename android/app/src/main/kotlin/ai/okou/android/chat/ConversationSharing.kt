@@ -79,7 +79,25 @@ internal data class ConversationShareState(
     val progress: ConversationShareProgress? = ConversationShareProgress.Preparing,
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
-)
+) {
+    val outcomeUnconfirmed: Boolean
+        get() =
+            problem == ConversationShareProblem.Unconfirmed ||
+                problem == ConversationShareProblem.AccessUnconfirmed
+
+    val canSelectAudience: Boolean
+        get() =
+            (panel == ConversationSharePanel.Review || panel == ConversationSharePanel.Access) &&
+                progress == null &&
+                !outcomeUnconfirmed
+
+    val canCreate: Boolean
+        get() =
+            panel == ConversationSharePanel.Review &&
+                progress == null &&
+                selected.isNotEmpty() &&
+                problem != ConversationShareProblem.TooLarge
+}
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
     sourceSeqId != null &&
@@ -160,13 +178,17 @@ internal class ConversationShareVisit(
 
     fun selectAudience(audience: ConversationShareVisibilityAudience) {
         val current = mutable.value
-        if (current.progress == null)
-            mutable.value = current.copy(audience = audience, problem = null)
+        if (!current.canSelectAudience) return
+        mutable.value =
+            current.copy(
+                audience = audience,
+                problem = current.problem.takeIf { it == ConversationShareProblem.TooLarge },
+            )
     }
 
     fun backFromPanel() {
         val current = mutable.value
-        if (current.progress != null) return
+        if (current.progress != null || current.outcomeUnconfirmed) return
         mutable.value =
             current.copy(
                 panel =
@@ -178,20 +200,9 @@ internal class ConversationShareVisit(
 
     fun create() {
         val current = mutable.value
-        if (current.panel != ConversationSharePanel.Review || current.selected.isEmpty()) return
+        if (!current.canCreate) return
         launch(ConversationShareProgress.Creating) {
-            val eventIds =
-                withContext(Dispatchers.Default) {
-                    current.rows
-                        .asSequence()
-                        .map { it.message }
-                        .filter { it.id in current.selected }
-                        .sortedBy { it.sourceSeqId }
-                        .map { it.id }
-                        .toList()
-                }
-            val audience = CreateConversationShareRequestAudience.valueOf(current.audience.name)
-            val previous = attempt?.takeIf { it.eventIds == eventIds && it.audience == audience }
+            val previous = attempt
             if (previous != null) {
                 setProgress(ConversationShareProgress.Checking)
                 val stored = readAfterCreate(previous)
@@ -202,7 +213,10 @@ internal class ConversationShareVisit(
             }
             val latest = history()
             if (latest == null) {
-                fail(ConversationShareProblem.Unavailable)
+                fail(
+                    if (previous == null) ConversationShareProblem.Unavailable
+                    else ConversationShareProblem.Unconfirmed,
+                )
                 return@launch
             }
             val stillAvailable =
@@ -214,6 +228,10 @@ internal class ConversationShareVisit(
                         .mapTo(hashSetOf()) { it.id }
                 }
             if (stillAvailable != current.selected) {
+                if (previous != null) {
+                    fail(ConversationShareProblem.Unconfirmed)
+                    return@launch
+                }
                 mutable.value =
                     mutable.value.copy(
                         selected = stillAvailable,
@@ -230,9 +248,17 @@ internal class ConversationShareVisit(
             val request =
                 previous
                     ?: CreateConversationShareRequest(
-                        eventIds,
+                        withContext(Dispatchers.Default) {
+                            current.rows
+                                .asSequence()
+                                .map { it.message }
+                                .filter { it.id in current.selected }
+                                .sortedBy { it.sourceSeqId }
+                                .map { it.id }
+                                .toList()
+                        },
                         UUID.randomUUID().toString(),
-                        audience,
+                        CreateConversationShareRequestAudience.valueOf(current.audience.name),
                     )
             attempt = request
             setProgress(ConversationShareProgress.Creating)

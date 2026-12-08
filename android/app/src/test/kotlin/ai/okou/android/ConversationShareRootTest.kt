@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -9,7 +10,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +37,13 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription("Chat actions").performClick()
         compose.onNodeWithText("Share conversation").performClick()
         awaitText("Selected: 0")
+        val title = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Share conversation").performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) {
+            assertTrue(it(title))
+        }
+        assertEquals(OkouTypography.titleLarge.fontSize, title.single().layoutInput.style.fontSize)
         compose.onNodeWithTag("conversation_share_preview").assertIsNotEnabled()
         compose.onNodeWithTag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         awaitText("Selected: 1")
