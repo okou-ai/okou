@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1244.2](https://github.com/okou-ai/okou/compare/app-v0.1244.1...app-v0.1244.2) (2026-12-08)
+
+
+### Refactoring
+
+* remove remote device connection moves and simplify device cards ([#55120](https://github.com/okou-ai/okou/issues/55120)) ([6c6d55c](https://github.com/okou-ai/okou/commit/6c6d55c8e9655772f948a669e24af35d18390621))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.2
+    * @okouai/core bumped to 8.926.2
+    * @okouai/ui bumped to 1.27.15
+
 ## [0.1244.1](https://github.com/okou-ai/okou/compare/app-v0.1244.0...app-v0.1244.1) (2026-12-08)
 
 
