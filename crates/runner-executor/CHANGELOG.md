@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.13...runner-executor-v0.29.14) (2026-12-08)
+
+
+### Refactoring
+
+* **runner-executor:** own storage batch buffers during apply ([#54999](https://github.com/okou-ai/okou/issues/54999)) ([e53ee88](https://github.com/okou-ai/okou/commit/e53ee88821587a5e71c9a3ceb33ef3f08bbab7b1)) [#54990](https://github.com/okou-ai/okou/issues/54990)
+
 ## [0.29.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.12...runner-executor-v0.29.13) (2026-12-08)
 
 ## [0.29.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.29.11...runner-executor-v0.29.12) (2026-12-08)

@@ -14,6 +14,15 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1238.3](https://github.com/okou-ai/okou/compare/app-v0.1238.2...app-v0.1238.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **app:** hide raw wechat account id on works card ([#54991](https://github.com/okou-ai/okou/issues/54991)) ([33d3145](https://github.com/okou-ai/okou/commit/33d31456d558e1cbe8c72ac1621ad1d997d18c42))
+* **app:** polish batch email review feedback, status and motion ([#54966](https://github.com/okou-ai/okou/issues/54966)) ([b6d2d8f](https://github.com/okou-ai/okou/commit/b6d2d8fc9ca039a7aceaeced12def762842f980c))
+* **app:** scope the artifact search spinner to searches ([#54993](https://github.com/okou-ai/okou/issues/54993)) ([7d881dd](https://github.com/okou-ai/okou/commit/7d881ddc434d0c3b807cf49531a793767757095b))
+
 ## [0.1238.2](https://github.com/okou-ai/okou/compare/app-v0.1238.1...app-v0.1238.2) (2026-12-08)
 
 
