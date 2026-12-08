@@ -24,6 +24,8 @@ export interface FeatureSwitch {
   readonly enabled: boolean;
   readonly enabledUserHashes?: readonly string[];
   readonly enabledOrgIdHashes?: readonly string[];
+  /** SHA-256 digests for non-staff orgs evaluated in PostgreSQL. */
+  readonly enabledOrgIdDigests?: readonly string[];
   /** Keep opt-in overrides within the configured rollout audience. */
   readonly restrictOverridesToAudience?: boolean;
   /** Allow staff to opt in without enabling the switch by default for staff. */
@@ -109,14 +111,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "7b231c6f"],
+    enabledOrgIdDigests: [
+      "f45201b0c3008371fdef5fb4b2bd3cf68942e696d9fecb553c69a7011ea51d0a",
+    ],
   },
   [FeatureSwitchKey.ThreadWorkspace]: {
     maintainer: "ethan@okou.ai",
     description:
       "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "7b231c6f"],
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -404,14 +409,16 @@ function evaluateSwitch(fs: FeatureSwitch, hashes: ResolvedHashes): boolean {
   return false;
 }
 
-/** Digests for evaluating a switch's staff organization audience in PostgreSQL. */
-export function getStaffOrgRolloutDigests(key: FeatureSwitchKey): string[] {
-  const orgHashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
+/** Digests for evaluating a switch's organization audience in PostgreSQL. */
+export function getOrgRolloutDigests(key: FeatureSwitchKey): string[] {
+  const featureSwitch = FEATURE_SWITCHES[key];
+  const orgHashes = featureSwitch.enabledOrgIdHashes;
+  const staffDigests = STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
     return orgHashes?.includes(hash);
   }).map(({ sha256 }) => {
     return sha256;
   });
+  return [...staffDigests, ...(featureSwitch.enabledOrgIdDigests ?? [])];
 }
 
 /** Whether this identity may opt into or manage a switch in Lab. */

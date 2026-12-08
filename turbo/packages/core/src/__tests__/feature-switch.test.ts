@@ -4,6 +4,7 @@ import {
   isFeatureEnabled,
   isFeatureSwitchAvailable,
   getAllFeatureStates,
+  getOrgRolloutDigests,
   filterFeatureSwitchOverrides,
   getFeatureSwitchDescriptions,
   getFeatureSwitchMetadata,
@@ -94,6 +95,7 @@ describe("isFeatureEnabled", () => {
   });
   it.each([
     FeatureSwitchKey.RemoteDevices,
+    FeatureSwitchKey.ThreadWorkspace,
     FeatureSwitchKey.IosChatImageStacks,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
@@ -211,6 +213,13 @@ describe("isFeatureEnabled", () => {
       }
     },
   );
+
+  it("returns both staff and allowlisted workspace digests for SQL evaluation", () => {
+    expect(getOrgRolloutDigests(FeatureSwitchKey.RemoteDevices)).toStrictEqual([
+      "715f6d0777ccb8a9963fa3369a2fb53628408f0895c556b5fd2566fb350581b5",
+      "f45201b0c3008371fdef5fb4b2bd3cf68942e696d9fecb553c69a7011ea51d0a",
+    ]);
+  });
 
   it("should return true for globally enabled switch", () => {
     expect(isFeatureEnabled(FeatureSwitchKey.Dummy, {})).toBe(true);

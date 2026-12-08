@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import {
-  getStaffOrgRolloutDigests,
+  getOrgRolloutDigests,
   isFeatureEnabled,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -35,7 +35,7 @@ interface SqlOwner {
 }
 
 const key = FeatureSwitchKey.RemoteDevices;
-const staffOrgRolloutDigests = getStaffOrgRolloutDigests(key);
+const orgRolloutDigests = getOrgRolloutDigests(key);
 
 export function remoteDeviceMode(owner: SqlOwner) {
   const registryEnabled = isFeatureEnabled(key, {
@@ -45,10 +45,10 @@ export function remoteDeviceMode(owner: SqlOwner) {
   const rolloutEnabled =
     typeof owner.orgId !== "string" &&
     !registryEnabled &&
-    staffOrgRolloutDigests.length > 0
+    orgRolloutDigests.length > 0
       ? inArray(
           sql`encode(sha256(convert_to(${owner.orgId}, 'UTF8')), 'hex')`,
-          staffOrgRolloutDigests,
+          orgRolloutDigests,
         )
       : registryEnabled;
   return sql`COALESCE((
