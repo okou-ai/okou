@@ -1697,9 +1697,7 @@ async fn retain_or_push_guest_stage_write(
     stage: &mut GuestStageRecorder<'_>,
     retention: &mut Option<PendingRetentionLimit>,
 ) -> RunnerResult<()> {
-    if let Some(limit) = *retention
-        && !stage.metrics.attempted
-    {
+    if let Some(limit) = *retention {
         let fits_limit = batch.entries.len() < limit.max_files()
             && batch.content_bytes.saturating_add(write.bytes.len()) <= limit.max_bytes()
             && guest_contracts::storage_files::inline_archives::encoded_payload_len(
