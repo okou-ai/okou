@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">ワークスペースが前面にあったためスキップされました</string>
     <string name="settings_push_diagnostics_available">利用可能</string>
     <string name="settings_push_diagnostics_recent">最近のプッシュ記録</string>
-    <string name="settings_push_diagnostics_scope">今回のアプリ起動と現在のログインセッションの最新記録のみ保持します。記録がないことはプッシュの失敗を意味しません。</string>
 </resources>

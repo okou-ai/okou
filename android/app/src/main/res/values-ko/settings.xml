@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">워크스페이스가 포그라운드에 있어 건너뜀</string>
     <string name="settings_push_diagnostics_available">사용 가능</string>
     <string name="settings_push_diagnostics_recent">최근 푸시 기록</string>
-    <string name="settings_push_diagnostics_scope">이번 앱 실행 및 현재 로그인 세션의 최근 기록만 보관됩니다. 기록이 없다고 푸시가 실패한 것은 아닙니다.</string>
 </resources>

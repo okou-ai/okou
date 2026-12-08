@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">वर्कस्पेस फ़ोरग्राउंड में था, इसलिए छोड़ दी गई</string>
     <string name="settings_push_diagnostics_available">उपलब्ध</string>
     <string name="settings_push_diagnostics_recent">हाल के पुश रिकॉर्ड</string>
-    <string name="settings_push_diagnostics_scope">केवल इस ऐप लॉन्च और वर्तमान साइन-इन सत्र के नवीनतम रिकॉर्ड रखे जाते हैं। रिकॉर्ड न होने का अर्थ पुश विफल होना नहीं है।</string>
 </resources>

@@ -126,7 +126,6 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
             )
         }
     }
-    SettingsDetailStatus(stringResource(R.string.settings_push_diagnostics_scope))
 }
 
 @Composable

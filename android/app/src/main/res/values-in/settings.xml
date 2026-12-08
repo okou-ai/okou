@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">Dilewati karena ruang kerja berada di latar depan</string>
     <string name="settings_push_diagnostics_available">Tersedia</string>
     <string name="settings_push_diagnostics_recent">Catatan push terbaru</string>
-    <string name="settings_push_diagnostics_scope">Hanya catatan terbaru dari peluncuran aplikasi dan sesi masuk ini yang disimpan. Tidak adanya catatan bukan berarti push gagal.</string>
 </resources>

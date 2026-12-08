@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">工作区在前台，已跳过</string>
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推送记录</string>
-    <string name="settings_push_diagnostics_scope">仅保留本次启动、当前登录会话的最近记录。暂无记录不代表推送失败。</string>
 </resources>

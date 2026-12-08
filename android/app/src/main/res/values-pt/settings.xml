@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">Ignorada porque o espaço de trabalho estava em primeiro plano</string>
     <string name="settings_push_diagnostics_available">Disponível</string>
     <string name="settings_push_diagnostics_recent">Registros push recentes</string>
-    <string name="settings_push_diagnostics_scope">São mantidos apenas os registros mais recentes desta inicialização e sessão. A ausência de registros não significa falha no push.</string>
 </resources>

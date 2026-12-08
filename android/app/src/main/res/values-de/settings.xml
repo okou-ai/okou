@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">Übersprungen, da der Arbeitsbereich im Vordergrund war</string>
     <string name="settings_push_diagnostics_available">Verfügbar</string>
     <string name="settings_push_diagnostics_recent">Letzte Push-Einträge</string>
-    <string name="settings_push_diagnostics_scope">Nur die letzten Einträge dieses App-Starts und dieser Anmeldesitzung bleiben erhalten. Kein Eintrag bedeutet nicht, dass Push fehlgeschlagen ist.</string>
 </resources>

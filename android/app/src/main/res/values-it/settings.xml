@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">Ignorata perché lo spazio di lavoro era in primo piano</string>
     <string name="settings_push_diagnostics_available">Disponibile</string>
     <string name="settings_push_diagnostics_recent">Registrazioni push recenti</string>
-    <string name="settings_push_diagnostics_scope">Vengono conservati solo gli ultimi dati di questo avvio e di questa sessione. Nessun dato non significa che il push sia fallito.</string>
 </resources>

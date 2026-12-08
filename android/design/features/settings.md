@@ -408,11 +408,9 @@ and retain ordinary supporting colors for closed notification settings,
 unavailable capabilities and historical temporary failures. These results do
 not establish current end-to-end delivery or whether the user saw a notification.
 
-Use the normal 14/20sp supporting line outside the cards to explain that only
-the latest records from this app launch and signed-in session are retained, and
-that no record does not mean failure. Records remain process-local and clear
-when the login session changes. Opening the page does not start a registration
-sync or send a notification.
+End the page after the recent push records card without an explanatory footer.
+Records remain process-local and clear when the login session changes. Opening
+the page does not start a registration sync or send a notification.
 
 ## Acceptance scenarios
 

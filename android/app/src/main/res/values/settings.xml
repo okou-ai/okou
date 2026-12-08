@@ -147,5 +147,4 @@
     <string name="settings_push_diagnostics_foreground">Skipped while workspace was in the foreground</string>
     <string name="settings_push_diagnostics_available">Available</string>
     <string name="settings_push_diagnostics_recent">Recent push records</string>
-    <string name="settings_push_diagnostics_scope">Only the latest records from this app launch and signed-in session are kept. No record does not mean push failed.</string>
 </resources>

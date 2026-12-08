@@ -80,7 +80,6 @@ class PushDiagnosticsLayoutTest {
         compose.onNodeWithText("Not created").assertExists()
         compose.onNodeWithText("Registered").assertExists()
         compose.onNodeWithText("Skipped while workspace was in the foreground").assertExists()
-        compose.onNodeWithText("Only the latest records", substring = true).assertExists()
     }
 
     @Test

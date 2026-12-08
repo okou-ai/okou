@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">Omitida porque el espacio de trabajo estaba en primer plano</string>
     <string name="settings_push_diagnostics_available">Disponible</string>
     <string name="settings_push_diagnostics_recent">Registros push recientes</string>
-    <string name="settings_push_diagnostics_scope">Solo se conservan los últimos registros de este inicio de la app y esta sesión. La ausencia de registros no indica un fallo de push.</string>
 </resources>

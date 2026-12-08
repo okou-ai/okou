@@ -143,5 +143,4 @@
     <string name="settings_push_diagnostics_foreground">工作區在前景，已略過</string>
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推播紀錄</string>
-    <string name="settings_push_diagnostics_scope">僅保留本次啟動、目前登入工作階段的最近紀錄。暫無紀錄不代表推播失敗。</string>
 </resources>
