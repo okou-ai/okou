@@ -40,6 +40,7 @@ NATIVE_JOBS = {
     TEST_STEP: "build-test",
     PACKAGE_STEP: "test-packages",
 }
+PENDING_STATUSES = ("queued", "pending", "in_progress")
 TERMINAL_JOBS = {}
 
 
@@ -410,6 +411,24 @@ def github_run(route):
     return json.loads(command("gh", "api", route))
 
 
+def job_step_pending(job, required_step):
+    return any(
+        step["name"] == required_step
+        and step.get("conclusion") is None
+        and step.get("status") in PENDING_STATUSES
+        for step in job.get("steps", ())
+    )
+
+
+def job_pending(jobs, required_step):
+    if len(jobs) != 1:
+        return False
+    job = jobs[0]
+    if job["conclusion"] is None and job.get("status") in PENDING_STATUSES:
+        return True
+    return job["conclusion"] == "success" and job_step_pending(job, required_step)
+
+
 def github_jobs(route, job_name):
     key = (route, job_name)
     if key not in TERMINAL_JOBS:
@@ -418,10 +437,14 @@ def github_jobs(route, job_name):
         )
         jobs = [job for page in pages for job in page["jobs"]]
         # Only terminal records are immutable within this exact run attempt.
-        # Pending results remain uncached so API-lag retries see fresh state.
-        for name in NATIVE_JOBS.values():
+        # Pending job or step results remain uncached so API-lag retries see fresh state.
+        for required_step, name in NATIVE_JOBS.items():
             matches = [job for job in jobs if job["name"] == name]
-            if matches and all(job["conclusion"] is not None for job in matches):
+            if matches and all(
+                job["conclusion"] is not None
+                and not job_step_pending(job, required_step)
+                for job in matches
+            ):
                 TERMINAL_JOBS[(route, name)] = matches
         return [job for job in jobs if job["name"] == job_name]
     return TERMINAL_JOBS[key]
@@ -449,17 +472,14 @@ def github_record(record, required_step):
     ):
         raise ValueError("Expected an exact main merge-group iOS builder")
     job_name = NATIVE_JOBS[required_step]
-    # The Jobs API can lag behind needs.*. Bound pending-result retries to seven
-    # minutes; terminal results still need the exact successful job and test step.
+    # The Jobs API can lag behind needs.*, including reporting job success
+    # before step conclusions settle. Bound pending retries to seven minutes;
+    # terminal results still need the exact successful job and test step.
     deadline = time.monotonic() + 420
     delay = 1
     while True:
         jobs = github_jobs(route, job_name)
-        if not (
-            len(jobs) == 1
-            and jobs[0]["conclusion"] is None
-            and jobs[0].get("status") in ("queued", "in_progress")
-        ):
+        if not job_pending(jobs, required_step):
             break
         remaining = deadline - time.monotonic()
         if remaining <= 0:
