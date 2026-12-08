@@ -1434,7 +1434,9 @@
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
       "googleDrivePicker": {
         "action": "Aus Google Drive hochladen",
-        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
+        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe, ob Pop-ups erlaubt sind, und versuche es erneut.",
+        "chooseAccount": "Google-Konto auswählen",
+        "downloadFailed": "{{filename}} konnte nicht aus Google Drive abgerufen werden.",
         "otherAccount": "Anderes Google-Konto verwenden",
         "switchAccount": "Konto wechseln"
       },
