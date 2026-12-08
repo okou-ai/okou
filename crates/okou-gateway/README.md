@@ -10,6 +10,27 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 - **Directory browsing (`directories.list`)**: enables local-development directory binding.
 - **Built-in Pipe host (`okou-gateway pipe-host`)**: loopback-only multiplexed WebSocket relay client compatible with `okou pipe forward`, eliminating the Node.js 22+ host dependency.
 
+## Install
+
+Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) prebuilt binaries (no Docker or Node.js required):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh
+```
+
+Pin a version or custom install directory:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh -s -- --version 0.62.0 --dir /usr/local/bin
+```
+
+Or build from source:
+
+```bash
+cargo build --release --manifest-path crates/Cargo.toml -p okou-gateway
+install -m 755 crates/target/release/okou-gateway ~/.local/bin/okou-gateway
+```
+
 ## Usage
 
 ```bash
