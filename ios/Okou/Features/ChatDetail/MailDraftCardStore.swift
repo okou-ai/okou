@@ -6,7 +6,7 @@ import Foundation
 /// One draft's original read Task and explicit, conversation-owned mail operation.
 @MainActor
 final class MailDraftCardStore {
-  static let sendRateLimitedCode = "MAIL_SEND_RATE_LIMITED"
+  static let rateLimitedCode = "MAIL_RATE_LIMITED"
 
   private enum ReadSource: Equatable, Sendable {
     case remote
@@ -351,19 +351,22 @@ final class MailDraftCardStore {
       } catch is CancellationError {
       } catch {
         guard !closed, isActive, self.generation == generation, !Task.isCancelled else { return }
+        let apiError = error as? APIClientError
+        let status = apiError?.statusCode
+        let code = apiError?.serverCode
+        let isSendRateLimited =
+          sending && code == Self.rateLimitedCode && (status == 400 || status == 429)
         let message: String
-        if let failure = error as? APIClientError, sending, failure.statusCode == 400 {
+        if isSendRateLimited {
+          message = ChatRequestFailure.message(for: error)
+        } else if let failure = apiError, sending, failure.statusCode == 400 {
           message = String(
             localized: "The mail provider rejected this email. Check the recipients.")
-        } else if let failure = error as? APIClientError, sending, failure.statusCode == 409 {
+        } else if let failure = apiError, sending, failure.statusCode == 409 {
           message = String(localized: "This draft can no longer be sent.")
         } else {
           message = ChatRequestFailure.message(for: error)
         }
-        let apiError = error as? APIClientError
-        let status = apiError?.statusCode
-        let code = apiError?.serverCode
-        let isSendRateLimited = sending && status == 429 && code == Self.sendRateLimitedCode
         update {
           $0.error = message
           $0.failureStatus = status
@@ -379,7 +382,7 @@ final class MailDraftCardStore {
         }
         didFail(error)
         // Known provider rejection reconciles with a read, never another write.
-        if let failure = error as? APIClientError, sending,
+        if !isSendRateLimited, let failure = apiError, sending,
           failure.statusCode == 400 || failure.statusCode == 409
         {
           do {

@@ -12,6 +12,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
     "63010000-0000-4000-8000-0000000000f1", "63010000-0000-4000-8000-0000000000f2"
   ]
   static let outsideID = "63010000-0000-4000-8000-0000000000ee"
+  private static let allIDs = ids + extraIDs + [outsideID]
 
   struct Draft: Sendable {
     var subject: String
@@ -29,11 +30,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   struct State: Sendable {
     var drafts = Dictionary(
-      uniqueKeysWithValues: (
-        MailDraftBatchHTTPFixture.ids + MailDraftBatchHTTPFixture.extraIDs
-          + [MailDraftBatchHTTPFixture.outsideID]
-      )
-      .enumerated().map { index, id in
+      uniqueKeysWithValues: MailDraftBatchHTTPFixture.allIDs.enumerated().map { index, id in
         (id, Draft(subject: "Email \(index + 1)", provider: index == 3 ? "outlook" : "gmail"))
       })
     var requests: [URLRequest] = []
@@ -58,7 +55,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
       let response = try state.withLock { value in
         value.requests.append(request)
         guard let path = request.url?.path,
-          let id = (Self.ids + Self.extraIDs + [Self.outsideID]).first(where: {
+          let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }

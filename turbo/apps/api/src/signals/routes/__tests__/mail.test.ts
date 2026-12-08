@@ -7,11 +7,8 @@ import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  MAIL_READ_RATE_LIMITED_CODE,
-  MAIL_SEND_RATE_LIMITED_CODE,
-  mailContract,
-} from "@okouai/api-contracts/contracts/mail";
+import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
@@ -2197,7 +2194,7 @@ describe("Active chat Run Gmail drafts", () => {
     },
   );
 
-  it("maps Gmail send and pre-send read rate limits to 429 with Retry-After while keeping scope 403 as reconnect", async () => {
+  it("maps Gmail send and pre-send read rate limits to MAIL_RATE_LIMITED with Retry-After while keeping scope 403 as reconnect", async () => {
     const { actor, gmail, thread } = await gmailMember();
     let getMode: "ok" | "rate_429" | "rate_403" = "ok";
     let sendMode: "rate_429" | "rate_403" | "scope_403" | "ok" = "rate_429";
@@ -2276,42 +2273,42 @@ describe("Active chat Run Gmail drafts", () => {
 
     const send429 = await accept(
       mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [400],
     );
     expect(send429.headers.get("retry-after")).toBe("9");
     expect(send429.body).toMatchObject({
-      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
 
     sendMode = "rate_403";
     const send403Rate = await accept(
       mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [400],
     );
     expect(send403Rate.headers.get("retry-after")).toBe("5");
     expect(send403Rate.body).toMatchObject({
-      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
 
     getMode = "rate_429";
     const sendRead429 = await accept(
       mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [400],
     );
     expect(sendRead429.headers.get("retry-after")).toBe("7");
     expect(sendRead429.body).toMatchObject({
-      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
     expect(recorder.sends).toHaveLength(2);
 
     getMode = "rate_403";
     const read403Rate = await accept(
       mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [409],
     );
     expect(read403Rate.headers.get("retry-after")).toBe("4");
     expect(read403Rate.body).toMatchObject({
-      error: { code: MAIL_READ_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
 
     getMode = "ok";
@@ -2331,7 +2328,7 @@ describe("Active chat Run Gmail drafts", () => {
     expect(scopeResult.status).toBe(409);
   });
 
-  it("rolls back Outlook sending lock on 429 and returns MAIL_SEND_RATE_LIMITED with Retry-After", async () => {
+  it("rolls back Outlook sending lock on 429 and returns MAIL_RATE_LIMITED with Retry-After", async () => {
     const { actor, outlook, thread } = await outlookMember();
     let getRateLimited = false;
     let sendRateLimited = true;
@@ -2365,11 +2362,11 @@ describe("Active chat Run Gmail drafts", () => {
 
     const rateLimited = await accept(
       mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [400],
     );
     expect(rateLimited.headers.get("retry-after")).toBe("12");
     expect(rateLimited.body).toMatchObject({
-      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
 
     // The pre-send draft status must have been rolled back so a subsequent read
@@ -2381,20 +2378,20 @@ describe("Active chat Run Gmail drafts", () => {
     getRateLimited = true;
     const readRateLimited = await accept(
       mail.getDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [409],
     );
     expect(readRateLimited.headers.get("retry-after")).toBe("11");
     expect(readRateLimited.body).toMatchObject({
-      error: { code: MAIL_READ_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
 
     const preSendReadRateLimited = await accept(
       mail.sendDraft({ headers: as(actor), params: { mailDraftId } }),
-      [429],
+      [400],
     );
     expect(preSendReadRateLimited.headers.get("retry-after")).toBe("11");
     expect(preSendReadRateLimited.body).toMatchObject({
-      error: { code: MAIL_SEND_RATE_LIMITED_CODE },
+      error: { code: MAIL_RATE_LIMITED_CODE },
     });
     expect(recorder.sends).toHaveLength(1);
 

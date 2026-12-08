@@ -122,8 +122,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       }
     }
     fixture.state.withLock {
-      $0.drafts[Fixture.ids[1]]?.sendErrorOnce = 429
-      $0.drafts[Fixture.ids[1]]?.sendErrorCodeOnce = MailDraftCardStore.sendRateLimitedCode
+      $0.drafts[Fixture.ids[1]]?.sendErrorOnce = 400
+      $0.drafts[Fixture.ids[1]]?.sendErrorCodeOnce = MailDraftCardStore.rateLimitedCode
     }
     let graph = makeTestWorkspaceGraph()
     let switches = CCState.State(
@@ -160,7 +160,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     }
     await fulfillment(of: [firstPosted, secondFailed, thirdReading], timeout: 3)
     try await eventually {
-      registry.mailDraft(Fixture.ids[1]).failureStatus == 429
+      registry.mailDraft(Fixture.ids[1]).failureCode == MailDraftCardStore.rateLimitedCode
         && !registry.mailDraft(Fixture.ids[1]).isWorking
     }
     armed.withLock { $0 = false }
@@ -170,7 +170,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertFalse(batch.isWorking)
     XCTAssertEqual(Set(fixture.postedIDs), Set([Fixture.ids[0], Fixture.ids[1]]))
     XCTAssertEqual(fixture.postedIDs.count, 2)
-    XCTAssertEqual(fixture.readCount(Fixture.ids[1]), 2, "Rate-limited send must not trigger readback")
+    XCTAssertEqual(
+      fixture.readCount(Fixture.ids[1]), 2, "Rate-limited send must not trigger readback")
     XCTAssertEqual(fixture.readCount(Fixture.ids[3]), 1, "Unstarted draft must not be read")
     let rateLimitedCard = registry.mailDraft(Fixture.ids[1])
     XCTAssertFalse(rateLimitedCard.requiresReadback)

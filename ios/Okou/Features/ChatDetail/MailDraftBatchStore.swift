@@ -109,10 +109,8 @@ final class MailDraftBatchStore {
 
   private func shouldStopBatch(status: Int?, code: String?, isRead: Bool) -> Bool {
     if let status, [401, 403, 426].contains(status) { return true }
-    if status == 429 {
-      return isRead || code == MailDraftCardStore.sendRateLimitedCode
-    }
-    return false
+    if code == MailDraftCardStore.rateLimitedCode { return true }
+    return isRead && status == 429
   }
 
   private func sendMember(_ card: MailDraftCardStore, operationID: UUID) async {
@@ -164,26 +162,20 @@ final class MailDraftBatchStore {
         if stoppedOperationID == operationID { stoppedOperationID = nil }
         didEndOperation()
       }
+      let limit = Self.maxConcurrentSends
       await withTaskGroup(of: Void.self) { group in
-        var nextIndex = 0
         var inFlight = 0
-        func enqueueNext() {
-          while inFlight < Self.maxConcurrentSends, nextIndex < selected.count,
-            canDispatch(operationID: operationID)
-          {
-            let card = selected[nextIndex]
-            nextIndex += 1
-            inFlight += 1
-            group.addTask { @MainActor [weak self] in
-              guard let self else { return }
-              await self.sendMember(card, operationID: operationID)
-            }
+        for card in selected {
+          while inFlight >= limit {
+            _ = await group.next()
+            inFlight -= 1
           }
-        }
-        enqueueNext()
-        while await group.next() != nil {
-          inFlight -= 1
-          enqueueNext()
+          guard canDispatch(operationID: operationID) else { break }
+          inFlight += 1
+          group.addTask { @MainActor [weak self] in
+            guard let self else { return }
+            await self.sendMember(card, operationID: operationID)
+          }
         }
       }
     }

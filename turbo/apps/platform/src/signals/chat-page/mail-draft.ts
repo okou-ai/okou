@@ -14,10 +14,7 @@ import type {
   MailDraftStatus,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
-import {
-  MAIL_READ_RATE_LIMITED_CODE,
-  MAIL_SEND_RATE_LIMITED_CODE,
-} from "@okouai/api-contracts/validators/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 
 import { accept } from "../../lib/accept.ts";
@@ -85,19 +82,11 @@ export interface MailDraftMutationResult {
   readonly error?: unknown;
 }
 
-function isMailSendRateLimitedError(error: unknown): boolean {
+function isMailRateLimitedError(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    error.status === 429 &&
-    error.code === MAIL_SEND_RATE_LIMITED_CODE
-  );
-}
-
-function isMailReadRateLimitedError(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.status === 429 &&
-    error.code === MAIL_READ_RATE_LIMITED_CODE
+    error.code === MAIL_RATE_LIMITED_CODE &&
+    (error.status === 400 || error.status === 409 || error.status === 429)
   );
 }
 
@@ -418,7 +407,7 @@ function classifyMutationRejection(
   readonly outcome: "rate_limited" | "failed" | "unknown";
   readonly reload: boolean;
 } {
-  if (action === "send" && isMailSendRateLimitedError(error)) {
+  if (action === "send" && isMailRateLimitedError(error)) {
     // Confirmed not accepted by the provider; keep retryable and skip
     // immediate GET reload to avoid amplifying rate limits.
     return { attempt: "idle", outcome: "rate_limited", reload: false };
@@ -471,7 +460,7 @@ function createMailDraftMutationOperation(
       if (read.status === "rejected") {
         set(finish$, "idle");
         const outcome =
-          action === "send" && isMailReadRateLimitedError(read.reason)
+          action === "send" && isMailRateLimitedError(read.reason)
             ? "rate_limited"
             : "failed";
         return { action, outcome, error: read.reason };

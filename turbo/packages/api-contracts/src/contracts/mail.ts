@@ -21,11 +21,6 @@ const c = initContract();
 
 export const mailProviderSchema = zEnum(["gmail", "outlook"]);
 
-export {
-  MAIL_READ_RATE_LIMITED_CODE,
-  MAIL_SEND_RATE_LIMITED_CODE,
-} from "../validators/mail";
-
 export const mailDraftStatusSchema = zEnum([
   "draft",
   "sending",
@@ -172,7 +167,6 @@ export const mailContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
       409: apiErrorSchema,
-      429: apiErrorSchema,
     },
     summary: "Get an email draft by ID",
   },
@@ -221,7 +215,6 @@ export const mailContract = c.router({
       403: apiErrorSchema,
       404: apiErrorSchema,
       409: apiErrorSchema,
-      429: apiErrorSchema,
     },
     summary: "Send a linked email draft",
   },

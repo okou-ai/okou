@@ -1,8 +1,8 @@
 import {
-  MAIL_SEND_RATE_LIMITED_CODE,
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -432,7 +432,7 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
   }
 });
 
-test("A 429 MAIL_SEND_RATE_LIMITED stops further dispatches without reloading or locking remaining drafts", async () => {
+test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or locking remaining drafts", async () => {
   const ids = [
     batchMailId(1),
     batchMailId(2),
@@ -459,9 +459,9 @@ test("A 429 MAIL_SEND_RATE_LIMITED stops further dispatches without reloading or
       await releaseFirst.promise;
     } else if (id === ids[1] && rateLimitSecond) {
       rateLimitSecond = false;
-      return respond(429, {
+      return respond(400, {
         error: {
-          code: MAIL_SEND_RATE_LIMITED_CODE,
+          code: MAIL_RATE_LIMITED_CODE,
           message: "Gmail is temporarily rate-limiting email requests.",
         },
       });

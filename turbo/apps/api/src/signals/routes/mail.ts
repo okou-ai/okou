@@ -1,9 +1,6 @@
 import { command } from "ccstate";
-import {
-  MAIL_READ_RATE_LIMITED_CODE,
-  MAIL_SEND_RATE_LIMITED_CODE,
-  mailContract,
-} from "@okouai/api-contracts/contracts/mail";
+import { mailContract } from "@okouai/api-contracts/contracts/mail";
+import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
@@ -119,21 +116,16 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const mailRateLimitedResponse$ = command(
-  (
-    { set },
-    code:
-      typeof MAIL_READ_RATE_LIMITED_CODE | typeof MAIL_SEND_RATE_LIMITED_CODE,
-    result: MailDraftRateLimitedResult,
-  ) => {
+  ({ set }, status: 400 | 409, result: MailDraftRateLimitedResult) => {
     if (result.retryAfterSeconds !== undefined) {
       set(setResHeader$, "Retry-After", String(result.retryAfterSeconds));
     }
     set(setResHeader$, "Cache-Control", "no-store");
     return {
-      status: 429 as const,
+      status,
       body: {
         error: {
-          code,
+          code: MAIL_RATE_LIMITED_CODE,
           message: result.message,
         },
       },
@@ -154,7 +146,7 @@ const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   return result.kind === "rate_limited"
-    ? set(mailRateLimitedResponse$, MAIL_READ_RATE_LIMITED_CODE, result)
+    ? set(mailRateLimitedResponse$, 409, result)
     : mutationResponse(result);
 });
 
@@ -243,7 +235,7 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result.kind === "rate_limited") {
-    return set(mailRateLimitedResponse$, MAIL_SEND_RATE_LIMITED_CODE, result);
+    return set(mailRateLimitedResponse$, 400, result);
   }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
