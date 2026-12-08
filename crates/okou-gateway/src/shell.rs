@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::os::fd::RawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use crate::api::CommandErrorPayload;
 use crate::shell_pty::{
-    DEFAULT_SHELL_COLS, DEFAULT_SHELL_ROWS, ShellExitStatus, close_fd, poll_shell_exit,
-    read_nonblocking, spawn_pty_shell, stop_shell_session, write_nonblocking,
+    DEFAULT_SHELL_COLS, DEFAULT_SHELL_ROWS, ShellExitStatus, poll_shell_exit, read_nonblocking,
+    spawn_pty_shell, stop_shell_session, write_nonblocking,
 };
 
 pub const SHELL_CAPABILITIES: &[&str] = &["shell.cmd", "shell.list", "shell.status", "shell.close"];
@@ -61,8 +61,8 @@ pub struct ShellCommandPayload {
 struct Session {
     id: String,
     pid: libc::pid_t,
-    terminal: RawFd,
-    metadata: RawFd,
+    terminal: Option<OwnedFd>,
+    metadata: Option<OwnedFd>,
     directory: PathBuf,
     flavor: ShellFlavor,
     initial_cwd: String,
@@ -81,14 +81,27 @@ struct Session {
     finished: Option<Instant>,
     observing: bool,
     reaped: bool,
-    terminal_open: bool,
-    metadata_open: bool,
     terminal_ended_at: Option<Instant>,
 }
 
 impl Session {
     fn is_live(&self) -> bool {
         self.close_reason.is_none()
+    }
+
+    fn stop_process(&mut self) {
+        stop_shell_session(
+            self.pid,
+            self.terminal.as_ref().map(AsRawFd::as_raw_fd),
+            self.reaped,
+        );
+        self.reaped = true;
+    }
+
+    fn release_resources(&mut self) {
+        drop(self.terminal.take());
+        drop(self.metadata.take());
+        let _ = fs::remove_dir_all(&self.directory);
     }
 
     fn oldest_cursor(&self) -> usize {
@@ -151,25 +164,9 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if self.is_live() {
-            stop_shell_session(
-                self.pid,
-                if self.terminal_open {
-                    Some(self.terminal)
-                } else {
-                    None
-                },
-                self.reaped,
-            );
+            self.stop_process();
         }
-        if self.terminal_open {
-            close_fd(self.terminal);
-            self.terminal_open = false;
-        }
-        if self.metadata_open {
-            close_fd(self.metadata);
-            self.metadata_open = false;
-        }
-        let _ = fs::remove_dir_all(&self.directory);
+        self.release_resources();
     }
 }
 
@@ -582,14 +579,14 @@ impl ShellSessions {
                             .to_string(),
                     });
                 };
-                if !session.is_live() || !session.terminal_open {
+                let Some(terminal) = session.terminal.as_ref().filter(|_| session.is_live()) else {
                     return Err(CommandErrorPayload {
                         code: "shell_unavailable".to_string(),
                         message: "PTY closed; input may have been delivered. Do not replay it."
                             .to_string(),
                     });
-                }
-                write_nonblocking(session.terminal, chunk)
+                };
+                write_nonblocking(terminal.as_raw_fd(), chunk)
             };
             match write_attempt {
                 Ok(n) if n > 0 => {
@@ -733,14 +730,21 @@ fn create_session(
             });
         }
     };
+    // SAFETY: A successful spawn transfers ownership of two distinct open parent descriptors.
+    let (terminal, metadata) = unsafe {
+        (
+            OwnedFd::from_raw_fd(spawned.terminal),
+            OwnedFd::from_raw_fd(spawned.metadata),
+        )
+    };
 
     let id = Uuid::new_v4().to_string();
     let now = Instant::now();
     let session = Session {
         id: id.clone(),
         pid: spawned.pid,
-        terminal: spawned.terminal,
-        metadata: spawned.metadata,
+        terminal: Some(terminal),
+        metadata: Some(metadata),
         directory,
         flavor,
         initial_cwd: working_str.clone(),
@@ -759,8 +763,6 @@ fn create_session(
         finished: None,
         observing: false,
         reaped: false,
-        terminal_open: true,
-        metadata_open: true,
         terminal_ended_at: None,
     };
     inner.sessions.insert(id.clone(), session);
@@ -819,11 +821,11 @@ fn build_shell_env(home: &Path, shell_path: &str, gateway_bin: Option<&Path>) ->
 }
 
 fn drain_terminal(session: &mut Session) {
-    if !session.terminal_open {
+    let Some(terminal) = session.terminal.as_ref() else {
         return;
-    }
+    };
     let mut buf = [0u8; 8192];
-    let (count, ended) = read_nonblocking(session.terminal, &mut buf);
+    let (count, ended) = read_nonblocking(terminal.as_raw_fd(), &mut buf);
     if count > 0 {
         let chunk = buf.get(..count).unwrap_or(&[]);
         session.output.extend_from_slice(chunk);
@@ -835,9 +837,8 @@ fn drain_terminal(session: &mut Session) {
         }
     }
     if ended {
-        session.terminal_open = false;
         session.terminal_ended_at = Some(Instant::now());
-        close_fd(session.terminal);
+        drop(session.terminal.take());
     }
 }
 
@@ -850,16 +851,15 @@ fn drain_session(sessions: &mut HashMap<String, Session>, session_id: &str) {
             return;
         }
         drain_terminal(session);
-        if session.metadata_open {
+        if let Some(metadata) = session.metadata.as_ref() {
             let mut buf = [0u8; 8192];
-            let (count, ended) = read_nonblocking(session.metadata, &mut buf);
+            let (count, ended) = read_nonblocking(metadata.as_raw_fd(), &mut buf);
             if count > 0 {
                 let chunk = buf.get(..count).unwrap_or(&[]);
                 session.events.extend_from_slice(chunk);
             }
             if ended {
-                session.metadata_open = false;
-                close_fd(session.metadata);
+                drop(session.metadata.take());
             }
         }
 
@@ -924,10 +924,10 @@ fn drain_session(sessions: &mut HashMap<String, Session>, session_id: &str) {
 
         if session.events.len() > MAX_METADATA_BUFFER {
             Some("invalid_shell_metadata")
-        } else if !session.metadata_open && session.phase == "starting" {
+        } else if session.metadata.is_none() && session.phase == "starting" {
             Some("shell_initialization_failed")
         } else {
-            if !session.metadata_open {
+            if session.metadata.is_none() {
                 session.phase = "unavailable".to_string();
                 session.command_state = "unknown".to_string();
                 session.exit_code = None;
@@ -986,25 +986,8 @@ fn close_session(sessions: &mut HashMap<String, Session>, session_id: &str, reas
     if session.command_state == "running" {
         session.command_state = "unknown".to_string();
     }
-    stop_shell_session(
-        session.pid,
-        if session.terminal_open {
-            Some(session.terminal)
-        } else {
-            None
-        },
-        session.reaped,
-    );
-    session.reaped = true;
-    if session.terminal_open {
-        close_fd(session.terminal);
-        session.terminal_open = false;
-    }
-    if session.metadata_open {
-        close_fd(session.metadata);
-        session.metadata_open = false;
-    }
-    let _ = fs::remove_dir_all(&session.directory);
+    session.stop_process();
+    session.release_resources();
 }
 
 fn reap_sessions(sessions: &mut HashMap<String, Session>) {
