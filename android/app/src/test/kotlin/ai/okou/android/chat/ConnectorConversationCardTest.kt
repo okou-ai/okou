@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -64,11 +66,13 @@ class ConnectorConversationCardTest {
             val connect = hasText("Connect account") and hasClickAction()
             compose.waitUntilAtLeastOneExists(connect, 10_000)
             compose.onNode(connect).performClick()
-            compose.waitUntilAtLeastOneExists(hasTestTag("connector-input"), 10_000)
+            val input =
+                hasTestTag("connector-input") and
+                    hasContentDescription("Workspace") and
+                    hasSetTextAction()
+            compose.waitUntilAtLeastOneExists(input, 10_000)
             assertEquals(0, sent.size)
-            compose
-                .onAllNodes(hasTestTag("connector-input"))[0]
-                .performTextReplacement("Example workspace")
+            compose.onNode(input).performTextReplacement("Example workspace")
             compose.onNode(connect and hasAnyAncestor(hasTestTag("connector-sheet"))).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
