@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推播紀錄</string>
     <string name="settings_feature_switches">功能開關</string>
-    <string name="settings_feature_switches_scope">設定儲存在伺服器，適用於目前工作區。部分開關會影響所有成員。</string>
     <string name="settings_feature_switches_search">搜尋功能開關</string>
     <string name="settings_feature_switches_maintainer">負責人</string>
     <string name="settings_feature_switches_all_maintainers">所有負責人</string>

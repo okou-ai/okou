@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">利用可能</string>
     <string name="settings_push_diagnostics_recent">最近のプッシュ記録</string>
     <string name="settings_feature_switches">機能スイッチ</string>
-    <string name="settings_feature_switches_scope">このワークスペースの設定はサーバーに保存されます。一部のスイッチは全メンバーに影響します。</string>
     <string name="settings_feature_switches_search">機能スイッチを検索</string>
     <string name="settings_feature_switches_maintainer">担当者</string>
     <string name="settings_feature_switches_all_maintainers">すべての担当者</string>

@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Disponibile</string>
     <string name="settings_push_diagnostics_recent">Registrazioni push recenti</string>
     <string name="settings_feature_switches">Interruttori funzionalità</string>
-    <string name="settings_feature_switches_scope">Salvati sul server per questo spazio di lavoro. Alcuni influiscono su tutti i membri.</string>
     <string name="settings_feature_switches_search">Cerca funzionalità</string>
     <string name="settings_feature_switches_maintainer">Responsabile</string>
     <string name="settings_feature_switches_all_maintainers">Tutti i responsabili</string>

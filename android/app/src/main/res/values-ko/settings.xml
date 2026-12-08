@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">사용 가능</string>
     <string name="settings_push_diagnostics_recent">최근 푸시 기록</string>
     <string name="settings_feature_switches">기능 스위치</string>
-    <string name="settings_feature_switches_scope">이 워크스페이스의 설정은 서버에 저장됩니다. 일부 스위치는 모든 멤버에게 영향을 줍니다.</string>
     <string name="settings_feature_switches_search">기능 스위치 검색</string>
     <string name="settings_feature_switches_maintainer">담당자</string>
     <string name="settings_feature_switches_all_maintainers">모든 담당자</string>

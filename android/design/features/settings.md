@@ -424,9 +424,7 @@ and before push diagnostics. Use a Settings row without a repeated leading
 icon and with the standard navigation chevron. Open a nested child page; Back
 returns to Developer options with its scroll position and entry focus retained.
 
-The child page shows the current workspace and explains that configuration is
-saved on the server and some switches affect every workspace member. Reuse the
-shared search appearance and a default Material 3 `FilterChip` maintainer
+Start the child page with shared search and a default Material 3 `FilterChip` maintainer
 selector without a leading check icon, opening the shared choice panel. Search keys,
 descriptions and maintainers locally after IME composition commits. Group the
 available server catalog in Released, Beta, Alpha and Internal order, omitting
@@ -451,7 +449,8 @@ that server confirmation is pending while this reconciliation cannot complete.
 Use the shared loading, first-read failure, refresh feedback and source Snackbar
 patterns, without a bespoke retry control or routine success Snackbar.
 
-Put `Reset all` in the child TopAppBar overflow menu. Confirm with the workspace
+Keep workspace context and shared effects in the reset confirmation. Put `Reset all`
+in the child TopAppBar overflow menu. Confirm with the workspace
 name and explain that it clears this member's overrides and shared workspace
 overrides regardless of the active search/filter; it does not turn every switch
 off. The current API has no single-switch default/reset operation or per-item

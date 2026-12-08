@@ -57,8 +57,7 @@ class FeatureSwitchLayoutTest {
         compose.setContent {
             OkouTheme {
                 Column {
-                    FeatureSwitchContent("Test workspace", state.value, true, 700.dp) { key, enabled
-                        ->
+                    FeatureSwitchContent(state.value, true, 700.dp) { key, enabled ->
                         state.value =
                             state.value.copy(pending = FeatureSwitchChange.Toggle(key, enabled))
                     }
@@ -106,7 +105,6 @@ class FeatureSwitchLayoutTest {
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         FeatureSwitchContent(
-                            "Test workspace",
                             FeatureSwitchState(SettingsRead(catalog)),
                             true,
                             700.dp,

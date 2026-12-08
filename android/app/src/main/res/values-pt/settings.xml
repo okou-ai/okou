@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Disponível</string>
     <string name="settings_push_diagnostics_recent">Registros push recentes</string>
     <string name="settings_feature_switches">Controles de recursos</string>
-    <string name="settings_feature_switches_scope">Salvos no servidor para este espaço de trabalho. Alguns afetam todos os membros.</string>
     <string name="settings_feature_switches_search">Buscar recursos</string>
     <string name="settings_feature_switches_maintainer">Responsável</string>
     <string name="settings_feature_switches_all_maintainers">Todos os responsáveis</string>

@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Tersedia</string>
     <string name="settings_push_diagnostics_recent">Catatan push terbaru</string>
     <string name="settings_feature_switches">Sakelar fitur</string>
-    <string name="settings_feature_switches_scope">Disimpan di server untuk ruang kerja ini. Sebagian sakelar memengaruhi semua anggota.</string>
     <string name="settings_feature_switches_search">Cari sakelar fitur</string>
     <string name="settings_feature_switches_maintainer">Penanggung jawab</string>
     <string name="settings_feature_switches_all_maintainers">Semua penanggung jawab</string>

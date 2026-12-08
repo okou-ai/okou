@@ -27,7 +27,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -94,7 +93,6 @@ internal fun FeatureSwitchToolbar(
 
 @Composable
 internal fun FeatureSwitchPage(
-    workspace: String,
     model: FeatureSwitchSettings,
     actionsEnabled: Boolean,
     viewportHeight: Dp,
@@ -110,12 +108,11 @@ internal fun FeatureSwitchPage(
         onDispose { model.setForeground(false) }
     }
     val state by model.state.collectAsStateWithLifecycle()
-    FeatureSwitchContent(workspace, state, actionsEnabled, viewportHeight, model::toggle)
+    FeatureSwitchContent(state, actionsEnabled, viewportHeight, model::toggle)
 }
 
 @Composable
 internal fun FeatureSwitchContent(
-    workspace: String,
     state: FeatureSwitchState,
     actionsEnabled: Boolean,
     viewportHeight: Dp,
@@ -128,16 +125,8 @@ internal fun FeatureSwitchContent(
     LaunchedEffect(input) {
         snapshotFlow { input.committedSearchText() }.filterNotNull().collect { query = it }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(workspace, style = MaterialTheme.typography.bodyLarge)
-        Text(
-            stringResource(R.string.settings_feature_switches_scope),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (state.pending != null && state.catalog.unavailable) {
-            SettingsDetailStatus(stringResource(R.string.settings_feature_switches_pending))
-        }
+    if (state.pending != null && state.catalog.unavailable) {
+        SettingsDetailStatus(stringResource(R.string.settings_feature_switches_pending))
     }
     val catalog = state.catalog.value
     if (catalog == null) {

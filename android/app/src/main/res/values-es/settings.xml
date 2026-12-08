@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Disponible</string>
     <string name="settings_push_diagnostics_recent">Registros push recientes</string>
     <string name="settings_feature_switches">Interruptores de funciones</string>
-    <string name="settings_feature_switches_scope">Se guardan en el servidor para este espacio de trabajo. Algunos afectan a todos los miembros.</string>
     <string name="settings_feature_switches_search">Buscar funciones</string>
     <string name="settings_feature_switches_maintainer">Responsable</string>
     <string name="settings_feature_switches_all_maintainers">Todos los responsables</string>

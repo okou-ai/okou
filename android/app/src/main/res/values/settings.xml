@@ -148,7 +148,6 @@
     <string name="settings_push_diagnostics_available">Available</string>
     <string name="settings_push_diagnostics_recent">Recent push records</string>
     <string name="settings_feature_switches">Feature switches</string>
-    <string name="settings_feature_switches_scope">Saved on the server for this workspace. Some switches affect all workspace members.</string>
     <string name="settings_feature_switches_search">Search feature switches</string>
     <string name="settings_feature_switches_maintainer">Maintainer</string>
     <string name="settings_feature_switches_all_maintainers">All maintainers</string>

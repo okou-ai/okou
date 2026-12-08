@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">उपलब्ध</string>
     <string name="settings_push_diagnostics_recent">हाल के पुश रिकॉर्ड</string>
     <string name="settings_feature_switches">फ़ीचर स्विच</string>
-    <string name="settings_feature_switches_scope">इस कार्यक्षेत्र के लिए सर्वर पर सहेजे जाते हैं। कुछ स्विच सभी सदस्यों को प्रभावित करते हैं।</string>
     <string name="settings_feature_switches_search">फ़ीचर स्विच खोजें</string>
     <string name="settings_feature_switches_maintainer">ज़िम्मेदार</string>
     <string name="settings_feature_switches_all_maintainers">सभी ज़िम्मेदार</string>

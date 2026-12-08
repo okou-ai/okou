@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Verfügbar</string>
     <string name="settings_push_diagnostics_recent">Letzte Push-Einträge</string>
     <string name="settings_feature_switches">Funktionsschalter</string>
-    <string name="settings_feature_switches_scope">Auf dem Server für diesen Arbeitsbereich gespeichert. Einige Schalter betreffen alle Mitglieder.</string>
     <string name="settings_feature_switches_search">Funktionsschalter suchen</string>
     <string name="settings_feature_switches_maintainer">Verantwortlich</string>
     <string name="settings_feature_switches_all_maintainers">Alle Verantwortlichen</string>

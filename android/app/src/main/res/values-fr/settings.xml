@@ -144,7 +144,6 @@
     <string name="settings_push_diagnostics_available">Disponible</string>
     <string name="settings_push_diagnostics_recent">Derniers enregistrements push</string>
     <string name="settings_feature_switches">Fonctionnalités</string>
-    <string name="settings_feature_switches_scope">Enregistrées sur le serveur pour cet espace de travail. Certaines affectent tous les membres.</string>
     <string name="settings_feature_switches_search">Rechercher des fonctionnalités</string>
     <string name="settings_feature_switches_maintainer">Responsable</string>
     <string name="settings_feature_switches_all_maintainers">Tous les responsables</string>
