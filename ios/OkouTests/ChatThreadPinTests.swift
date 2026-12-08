@@ -8,6 +8,40 @@ import XCTest
 
 @MainActor
 final class ChatThreadPinTests: XCTestCase {
+  func testWrongHTTPMethodsCannotReadThePinSnapshotOrRecordAPin() async throws {
+    let rejected = Mutex(0)
+    let callbacks = Mutex<[Int]>([])
+    let fixture = PinFixture(
+      onWrite: { index in callbacks.withLock { $0.append(index) } },
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } })
+    fixture.releaseAll()
+    let eventID = UUID().uuidString
+    for (method, path) in [
+      ("PATCH", "/api/chat-threads/snapshot"),
+      ("GET", "/api/chat-threads/\(PinFixture.target)/pin?eventId=\(eventID)&pinOrder=a0")
+    ] {
+      let url = try XCTUnwrap(URL(string: path, relativeTo: fixture.http.baseURL)?.absoluteURL)
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      do {
+        _ = try await fixture.http.session.data(for: request)
+        XCTFail("Accepted \(method) \(path)")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .unsupportedURL)
+      }
+    }
+    XCTAssertEqual(rejected.withLock { $0 }, 2)
+    XCTAssertTrue(fixture.writes.isEmpty)
+    XCTAssertTrue(callbacks.withLock { $0.isEmpty })
+
+    let client = fixture.http.client
+    let commands = ChatCommands(client: client, sync: ChatSync(client: client))
+    try await commands.setPinned(
+      threadID: PinFixture.target, pinned: true, eventID: eventID, pinOrder: "a0")
+    XCTAssertEqual(fixture.writes.map(\.eventID), [eventID])
+    XCTAssertEqual(callbacks.withLock { $0 }, [0])
+  }
+
   func testPinQueuePreservesTheLatestChoiceAcrossDelayedWritesAndRefresh() async throws {
     let writes = (1...3).map { expectation(description: "Pin write \($0) reached HTTP") }
     let readStarted = expectation(description: "An older list read reached HTTP")
@@ -459,13 +493,14 @@ private final class PinFixture: Sendable {
   init(
     statuses: [Int] = [204, 204, 204],
     onWrite: @escaping @Sendable (Int) -> Void = { _ in },
-    onHeldRead: @escaping @Sendable () -> Void = {}
+    onHeldRead: @escaping @Sendable () -> Void = {},
+    onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) }
   ) {
     let state = StateBox()
     let gates = (0..<3).map { _ in PinGate() }
     self.state = state
     self.gates = gates
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
       case ("GET", "/api/chat-threads/snapshot"):
