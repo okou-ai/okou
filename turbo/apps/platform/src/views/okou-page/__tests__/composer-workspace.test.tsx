@@ -59,9 +59,9 @@ function mockDesktopDirectory(options?: { readonly accessAllowed?: boolean }) {
   };
 }
 
-test("hides the composer workspace entry when ThreadWorkspace or RemoteDevices switch is off", async () => {
+test("hides the composer workspace entry when RemoteDevices switch is off", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.ThreadWorkspace] });
+    return respond(200, { enabled: [] });
   });
   let recentCalled = false;
   context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
@@ -76,13 +76,10 @@ test("hides the composer workspace entry when ThreadWorkspace or RemoteDevices s
   expect(recentCalled).toBeFalsy();
 });
 
-test("lets staff attach a workspace on a new chat and sends it when creating the thread", async () => {
+test("lets users attach a workspace on a new chat and sends it when creating the thread", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.ThreadWorkspace,
-      ],
+      enabled: [FeatureSwitchKey.RemoteDevices],
     });
   });
   mockDesktopDirectory();
@@ -142,10 +139,7 @@ test("lets staff attach a workspace on a new chat and sends it when creating the
 test("loads, updates via entered path, and removes workspace on an existing chat", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.ThreadWorkspace,
-      ],
+      enabled: [FeatureSwitchKey.RemoteDevices],
     });
   });
   mockDesktopDirectory();
@@ -207,10 +201,7 @@ test("loads, updates via entered path, and removes workspace on an existing chat
 test("approves 1-hour device access, drills down and up through folders, and binds the selected folder", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.ThreadWorkspace,
-      ],
+      enabled: [FeatureSwitchKey.RemoteDevices],
     });
   });
   const directoryState = mockDesktopDirectory({ accessAllowed: false });
@@ -342,10 +333,7 @@ test("approves 1-hour device access, drills down and up through folders, and bin
 test("shows update guidance when Desktop does not support folder browsing yet", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.ThreadWorkspace,
-      ],
+      enabled: [FeatureSwitchKey.RemoteDevices],
     });
   });
   mockDesktopDirectory({ accessAllowed: true });
@@ -376,10 +364,7 @@ test("shows update guidance when Desktop does not support folder browsing yet", 
 test("waits for optimistic thread creation to settle before reading thread workspace", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        FeatureSwitchKey.RemoteDevices,
-        FeatureSwitchKey.ThreadWorkspace,
-      ],
+      enabled: [FeatureSwitchKey.RemoteDevices],
     });
   });
   mockDesktopDirectory();
