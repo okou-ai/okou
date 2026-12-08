@@ -19,14 +19,19 @@ import {
   sendChatAction,
   sendMessage,
   type SendTelegramMessageResult,
-  type TelegramReplyMarkup,
+  TelegramSendFailure,
 } from "../external/telegram-client";
 import {
   getOfficialTelegramBotConfig,
   isOfficialTelegramBotId,
 } from "../external/telegram-official";
 import { now, nowDate } from "../../lib/time";
-import { bestEffort, settleIncludingAbort } from "../utils";
+import {
+  bestEffort,
+  isAbortError,
+  onRejection,
+  settleIncludingAbort,
+} from "../utils";
 import {
   telegramChatCallbackPayloadSchema,
   type TelegramDeliveryTarget,
@@ -242,40 +247,10 @@ const loadTelegramChatDeliveryContext$ = command(
   },
 );
 
-async function waitForTelegramSendDelay(
-  delayMs: number,
-  signal: AbortSignal,
-): Promise<void> {
-  signal.throwIfAborted();
-  if (delayMs > 0) {
-    await delay(delayMs, { signal });
-  }
-  signal.throwIfAborted();
-}
-
-/** One provider request per chunk; a 429 is returned to the caller, not retried. */
-async function sendTelegramReplyMessage(
-  args: {
-    readonly botToken: string;
-    readonly chatId: string;
-    readonly text: string;
-    readonly replyToMessageId: number | undefined;
-    readonly messageThreadId: number | undefined;
-    readonly replyMarkup?: TelegramReplyMarkup;
-  },
-  signal: AbortSignal,
-): Promise<SendTelegramMessageResult> {
-  const result = await sendMessage(args.botToken, args.chatId, args.text, {
-    ...(args.replyMarkup ? { replyMarkup: args.replyMarkup } : {}),
-    ...(args.replyToMessageId !== undefined
-      ? { replyToMessageId: args.replyToMessageId }
-      : {}),
-    ...(args.messageThreadId !== undefined
-      ? { messageThreadId: args.messageThreadId }
-      : {}),
-  });
-  signal.throwIfAborted();
-  return result;
+interface TelegramDeliveryProgress {
+  stage: "prepare" | "send_message" | "after_receipt" | "persist_reply";
+  totalChunks?: number;
+  readonly messageIds: number[];
 }
 
 async function sendTelegramCompletionMessages(
@@ -284,51 +259,56 @@ async function sendTelegramCompletionMessages(
     readonly target: TelegramDeliveryTarget;
     readonly htmlOutput: string;
     readonly modelRecoveryEventId?: string;
+    readonly progress?: TelegramDeliveryProgress;
   },
   signal: AbortSignal,
 ): Promise<
   | { readonly kind: "ok"; readonly messageIds: readonly number[] }
   | Extract<SendTelegramMessageResult, { kind: "telegram-error" }>
 > {
-  const messageIds: number[] = [];
+  const progress: TelegramDeliveryProgress = args.progress ?? {
+    stage: "prepare",
+    messageIds: [],
+  };
   const chunks = splitMessage(args.htmlOutput);
+  progress.totalChunks = chunks.length;
   for (const [index, chunk] of chunks.entries()) {
     if (index > 0) {
-      await waitForTelegramSendDelay(
-        TELEGRAM_COMPLETION_CHUNK_THROTTLE_MS,
-        signal,
-      );
+      await delay(TELEGRAM_COMPLETION_CHUNK_THROTTLE_MS, { signal });
     }
-    const sent = await sendTelegramReplyMessage(
-      {
-        botToken: args.botToken,
-        chatId: args.target.chatId,
-        text: chunk,
-        replyToMessageId: Number(args.target.messageId),
-        messageThreadId: args.target.messageThreadId,
-        ...(index === 0 && args.modelRecoveryEventId
-          ? {
-              replyMarkup: {
-                inline_keyboard: [
-                  [
-                    {
-                      text: "Switch model",
-                      callback_data: `mr:${args.modelRecoveryEventId}`,
-                    },
-                  ],
+    signal.throwIfAborted();
+    progress.stage = "send_message";
+    const sent = await sendMessage(args.botToken, args.target.chatId, chunk, {
+      replyToMessageId: Number(args.target.messageId),
+      messageThreadId: args.target.messageThreadId,
+      ...(index === 0 && args.modelRecoveryEventId
+        ? {
+            replyMarkup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Switch model",
+                    callback_data: `mr:${args.modelRecoveryEventId}`,
+                  },
                 ],
-              },
-            }
-          : {}),
-      },
-      signal,
-    );
+              ],
+            },
+          }
+        : {}),
+    });
     if (sent.kind === "telegram-error") {
       return sent;
     }
-    messageIds.push(sent.messageId);
+    // A zero ID is an unusable, scheduled message. Neither it nor a receipt
+    // for a different chat confirms delivery of this chunk to the target.
+    if (sent.messageId === 0 || sent.chatId !== args.target.chatId) {
+      throw new TelegramSendFailure("invalid_receipt", 200);
+    }
+    progress.messageIds.push(sent.messageId);
+    progress.stage = "after_receipt";
+    signal.throwIfAborted();
   }
-  return { kind: "ok", messageIds };
+  return { kind: "ok", messageIds: progress.messageIds };
 }
 
 async function deleteThinkingMessageIfPresent(args: {
@@ -396,6 +376,7 @@ const deliverClaimedTelegramChatCallback$ = command(
     { set },
     args: {
       readonly callback: ClaimedTelegramChatDelivery;
+      readonly progress: TelegramDeliveryProgress;
       readonly status: "completed" | "failed";
     },
     signal: AbortSignal,
@@ -450,14 +431,14 @@ const deliverClaimedTelegramChatCallback$ = command(
         target: payload,
         htmlOutput: buildTelegramResponse(content),
         modelRecoveryEventId: recovery?.eventId,
+        progress: args.progress,
       },
       signal,
     );
     if (sent.kind === "telegram-error") {
-      throw new Error(
-        `Telegram API error: ${sent.description ?? `HTTP ${sent.status}`}`,
-      );
+      throw new TelegramSendFailure(sent.reason, sent.status);
     }
+    args.progress.stage = "persist_reply";
     return await set(persistTelegramChatDelivery$, {
       run,
       target: payload,
@@ -501,10 +482,15 @@ const tryTelegramChatDelivery$ = command(
     { set },
     callback: ClaimedTelegramChatDelivery,
     status: "completed" | "failed",
+    progress: TelegramDeliveryProgress,
     signal: AbortSignal,
   ) => {
     return settleIncludingAbort(
-      set(deliverClaimedTelegramChatCallback$, { callback, status }, signal),
+      set(
+        deliverClaimedTelegramChatCallback$,
+        { callback, status, progress },
+        signal,
+      ),
     );
   },
 );
@@ -517,37 +503,55 @@ const completeTelegramChatDelivery$ = command(
       readonly callbackId: string;
       readonly runId: string;
       readonly startedAt: number;
+      readonly runStatus: "completed" | "failed";
+      readonly progress: TelegramDeliveryProgress;
     },
     delivery: Awaited<ReturnType<typeof tryTelegramChatDelivery$.write>>,
   ): Promise<void> => {
     const db = set(writeDb$);
+    const { progress } = args;
+    const receipts = {
+      callbackId: args.callbackId,
+      runId: args.runId,
+      runStatus: args.runStatus,
+      confirmedChunks: progress.messageIds.length,
+      totalChunks: progress.totalChunks,
+    };
     if (!delivery.ok) {
-      await db
-        .update(agentRunCallbacks)
-        .set({ status: "failed" })
-        .where(eq(agentRunCallbacks.id, args.callbackId));
-      recordDelivery({
-        runId: args.runId,
-        startedAt: args.startedAt,
-        success: false,
-        outcome: "failed",
-      });
+      const failure =
+        delivery.error instanceof TelegramSendFailure
+          ? delivery.error
+          : undefined;
       L.warn("Canonical Telegram delivery failed", {
-        callbackId: args.callbackId,
-        runId: args.runId,
-        error: delivery.error,
+        ...receipts,
+        stage: progress.stage,
+        reason:
+          failure?.reason ??
+          (isAbortError(delivery.error) ? "aborted" : "internal_error"),
+        httpStatus: failure?.httpStatus,
+        transportCode: failure?.transportCode,
       });
-      return;
     }
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "delivered" })
-      .where(eq(agentRunCallbacks.id, args.callbackId));
+    const status = delivery.ok ? "delivered" : "failed";
+    const outcome = delivery.ok ? delivery.value : "failed";
+    await onRejection(
+      db
+        .update(agentRunCallbacks)
+        .set({ status })
+        .where(eq(agentRunCallbacks.id, args.callbackId)),
+      () => {
+        L.warn("Could not settle Telegram delivery callback", {
+          ...receipts,
+          stage: "settle_callback",
+          outcome,
+        });
+      },
+    );
     recordDelivery({
       runId: args.runId,
       startedAt: args.startedAt,
-      success: true,
-      outcome: delivery.value,
+      success: delivery.ok,
+      outcome,
     });
   },
 );
@@ -568,15 +572,26 @@ export const dispatchTelegramChatDeliveryOnce$ = command(
     if (!callback) {
       return;
     }
+    const progress: TelegramDeliveryProgress = {
+      stage: "prepare",
+      messageIds: [],
+    };
     const delivery = await set(
       tryTelegramChatDelivery$,
       callback,
       status,
+      progress,
       signal,
     );
     return await set(
       completeTelegramChatDelivery$,
-      { callbackId, runId: callback.runId, startedAt },
+      {
+        callbackId,
+        runId: callback.runId,
+        startedAt,
+        runStatus: status,
+        progress,
+      },
       delivery,
     );
   },
@@ -671,6 +686,7 @@ export const deliverTelegramChatAdmissionFailure$ = command(
       signal,
     );
     if (sent.kind === "telegram-error") {
+      signal.throwIfAborted();
       throw new Error(
         `Telegram API error: ${sent.description ?? `HTTP ${sent.status}`}`,
       );
