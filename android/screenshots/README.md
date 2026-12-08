@@ -18,6 +18,12 @@ android/screenshots/pr-123-feature/
   ... fixture data as needed ...
 ```
 
+`settings/` is a permanent, opt-in regression recipe for the screenshot infrastructure
+itself. It exercises Settings navigation, scrolling and data readiness in light, dark
+and 320dp/200% text configurations. Run it with the same committed-source command below,
+using `--script android/screenshots/settings/run.sh`. It is not part of regular device CI.
+Keep feature-specific PR recipes temporary as described under **Before merging**.
+
 The recipe defines the feature-specific data, native actions, ready-state assertions and
 required images. Reuse the existing test-only `TestOkouApplication`, HTTP fixtures and
 Activity/UI Automator APIs. These show actual native UI with controlled data; they do not
@@ -48,6 +54,14 @@ the PNG and device/configuration metadata into Test Storage before Activity/devi
 The adapter requires every declared image from this invocation, rejecting stale, missing,
 ambiguous or malformed images. Own and restore fixture state and Activity resources on both
 success and failure, as the existing native suites do.
+
+Wait for the destination toolbar independently from its loaded content. A matching
+overview row does not establish navigation. Before tapping, reveal an enabled clickable
+row with a full touch target inside its owning scroll container. Use native container
+`scroll` operations rather than whole-display swipes that can leave a fling in progress;
+refresh accessibility queries after each scroll and require nonempty visible bounds.
+Inject each tap once, then assert its outcome. On failure, retain the screenshot and
+hierarchy before closing the Activity, preserving the original exception.
 
 From a clean committed checkout on a Linux/KVM host configured per the Android README:
 
