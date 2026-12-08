@@ -5880,6 +5880,16 @@
     "saved": "Rede salva",
     "savedHelp": "Use esta rede ao adicionar um dispositivo."
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancelar substituição",
+    "close": "Fechar",
+    "discard": "Descartar alterações",
+    "discardDescription": "Suas alterações não foram salvas.",
+    "discardTitle": "Descartar alterações?",
+    "noConnections": "Nenhuma conexão ainda",
+    "replace": "Substituir",
+    "saveChanges": "Salvar alterações"
+  },
   "projects": {
     "archiveProject": "Arquivar",
     "back": "Back",

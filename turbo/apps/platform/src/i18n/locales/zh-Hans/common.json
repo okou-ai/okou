@@ -5786,6 +5786,16 @@
     "saved": "网络已保存",
     "savedHelp": "添加设备时可使用此网络。"
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消替换",
+    "close": "关闭",
+    "discard": "放弃更改",
+    "discardDescription": "你的更改尚未保存。",
+    "discardTitle": "放弃更改？",
+    "noConnections": "暂无连接",
+    "replace": "替换",
+    "saveChanges": "保存更改"
+  },
   "projects": {
     "archiveProject": "归档",
     "back": "返回",

@@ -5813,6 +5813,16 @@
     "saved": "Netzwerk gespeichert",
     "savedHelp": "Verwende dieses Netzwerk beim Hinzufügen eines Geräts."
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Ersetzen abbrechen",
+    "close": "Schließen",
+    "discard": "Änderungen verwerfen",
+    "discardDescription": "Deine Änderungen wurden nicht gespeichert.",
+    "discardTitle": "Änderungen verwerfen?",
+    "noConnections": "Noch keine Verbindungen",
+    "replace": "Ersetzen",
+    "saveChanges": "Änderungen speichern"
+  },
   "projects": {
     "archiveProject": "Archivieren",
     "back": "Back",

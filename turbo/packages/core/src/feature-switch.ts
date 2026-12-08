@@ -105,6 +105,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Review an editable task from a private Marketing prefill link.",
     enabled: true,
   },
+  [FeatureSwitchKey.PrivateNetworkSettings]: {
+    maintainer: "ming@okou.ai",
+    description: "Open private network settings as a single editable form.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.PrivateNetworkDialog]: {
     maintainer: "ming@okou.ai",
     description:

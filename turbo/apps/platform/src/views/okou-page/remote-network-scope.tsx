@@ -49,26 +49,33 @@ export function useRemoteNetworkOrganization() {
       });
 }
 const scopeLayout = {
+  standard: "grid gap-3",
   compact: "grid gap-3 sm:flex sm:gap-6",
   detailed: "grid gap-3 sm:grid-cols-2",
 } as const;
 const scopeOptionStyle = {
+  standard:
+    "flex cursor-default items-start gap-3 has-data-disabled:opacity-50",
   compact:
     "flex cursor-default items-start gap-2 rounded-lg hover:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
   detailed:
     "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
 } as const;
+interface RemoteNetworkScopeFieldProps {
+  readonly provider: RemoteNetworkProvider;
+  readonly config: ScopedCloudflareAccessConfig | null;
+  readonly disabled: boolean;
+  readonly standard?: boolean;
+  readonly compact?: boolean;
+}
+
 export function RemoteNetworkScopeField({
   provider,
   config,
   disabled,
+  standard = false,
   compact = false,
-}: {
-  readonly provider: RemoteNetworkProvider;
-  readonly config: ScopedCloudflareAccessConfig | null;
-  readonly disabled: boolean;
-  readonly compact?: boolean;
-}) {
+}: RemoteNetworkScopeFieldProps) {
   const { t } = useTranslation();
   const organization = useRemoteNetworkOrganization();
   const admin = useLoadable(isOrgAdmin$);
@@ -80,6 +87,7 @@ export function RemoteNetworkScopeField({
   const chooseTs = useSet(chooseTailscaleScope$);
   const chooseCf = useSet(chooseCloudflareAccessScope$);
   const signal = useGet(pageSignal$);
+  const layout = standard ? "standard" : compact ? "compact" : "detailed";
   const scope = config
     ? draft?.provider === provider && draft.configId === config.id
       ? draft.scope
@@ -102,7 +110,7 @@ export function RemoteNetworkScopeField({
         })}
         value={scope}
         disabled={disabled}
-        className={scopeLayout[compact ? "compact" : "detailed"]}
+        className={scopeLayout[layout]}
         onValueChange={(value) => {
           if (value !== "personal" && value !== "organization") {
             return;
@@ -124,10 +132,7 @@ export function RemoteNetworkScopeField({
       >
         {(["personal", "organization"] as const).map((value) => {
           return (
-            <label
-              key={value}
-              className={scopeOptionStyle[compact ? "compact" : "detailed"]}
-            >
+            <label key={value} className={scopeOptionStyle[layout]}>
               <Radio
                 value={value}
                 disabled={
@@ -145,22 +150,26 @@ export function RemoteNetworkScopeField({
                       : $.remoteNetworkScope.members;
                   })}
                 </strong>
-                <span
-                  className={
-                    compact
-                      ? "sr-only"
-                      : "text-xs leading-5 text-muted-foreground"
-                  }
-                >
-                  {t(
-                    ($) => {
-                      return value === "personal"
-                        ? $.remoteNetworkScope.personalHelp
-                        : $.remoteNetworkScope.organizationHelp;
-                    },
-                    { organization },
-                  )}
-                </span>
+                {(!standard || value === "organization") && (
+                  <span
+                    className={
+                      layout === "compact"
+                        ? "sr-only"
+                        : "text-xs leading-5 text-muted-foreground"
+                    }
+                  >
+                    {standard
+                      ? organization
+                      : t(
+                          ($) => {
+                            return value === "personal"
+                              ? $.remoteNetworkScope.personalHelp
+                              : $.remoteNetworkScope.organizationHelp;
+                          },
+                          { organization },
+                        )}
+                  </span>
+                )}
               </span>
             </label>
           );

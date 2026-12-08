@@ -5813,6 +5813,16 @@
     "saved": "नेटवर्क सहेजा गया",
     "savedHelp": "डिवाइस जोड़ते समय इस नेटवर्क का इस्तेमाल करें।"
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "बदलना रद्द करें",
+    "close": "बंद करें",
+    "discard": "बदलाव छोड़ें",
+    "discardDescription": "आपके बदलाव सेव नहीं हुए हैं।",
+    "discardTitle": "बदलाव छोड़ दें?",
+    "noConnections": "अभी कोई कनेक्शन नहीं है",
+    "replace": "बदलें",
+    "saveChanges": "बदलाव सेव करें"
+  },
   "projects": {
     "archiveProject": "संग्रहित करें",
     "back": "Back",
