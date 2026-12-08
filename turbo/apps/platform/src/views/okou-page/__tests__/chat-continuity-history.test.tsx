@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -311,7 +310,6 @@ test("chat-continuity-history-007 a thread opened in the side pane shows its own
     context,
     path: RUN_PATH + "?sidebar=" + side,
     ...view.pageOptions,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
   });
   const sidePane = (
     await screen.findByText("Side answer")
@@ -320,12 +318,10 @@ test("chat-continuity-history-007 a thread opened in the side pane shows its own
     await screen.findByText("Main answer")
   ).closest<HTMLElement>("[data-chat-thread-container-id]")!;
   expect(sidePane).toHaveAttribute("data-chat-thread-container-id", side);
-  const sideFollowup = await within(sidePane).findByRole("group", {
-    name: "Keep going",
-  });
-  expect(within(sideFollowup).getByText("Expand the side plan")).toBeVisible();
-  const mainFollowup = await within(mainPane).findByRole("group", {
-    name: "Keep going",
-  });
-  expect(within(mainFollowup).getByText("Expand the main plan")).toBeVisible();
+  await expect(
+    within(sidePane).findByText("Expand the side plan"),
+  ).resolves.toBeVisible();
+  await expect(
+    within(mainPane).findByText("Expand the main plan"),
+  ).resolves.toBeVisible();
 });

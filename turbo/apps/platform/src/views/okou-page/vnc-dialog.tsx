@@ -281,6 +281,7 @@ interface VncFormProps {
   readonly inline?: boolean;
   readonly entry?: RemoteSetupEntry;
   readonly onCancel?: () => void;
+  readonly onDismiss: () => void;
 }
 
 const VNC_NEXT_STEP: Readonly<
@@ -779,6 +780,7 @@ function VncForm({
   inline = false,
   entry,
   onCancel,
+  onDismiss,
 }: VncFormProps) {
   const { t } = useTranslation();
   const {
@@ -814,7 +816,7 @@ function VncForm({
         )
       }
       busy={saving}
-      onClose={dismiss}
+      onClose={onDismiss}
     >
       <form
         ref={mount}
@@ -934,12 +936,15 @@ export function VncDialog({
   entry,
   saveAction = saveVnc$,
   onCancel,
+  onDismiss,
 }: {
   readonly inline?: boolean;
   readonly entry?: RemoteSetupEntry;
   readonly saveAction?: typeof saveVnc$;
   readonly onCancel?: () => void;
+  readonly onDismiss?: () => void;
 } = {}) {
+  const close = useSet(closeVncDialog$);
   const lastDialog = useLastResolved(vncDialog$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const dialog = lastDialog?.sessionKey === sessionKey ? lastDialog : null;
@@ -960,6 +965,7 @@ export function VncDialog({
       inline={inline}
       entry={entry}
       onCancel={onCancel}
+      onDismiss={onDismiss ?? onCancel ?? close}
     />
   );
 }

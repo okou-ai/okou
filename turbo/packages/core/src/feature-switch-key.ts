@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
+  PrivateNetworkSettings = "privateNetworkSettings",
   PrivateNetworkDialog = "privateNetworkDialog",
   MailBatchSend = "mailBatchSend",
   McpFormElicitation = "mcpFormElicitation",
@@ -52,10 +53,8 @@ export enum FeatureSwitchKey {
   GoogleDrivePicker = "googleDrivePicker",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
-  FollowupPlaceholder = "followupPlaceholder",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
   ToolsSettingsCards = "toolsSettingsCards",
-  ThreadWorkspace = "threadWorkspace",
 }

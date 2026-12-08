@@ -149,10 +149,17 @@ displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
 `GestureThresholdActivate` haptics. Dragging back out of the ready state
 restores the earlier appearance. Commit only on release while the finger
-still meets those conditions and the held side matches the release. Clear
-the reveal on commit. A short or cancelled gesture returns in 200ms standard
-easing. At reduced motion use immediate state changes and return. The menu
-provides the same actions.
+still meets those conditions and the held side matches the release. A short
+or cancelled gesture returns in 200ms standard easing. When a chat archive
+or restore swipe is accepted, apply the existing optimistic write immediately.
+If the chat leaves the current filter, continue from its visible drag offset
+in the swipe direction over 150ms accelerating exit and close its measured
+list slot over 200ms standard easing. If the row stays in the current filter,
+return it from the drag offset over 200ms standard easing. Recover from an
+early reversal of the archive state from the current offset and slot size.
+At zero animation scale update directly. Keep system-edge gestures, list
+anchoring, and confirmed Undo. Menu actions and background list updates do
+not initiate swipe completion motion.
 
 ## New chat action and list bottom
 
@@ -457,6 +464,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   draft. Verify only the header moves, the editor opens once with that Project
   as the default destination, and the draft and expansion survive Back.
   Check RTL, a short swipe, and an archived Project.
+- Commit a chat archive from Inbox and restore from Archived. Verify there
+  is no release snap, only the affected slot closes, and adjacent items settle
+  at their new locations. In Muted, verify a retained row returns in place.
+  Check rejection, Undo, RTL, and zero animation scale.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline

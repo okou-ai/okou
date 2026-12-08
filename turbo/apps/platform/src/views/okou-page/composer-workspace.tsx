@@ -1243,7 +1243,7 @@ function ComposerWorkspacePopover({
 }
 
 /**
- * Composer workspace entry point, gated by `FeatureSwitchKey.ThreadWorkspace`.
+ * Composer workspace entry point.
  * Records a Desktop computer and folder path on the thread without granting
  * device access authorization.
  */

@@ -2545,9 +2545,6 @@
       "add": "Ajouter",
       "configureModel": "Configurer le modèle",
       "create": {
-        "documentPlaceholder": "Que souhaitez-vous inclure dans votre document ?",
-        "imagePlaceholder": "Décrivez l’image à créer…",
-        "presentationPlaceholder": "Quel est le sujet de votre présentation ?",
         "reportPrompt": "Décrivez le sujet, le public et les sources de votre rapport.",
         "slideCount": "Nombre de diapositives",
         "slideCountAuto": "Automatique",
@@ -2559,7 +2556,6 @@
       "mentionHint": "Rechercher des chats ou des projets…",
       "message": "Message",
       "modelForThisChat": "Modèle pour cette discussion",
-      "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches...",
       "presentationFormat": {
         "html": "Diapositives web",
         "htmlDescription": "Création rapide et flexible de diapos.",
@@ -5880,6 +5876,16 @@
     "saved": "Réseau enregistré",
     "savedHelp": "Utilisez ce réseau lors de l’ajout d’un appareil."
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Annuler le remplacement",
+    "close": "Fermer",
+    "discard": "Abandonner les modifications",
+    "discardDescription": "Vos modifications n’ont pas été enregistrées.",
+    "discardTitle": "Abandonner les modifications ?",
+    "noConnections": "Aucune connexion pour le moment",
+    "replace": "Remplacer",
+    "saveChanges": "Enregistrer les modifications"
+  },
   "projects": {
     "archiveProject": "Archiver",
     "back": "Back",
@@ -7974,10 +7980,6 @@
       "settings": "Paramètres",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Tapez votre prochain message…",
-      "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches..."
     },
     "createDialog": {
       "addAutomation": "Ajouter l'automatisation",

@@ -317,7 +317,10 @@ usable replies. Historical terminal turns keep their matching expression.
 ### Activity and Stop
 
 Use `Waiting to start` below an accepted manual message when it is
-waiting for a run. During an active run, show the running activity and
+waiting for a run. If the input status reports that a run claimed it before
+conversation history catches up, keep the same Okou header and waiting row
+until history can show the run's activity or outcome. When the run is active,
+switch the activity in place. During an active run, show the running activity and
 Stop below the latest steer while it awaits delivery. Keep the preceding
 reply and work summary above the steer. If the run stops before claiming
 it, keep the message in place and use `Waiting to start` until it is
@@ -637,9 +640,10 @@ source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
 routing so device approval URLs preserve their query parameters.
 
 Send external URLs and valid trusted platform action URLs that do not yet have
-an interactive native card to Android, preferring Custom Tabs. The browser owns
-loading and its errors. Show `Couldn’t open a browser.` in the origin Snackbar
-if Android cannot open it.
+an interactive native card to Android via Custom Tabs. Android can resolve an
+App Link to its native app or open a full browser when Custom Tabs are unavailable.
+The browser owns loading and its errors. Show `Couldn’t open a browser.` in the
+origin Snackbar if Android cannot open the URL.
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -680,8 +684,9 @@ that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
 Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
-links. `Open in browser` hands off to the existing authorization page with its
-original parameters. That page owns authorization and its status feedback.
+links. `Continue authorization` opens the existing authorization page via
+Custom Tabs with its original parameters. That page owns authorization and
+its status feedback.
 
 ### Connector and permission requests
 
@@ -691,7 +696,8 @@ Refresh the card when that default or its connection status changes before
 activation. When a default account needs attention, authorize that account in
 the existing connector panel. Use its verified receipt and check that the same
 account is still the default before continuing a connect request. Open custom
-connect and reconnect in Custom Tabs with the original URL and its parameters.
+connect and reconnect via Custom Tabs with the original URL and its parameters.
+Label the action `Continue authorization`.
 
 Show the account and workspace scope before allowing member-wide access.
 Read the current account policy and offer continuation when it already
@@ -713,6 +719,24 @@ Continue now needs approval.
 After a confirmed connection or policy write, reconcile the follow-up using
 the original chat input ID. Offer a follow-up retry if delivery is uncertain.
 Keep ordinary links inside Markdown tables.
+
+### Cloud Browser authorization and usage resets
+
+Show Cloud Browser authorization in the source chat. Check the request
+against that chat before enabling Allow. Cancel keeps the request inert in
+the current workspace session. After authorization, use the request ID to
+send or reconcile the optional follow-up. Read back an uncertain
+authorization before offering another action.
+
+Show the linked Codex account's live usage windows, renewal and reset credits.
+Keep the last account details visible during refresh and on a retryable read
+failure. Disable reset during refresh and offer a read retry on failure.
+Use the shared reset confirmation with the account label and verify the
+account again before submitting. If the workspace reauthorizes while verifying
+the account, reload the card and require another confirmation. Once submission
+starts, an uncertain result can be checked with the link's original idempotency
+key, including when the account has since used its last credit. Show a distinct
+outcome when the request was already redeemed.
 
 ## Inline images and video
 

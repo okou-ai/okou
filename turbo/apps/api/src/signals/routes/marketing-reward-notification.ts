@@ -5,6 +5,7 @@ import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
+import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { v5 as uuidv5 } from "uuid";
@@ -25,7 +26,7 @@ import {
 } from "../services/marketing-reward-projection.service";
 import type { SchemaOutput } from "@okouai/api-contracts/contracts/trpc-contract";
 
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { marketingRewardSourceEventSchema } from "../../lib/marketing-reward-events";
 import { MARKETING_REWARD_EVENT_JOB_KIND } from "../services/marketing-reward-event-publication";
 
@@ -41,6 +42,56 @@ const progressBody$ = computed(async (get) => {
   }
   return body.data;
 });
+
+async function readProgressEvent(db: ReadonlyDb, eventId: string) {
+  const [job] = await db
+    .select()
+    .from(backgroundJobs)
+    .where(
+      and(
+        eq(backgroundJobs.id, eventId),
+        eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND),
+      ),
+    )
+    .limit(1);
+  const proof =
+    job ??
+    (
+      await db
+        .select({
+          id: getStartedTaskFacts.id,
+          orgId: getStartedTaskFacts.orgId,
+          userId: getStartedTaskFacts.userId,
+          input: getStartedTaskFacts.input,
+        })
+        .from(getStartedTaskFacts)
+        .where(
+          and(
+            eq(getStartedTaskFacts.id, eventId),
+            eq(getStartedTaskFacts.source, "app"),
+          ),
+        )
+        .limit(1)
+    )[0];
+  if (!proof) {
+    return undefined;
+  }
+  const event = marketingRewardSourceEventSchema.parse(proof.input);
+  // Native workflow facts belong to their creator. The older job stores the actor.
+  const owner =
+    !job && "creatorUserId" in event ? event.creatorUserId : event.userId;
+  if (
+    event.id !== proof.id ||
+    event.orgId !== proof.orgId ||
+    owner !== proof.userId ||
+    (job && event.version !== job.handlerVersion) ||
+    event.environment !== env("ENV")
+  ) {
+    throw new Error("Progress source proof has different durable ownership");
+  }
+  return event;
+}
+
 const progressTarget$ = computed(async (get) => {
   const body = await get(progressBody$);
   if (body.environment !== env("ENV")) {
@@ -54,17 +105,8 @@ const progressTarget$ = computed(async (get) => {
   }
   const source = body.source;
   if (source.kind === "event") {
-    const [job] = await get(db$)
-      .select()
-      .from(backgroundJobs)
-      .where(
-        and(
-          eq(backgroundJobs.id, source.eventId),
-          eq(backgroundJobs.kind, MARKETING_REWARD_EVENT_JOB_KIND),
-        ),
-      )
-      .limit(1);
-    if (!job) {
+    const event = await readProgressEvent(get(db$), source.eventId);
+    if (!event) {
       return {
         kind: "error" as const,
         response: createErrorResponse(
@@ -72,16 +114,6 @@ const progressTarget$ = computed(async (get) => {
           "Progress source proof not found",
         ),
       };
-    }
-    const event = marketingRewardSourceEventSchema.parse(job.input);
-    if (
-      event.id !== job.id ||
-      event.orgId !== job.orgId ||
-      event.userId !== job.userId ||
-      event.version !== job.handlerVersion ||
-      event.environment !== env("ENV")
-    ) {
-      throw new Error("Progress source proof has different durable ownership");
     }
     if (
       event.type !== "workflow.input-queued" &&

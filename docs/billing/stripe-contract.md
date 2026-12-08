@@ -43,6 +43,8 @@ Product events count task completions. The task menu reads advertised amounts fr
 
 ## Deployment and compatibility
 
+API deployments read the grant Price IDs and `OKOU_TASK_INVOICE_OFFERS_ONLY` from GitHub Actions variables. Set live Price IDs in the `production` environment. An unconfigured grant Price grants no entitlement, and the offers-only setting defaults to `false`.
+
 1. Apply the App database migration and deploy the App receiver and status readers. Register the environment-specific Prices and subscribe the App webhook endpoint to the invoice events above. Keep the historical grant Price and the ordinary subscription events enabled.
 2. Deploy the issuer with its original reader available. Configure dedicated grant Prices and the credit discount restricted to the intended product. A grant invoice must have a zero total and zero amount due before finalization and payment. Enable new issuance only after App recognizes those Prices. A persisted operation keeps its chosen format across retries and flag changes.
 3. Keep existing subscription IDs, coupon/code quotas and credit lots. Continue pending redemptions in their stored format, including legacy bundled invoices. Existing accepted plans expire on their recorded end dates. The App migration seeds receipts from standalone wallet invoices and member bonus lots. It also preserves standalone entitlement invoice references so a replay can match the original workspace, source and field after a later plan change. Historical task aliases prevent the same task settling once through each format.

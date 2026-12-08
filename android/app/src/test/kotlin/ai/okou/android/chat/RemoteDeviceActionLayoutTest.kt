@@ -231,7 +231,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onAllNodesWithTag("remote_device_approval_card").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(0)
         compose.onNodeWithText("Authorize SSH in your browser.").assertIsDisplayed()
-        compose.onNodeWithText("Open in browser").performClick()
+        compose.onNodeWithText("Continue authorization").performClick()
         compose.onNodeWithText("Table approval").performFirstLinkClick()
         assertEquals(conversationLink(legacy), opened[0])
         assertEquals(conversationLink(approval), opened[1])

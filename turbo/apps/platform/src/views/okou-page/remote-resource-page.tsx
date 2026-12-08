@@ -1,3 +1,16 @@
+import {
+  privateNetworkSettingsEnabled$,
+  closePrivateNetworkConnection$,
+  backPrivateNetworkConnection$,
+  cancelPrivateNetworkDeletion$,
+  savePrivateNetworkCloudflare$,
+  deletePrivateNetworkCloudflare$,
+  savePrivateNetworkTailscale$,
+} from "../../signals/private-network-settings.ts";
+import { PrivateNetworkReadOnlyFields } from "./private-network-settings.tsx";
+import { searchParams$ } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { mountRemoteControlPanel$ } from "../../signals/remote-management-realtime.ts";
@@ -12,7 +25,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { DialogBody, LoadErrorRow } from "@okouai/ui";
+import { Button, DialogBody, LoadErrorRow } from "@okouai/ui";
 import {
   remoteResource$,
   closeRemoteResource$,
@@ -29,8 +42,6 @@ import {
 } from "../../signals/remote-resource-detail.ts";
 import { openSshDialog$, sshConnections$, sshDialog$ } from "../../signals/ssh.ts";
 import { vncConnections$, vncDialog$ } from "../../signals/vnc.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -171,6 +182,11 @@ function RemoteResourceDetails({
 
 function RemoteResourceSummary() {
   const records = useRemoteResourceRecords();
+  const standard = useLastResolved(privateNetworkSettingsEnabled$);
+  const backConnection = useSet(backPrivateNetworkConnection$);
+  const signal = useGet(pageSignal$);
+  const dismissConnection = useSet(closePrivateNetworkConnection$);
+  const returnNetwork = useGet(searchParams$).has("returnNetwork");
   const { t } = useTranslation();
   const { resource, sshHost, vncHost, network } = records;
   const admin = useLoadable(isOrgAdmin$);
@@ -183,6 +199,52 @@ function RemoteResourceSummary() {
   }
   const { kind } = resource;
   const connection = kind === "ssh" || kind === "vnc";
+  if (standard && network && canManage) {
+    return (
+      <RemoteEditorFrame
+        formLayout
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
+        onClose={close}
+      >
+        <DialogBody>
+          <LoadingSkeleton
+            variant="fields"
+            count={2}
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
+          />
+        </DialogBody>
+      </RemoteEditorFrame>
+    );
+  }
+  if (standard && network) {
+    return (
+      <RemoteEditorFrame
+        formLayout
+        title={t(($) => {
+          return $.remoteControlSetup.networkSettings;
+        })}
+        description={t(($) => {
+          return network.kind === "tailscale"
+            ? $.tailscale.title
+            : $.cloudflareAccess.title;
+        })}
+        onClose={close}
+      >
+        <PrivateNetworkReadOnlyFields resource={network} />
+        <RemoteDialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            {t(($) => {
+              return $.privateNetworkSettings.close;
+            })}
+          </Button>
+        </RemoteDialogFooter>
+      </RemoteEditorFrame>
+    );
+  }
   return (
     <RemoteEditorFrame
       formLayout
@@ -191,26 +253,33 @@ function RemoteResourceSummary() {
           ? $.remoteControlSetup.connectionDetails
           : $.remoteControlSetup.networkSettings;
       })}
-      onClose={close}
+      onClose={standard && returnNetwork ? dismissConnection : close}
     >
       <DialogBody>
         <RemoteResourceDetails {...records} canManage={canManage} />
       </DialogBody>
-      {(sshHost || vncHost || (network && canManage)) && (
-        <RemoteDialogFooter>
-          {sshHost && (
-            <RemoteConnectionEditButton
-              resource={{ kind: "ssh", connection: sshHost }}
-            />
-          )}
-          {vncHost && (
-            <RemoteConnectionEditButton
-              resource={{ kind: "vnc", connection: vncHost }}
-            />
-          )}
-          {network && canManage && <NetworkEditButton resource={network} />}
-        </RemoteDialogFooter>
-      )}
+      <RemoteDialogFooter>
+        <RemoteBackButton
+          onClick={
+            standard && returnNetwork
+              ? () => {
+                  detach(backConnection(signal), Reason.DomCallback);
+                }
+              : close
+          }
+        />
+        {sshHost && (
+          <RemoteConnectionEditButton
+            resource={{ kind: "ssh", connection: sshHost }}
+          />
+        )}
+        {vncHost && (
+          <RemoteConnectionEditButton
+            resource={{ kind: "vnc", connection: vncHost }}
+          />
+        )}
+        {network && canManage && <NetworkEditButton resource={network} />}
+      </RemoteDialogFooter>
       <SshDialog />
       <VncDialog />
       <TailscaleDialog />
@@ -265,10 +334,12 @@ function DirectConnectionDialog({
   isSsh,
   resetHost,
   onClose,
+  onDismiss,
 }: {
   readonly isSsh: boolean;
   readonly resetHost: ReturnType<typeof useRemoteResourceRecords>["sshHost"];
   readonly onClose: () => void;
+  readonly onDismiss?: () => void;
 }) {
   const openSsh = useSet(openSshDialog$);
   const signal = useGet(pageSignal$);
@@ -277,6 +348,7 @@ function DirectConnectionDialog({
       <SshDialog
         inline
         saveAction={saveRemoteSshConnection$}
+        onDismiss={onDismiss}
         onCancel={() => {
           if (resetHost) {
             detach(openSsh("edit", resetHost, signal), Reason.DomCallback);
@@ -292,6 +364,7 @@ function DirectConnectionDialog({
       <VncDialog
         inline
         saveAction={saveRemoteVncConnection$}
+        onDismiss={onDismiss}
         onCancel={onClose}
       />
       <SshDialog />
@@ -324,7 +397,11 @@ function useDirectConnectionState() {
   };
 }
 
-function DirectConnectionPage() {
+function DirectConnectionPage({
+  onDismiss,
+}: {
+  readonly onDismiss?: () => void;
+}) {
   const close = useSet(closeRemoteResource$);
   const mountEditor = useSet(mountDirectConnectionEditor$);
   const view = useDirectConnectionState();
@@ -356,12 +433,13 @@ function DirectConnectionPage() {
           isSsh={isSsh}
           resetHost={activeDialog.kind === "reset" ? sshHost : null}
           onClose={close}
+          onDismiss={onDismiss}
         />
       ) : (
         <DirectConnectionFallback
           state={editorFailed ? "hasError" : state}
           hasHost={Boolean(host)}
-          onClose={close}
+          onClose={onDismiss ?? close}
         />
       )}
     </div>
@@ -369,6 +447,10 @@ function DirectConnectionPage() {
 }
 
 export function RemoteResourcePage() {
+  const standard = useLastResolved(privateNetworkSettingsEnabled$);
+  const returnNetwork = useGet(searchParams$).has("returnNetwork");
+  const dismissConnection = useSet(closePrivateNetworkConnection$);
+  const onDismiss = standard && returnNetwork ? dismissConnection : undefined;
   const resource = useGet(remoteResource$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
@@ -391,7 +473,11 @@ export function RemoteResourcePage() {
       ref={devicesEnabled && connection ? mountRemote : undefined}
     >
       <div className="contents" ref={mountAction}>
-        {connection ? <DirectConnectionPage /> : <RemoteResourceSummary />}
+        {connection ? (
+          <DirectConnectionPage onDismiss={onDismiss} />
+        ) : (
+          <RemoteResourceSummary />
+        )}
       </div>
     </div>
   );
@@ -404,7 +490,15 @@ export function RemoteNetworkPage() {
   const parent = useGet(remoteResource$);
   const initialization = useLoadable(remoteNetworkInitialization$);
   const close = useSet(closeRemoteNetworkPage$);
+  const dismissSettings = useSet(closeRemoteResource$);
   const back = useSet(backRemoteNetworkPage$);
+  const cancelDeletion = useSet(cancelPrivateNetworkDeletion$);
+  const signal = useGet(pageSignal$);
+  const enabled = useLastResolved(privateNetworkSettingsEnabled$);
+  const standard = Boolean(enabled && location?.id);
+  const cancelSettingsDeletion = () => {
+    detach(cancelDeletion(signal), Reason.DomCallback);
+  };
   const nested = !location?.id || Boolean(parent);
   if (initialization.state !== "hasData") {
     return (
@@ -413,7 +507,7 @@ export function RemoteNetworkPage() {
         title={t(($) => {
           return $.remoteControlSetup.networkSettings;
         })}
-        onClose={close}
+        onClose={standard ? dismissSettings : close}
       >
         <DialogBody>
           {initialization.state === "hasError" ? (
@@ -432,9 +526,11 @@ export function RemoteNetworkPage() {
             />
           )}
         </DialogBody>
-        <RemoteDialogFooter>
-          <RemoteBackButton onClick={back} />
-        </RemoteDialogFooter>
+        {!standard && (
+          <RemoteDialogFooter>
+            <RemoteBackButton onClick={back} />
+          </RemoteDialogFooter>
+        )}
       </RemoteEditorFrame>
     );
   }
@@ -444,16 +540,27 @@ export function RemoteNetworkPage() {
   return page === "tailscale" ? (
     <TailscaleDialog
       inline
-      onCancel={close}
-      onBack={nested ? back : undefined}
-      saveAction={saveRemoteTailscale$}
+      standard={standard}
+      onCancel={standard ? cancelSettingsDeletion : close}
+      onBack={standard ? cancelSettingsDeletion : nested ? back : undefined}
+      saveAction={
+        standard ? savePrivateNetworkTailscale$ : saveRemoteTailscale$
+      }
     />
   ) : (
-    <CloudflareAccessDialog
-      inline
-      onCancel={close}
-      onBack={nested ? back : undefined}
-      saveAction={saveRemoteCloudflare$}
-    />
+    <>
+      <CloudflareAccessDialog
+        inline
+        standard={standard}
+        onCancel={standard ? cancelSettingsDeletion : close}
+        onBack={standard ? cancelSettingsDeletion : nested ? back : undefined}
+        saveAction={
+          standard ? savePrivateNetworkCloudflare$ : saveRemoteCloudflare$
+        }
+      />
+      <CloudflareAccessDeletionDialog
+        confirmAction={standard ? deletePrivateNetworkCloudflare$ : undefined}
+      />
+    </>
   );
 }

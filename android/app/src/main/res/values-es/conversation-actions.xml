@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">Acceso al navegador en la nube</string>
+    <string name="conversation_browser_description">Permite que esta conversación use el navegador en la nube.</string>
+    <string name="conversation_browser_allow">Permitir el navegador en la nube</string>
+    <string name="conversation_browser_read_failed">No se pudo comprobar esta solicitud de acceso.</string>
+    <string name="conversation_browser_approving">Comprobando el acceso al navegador en la nube…</string>
+    <string name="conversation_browser_unconfirmed">El acceso al navegador en la nube sigue sin confirmarse.</string>
+    <string name="conversation_browser_allowed">Acceso al navegador en la nube permitido</string>
+    <string name="conversation_reset_title">Restablecer el uso de Codex</string>
+    <string name="conversation_reset_reconnect">Vuelve a conectar esta cuenta de Codex para restablecer el uso.</string>
+    <string name="conversation_reset_unsupported">Esta cuenta no admite el restablecimiento del uso.</string>
+    <string name="conversation_reset_credits_unknown">El saldo de créditos de restablecimiento no está disponible.</string>
+    <string name="conversation_reset_no_credit">No hay créditos de restablecimiento disponibles.</string>
+    <string name="conversation_reset_done">Uso de Codex restablecido</string>
+    <string name="conversation_reset_nothing">No había uso que restablecer.</string>
+    <string name="conversation_reset_already_redeemed">Esta solicitud de restablecimiento ya se ha canjeado.</string>
+</resources>

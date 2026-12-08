@@ -2509,9 +2509,6 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
-        "documentPlaceholder": "你希望文档包含哪些内容？",
-        "imagePlaceholder": "描述你想生成的图片…",
-        "presentationPlaceholder": "你的演示文稿要讲什么？",
         "reportPrompt": "描述报告的主题、目标读者和可用资料。",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
@@ -2523,7 +2520,6 @@
       "mentionHint": "搜索聊天或项目…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
-      "placeholder": "让我自动化工作流、管理任务…",
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
@@ -5786,6 +5782,16 @@
     "saved": "网络已保存",
     "savedHelp": "添加设备时可使用此网络。"
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消替换",
+    "close": "关闭",
+    "discard": "放弃更改",
+    "discardDescription": "你的更改尚未保存。",
+    "discardTitle": "放弃更改？",
+    "noConnections": "暂无连接",
+    "replace": "替换",
+    "saveChanges": "保存更改"
+  },
   "projects": {
     "archiveProject": "归档",
     "back": "返回",
@@ -7854,10 +7860,6 @@
       "settings": "设置",
       "workflow": "工作流",
       "workflows": "工作流"
-    },
-    "composer": {
-      "nextMessage": "输入下一条消息…",
-      "placeholder": "让我帮你自动化工作流、管理任务…"
     },
     "createDialog": {
       "addAutomation": "添加自动化",

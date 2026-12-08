@@ -127,10 +127,9 @@ function createSubmitMessage(
       const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
         ? get(connector.phoneAccess.pending$)
         : null;
-      const initialWorkspace =
-        workspace && features[FeatureSwitchKey.ThreadWorkspace]
-          ? await get(workspace.workspace$)
-          : null;
+      const initialWorkspace = workspace
+        ? await get(workspace.workspace$)
+        : null;
 
       signal.throwIfAborted();
       const send = options.inPlace

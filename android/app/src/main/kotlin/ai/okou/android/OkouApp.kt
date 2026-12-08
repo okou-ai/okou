@@ -70,7 +70,6 @@ import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.deleteWorkspaceProject
-import ai.okou.android.chat.openConversationWebLink
 import ai.okou.android.chat.projectDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberConversationReadVisit
@@ -1557,7 +1556,7 @@ internal fun OkouApp(
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")
-                } else if (!openConversationWebLink(context, link)) {
+                } else if (!openWebLink(context, link.url)) {
                     (target as? WorkspaceTarget.Chat)?.let {
                         showConversationNavigationError(it.id, browserUnavailable)
                     }
@@ -2604,7 +2603,7 @@ internal fun OkouApp(
             }
         }
     }
-    fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false) {
+    fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false): Boolean {
         val feedbackFromConversation = action == ChatRowAction.Delete && fromConversation
         val started =
             chats?.performRowAction(
@@ -2628,6 +2627,7 @@ internal fun OkouApp(
                 else -> returnToList()
             }
         }
+        return started
     }
     val inputMode = LocalInputModeManager.current
     var moveFocus by remember(chats) { mutableStateOf<ProjectMoveFocus?>(null) }

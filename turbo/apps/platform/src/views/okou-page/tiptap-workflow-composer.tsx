@@ -7,8 +7,6 @@ import {
   useSet,
 } from "ccstate-react";
 import type { ReactNode } from "react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { useEditorState } from "@tiptap/react";
@@ -22,7 +20,6 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
-import { i18n } from "../../i18n/index.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
@@ -62,7 +59,6 @@ import {
   type ComposerActions,
 } from "./composer-actions.ts";
 
-import { composerCreatePlaceholder } from "../../signals/okou-page/composer-create.ts";
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -122,16 +118,6 @@ function resolveMacControlLineNavigation(
   );
 }
 
-function workflowComposerPlaceholder(sending: boolean | undefined): string {
-  return sending
-    ? i18n.t(($) => {
-        return $.workflows.composer.nextMessage;
-      })
-    : i18n.t(($) => {
-        return $.workflows.composer.placeholder;
-      });
-}
-
 function workflowComposerHasContent(editor: Editor): boolean {
   let textblockCount = 0;
   for (let index = 0; index < editor.state.doc.childCount; index++) {
@@ -153,11 +139,9 @@ function WorkflowComposerPlaceholder({
   acceptFollowup,
 }: {
   composer: ComposerSignals;
-  followup: string | undefined;
+  followup: string;
   acceptFollowup: () => boolean;
 }) {
-  const sending = useLastResolved(composer.submission.sending$);
-  const createMode = useGet(composer.create.mode$);
   const hasInput = useGet(composer.editor.hasInput$);
   const hasEditorContent = useEditorState({
     editor: composer.editor.editor,
@@ -168,27 +152,20 @@ function WorkflowComposerPlaceholder({
   const hasTemplateAttachment = useGet(
     composer.template.hasTemplateAttachment$,
   );
-  if (hasInput || hasEditorContent || followup === "") {
+  if (hasInput || hasEditorContent || !followup) {
     return null;
   }
   return (
     <div
       className={cn(
-        "pointer-events-none absolute left-0 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
+        "pointer-events-none absolute right-0 left-0 z-10 flex items-baseline gap-2 px-4 text-[0.9375rem] leading-6 text-muted-foreground/80",
         hasTemplateAttachment ? "top-[54px]" : "top-0 pt-4",
-        followup !== undefined && "right-0 z-10 flex items-baseline gap-2",
       )}
     >
-      <span
-        aria-hidden="true"
-        className={followup ? "min-w-0 line-clamp-2 wrap-anywhere" : undefined}
-      >
-        {followup ??
-          (createMode
-            ? composerCreatePlaceholder(createMode)
-            : workflowComposerPlaceholder(sending))}
+      <span aria-hidden="true" className="min-w-0 line-clamp-2 wrap-anywhere">
+        {followup}
       </span>
-      {followup && <FollowupAcceptButton onAccept={acceptFollowup} />}
+      <FollowupAcceptButton onAccept={acceptFollowup} />
     </div>
   );
 }
@@ -1092,21 +1069,10 @@ function useFollowupPlaceholder(
   composer: ComposerSignals,
   sessionActive: boolean,
 ) {
-  const switches = useLastResolved(featureSwitches$);
   const source = useRecommendedFollowupSource(composer.followup);
-  const followup = switches
-    ? switches[FeatureSwitchKey.FollowupPlaceholder]
-      ? (source?.followups[0]?.prompt ?? "")
-      : undefined
-    : "";
+  const followup = source?.followups[0]?.prompt ?? "";
   const hasInput = useGet(composer.editor.hasInput$);
   const insertText = useSet(composer.editor.insertText$);
-  const { t } = useTranslation();
-  const nativePlaceholder =
-    followup ??
-    t(($) => {
-      return $.chat.composer.placeholder;
-    });
   const editor = composer.editor.editor;
   const acceptFollowup = () => {
     if (
@@ -1127,7 +1093,7 @@ function useFollowupPlaceholder(
     if (
       !element ||
       typeof attributes !== "object" ||
-      (attributes.placeholder === nativePlaceholder &&
+      (attributes.placeholder === followup &&
         Boolean(props.handleKeyDown) === tabEnabled)
     ) {
       return;
@@ -1137,8 +1103,8 @@ function useFollowupPlaceholder(
         ...props,
         attributes: {
           ...attributes,
-          placeholder: nativePlaceholder,
-          "aria-placeholder": nativePlaceholder,
+          placeholder: followup,
+          "aria-placeholder": followup,
         },
         handleKeyDown: tabEnabled
           ? (view, event) => {
@@ -1184,11 +1150,7 @@ function ComposerSuggestionMenu({
     <>
       <div
         ref={placeholderRef}
-        className={cn(
-          "relative flex min-h-full flex-col",
-          followup !== undefined &&
-            "[&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none",
-        )}
+        className="relative flex min-h-full flex-col [&_[data-placeholder]]:before:content-none [&_[data-placeholder]]:after:content-none"
         onKeyDownCapture={(event) => {
           if (
             sessionActive ||

@@ -1,5 +1,33 @@
 # Changelog
 
+## [8.925.1](https://github.com/okou-ai/okou/compare/core-v8.925.0...core-v8.925.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
+## [8.925.0](https://github.com/okou-ai/okou/compare/core-v8.924.0...core-v8.925.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network settings in one dialog ([#55065](https://github.com/okou-ai/okou/issues/55065)) ([304604a](https://github.com/okou-ai/okou/commit/304604ae81bbe7b9af34dbdb536fc39eea742075))
+
+## [8.924.0](https://github.com/okou-ai/okou/compare/core-v8.923.1...core-v8.924.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network creation in one dialog ([#55057](https://github.com/okou-ai/okou/issues/55057)) ([d633cd0](https://github.com/okou-ai/okou/commit/d633cd06836523f9cc19b65542fb5b616e52d584))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.179.0
+
 ## [8.923.1](https://github.com/okou-ai/okou/compare/core-v8.923.0...core-v8.923.1) (2026-12-08)
 
 

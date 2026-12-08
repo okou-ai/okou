@@ -24,7 +24,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
       switch read {
       case 1:
         return ChatHTTPResponse(
-          body: #"{"enabled":["followupPlaceholder","composerVoiceMessages"]}"#)
+          body: #"{"enabled":["iosChatImageStacks","composerVoiceMessages"]}"#)
       case 2:
         began.fulfill()
         await refresh.wait()
@@ -56,7 +56,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     let useCache = Task {
       await reopened.newModelSelection.open()
       let switches = try await resources.availableFeatureSwitches()
-      XCTAssertTrue(reopened.modelStore.usesFollowupPlaceholder)
+      XCTAssertEqual(reopened.modelStore.lastKnownFeatureSwitches?.stacksChatImages, true)
       XCTAssertEqual(switches.effectiveSwitches["composerVoiceMessages"], true)
       XCTAssertEqual(reopened.modelStore.configuration?.switches, switches.effectiveSwitches)
       XCTAssertTrue(reopened.newModelSelection.canSend)
@@ -66,7 +66,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     refresh.open()
     try await useCache.value
     _ = try await live.value
-    XCTAssertFalse(reopened.modelStore.usesFollowupPlaceholder)
+    XCTAssertEqual(reopened.modelStore.lastKnownFeatureSwitches?.stacksChatImages, false)
     XCTAssertEqual(reopened.modelStore.configuration?.switches, [:])
     XCTAssertEqual(reads.withLock { $0 }, 2)
     await reopened.close().value

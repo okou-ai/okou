@@ -5,11 +5,35 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.historyEventWire
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationTurnsTest {
+    @Test
+    fun consumedInputKeepsWaitingActivityUntilHistoryReplacesTheQueuedPrompt() {
+        val queued = row(1, "input.prompt", run = null)
+        val consumed =
+            ComposerMessagePreview(queued.id, CHAT_PERSONAL, "Prompt 1", TextDisposition.Consumed)
+        val stale = content(queued, previews = listOf(consumed))
+        assertTrue(stale.waitingToStart)
+        assertEquals(queued.id, stale.messages.single().key)
+        assertTrue(stale.queue.isEmpty())
+
+        val claimed = row(2, "input.prompt", revoke = queued.id)
+        val current = content(queued, claimed, previews = listOf(consumed))
+        assertFalse(current.waitingToStart)
+        assertEquals(queued.id, current.messages.single().key)
+        assertEquals(claimed.id, current.messages.single().message.id)
+
+        val completed = row(3, "run.completed")
+        val settled = content(queued, claimed, completed, previews = listOf(consumed))
+        assertFalse(settled.waitingToStart)
+        assertEquals(queued.id, settled.messages.single().key)
+        assertEquals(queued.id, settled.completion?.anchorKey)
+    }
+
     @Test
     fun feedbackWithoutReplyOwnsOneHeaderInItsDisplayTurn() {
         val input = row(1, "input.prompt")

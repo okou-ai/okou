@@ -591,6 +591,11 @@ private fun HistoryMarkdownContent(
                                 links,
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.WorkspaceAction ->
+                            WorkspaceConversationActionCard(
+                                insert.block.request,
+                                Modifier.conversationFrame(),
+                            )
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"

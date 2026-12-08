@@ -1126,6 +1126,7 @@ interface SshFormProps {
   readonly inline?: boolean;
   readonly entry?: RemoteSetupEntry;
   readonly onCancel?: () => void;
+  readonly onDismiss: () => void;
   readonly initialHost?: string;
   readonly initialPort?: string;
 }
@@ -1545,6 +1546,7 @@ function SshHostForm({
   inline = false,
   entry,
   onCancel,
+  onDismiss,
   initialHost,
   initialPort,
 }: SshFormProps) {
@@ -1581,7 +1583,7 @@ function SshHostForm({
         )
       }
       busy={isSaving}
-      onClose={dismiss}
+      onClose={onDismiss}
     >
       <form
         ref={mountForm}
@@ -1666,6 +1668,7 @@ export function SshDialog({
   entry,
   saveAction = saveSsh$,
   onCancel,
+  onDismiss,
   initialHost,
   initialPort,
 }: {
@@ -1673,9 +1676,11 @@ export function SshDialog({
   readonly entry?: RemoteSetupEntry;
   readonly saveAction?: typeof saveSsh$;
   readonly onCancel?: () => void;
+  readonly onDismiss?: () => void;
   readonly initialHost?: string;
   readonly initialPort?: string;
 } = {}) {
+  const close = useSet(closeSshDialog$);
   const lastDialog = useLastResolved(sshDialog$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const dialog = lastDialog?.sessionKey === sessionKey ? lastDialog : null;
@@ -1690,6 +1695,7 @@ export function SshDialog({
       inline={inline}
       entry={entry}
       onCancel={onCancel}
+      onDismiss={onDismiss ?? onCancel ?? close}
       initialHost={initialHost}
       initialPort={initialPort}
     />

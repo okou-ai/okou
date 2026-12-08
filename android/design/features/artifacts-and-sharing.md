@@ -69,8 +69,9 @@ cover and a browser action for published static HTML sites without embedding a
 
 Website detail uses only a static server cover at full content width
 and original aspect ratio. If missing or failed, show type icon, title,
-source and permitted actions directly. Open the actual site with
-the system browser, showing `Couldn’t open a browser.` if none is available. Returning preserves preview state and action focus.
+source and permitted actions directly. `Open in browser` hands off the actual
+site to the system browser. Show `Couldn’t open a browser.` if Android cannot
+open the site. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 

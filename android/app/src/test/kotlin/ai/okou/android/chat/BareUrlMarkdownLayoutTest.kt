@@ -371,7 +371,7 @@ class BareUrlMarkdownLayoutTest {
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
         compose
-            .onNode(hasText("Open in browser") and hasClickAction())
+            .onNode(hasText("Continue authorization") and hasClickAction())
             .performScrollTo()
             .performClick()
         assertEquals(validAction, (opened.single() as ConversationLink.Web).url.toString())
