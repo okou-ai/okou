@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">कार्यक्षेत्र की योजना अपग्रेड करें</string>
+    <string name="handoff_plan_compare">योजनाओं की तुलना करें</string>
+    <string name="handoff_plan_current">वर्तमान योजना: %1$s</string>
+    <string name="handoff_wallet_callback">Link वॉलेट का प्राधिकरण पूरा हो गया है। पिछला कार्य जारी रखें।</string>
+    <string name="handoff_wallet_connect_title">Link वॉलेट अधिकृत करें</string>
+    <string name="handoff_wallet_spend_title">खरीद की समीक्षा करें</string>
+    <string name="handoff_wallet_hosted_title">Link में जारी रखें</string>
+    <string name="handoff_wallet_check_failed">प्राधिकरण की जाँच नहीं हो सकी।</string>
+    <string name="handoff_wallet_spend_pending">खरीदारी की मंज़ूरी की प्रतीक्षा है</string>
+    <string name="handoff_wallet_connect_pending">प्राधिकरण की प्रतीक्षा है</string>
+    <string name="handoff_wallet_authorized">अधिकृत</string>
+    <string name="handoff_wallet_approved">मंज़ूर. आगे बढ़ने की प्रतीक्षा है</string>
+    <string name="handoff_wallet_spend_continued">खरीद अनुरोध आगे बढ़ाया गया</string>
+    <string name="handoff_wallet_expired">प्राधिकरण की समय-सीमा समाप्त</string>
+    <string name="handoff_wallet_failed">प्राधिकरण अधूरा है</string>
+    <string name="handoff_wallet_stopped">स्वचालित प्रतीक्षा समाप्त हो गई है।</string>
+    <string name="handoff_wallet_authorize">अधिकृत करें</string>
+    <string name="handoff_wallet_review">समीक्षा करें</string>
+</resources>

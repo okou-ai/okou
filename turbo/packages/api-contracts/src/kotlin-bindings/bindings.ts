@@ -87,6 +87,7 @@ import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import { browserAuthorizationRequestsContract } from "../contracts/browser";
+import { walletUserContract } from "../contracts/wallet";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -597,6 +598,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "recoveryBilling",
     response: "RecoveryBilling",
     route: billingStatusContract.get,
+  },
+  {
+    name: "walletConnectStatus",
+    request: "WalletConnectStatusRequest",
+    response: "WalletConnectStatus",
+    route: walletUserContract.connectStatus,
+  },
+  {
+    name: "walletSpendStatus",
+    request: "WalletSpendStatusRequest",
+    response: "WalletSpendStatus",
+    route: walletUserContract.spendStatus,
   },
   {
     name: "usagePackCredits",
@@ -1376,6 +1389,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RecoveryBilling",
     schema: billingStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "WalletConnectStatusRequest",
+    schema: walletUserContract.connectStatus.body,
+    direction: "input",
+  },
+  {
+    name: "WalletConnectStatus",
+    schema: walletUserContract.connectStatus.responses[200],
+    direction: "output",
+  },
+  {
+    name: "WalletSpendStatusRequest",
+    schema: walletUserContract.spendStatus.body,
+    direction: "input",
+  },
+  {
+    name: "WalletSpendStatus",
+    schema: walletUserContract.spendStatus.responses[200],
     direction: "output",
   },
   {

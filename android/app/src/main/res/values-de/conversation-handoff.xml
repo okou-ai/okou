@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">Arbeitsbereichstarif upgraden</string>
+    <string name="handoff_plan_compare">Tarife vergleichen</string>
+    <string name="handoff_plan_current">Aktueller Tarif: %1$s</string>
+    <string name="handoff_wallet_callback">Die Link-Wallet wurde autorisiert. Setze die vorherige Aufgabe fort.</string>
+    <string name="handoff_wallet_connect_title">Link-Wallet autorisieren</string>
+    <string name="handoff_wallet_spend_title">Kauf prüfen</string>
+    <string name="handoff_wallet_hosted_title">Weiter in Link</string>
+    <string name="handoff_wallet_check_failed">Die Autorisierung konnte nicht geprüft werden.</string>
+    <string name="handoff_wallet_spend_pending">Warten auf die Kaufgenehmigung</string>
+    <string name="handoff_wallet_connect_pending">Warten auf Autorisierung</string>
+    <string name="handoff_wallet_authorized">Autorisiert</string>
+    <string name="handoff_wallet_approved">Genehmigt. wartet auf Fortsetzung</string>
+    <string name="handoff_wallet_spend_continued">Kaufanfrage fortgesetzt</string>
+    <string name="handoff_wallet_expired">Autorisierung abgelaufen</string>
+    <string name="handoff_wallet_failed">Autorisierung nicht abgeschlossen</string>
+    <string name="handoff_wallet_stopped">Das automatische Warten wurde beendet.</string>
+    <string name="handoff_wallet_authorize">Autorisieren</string>
+    <string name="handoff_wallet_review">Prüfen</string>
+</resources>

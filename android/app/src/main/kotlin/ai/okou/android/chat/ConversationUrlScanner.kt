@@ -20,6 +20,11 @@ internal data class ConversationActionContext(
 )
 
 internal sealed interface ConversationActionBlock {
+    data class Handoff(
+        override val originalUrl: String,
+        val request: ConversationHandoff,
+    ) : ConversationActionBlock
+
     val originalUrl: String
 
     data class Unavailable(override val originalUrl: String) : ConversationActionBlock
@@ -514,10 +519,22 @@ internal fun classifyConversationActionUrl(
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): ConversationActionBlock? {
     if (context == null) return null
+    parseWalletHandoff(value, context.threadId)?.let {
+        return ConversationActionBlock.Handoff(value, it)
+    }
     val url =
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
+    if (
+        path == "/" &&
+            TrustedPlatformUrls.isTrustedAppOrigin(value, url, webOrigin) &&
+            searchUrl.queryParameterValues("settings") == listOf("billing") &&
+            searchUrl.queryParameterValues("billingView") == listOf("plans") &&
+            "presentationPaywallRun" !in searchUrl.queryParameterNames
+    ) {
+        return ConversationActionBlock.Handoff(value, ConversationHandoff.Plan(url.toString()))
+    }
     val invalid = ConversationActionBlock.Unavailable(value)
     fun connector(action: ConnectorConversationAction) =
         ConversationActionBlock.Connector(
@@ -747,6 +764,43 @@ internal fun classifyConversationActionUrl(
     }
 
     return null
+}
+
+private val linkScopes =
+    setOf("payment_methods.agentic", "userinfo:read", "financial_insights.transactions.read")
+
+private val walletApprovalPath = Regex("^/(?:activity/)?approve(?:/|$)")
+private val stripeVerificationPath = Regex("^/(?:redirect/authenticate|3d_secure_2/hosted)(?:/|$)")
+private val walletHosts = setOf("login.link.com", "app.link.com", "hooks.stripe.com")
+
+private fun parseWalletHandoff(value: String, threadId: String): ConversationHandoff? {
+    if (
+        !value.startsWith("https://", ignoreCase = true) ||
+            value.length > 8192 ||
+            value.any { it.isWhitespace() || it.isISOControl() || it == '\\' }
+    )
+        return null
+    val authority = value.substringAfter("://").takeWhile { it !in "/?#" }.lowercase(Locale.ROOT)
+    if (authority !in walletHosts || !hasValidPercentEncoding(value)) return null
+    val url = value.toHttpUrlOrNull()?.takeIf { it.host == authority } ?: return null
+    return when {
+        authority == "login.link.com" && url.encodedPath == "/auth" -> {
+            val query = url.withFormQuerySpaces()
+            val scope = query.queryParameterValues("scope").singleOrNull() ?: return null
+            if (scope.split(Regex("\\s+")).none { it in linkScopes }) return null
+            val state =
+                query.queryParameterValues("state").singleOrNull()?.takeIf { it.length in 43..128 }
+                    ?: return null
+            ConversationHandoff.Consent(value, threadId, state)
+        }
+        authority == "app.link.com" && walletApprovalPath.containsMatchIn(url.encodedPath) ->
+            ConversationHandoff.Spend(value, threadId)
+        authority == "app.link.com" ||
+            authority == "hooks.stripe.com" &&
+                stripeVerificationPath.containsMatchIn(url.encodedPath) ->
+            ConversationHandoff.Hosted(value)
+        else -> null
+    }
 }
 
 private fun isValidPermissionBatchUrl(

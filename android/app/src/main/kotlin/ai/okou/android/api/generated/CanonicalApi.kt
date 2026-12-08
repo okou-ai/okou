@@ -492,6 +492,18 @@ internal interface CanonicalApi {
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
 
+    @POST("/api/wallet/connect/status")
+    suspend fun `walletConnectStatus`(
+        @Header("Authorization") token: String,
+        @Body body: WalletConnectStatusRequest,
+    ): Response<WalletConnectStatus>
+
+    @POST("/api/wallet/spend/status")
+    suspend fun `walletSpendStatus`(
+        @Header("Authorization") token: String,
+        @Body body: WalletSpendStatusRequest,
+    ): Response<WalletSpendStatus>
+
     @GET("/api/billing/usage-pack-credits")
     suspend fun `usagePackCredits`(
         @Header("Authorization") token: String,
