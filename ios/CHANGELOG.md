@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.90.1](https://github.com/okou-ai/okou/compare/ios-v0.90.0...ios-v0.90.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove remote device connection moves and simplify device cards ([#55120](https://github.com/okou-ai/okou/issues/55120)) ([6c6d55c](https://github.com/okou-ai/okou/commit/6c6d55c8e9655772f948a669e24af35d18390621))
+
 ## [0.90.0](https://github.com/okou-ai/okou/compare/ios-v0.89.1...ios-v0.90.0) (2026-12-08)
 
 

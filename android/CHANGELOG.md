@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.105.1](https://github.com/okou-ai/okou/compare/android-v0.105.0...android-v0.105.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** isolate signed transfer failures and align session retries ([#55136](https://github.com/okou-ai/okou/issues/55136)) ([a2a27bd](https://github.com/okou-ai/okou/commit/a2a27bd8d602732dd4ff1ab29e1a294ba7974e89))
+
 ## [0.105.0](https://github.com/okou-ai/okou/compare/android-v0.104.0...android-v0.105.0) (2026-12-08)
 
 
