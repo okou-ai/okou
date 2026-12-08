@@ -60,6 +60,9 @@ overview row does not establish navigation. Before tapping, reveal an enabled cl
 row with a full touch target inside its owning scroll container. Use native container
 `scroll` operations rather than whole-display swipes that can leave a fling in progress;
 refresh accessibility queries after each scroll and require nonempty visible bounds.
+On API 35, `UiObject2.scroll` can return false after moving when Compose emits no
+scroll event. Determine the boundary from the refreshed native forward-scroll action,
+not that return value alone.
 Inject each tap once, then assert its outcome. On failure, retain the screenshot and
 hierarchy before closing the Activity, preserving the original exception.
 

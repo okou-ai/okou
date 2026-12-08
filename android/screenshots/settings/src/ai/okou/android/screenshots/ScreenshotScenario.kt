@@ -18,6 +18,8 @@ import ai.okou.android.push.PushRegistrationState
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.app.LocaleManager
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -244,7 +246,7 @@ class ScreenshotScenario {
         repeat(10) {
             // UiObject2.scroll owns the container gesture and waits for scroll events. A raw
             // display swipe can leave a fling whose next tap only stops the scroll.
-            val more = await(By.pkg(app.packageName).scrollable(true)).scroll(Direction.DOWN, 0.5f)
+            val more = scrollForward(0.5f)
             device.wait(ready, 600)?.let {
                 return it
             }
@@ -259,10 +261,26 @@ class ScreenshotScenario {
 
     private fun scrollToEnd() {
         repeat(10) {
-            val scroll = await(By.pkg(app.packageName).scrollable(true))
-            if (!scroll.scroll(Direction.DOWN, 1f)) return
+            if (!scrollForward(1f)) return
         }
         error("The native Settings scroll did not reach its end")
+    }
+
+    private fun scrollForward(amount: Float): Boolean {
+        val scroll = await(By.pkg(app.packageName).scrollable(true))
+        val canScroll =
+            scroll.accessibilityNodeInfo.actionList.any {
+                it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            }
+        if (!canScroll) return false
+        // Compose on API 35 can scroll without sending the event UiObject2 expects. Its false
+        // result then means "no event", not "at end". Use the fresh native action list for that.
+        val eventAllowsMore = scroll.scroll(Direction.DOWN, amount)
+        Log.i(
+            "ScreenshotScenario",
+            "Settings scroll: forward=$canScroll, eventAllowsMore=$eventAllowsMore",
+        )
+        return true
     }
 
     private fun row(id: Int) =
