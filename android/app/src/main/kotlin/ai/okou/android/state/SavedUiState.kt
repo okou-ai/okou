@@ -560,19 +560,6 @@ private fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any>
         }
     }
 
-// Legacy positional records are read here. New records contain named, Bundle-saveable fields.
-private fun restoreFields(saved: Any?, vararg legacyKeys: String?): Map<*, *> =
-    when (saved) {
-        is Map<*, *> -> saved
-        is List<*> ->
-            buildMap {
-                saved.zip(legacyKeys).forEach { (value, key) ->
-                    if (key != null) put(key, value)
-                }
-            }
-        else -> error("Invalid saved UI record")
-    }
-
 @Composable
 internal fun rememberChatSearchState(
     initialType: WorkspaceSearchType = WorkspaceSearchType.All,
@@ -581,7 +568,7 @@ internal fun rememberChatSearchState(
     val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
-            Saver<ChatSearchState, Any>(
+            Saver<ChatSearchState, Map<*, *>>(
                 save = {
                     val query = it.savedQuery()
                     if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
@@ -603,21 +590,7 @@ internal fun rememberChatSearchState(
                         savedRecord("type" to it.type.name)
                     } else null
                 },
-                restore = { saved ->
-                    val fields =
-                        restoreFields(
-                            saved,
-                            "text",
-                            "selectionStart",
-                            "selectionEnd",
-                            "anchorKey",
-                            "anchorOffset",
-                            "type",
-                            "returnKey",
-                            "anchorIndex",
-                            "returnByKeyboard",
-                            "scopeStartMillis",
-                        )
+                restore = { fields ->
                     ChatSearchState(
                             initialQuery = (fields["text"] as? String).orEmpty(),
                             initialSelection =
@@ -702,7 +675,7 @@ internal fun rememberWorkspaceNavigation(
 ): MutableState<WorkspaceNavigation> =
     rememberSaveable(
         stateSaver =
-            Saver<WorkspaceNavigation, Any>(
+            Saver<WorkspaceNavigation, Map<*, *>>(
                 save = { it.savedFields() },
                 restore = ::restoreWorkspaceNavigation,
             ),
@@ -740,28 +713,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
     )
 }
 
-private fun restoreWorkspaceNavigation(saved: Any?): WorkspaceNavigation {
-    val fields =
-        restoreFields(
-            saved,
-            "target",
-            "id",
-            "settings",
-            "search",
-            "hasArtifacts",
-            "artifactSource",
-            "chatResourcesId",
-            "chatArtifactLink",
-            "chatArtifactFocusKey",
-            "messageSequence",
-            "artifactResult",
-            "messageRangeStart",
-            "messageRangeEnd",
-            "forYouReturnThread",
-            "artifactIsImage",
-            "settingsReturnDirectly",
-            "artifactIsVideo",
-        )
+private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
     val id = fields["id"] as? String
     val target =
         when (fields["target"]) {
@@ -770,11 +722,7 @@ private fun restoreWorkspaceNavigation(saved: Any?): WorkspaceNavigation {
             "new" -> WorkspaceTarget.NewChat(id?.ifEmpty { null })
             else -> WorkspaceTarget.List
         }
-    val settings = fields["settings"]
-    // Earlier versions saved only whether Settings was open.
-    val destination =
-        if (settings == true) SettingsDestination.Overview
-        else SettingsDestination.entries.firstOrNull { it.name == settings }
+    val destination = SettingsDestination.entries.firstOrNull { it.name == fields["settings"] }
     val search = SearchRoute.entries.firstOrNull { it.name == fields["search"] }
     val artifacts =
         if (fields["hasArtifacts"] == true) {
@@ -815,7 +763,7 @@ private fun restoreWorkspaceNavigation(saved: Any?): WorkspaceNavigation {
 internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLinkReturn>> =
     rememberSaveable(
         stateSaver =
-            listSaver<List<ConversationLinkReturn>, Any>(
+            listSaver<List<ConversationLinkReturn>, Map<*, *>>(
                 save = { returns ->
                     returns.map { entry ->
                         savedRecord(
@@ -829,19 +777,10 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                     }
                 },
                 restore = { returns ->
-                    returns.map { saved ->
-                        val fields =
-                            restoreFields(
-                                saved,
-                                "navigation",
-                                "threadId",
-                                "sourceKey",
-                                "anchorId",
-                                "anchorOffset",
-                                "fromPreview",
-                            )
+                    returns.map { fields ->
                         ConversationLinkReturn(
-                            navigation = restoreWorkspaceNavigation(fields["navigation"]),
+                            navigation =
+                                restoreWorkspaceNavigation(fields["navigation"] as Map<*, *>),
                             threadId = fields["threadId"] as String,
                             source =
                                 ConversationLinkSource(
@@ -867,7 +806,7 @@ private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
 internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit?> =
     rememberSaveable(
         stateSaver =
-            Saver<ConversationCodeVisit?, Any>(
+            Saver<ConversationCodeVisit?, Map<*, *>>(
                 save = { visit ->
                     val target = visit?.target
                     if (
@@ -889,19 +828,7 @@ internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit
                             "expanded" to visit.expanded,
                         )
                 },
-                restore = { saved ->
-                    val fields =
-                        restoreFields(
-                            saved,
-                            "threadId",
-                            "messageId",
-                            "bodyIndex",
-                            "path",
-                            "anchorId",
-                            "anchorOffset",
-                            "previewOffset",
-                            "expanded",
-                        )
+                restore = { fields ->
                     ConversationCodeVisit(
                         fields["threadId"] as String,
                         ConversationCodeTarget(
@@ -1023,7 +950,7 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
     val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
-            Saver<ConversationFindHost, Any>(
+            Saver<ConversationFindHost, Map<*, *>>(
                 save = { host ->
                     val visit = host.visit ?: return@Saver null
                     val query = visit.savedQuery()
@@ -1072,33 +999,7 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         "positioned" to (target?.positioned == true),
                     )
                 },
-                restore = { saved ->
-                    val fields =
-                        restoreFields(
-                            saved,
-                            "threadId",
-                            "query",
-                            "selectionStart",
-                            "selectionEnd",
-                            "firstIndex",
-                            "firstOffset",
-                            "focusedResult",
-                            "openingIndex",
-                            "openingOffset",
-                            "returnKey",
-                            "returnByKeyboard",
-                            "returnPreviousIndex",
-                            "returnRowOffset",
-                            "restoreActionsFocus",
-                            "focusOnEntry",
-                            "hasTarget",
-                            "targetId",
-                            "markdownBlockPath",
-                            "isRun",
-                            "bodyIndex",
-                            "markdownImage",
-                            "positioned",
-                        )
+                restore = { fields ->
                     val threadId = (fields["threadId"] as? String)?.ifEmpty { null }
                     if (threadId == null) ConversationFindHost()
                     else {
@@ -1218,7 +1119,7 @@ internal fun rememberArtifactPageState(
 ): ArtifactPageState =
     rememberSaveable(
         saver =
-            Saver<ArtifactPageState, Any>(
+            Saver<ArtifactPageState, Map<*, *>>(
                 save = { page ->
                     val opening = page.catalogOpening
                     val withinQueryBudget =
@@ -1245,23 +1146,7 @@ internal fun rememberArtifactPageState(
                         "openingVideo" to openingVideo,
                     )
                 },
-                restore = { saved ->
-                    // Older records included a retired row slot before the source ID.
-                    val fields =
-                        restoreFields(
-                            saved,
-                            "filter",
-                            "selectedId",
-                            null,
-                            "sourceArtifactId",
-                            "pickerArtifactId",
-                            "openingIndex",
-                            "openingFilter",
-                            "openingKeyword",
-                            "openingImage",
-                            "openingOffset",
-                            "openingVideo",
-                        )
+                restore = { fields ->
                     val openingFilter =
                         ArtifactFilter.entries.firstOrNull {
                             it.name == fields["openingFilter"]
@@ -1270,8 +1155,6 @@ internal fun rememberArtifactPageState(
                         ArtifactFilter.entries.firstOrNull { it.name == fields["filter"] }
                             ?: ArtifactFilter.All,
                         (fields["selectedId"] as? String)?.ifEmpty { null },
-                        // The earlier Boolean does not identify the artifact that opened the
-                        // source.
                         (fields["sourceArtifactId"] as? String)?.ifEmpty { null },
                         (fields["pickerArtifactId"] as? String)?.ifEmpty { null },
                         openingRow =
@@ -1398,7 +1281,7 @@ internal fun rememberHubArtifactNavigation(
     val detour =
         rememberSaveable(
             stateSaver =
-                Saver<HubArtifactDetour?, Any>(
+                Saver<HubArtifactDetour?, Map<*, *>>(
                     save = {
                         when (it) {
                             is HubArtifactDetour.ManageConnectors ->
@@ -1411,16 +1294,11 @@ internal fun rememberHubArtifactNavigation(
                             null -> null
                         }
                     },
-                    restore = { saved ->
-                        // Legacy connector detours stored the navigation fields inline.
-                        val fields = restoreFields(saved, "kind", "artifactId")
+                    restore = { fields ->
                         when (fields["kind"]) {
                             "connectors" ->
                                 HubArtifactDetour.ManageConnectors(
-                                    restoreWorkspaceNavigation(
-                                        if (saved is List<*>) saved.drop(1)
-                                        else fields["navigation"],
-                                    ),
+                                    restoreWorkspaceNavigation(fields["navigation"] as Map<*, *>),
                                 )
                             "workflow" ->
                                 HubArtifactDetour.WorkflowDraft(fields["artifactId"] as String)
@@ -1571,7 +1449,7 @@ internal fun rememberWorkflowsRoute(
 ): MutableState<WorkflowsRoute> =
     rememberSaveable(
         stateSaver =
-            Saver<WorkflowsRoute, Any>(
+            Saver<WorkflowsRoute, Map<*, *>>(
                 save = { it.savedFields() },
                 restore = ::restoreWorkflowsRoute,
             ),
@@ -1583,7 +1461,7 @@ internal fun rememberWorkflowsRoute(
 internal fun rememberWorkflowChatReturns(): MutableState<List<WorkflowChatReturn>> =
     rememberSaveable(
         stateSaver =
-            listSaver<List<WorkflowChatReturn>, Any>(
+            listSaver<List<WorkflowChatReturn>, Map<*, *>>(
                 save = { returns ->
                     returns.map {
                         savedRecord(
@@ -1593,11 +1471,10 @@ internal fun rememberWorkflowChatReturns(): MutableState<List<WorkflowChatReturn
                     }
                 },
                 restore = { returns ->
-                    returns.map { saved ->
-                        val fields = restoreFields(saved, "origin", "route")
+                    returns.map { fields ->
                         WorkflowChatReturn(
-                            restoreWorkspaceNavigation(fields["origin"]),
-                            restoreWorkflowsRoute(fields["route"]),
+                            restoreWorkspaceNavigation(fields["origin"] as Map<*, *>),
+                            restoreWorkflowsRoute(fields["route"] as Map<*, *>),
                         )
                     }
                 },
@@ -1620,22 +1497,7 @@ private fun WorkflowsRoute.savedFields(): HashMap<String, Any> =
         "triggerAnchorOffset" to triggerSource?.anchor?.offsetDp,
     )
 
-private fun restoreWorkflowsRoute(saved: Any?): WorkflowsRoute {
-    val fields =
-        restoreFields(
-            saved,
-            "mode",
-            "id",
-            "tab",
-            "scope",
-            "draftAction",
-            "draftRestoreFocus",
-            "sourceReturnRow",
-            "triggerKey",
-            "triggerAnchorId",
-            "triggerAnchorOffset",
-        )
-    val restoreFocus = fields["draftRestoreFocus"]
+private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
     return WorkflowsRoute(
         mode = WorkflowsMode.valueOf(fields["mode"] as String),
         id = (fields["id"] as? String)?.ifEmpty { null },
@@ -1645,7 +1507,7 @@ private fun restoreWorkflowsRoute(saved: Any?): WorkflowsRoute {
             (fields["draftAction"] as? String)?.takeIf(String::isNotEmpty)?.let { action ->
                 WorkflowDraftReturn(
                     WorkflowDraftAction.valueOf(action),
-                    restoreFocus == true || restoreFocus == "true",
+                    fields["draftRestoreFocus"] == true,
                 )
             },
         sourceReturnRow = (fields["sourceReturnRow"] as? String)?.ifEmpty { null },

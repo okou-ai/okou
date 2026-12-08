@@ -11,7 +11,6 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.SearchMessageAnchor
-import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Bundle
 import android.os.Parcel
 import androidx.activity.ComponentActivity
@@ -19,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -207,113 +205,6 @@ class SavedUiPayloadTest {
     }
 
     @Test
-    fun olderPositionalNavigationAndWorkflowCanRestoreInsideReturnRecords() {
-        val navigation = arrayListOf("chat", "thread", true, "Open", true, "source")
-        val route = arrayListOf("Directory", "workflow", "Automations", "Private", "Create", "true")
-        val expected =
-            WorkspaceNavigation(
-                target = WorkspaceTarget.Chat("thread"),
-                settings = SettingsDestination.Overview,
-                search = SearchRoute.Open,
-                artifacts = ArtifactsDestination(sourceId = "source"),
-            )
-        lateinit var checkRestored: () -> Unit
-        compose.setContent {
-            WithLegacyState(mutableStateOf(arrayListOf(arrayListOf(navigation, route)))) {
-                val workflows = rememberWorkflowChatReturns()
-                WithLegacyState(
-                    mutableStateOf(
-                        arrayListOf(arrayListOf(navigation, "linked", "key", "event", 3f)),
-                    ),
-                ) {
-                    val links = rememberConversationLinkReturns()
-                    SideEffect {
-                        checkRestored = {
-                            assertEquals(
-                                listOf(
-                                    WorkflowChatReturn(
-                                        expected,
-                                        WorkflowsRoute(
-                                            mode = WorkflowsMode.Directory,
-                                            id = "workflow",
-                                            tab = WorkflowTab.Automations,
-                                            scope = WorkflowScope.Private,
-                                            draftReturn =
-                                                WorkflowDraftReturn(
-                                                    WorkflowDraftAction.Create,
-                                                    true,
-                                                ),
-                                        ),
-                                    ),
-                                ),
-                                workflows.value,
-                            )
-                            assertEquals(
-                                listOf(
-                                    ConversationLinkReturn(
-                                        expected,
-                                        "linked",
-                                        ConversationLinkSource(
-                                            "key",
-                                            ConversationAnchor("event", 3f),
-                                        ),
-                                    ),
-                                ),
-                                links.value,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { checkRestored() }
-    }
-
-    @Test
-    fun legacyTypeOnlySearchAndArtifactSlotsRetainTheirDefaults() {
-        lateinit var checkRestored: () -> Unit
-        compose.setContent {
-            WithLegacyState(arrayListOf("", 0, 0, "", 0, "Artifacts")) {
-                val search = rememberChatSearchState()
-                WithLegacyState(
-                    arrayListOf(
-                        "Files",
-                        "selected",
-                        "retired-row",
-                        true,
-                        "picker",
-                        3,
-                        "Images",
-                        "query",
-                        true,
-                    ),
-                ) {
-                    val page = rememberArtifactPageState()
-                    SideEffect {
-                        checkRestored = {
-                            assertEquals(WorkspaceSearchType.Artifacts, search.type)
-                            assertEquals("", search.input.text.toString())
-                            assertEquals(ArtifactFilter.Files, page.filter)
-                            assertEquals("selected", page.selectedId)
-                            assertEquals(null, page.restoreSourceArtifactId)
-                            assertEquals("picker", page.pickerArtifactId)
-                            assertEquals(DirectoryOpeningRow(3, null), page.openingRow)
-                            assertEquals(
-                                ArtifactCatalogOpening(
-                                    ArtifactQuery(ArtifactFilter.Images, "query"),
-                                    true,
-                                ),
-                                page.catalogOpening,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { checkRestored() }
-    }
-
-    @Test
     fun fullConversationAndWorkflowReturnHistoriesFitTheActivityBudget() {
         lateinit var links: MutableState<List<ConversationLinkReturn>>
         lateinit var workflows: MutableState<List<WorkflowChatReturn>>
@@ -356,18 +247,6 @@ class SavedUiPayloadTest {
                 .callActivityOnSaveInstanceState(compose.activity, saved)
             SavedStatePolicy.verify(saved)
         }
-    }
-
-    @Composable
-    private fun WithLegacyState(value: Any, content: @Composable () -> Unit) {
-        val registry = remember {
-            object : SaveableStateRegistry by SaveableStateRegistry(null, { true }) {
-                private var restored: Any? = value
-
-                override fun consumeRestored(key: String): Any? = restored.also { restored = null }
-            }
-        }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
     }
 
     @Composable
