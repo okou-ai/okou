@@ -51,6 +51,8 @@
     cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-reference-landed: okou-reference-landed 1.1s
     cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Composer text a chip just appended: holds, then fades (see keyframes). */
+  --animate-text-landed: okou-text-landed 1.1s ease-out;
   /* Batch email review: loaded content takes the place its placeholder held,
      and a row's status settles in where it changed. */
   --animate-mail-batch-content-in: okou-mail-batch-content-in 200ms ease-out
@@ -1138,6 +1140,20 @@ body {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Composer text a chip just placed. A tint on running text is gone in about a
+   third of a second on the locator's front-loaded curve, so it holds for 40%
+   of the same 1.1s before fading. Background only: a halo would cover the
+   neighbouring lines. */
+@keyframes okou-text-landed {
+  0%,
+  40% {
+    background-color: hsl(var(--primary) / 0.2);
+  }
+  to {
+    background-color: transparent;
   }
 }
 

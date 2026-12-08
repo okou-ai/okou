@@ -74,8 +74,6 @@ import {
   Image,
   ChartLine,
   Video,
-  Sparkles,
-  StickyNote,
   File,
   Copy,
   Check,
@@ -97,6 +95,9 @@ import {
   Clock,
   Hourglass,
   Share2,
+  NotepadText,
+  SplinePointer,
+  Clapperboard,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -136,6 +137,8 @@ import {
   useMediaQuery,
   buttonVariants,
   surfaceVariants,
+  toggleFilterClassName,
+  toggleFilterRestClassName,
 } from "@okouai/ui";
 import { RUN_ERROR_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -352,6 +355,7 @@ import {
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { ChatComposer } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
+import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
   ModelProviderPicker,
   type ModelProviderSelection,
@@ -3950,6 +3954,24 @@ function RecommendedFollowupList({
   );
 }
 
+/**
+ * Delivered-deck chips wear the filter pill's frame (hairline, muted ink that
+ * reaches full ink on hover) so they sit below the reply instead of out-weighing
+ * it, and rise 36px on a coarse pointer.
+ */
+const PRESENTATION_ACTION_CHIP_CLASS = cn(
+  toggleFilterClassName,
+  toggleFilterRestClassName,
+  "max-w-full pointer-coarse:h-9 active:bg-state-pressed [&_svg]:size-4 [&_svg]:shrink-0",
+);
+const PRESENTATION_ACTION_ROW_CLASS =
+  "col-start-1 row-start-1 flex flex-wrap gap-2";
+const PRESENTATION_ACTION_ICONS = {
+  animation: SplinePointer,
+  notes: NotepadText,
+  video: Clapperboard,
+} satisfies Record<PresentationDeliveryAction, LucideIcon>;
+
 function PresentationSuggestions({
   thread,
   eventId,
@@ -3963,10 +3985,6 @@ function PresentationSuggestions({
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
-  if (actions === undefined) {
-    return <div aria-hidden="true" className="h-8" />;
-  }
-  const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
       return $.chat.presentationActions.animation;
@@ -3978,6 +3996,57 @@ function PresentationSuggestions({
       return $.chat.presentationActions.video;
     }),
   };
+  return (
+    // The default set stays mounted, invisible, in the same grid cell as the
+    // real chips: the row is as tall as the largest possible result from its
+    // first frame, so inspection resolving never moves the thread or tucks the
+    // last chip under the composer's fade, whatever it returns.
+    <div className="grid">
+      <div
+        aria-hidden="true"
+        className={cn(PRESENTATION_ACTION_ROW_CLASS, "invisible")}
+      >
+        {defaultPresentationActions.map((action) => {
+          const Icon = PRESENTATION_ACTION_ICONS[action];
+          return (
+            <span key={action} className={PRESENTATION_ACTION_CHIP_CLASS}>
+              <Icon aria-hidden />
+              <span className="min-w-0 truncate leading-5">
+                {labels[action]}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      {actions ? (
+        <PresentationSuggestionChips
+          thread={thread}
+          eventId={eventId}
+          actions={actions}
+          labels={labels}
+          onSelect={(label) => {
+            selectOrAppendComposerText(label, { landed: true });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function PresentationSuggestionChips({
+  thread,
+  eventId,
+  actions,
+  labels,
+  onSelect,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly eventId: string;
+  readonly actions: readonly PresentationDeliveryAction[];
+  readonly labels: Readonly<Record<PresentationDeliveryAction, string>>;
+  readonly onSelect: (label: string) => void;
+}) {
+  const { t } = useTranslation();
   const followups = actions.map((action): ChatRecommendedFollowup => {
     return { kind: "talk", prompt: labels[action] };
   });
@@ -3987,7 +4056,7 @@ function PresentationSuggestions({
       aria-label={t(($) => {
         return $.chat.run.keepGoing;
       })}
-      className="flex flex-wrap gap-1.5"
+      className={PRESENTATION_ACTION_ROW_CLASS}
       ref={(element) => {
         reportRecommendedFollowupsShown(
           element,
@@ -3998,14 +4067,14 @@ function PresentationSuggestions({
       }}
     >
       {actions.map((action, index) => {
-        const Icon = icons[action];
+        const Icon = PRESENTATION_ACTION_ICONS[action];
         return (
-          <Button
+          <button
             key={action}
             type="button"
-            size="sm"
-            variant="secondary"
-            className="rounded-full"
+            title={labels[action]}
+            className={cn(PRESENTATION_ACTION_CHIP_CLASS, RAIL_ITEM_ENTER)}
+            style={{ animationDelay: railItemEnterDelay(index) }}
             onClick={() => {
               captureRecommendedFollowupSelected({
                 threadId: thread.threadId,
@@ -4015,12 +4084,12 @@ function PresentationSuggestions({
                 followupCount: actions.length,
                 followup: { kind: "talk" },
               });
-              selectOrAppendComposerText(labels[action]);
+              onSelect(labels[action]);
             }}
           >
             <Icon aria-hidden />
-            {labels[action]}
-          </Button>
+            <span className="min-w-0 truncate leading-5">{labels[action]}</span>
+          </button>
         );
       })}
     </div>

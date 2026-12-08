@@ -206,6 +206,11 @@ test("shows only the resolved actions after inspection", async () => {
   await screen.findByText(/Keep going/);
   await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  // While the inspection runs, the full default set holds the row's frame.
+  const reserved = (await screen.findByText(labels[0])).closest(
+    '[aria-hidden="true"]',
+  );
+  expect(reserved?.textContent).toBe(labels.join(""));
 
   inspection.resolve();
   const footer = await screen.findByRole("group", { name: "Keep going" });
@@ -214,6 +219,9 @@ test("shows only the resolved actions after inspection", async () => {
       return button.textContent?.trim();
     }),
   ).toStrictEqual([labels[2]]);
+  // The reservation stays in the same cell, so the row keeps its height.
+  expect(reserved).toBeInTheDocument();
+  expect(footer.parentElement).toBe(reserved?.parentElement);
 });
 
 test("keeps advisory requests editable when the inspection read fails", async () => {
@@ -292,6 +300,17 @@ test("inserts editable plain requests without submitting or replacing an existin
   expect(composer).toHaveTextContent(labels[0]);
   expect(screen.getAllByText("Make a presentation.")).toHaveLength(1);
   expect(footer).toBeInTheDocument();
+});
+
+test("marks the request a chip appended until the draft is edited", async () => {
+  await openPresentation();
+  const composer = screen.getByRole("textbox", { name: "Message" });
+  const landedSelector = '[class~="motion-safe:animate-text-landed"]';
+  click(await findButton(labels[0]));
+  expect(composer.querySelector(landedSelector)?.textContent).toBe(labels[0]);
+
+  await fill(composer, "Rewritten request.");
+  expect(composer.querySelector(landedSelector)).toBeNull();
 });
 
 test("hides suggestions on an unacknowledged user message and offers them for the next PPTX reply", async () => {
