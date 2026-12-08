@@ -56,7 +56,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
     val deviceName = snapshot.devices[request.deviceId]
     if (
         phase == Phase.Unavailable ||
-            phase.canRequestGrant &&
+            (phase.canRequestGrant || phase == Phase.CheckFailed) &&
                 deviceName == null &&
                 snapshot.directoryStatus == DirectoryStatus.Ready
     ) {

@@ -160,6 +160,56 @@ class RemoteDeviceActionLayoutTest {
     }
 
     @Test
+    fun removingDeviceAfterReceiptCheckFailsMakesTheApprovalUnavailable() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var devices =
+            listOf(RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()))
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = RemoteDeviceDirectory(devices)
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): RemoteDevice = error("The grant must stay disabled")
+            }
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(
+                    threadId: String,
+                    eventId: String,
+                ): InputObservation {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            }
+        compose.setContent {
+            val model = viewModel { RemoteDeviceActionModel(service, composer, changes, {}, {}) }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = false) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            "Continue",
+                        ),
+                    )
+                }
+            }
+        }
+        val retry = compose.onNodeWithText("Try again")
+        retry.assertIsDisplayed()
+
+        compose.runOnIdle {
+            devices = emptyList()
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        retry.assertDoesNotExist()
+    }
+
+    @Test
     fun legacyHandoffAndRemoteApprovalInATableOpenExactBrowserTargets() {
         val legacy =
             "https://app.okou.ai/ssh/authorize/$actionId?threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
