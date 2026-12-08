@@ -163,6 +163,7 @@ internal abstract class ChatListModelTestFixture {
         authorized: () -> Boolean = { true },
         chatCache: ChatCacheStore? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
+        onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         exercise: suspend (ChatListModel) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -184,6 +185,7 @@ internal abstract class ChatListModelTestFixture {
                                 realtime,
                                 wallMillis = wallMillis,
                                 monotonicMillis = { testScheduler.currentTime },
+                                onNotificationsMayBeRead = onNotificationsMayBeRead,
                             )
                         }
                     },
@@ -1774,6 +1776,93 @@ internal class ChatListUnreadModelTest : ChatListModelTestFixture() {
             assertFalse(settled.markingAllRead)
             assertTrue(settled.markAllReadFailures.isEmpty())
             assertEquals(1, submissions)
+        }
+    }
+
+    @Test
+    fun bulkReadDoesNotSettleAnInFlightIndividualReadWrite() = runTest {
+        val original =
+            Indicators(
+                mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
+                mapOf(CHAT_PERSONAL to CHAT_DATE),
+            )
+        val outstanding = CompletableDeferred<ReadState>()
+        val bulk = CompletableDeferred<Unit>()
+        val empty = Indicators(emptyMap(), emptyMap())
+        var readbacks = 0
+        val source =
+            object : Service() {
+                    override suspend fun markAllRead() = bulk.await()
+
+                    override suspend fun markRead(threadId: String, throughEventId: String?) =
+                        outstanding.await()
+                }
+                .apply { statusRead = { original } }
+        withCatchUpModel(source) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            model.markAllRead()
+            runCurrent()
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            runCurrent()
+            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+
+            source.statusRead = { empty }
+            bulk.complete(Unit)
+            advanceUntilIdle()
+            val pending = model.uiState.value
+            assertFalse(pending.markingAllRead)
+            assertEquals(empty, pending.indicators)
+            assertEquals(ChatRowAction.MarkRead, pending.pendingRowActions[CHAT_PERSONAL])
+            assertEquals(ChatRowAction.MarkRead, pending.readIntents[CHAT_PERSONAL]?.action)
+
+            source.statusRead = {
+                readbacks++
+                empty
+            }
+            outstanding.complete(ReadState(CHAT_DATE))
+            advanceUntilIdle()
+            val settled = model.uiState.value
+            assertEquals(1, readbacks)
+            assertTrue(settled.pendingRowActions.isEmpty())
+            assertTrue(settled.readIntents.isEmpty())
+            assertFalse(settled.isUnread(CHAT_PERSONAL))
+        }
+    }
+
+    @Test
+    fun aBulkReceiptFromARetiredWorkspaceDoesNotPublishNotificationReadback() = runTest {
+        val original =
+            Indicators(
+                mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD),
+                mapOf(CHAT_PERSONAL to CHAT_DATE),
+            )
+        val write = CompletableDeferred<Unit>()
+        var authorized = true
+        val notificationReads = mutableListOf<Long>()
+        val source =
+            object : Service() {
+                    override suspend fun markAllRead() = write.await()
+                }
+                .apply { statusRead = { original } }
+        withCatchUpModel(
+            source,
+            authorized = { authorized },
+            onNotificationsMayBeRead = { notificationReads += it },
+        ) { model ->
+            model.refresh()
+            advanceUntilIdle()
+            model.markAllRead()
+            runCurrent()
+            assertTrue(model.uiState.value.markingAllRead)
+
+            notificationReads.clear()
+            authorized = false
+            write.complete(Unit)
+            advanceUntilIdle()
+
+            assertTrue(notificationReads.isEmpty())
+            assertEquals(original, model.uiState.value.indicators)
         }
     }
 
