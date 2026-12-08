@@ -29,7 +29,7 @@ export function buildHostLaunchCommand(
   hostScript: string,
   pipeUrl: string,
 ): string {
-  if (!/^wss?:\/\/[A-Za-z0-9.:/_?=&-]+$/.test(pipeUrl)) {
+  if (!/^wss?:\/\/[A-Za-z0-9.:/_?=&%-]+$/.test(pipeUrl)) {
     throw new Error("Unexpected pipe URL");
   }
   const digest = createHash("sha256")

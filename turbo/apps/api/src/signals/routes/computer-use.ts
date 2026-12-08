@@ -490,10 +490,11 @@ const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!parsed.ok) {
     return parsed.response;
   }
+  const { orgId, userId } = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "private, no-store");
   return {
     status: 200 as const,
-    body: createPipeGrant(),
+    body: createPipeGrant({ orgId, userId }),
   };
 });
 

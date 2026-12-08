@@ -4,9 +4,10 @@ import { DurableObject } from "cloudflare:workers";
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
 // one socket per role and forwards binary messages verbatim. Admission is
 // authenticated at the Worker edge before reaching Durable Objects via an
-// HMAC-SHA256 presigned grant (`?exp=<unixSeconds>&sig=<base64url>`) minted by
-// the Okou API using the `okou-pipe-signing-v1` HKDF subkey. Desktop Shell
-// delivers the signed URL to the host, which enforces what a stream may access.
+// HMAC-SHA256 presigned grant (`?sub=<orgId>:<userId>&exp=<unixSeconds>&sig=<base64url>`)
+// minted by the Okou API using the `okou-pipe-signing-v1` HKDF subkey. Desktop
+// Shell delivers the signed URL to the host, which enforces what a stream may
+// access.
 //
 // Peers own reliability: every data frame is sequenced and kept until the
 // other side acknowledges it, so a peer whose connection drops reconnects to
@@ -21,6 +22,11 @@ import { DurableObject } from "cloudflare:workers";
 // {"type":"close","reason"} from a peer ends the pipe; the relay sends
 // {"type":"paired"} on every pairing and {"type":"closed","reason"} before it
 // closes a socket for good.
+//
+// Observability: each PipeRendezvous tracks per-direction bytes/frames in
+// hibernation-safe WebSocket attachments (avoiding per-frame storage writes)
+// and rolls them into DO storage on socket disconnect/replacement, emitting
+// one structured `pipe.closed` JSON log when the pipe terminates.
 
 interface Env {
   readonly PIPE_RENDEZVOUS: DurableObjectNamespace<PipeRendezvous>;
@@ -30,8 +36,47 @@ interface Env {
 
 type Role = "client" | "host";
 
+interface PipeSubject {
+  readonly raw: string;
+  readonly orgId: string;
+  readonly userId: string;
+}
+
+interface SocketMetricsAttachment {
+  readonly role: Role;
+  readonly forwardedFrames: number;
+  readonly forwardedBytes: number;
+  readonly droppedFrames: number;
+  readonly droppedBytes: number;
+  readonly flushed: boolean;
+}
+
+interface PipeMetrics {
+  readonly pipeId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly createdAt: number;
+  readonly firstPairedAt: number | null;
+  readonly clientConnects: number;
+  readonly hostConnects: number;
+  readonly clientToHostFrames: number;
+  readonly clientToHostBytes: number;
+  readonly hostToClientFrames: number;
+  readonly hostToClientBytes: number;
+  readonly droppedFrames: number;
+  readonly droppedBytes: number;
+}
+
+type PipeCloseOutcome =
+  | "peer_close"
+  | "expired"
+  | "pair_timeout"
+  | "peer_gone"
+  | "unpaired_disconnect";
+
 // base64url without padding of 32 random bytes.
 const PIPE_PATH = /^\/v1\/pipes\/([A-Za-z0-9_-]{43})$/;
+const PIPE_SUBJECT_PATTERN = /^([A-Za-z0-9_-]{1,128}):([A-Za-z0-9_-]{1,128})$/;
 const PIPE_EXP_PATTERN = /^[1-9]\d{0,11}$/;
 const PIPE_SIG_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const PIPE_SECRET_PATTERN = /^[0-9a-f]{64}$/i;
@@ -46,6 +91,7 @@ const MAX_PIPE_LIFETIME_MS = 3 * 60 * 60 * 1000;
 const MAX_PIPE_GRANT_TTL_SECONDS = MAX_PIPE_LIFETIME_MS / 1000;
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
 const EXPIRES_AT_KEY = "expiresAt";
+const PIPE_METRICS_KEY = "metrics";
 
 const PAIRED_MESSAGE = JSON.stringify({ type: "paired" });
 
@@ -94,6 +140,170 @@ function peerRole(role: Role): Role {
   return role === "client" ? "host" : "client";
 }
 
+function emptySocketAttachment(role: Role): SocketMetricsAttachment {
+  return {
+    role,
+    forwardedFrames: 0,
+    forwardedBytes: 0,
+    droppedFrames: 0,
+    droppedBytes: 0,
+    flushed: false,
+  };
+}
+
+function readSocketAttachment(
+  ws: WebSocket,
+  fallbackRole: Role,
+): SocketMetricsAttachment {
+  const raw: unknown = ws.deserializeAttachment();
+  if (typeof raw !== "object" || raw === null) {
+    return emptySocketAttachment(fallbackRole);
+  }
+  const record = raw as Record<string, unknown>;
+  const role = parseRole(
+    typeof record.role === "string" ? record.role : fallbackRole,
+  );
+  if (
+    !role ||
+    typeof record.forwardedFrames !== "number" ||
+    typeof record.forwardedBytes !== "number" ||
+    typeof record.droppedFrames !== "number" ||
+    typeof record.droppedBytes !== "number" ||
+    typeof record.flushed !== "boolean"
+  ) {
+    return emptySocketAttachment(fallbackRole);
+  }
+  return {
+    role,
+    forwardedFrames: record.forwardedFrames,
+    forwardedBytes: record.forwardedBytes,
+    droppedFrames: record.droppedFrames,
+    droppedBytes: record.droppedBytes,
+    flushed: record.flushed,
+  };
+}
+
+function writeSocketAttachment(
+  ws: WebSocket,
+  attachment: SocketMetricsAttachment,
+): void {
+  try {
+    ws.serializeAttachment(attachment);
+  } catch {
+    // Socket is already closing; counters will be or have been folded.
+  }
+}
+
+function foldSocketIntoMetrics(
+  metrics: PipeMetrics,
+  ws: WebSocket,
+  fallbackRole: Role,
+): { readonly metrics: PipeMetrics; readonly changed: boolean } {
+  const stats = readSocketAttachment(ws, fallbackRole);
+  if (stats.flushed) {
+    return { metrics, changed: false };
+  }
+  writeSocketAttachment(ws, { ...stats, flushed: true });
+  if (
+    stats.forwardedFrames === 0 &&
+    stats.forwardedBytes === 0 &&
+    stats.droppedFrames === 0 &&
+    stats.droppedBytes === 0
+  ) {
+    return { metrics, changed: false };
+  }
+  const isClient = stats.role === "client";
+  return {
+    changed: true,
+    metrics: {
+      ...metrics,
+      clientToHostFrames:
+        metrics.clientToHostFrames + (isClient ? stats.forwardedFrames : 0),
+      clientToHostBytes:
+        metrics.clientToHostBytes + (isClient ? stats.forwardedBytes : 0),
+      hostToClientFrames:
+        metrics.hostToClientFrames + (isClient ? 0 : stats.forwardedFrames),
+      hostToClientBytes:
+        metrics.hostToClientBytes + (isClient ? 0 : stats.forwardedBytes),
+      droppedFrames: metrics.droppedFrames + stats.droppedFrames,
+      droppedBytes: metrics.droppedBytes + stats.droppedBytes,
+    },
+  };
+}
+
+function recordConnectMetrics(
+  existing: PipeMetrics | undefined,
+  pipeId: string,
+  subject: PipeSubject,
+  role: Role,
+  now: number,
+): PipeMetrics | null {
+  if (!existing) {
+    return {
+      pipeId,
+      orgId: subject.orgId,
+      userId: subject.userId,
+      createdAt: now,
+      firstPairedAt: null,
+      clientConnects: role === "client" ? 1 : 0,
+      hostConnects: role === "host" ? 1 : 0,
+      clientToHostFrames: 0,
+      clientToHostBytes: 0,
+      hostToClientFrames: 0,
+      hostToClientBytes: 0,
+      droppedFrames: 0,
+      droppedBytes: 0,
+    };
+  }
+  if (existing.orgId !== subject.orgId || existing.userId !== subject.userId) {
+    return null;
+  }
+  return {
+    ...existing,
+    clientConnects: existing.clientConnects + (role === "client" ? 1 : 0),
+    hostConnects: existing.hostConnects + (role === "host" ? 1 : 0),
+  };
+}
+
+function logPipeClosed(
+  metrics: PipeMetrics,
+  closeOutcome: PipeCloseOutcome,
+  closeCode: number,
+  closeReason: string,
+  closedAt: number,
+): void {
+  const pairLatencyMs =
+    metrics.firstPairedAt === null
+      ? null
+      : Math.max(0, metrics.firstPairedAt - metrics.createdAt);
+  console.log(
+    JSON.stringify({
+      event: "pipe.closed",
+      pipeId: metrics.pipeId,
+      orgId: metrics.orgId,
+      userId: metrics.userId,
+      closeOutcome,
+      closeCode,
+      closeReason: truncateCloseReason(closeReason),
+      paired: metrics.firstPairedAt !== null,
+      pairLatencyMs,
+      durationMs: Math.max(0, closedAt - metrics.createdAt),
+      clientConnects: metrics.clientConnects,
+      hostConnects: metrics.hostConnects,
+      clientReconnects: Math.max(0, metrics.clientConnects - 1),
+      hostReconnects: Math.max(0, metrics.hostConnects - 1),
+      clientToHostFrames: metrics.clientToHostFrames,
+      clientToHostBytes: metrics.clientToHostBytes,
+      hostToClientFrames: metrics.hostToClientFrames,
+      hostToClientBytes: metrics.hostToClientBytes,
+      totalFrames: metrics.clientToHostFrames + metrics.hostToClientFrames,
+      totalBytes: metrics.clientToHostBytes + metrics.hostToClientBytes,
+      droppedFrames: metrics.droppedFrames,
+      droppedBytes: metrics.droppedBytes,
+    }),
+  );
+}
+
 export class PipeRendezvous extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -106,20 +316,41 @@ export class PipeRendezvous extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     const requestUrl = new URL(request.url);
+    const pathMatch = PIPE_PATH.exec(requestUrl.pathname);
+    if (!pathMatch?.[1]) {
+      return new Response("Not found", { status: 404 });
+    }
+    const pipeId = pathMatch[1];
     const role = parseRole(singleSearchParam(requestUrl, "role"));
     if (!role) {
       return new Response("Invalid role", { status: 400 });
     }
+    const subject = parseGrantSubject(requestUrl);
     const grantExp = parseGrantExpiry(requestUrl);
     const now = Date.now();
-    if (grantExp === null || grantExp * 1000 <= now) {
+    if (!subject || grantExp === null || grantExp * 1000 <= now) {
       return new Response("Unauthorized", { status: 401 });
     }
     const maxExpiresAt = Math.min(now + MAX_PIPE_LIFETIME_MS, grantExp * 1000);
 
+    const existingMetrics =
+      await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
+    let metrics = recordConnectMetrics(
+      existingMetrics,
+      pipeId,
+      subject,
+      role,
+      now,
+    );
+    if (!metrics) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+
     // A reconnecting peer replaces a socket that may not have noticed the
-    // drop yet.
+    // drop yet. Fold its traffic before closing so replaced connections never
+    // lose byte counts.
     for (const previous of this.ctx.getWebSockets(role)) {
+      metrics = foldSocketIntoMetrics(metrics, previous, role).metrics;
       closeWithNotice(
         previous,
         CLOSE_REPLACED,
@@ -130,13 +361,22 @@ export class PipeRendezvous extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [role]);
+    writeSocketAttachment(server, emptySocketAttachment(role));
 
     let expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     const peer = this.current(peerRole(role));
     if (peer) {
+      if (metrics.firstPairedAt === null) {
+        metrics = { ...metrics, firstPairedAt: now };
+      }
       if (expiresAt === undefined) {
         expiresAt = maxExpiresAt;
-        await this.ctx.storage.put(EXPIRES_AT_KEY, expiresAt);
+        await this.ctx.storage.put({
+          [EXPIRES_AT_KEY]: expiresAt,
+          [PIPE_METRICS_KEY]: metrics,
+        });
+      } else {
+        await this.ctx.storage.put(PIPE_METRICS_KEY, metrics);
       }
       await this.ctx.storage.setAlarm(expiresAt);
       const livePeer = this.current(peerRole(role));
@@ -153,6 +393,7 @@ export class PipeRendezvous extends DurableObject<Env> {
         );
       }
     } else {
+      await this.ctx.storage.put(PIPE_METRICS_KEY, metrics);
       await this.ctx.storage.setAlarm(
         expiresAt === undefined
           ? Math.min(maxExpiresAt, Date.now() + PAIR_TIMEOUT_MS)
@@ -171,12 +412,32 @@ export class PipeRendezvous extends DurableObject<Env> {
     if (!role || this.current(role) !== ws) return;
     if (typeof message === "string") {
       const reason = parseCloseRequest(message);
-      if (reason !== null) await this.shutdown(1000, reason);
+      if (reason !== null) await this.shutdown(1000, reason, "peer_close");
       return;
     }
     // Without a peer the frame is dropped; the sender replays every frame
     // its peer has not acknowledged once the peer reconnects.
-    this.current(peerRole(role))?.send(message);
+    const peer = this.current(peerRole(role));
+    const byteLength = message.byteLength;
+    let forwarded = false;
+    if (peer) {
+      try {
+        peer.send(message);
+        forwarded = true;
+      } catch {
+        // Peer closed concurrently; sender replays after reconnect.
+      }
+    }
+    const stats = readSocketAttachment(ws, role);
+    if (!stats.flushed) {
+      writeSocketAttachment(ws, {
+        ...stats,
+        forwardedFrames: stats.forwardedFrames + (forwarded ? 1 : 0),
+        forwardedBytes: stats.forwardedBytes + (forwarded ? byteLength : 0),
+        droppedFrames: stats.droppedFrames + (forwarded ? 0 : 1),
+        droppedBytes: stats.droppedBytes + (forwarded ? 0 : byteLength),
+      });
+    }
   }
 
   override async webSocketClose(
@@ -190,17 +451,17 @@ export class PipeRendezvous extends DurableObject<Env> {
       code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000,
       reason,
     );
-    await this.onDisconnect(ws);
+    await this.onDisconnect(ws, code, reason);
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
-    await this.onDisconnect(ws);
+    await this.onDisconnect(ws, 1006, "WebSocket error");
   }
 
   override async alarm(): Promise<void> {
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
     if (expiresAt !== undefined && Date.now() >= expiresAt) {
-      await this.shutdown(CLOSE_EXPIRED, "Pipe expired");
+      await this.shutdown(CLOSE_EXPIRED, "Pipe expired", "expired");
       return;
     }
     if (
@@ -217,20 +478,45 @@ export class PipeRendezvous extends DurableObject<Env> {
       expiresAt === undefined
         ? "The other end of the pipe did not connect"
         : "The other end of the pipe did not reconnect",
+      expiresAt === undefined ? "pair_timeout" : "peer_gone",
     );
   }
 
   /** Gives a dropped side time to reconnect before ending the pipe. */
-  private async onDisconnect(ws: WebSocket): Promise<void> {
+  private async onDisconnect(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+  ): Promise<void> {
     const role = this.roleOf(ws);
     // Ignore sockets that a reconnect already replaced.
     if (!role || this.current(role, ws)) return;
     const expiresAt = await this.ctx.storage.get<number>(EXPIRES_AT_KEY);
+    const storedMetrics =
+      await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
+    const folded = storedMetrics
+      ? foldSocketIntoMetrics(storedMetrics, ws, role)
+      : null;
+
     // After shutdown() clears storage, or when an unpaired peer leaves with no
     // surviving peer, no open socket remains and no alarm is needed.
     if (expiresAt === undefined && !this.current(peerRole(role), ws)) {
       await this.ctx.storage.deleteAlarm();
+      if (folded) {
+        await this.ctx.storage.deleteAll();
+        logPipeClosed(
+          folded.metrics,
+          "unpaired_disconnect",
+          code,
+          reason || "Peer disconnected before pairing",
+          Date.now(),
+        );
+      }
       return;
+    }
+
+    if (folded?.changed) {
+      await this.ctx.storage.put(PIPE_METRICS_KEY, folded.metrics);
     }
     await this.ctx.storage.setAlarm(
       Math.min(
@@ -252,12 +538,24 @@ export class PipeRendezvous extends DurableObject<Env> {
     });
   }
 
-  private async shutdown(code: number, reason: string): Promise<void> {
+  private async shutdown(
+    code: number,
+    reason: string,
+    outcome: PipeCloseOutcome,
+  ): Promise<void> {
+    let metrics = await this.ctx.storage.get<PipeMetrics>(PIPE_METRICS_KEY);
     for (const ws of this.ctx.getWebSockets()) {
+      const role = this.roleOf(ws);
+      if (metrics && role) {
+        metrics = foldSocketIntoMetrics(metrics, ws, role).metrics;
+      }
       closeWithNotice(ws, code, reason);
     }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    if (metrics) {
+      logPipeClosed(metrics, outcome, code, reason, Date.now());
+    }
   }
 }
 
@@ -316,6 +614,14 @@ function singleSearchParam(url: URL, name: string): string | null {
   return values.length === 1 ? (values[0] ?? null) : null;
 }
 
+function parseGrantSubject(url: URL): PipeSubject | null {
+  const raw = singleSearchParam(url, "sub");
+  if (!raw) return null;
+  const match = PIPE_SUBJECT_PATTERN.exec(raw);
+  if (!match?.[1] || !match[2]) return null;
+  return { raw, orgId: match[1], userId: match[2] };
+}
+
 function parseGrantExpiry(url: URL): number | null {
   const exp = singleSearchParam(url, "exp");
   return exp !== null && PIPE_EXP_PATTERN.test(exp) ? Number(exp) : null;
@@ -346,6 +652,8 @@ async function verifyPipeGrant(
   url: URL,
   env: Env,
 ): Promise<boolean> {
+  const subject = parseGrantSubject(url);
+  if (!subject) return false;
   const exp = parseGrantExpiry(url);
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (
@@ -361,7 +669,7 @@ async function verifyPipeGrant(
   if (!signature) return false;
   const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
   if (!key) return false;
-  const message = UTF8_ENCODER.encode(`v1:${pipeId}:${exp}`);
+  const message = UTF8_ENCODER.encode(`v2:${pipeId}:${subject.raw}:${exp}`);
   return crypto.subtle.verify("HMAC", key, signature, message);
 }
 

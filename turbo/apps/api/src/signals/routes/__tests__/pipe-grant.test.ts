@@ -225,6 +225,9 @@ describe("Desktop Shell pipe relay grant route", () => {
     expect(first.headers.get("cache-control")).toBe("private, no-store");
     expect(first.body.pipeId).toMatch(/^[A-Za-z0-9_-]{43}$/u);
     expect(second.body.pipeId).not.toBe(first.body.pipeId);
+    expect(first.body.sub).toBe(
+      `${memberIdentity.orgId}:${memberIdentity.userId}`,
+    );
     expect(first.body.exp).toBe(
       Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
     );
@@ -239,7 +242,7 @@ describe("Desktop Shell pipe relay grant route", () => {
       ),
     );
     const expectedSig = createHmac("sha256", expectedKey)
-      .update(`v1:${first.body.pipeId}:${first.body.exp}`)
+      .update(`v2:${first.body.pipeId}:${first.body.sub}:${first.body.exp}`)
       .digest("base64url");
     expect(first.body.sig).toBe(expectedSig);
   });
