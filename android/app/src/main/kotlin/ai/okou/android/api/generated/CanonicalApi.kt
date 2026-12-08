@@ -483,6 +483,12 @@ internal interface CanonicalApi {
         @Query("refresh") `queryRefresh`: String? = null,
     ): Response<RecoverySubscriptions>
 
+    @GET("/api/me/subscriptions/{id}")
+    suspend fun `personalSubscription`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<RecoverySubscriptionsSubscriptionsItem>
+
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>
 

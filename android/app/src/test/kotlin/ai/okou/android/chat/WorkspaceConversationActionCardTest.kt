@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -149,7 +150,7 @@ class WorkspaceConversationActionCardTest {
             val credits = AtomicInteger(1)
             fixture.commandResponse = { request ->
                 when (val path = request.path) {
-                    "/api/me/3rd-party-subscriptions" -> subscriptionResponse(credits.get())
+                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(credits.get())
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
                         assertEquals("POST", request.method)
                         val key =
@@ -168,7 +169,6 @@ class WorkspaceConversationActionCardTest {
             }
             render(fixture, "[Reset usage]($resetLink)", fontScale = 2f)
             waitFor(identity)
-            compose.onNodeWithText("decoy@example.test").assertDoesNotExist()
             compose.onNodeWithText("Weekly quota").performScrollTo().assertIsDisplayed()
             val reset = hasText("Reset usage") and hasClickAction()
             compose.onNode(reset).performScrollTo().assertIsDisplayed()
@@ -192,6 +192,38 @@ class WorkspaceConversationActionCardTest {
         }
     }
 
+    @Test
+    fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() {
+        ChatListApiFixture().use { fixture ->
+            val email = AtomicReference(identity)
+            val writes = AtomicInteger()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(1, email.get())
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                        writes.incrementAndGet()
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                    else -> null
+                }
+            }
+            render(fixture, "[Reset usage]($resetLink)")
+            tap("Reset usage")
+            waitFor("This uses one reset credit for $identity.")
+            val replacement = "updated@example.test"
+            email.set(replacement)
+            tap("Reset usage", fromDialog = true)
+            waitFor(replacement)
+            assertEquals(0, writes.get())
+
+            tap("Reset usage")
+            waitFor("This uses one reset credit for $replacement.")
+            tap("Reset usage", fromDialog = true)
+            waitFor("Codex usage reset")
+            assertEquals(1, writes.get())
+        }
+    }
+
     private fun render(
         fixture: ChatListApiFixture,
         markdown: String,
@@ -201,8 +233,7 @@ class WorkspaceConversationActionCardTest {
         compose.setContent {
             val model = viewModel {
                 WorkspaceConversationActionModel(
-                    fixture.service.conversationBrowser,
-                    fixture.service,
+                    fixture.service.conversationActions,
                     composer,
                     {},
                     {},
@@ -246,11 +277,8 @@ class WorkspaceConversationActionCardTest {
         )
     }
 
-    private fun subscriptionResponse(credits: Int): MockResponse {
-        fun account(id: String, email: String) =
-            """{"id":"$id","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}"""
-        return jsonResponse(
-            """{"subscriptions":[${account(otherThreadId, "decoy@example.test")},${account(accountId, identity)}]}""",
+    private fun subscriptionResponse(credits: Int, email: String = identity): MockResponse =
+        jsonResponse(
+            """{"id":"$accountId","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
         )
-    }
 }

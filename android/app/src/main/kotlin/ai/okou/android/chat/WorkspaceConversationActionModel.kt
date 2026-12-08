@@ -25,20 +25,26 @@ internal sealed interface ConversationWorkspaceRequest {
         ConversationWorkspaceRequest
 }
 
-class BrowserConversationService internal constructor(private val api: ApiClient) {
-    internal suspend fun read(token: String): BrowserAuthorizationRequest = api.read {
+class WorkspaceConversationActionService internal constructor(private val api: ApiClient) {
+    internal suspend fun browserRequest(token: String): BrowserAuthorizationRequest = api.read {
         browserAuthorizationRequest(it, token)
     }
 
-    internal suspend fun allow(token: String) {
+    internal suspend fun allowBrowser(token: String) {
         api.write { applyBrowserAuthorizationRequest(it, token, ApplyBrowserAuthorizationRequest) }
     }
+
+    internal suspend fun subscription(accountId: String) = api.read {
+        personalSubscription(it, accountId)
+    }
+
+    internal suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
+        api.resetSubscription(accountId, idempotencyKey)
 }
 
 class WorkspaceConversationActionModel
 internal constructor(
-    private val browser: BrowserConversationService?,
-    private val accounts: AssistantRecoveryService,
+    private val service: WorkspaceConversationActionService,
     composer: ChatComposerService,
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
@@ -119,7 +125,6 @@ internal constructor(
 
     internal fun allow(request: ConversationWorkspaceRequest.Browser) {
         val entry = mutable.value[request] ?: return
-        val service = browser ?: return
         val id = entry.browserId ?: return
         if (entry.phase !in setOf(Phase.Ready, Phase.RetryApply, Phase.RetryFollowup)) return
         if (!browserInFlight.add(request.token)) return
@@ -148,7 +153,7 @@ internal constructor(
                 }
                 if (before.completedAt == null) {
                     try {
-                        service.allow(request.token)
+                        service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
                         if (
                             error is ApiFailure.Unauthenticated ||
@@ -221,7 +226,7 @@ internal constructor(
                     }
                 }
                 dispatched = true
-                val receipt = accounts.resetSubscription(request.accountId, request.idempotencyKey)
+                val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
                 put(request, entry.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
             } catch (error: ApiFailure) {
                 fail(request, entry, error, if (dispatched) Phase.RetryApply else Phase.ReadFailed)
@@ -233,7 +238,7 @@ internal constructor(
         request: ConversationWorkspaceRequest.Browser,
         expected: String?,
     ) =
-        browser?.read(request.token)?.takeIf {
+        service.browserRequest(request.token).takeIf {
             it.chatThreadId.equals(request.threadId, ignoreCase = true) &&
                 (expected == null || it.id == expected)
         }
@@ -255,7 +260,7 @@ internal constructor(
     }
 
     private suspend fun resetAccount(request: ConversationWorkspaceRequest.Reset) =
-        accounts.recoverySubscriptions().subscriptions.singleOrNull {
+        service.subscription(request.accountId).takeIf {
             it.id == request.accountId &&
                 it.type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN
         }

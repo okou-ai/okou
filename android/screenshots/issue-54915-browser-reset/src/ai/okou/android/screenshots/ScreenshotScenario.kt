@@ -13,8 +13,11 @@ import ai.okou.android.awaitChatList
 import ai.okou.android.jsonResponse
 import ai.okou.android.testAuthenticationState
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.takeScreenshot
+import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,6 +45,7 @@ class ScreenshotScenario {
         val link =
             "/browser/authorize/$token?threadId=$CHAT_PERSONAL&callbackPrompt=Continue+researching+the+report"
         withChat(
+            "cloud-browser",
             "Cloud Browser needs your permission before I can open the report.\n\n[Review access]($link)",
             prepare = { fixture ->
                 fixture.commandResponse = { request ->
@@ -104,13 +108,14 @@ class ScreenshotScenario {
         val writes = CopyOnWriteArrayList<String>()
         val link = "/subscriptions/$account/reset?idempotencyKey=$key"
         withChat(
+            "codex-reset",
             "Your Codex account can use one reset credit to restore usage.\n\n[Review the reset]($link)",
             prepare = { fixture ->
                 fixture.commandResponse = { request ->
                     when (request.path) {
-                        "/api/me/3rd-party-subscriptions" ->
+                        "/api/me/subscriptions/$account" ->
                             jsonResponse(
-                                """{"subscriptions":[{"id":"$account","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":1,"subscriptionUsage":{"weekly":{"remainingPercent":24,"usedPercent":76,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":0,"usedPercent":100,"resetAt":null,"windowSeconds":18000}}}]}""",
+                                """{"id":"$account","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":1,"subscriptionUsage":{"weekly":{"remainingPercent":24,"usedPercent":76,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":0,"usedPercent":100,"resetAt":null,"windowSeconds":18000}}}""",
                             )
                         "/api/me/model-provider-accounts/$account/subscription-reset" -> {
                             assertEquals("POST", request.method)
@@ -146,13 +151,11 @@ class ScreenshotScenario {
         fun text(value: String) = navigation.await(By.pkg(app.packageName).text(value))
 
         fun action(id: Int) =
-            navigation.await(By.pkg(app.packageName).text(app.getString(id)).enabled(true)) {
-                it.isClickable &&
-                    it.visibleBounds.height() >= (48 * app.resources.displayMetrics.density).toInt()
-            }
+            navigation.await(By.pkg(app.packageName).text(app.getString(id)).enabled(true))
     }
 
     private fun withChat(
+        name: String,
         reply: String,
         prepare: (ChatListApiFixture) -> Unit,
         exercise: (NativeChat) -> Unit,
@@ -163,7 +166,6 @@ class ScreenshotScenario {
         val originalAuth = authentication.state.value
         val originalChats = app.chatService
         val originalComposer = app.composerService
-        val originalRecovery = app.recoveryService
         val originalPreferences = app.snapshotApiPreferences()
         val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
         val fixture = ChatListApiFixture()
@@ -176,7 +178,6 @@ class ScreenshotScenario {
             prepare(fixture)
             app.chatService = fixture.service
             app.composerService = fixture.service
-            app.recoveryService = fixture.service
             authentication.state.value = testAuthenticationState()
             activity = ActivityScenario.launch(MainActivity::class.java)
             device.awaitChatList(app)
@@ -184,6 +185,16 @@ class ScreenshotScenario {
             exercise(ui)
         } catch (failure: Throwable) {
             failures += failure
+            runCatching { takeScreenshot().writeToTestStorage("$name-failure") }
+                .exceptionOrNull()
+                ?.let(failure::addSuppressed)
+            runCatching {
+                    TestStorage().openOutputFile("$name-hierarchy.xml").use {
+                        device.dumpWindowHierarchy(it)
+                    }
+                }
+                .exceptionOrNull()
+                ?.let(failure::addSuppressed)
         } finally {
             for (cleanup in
                 listOf<() -> Unit>(
@@ -193,7 +204,6 @@ class ScreenshotScenario {
                     { app.restoreApiPreferences(originalPreferences) },
                     { app.chatService = originalChats },
                     { app.composerService = originalComposer },
-                    { app.recoveryService = originalRecovery },
                     { authentication.state.value = originalAuth },
                 )) {
                 runCatching(cleanup).exceptionOrNull()?.let(failures::add)

@@ -721,10 +721,10 @@ the current workspace session. After authorization, use the request ID to
 send or reconcile the optional follow-up. Read back an uncertain
 authorization before offering another action.
 
-Show the Codex account, usage windows, renewal and reset credits on the
-reset card. Use the shared reset confirmation with the account label before
-submitting. Keep the original link's idempotency key for any submission
-retry, including when the account has since used its last credit.
+Show the linked Codex account's live usage windows, renewal and reset credits.
+Use the shared reset confirmation with the account label and verify the
+account again before submitting. Reuse the link's original idempotency key
+on retries, including when the account has since used its last credit.
 
 ## Inline images and video
 

@@ -70,7 +70,10 @@ import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
-import { personalModelProviderAccountsByIdContract } from "../contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalSubscriptionsContract,
+} from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   workflowAutomationsContract,
@@ -584,6 +587,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "recoverySubscriptions",
     response: "RecoverySubscriptions",
     route: thirdPartySubscriptionsMainContract.list,
+  },
+  {
+    name: "personalSubscription",
+    response: "RecoverySubscriptionsSubscriptionsItem",
+    route: personalSubscriptionsContract.get,
   },
   {
     name: "recoveryBilling",
@@ -1354,10 +1362,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RecoverySubscriptionsSubscriptionsItem",
+    schema: personalSubscriptionsContract.get.responses[200],
+    direction: "output",
+    preserveOptionalNullable: ["subscriptionCredits"],
+    reusableOutput: true,
+  },
+  {
     name: "RecoverySubscriptions",
     schema: thirdPartySubscriptionsMainContract.list.responses[200],
     direction: "output",
-    preserveOptionalNullable: ["subscriptionCredits"],
   },
   {
     name: "RecoveryBilling",

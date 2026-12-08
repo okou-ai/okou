@@ -898,16 +898,18 @@ class SessionModel(
                             )
                         }
                     }
-                val workspaceActions = store.workspaceModel {
-                    WorkspaceConversationActionModel(
-                        owner.conversationBrowser,
-                        owner,
-                        owner,
-                        chats::refreshAfterSend,
-                        { workspaceFailure(ticket, snapshot, it) },
-                        recoveredActions?.workspaceActions.orEmpty(),
-                    )
-                }
+                val workspaceActions =
+                    owner.conversationActions?.let { service ->
+                        store.workspaceModel {
+                            WorkspaceConversationActionModel(
+                                service,
+                                owner,
+                                chats::refreshAfterSend,
+                                { workspaceFailure(ticket, snapshot, it) },
+                                recoveredActions?.workspaceActions.orEmpty(),
+                            )
+                        }
+                    }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
