@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1242.0](https://github.com/okou-ai/okou/compare/app-v0.1241.0...app-v0.1242.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network settings in one dialog ([#55065](https://github.com/okou-ai/okou/issues/55065)) ([304604a](https://github.com/okou-ai/okou/commit/304604ae81bbe7b9af34dbdb536fc39eea742075))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.925.0
+    * @okouai/ui bumped to 1.27.10
+
 ## [0.1241.0](https://github.com/okou-ai/okou/compare/app-v0.1240.0...app-v0.1241.0) (2026-12-08)
 
 

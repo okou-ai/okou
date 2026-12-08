@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.925.0](https://github.com/okou-ai/okou/compare/core-v8.924.0...core-v8.925.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network settings in one dialog ([#55065](https://github.com/okou-ai/okou/issues/55065)) ([304604a](https://github.com/okou-ai/okou/commit/304604ae81bbe7b9af34dbdb536fc39eea742075))
+
 ## [8.924.0](https://github.com/okou-ai/okou/compare/core-v8.923.1...core-v8.924.0) (2026-12-08)
 
 
