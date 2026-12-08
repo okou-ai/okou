@@ -12,6 +12,10 @@ import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { nowDate } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  chatListEvent,
+  installChatListStream,
+} from "./chat-list-test-helpers.ts";
+import {
   createMessageExperienceHelpers,
   findFastControl,
   queryFastControl,
@@ -367,4 +371,83 @@ test("shows update guidance when Desktop does not support folder browsing yet", 
   await screen.findByText("Update Okou Desktop to browse folders.");
   // Manual path fallback stays available.
   await expect(findFastControl("button", "Enter path")).resolves.toBeTruthy();
+});
+
+test("waits for optimistic thread creation to settle before reading thread workspace", async () => {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [
+        FeatureSwitchKey.RemoteDevices,
+        FeatureSwitchKey.ThreadWorkspace,
+      ],
+    });
+  });
+  mockDesktopDirectory();
+  context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  });
+  const stream = installChatListStream(context, { caseId: 371, snapshot: [] });
+  const createStarted = context.mocks.deferred<{ id: string; event: string }>();
+  const releaseCreate = context.mocks.deferred<void>();
+  const createCompleted = context.mocks.deferred<void>();
+  let persistedThreadId: string | null = null;
+  const workspaceGets: string[] = [];
+
+  context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
+    if (!body.clientThreadId || !body.eventId) {
+      throw new Error("Missing client identity on create");
+    }
+    createStarted.resolve({ id: body.clientThreadId, event: body.eventId });
+    await releaseCreate.promise;
+    persistedThreadId = body.clientThreadId;
+    createCompleted.resolve();
+    return respond(201, {
+      id: body.clientThreadId,
+      title: body.title ?? null,
+      createdAt: nowDate().toISOString(),
+      selectedModel: body.model ?? "auto",
+      serviceTier: null,
+    });
+  });
+
+  context.mocks.api(chatThreadWorkspaceContract.get, ({ params, respond }) => {
+    workspaceGets.push(params.id);
+    if (params.id !== persistedThreadId) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
+    }
+    return respond(200, {
+      workspace: { connectionId, path: "~/code/okou" },
+    });
+  });
+
+  await setupPage({ context, path: "/" });
+  await findFastControl("button", "Workspace");
+
+  const editor = await screen.findByRole("textbox");
+  await fillComposer(editor, "Hello from a brand new thread");
+  click(await findFastControl("button", "Send"));
+
+  const identity = await createStarted.promise;
+  await waitFor(() => {
+    expect(window.location.pathname).toBe(`/chats/${identity.id}`);
+  });
+  await findFastControl("button", "Workspace");
+  expect(workspaceGets).toStrictEqual([]);
+  expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
+
+  releaseCreate.resolve();
+  await createCompleted.promise;
+  stream.setEvents([
+    chatListEvent(371, 2, "created", identity.id, {
+      id: identity.event,
+      title: "Brand new thread",
+    }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+
+  await findFastControl("button", "Workspace: okou");
+  expect(workspaceGets).toStrictEqual([identity.id]);
+  expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
 });
