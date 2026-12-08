@@ -486,7 +486,9 @@ test("projects-057 A Project mention reveals the hidden list at Launch while the
       ),
     );
     const el = anchors.find((a) => {
-      return a.parentElement?.textContent?.includes("Look at");
+      return a
+        .closest("[data-structured-user-message]")
+        ?.textContent?.includes("Look at");
     });
     expect(el).toBeVisible();
     return el!;

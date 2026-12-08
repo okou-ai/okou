@@ -420,7 +420,7 @@ const PROJECT_ICON_PATHS = [
 
 /**
  * Chat, artifact and project references share one chip: a type icon, one
- * truncated line with the full title on hover, and a visible node selection.
+ * truncated line, and a visible node selection.
  */
 function createInlineReferenceNodeView(
   node: ProseMirrorNode,
@@ -447,7 +447,6 @@ function createInlineReferenceNodeView(
     const next = content(nextNode);
     next.mark(dom);
     title.textContent = next.title;
-    dom.title = next.title;
   }
   render(node);
 

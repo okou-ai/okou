@@ -30,7 +30,6 @@ export function ProjectReference({
             locate(part.projectId, pageSignal);
           }
         }}
-        title={part.nameSnapshot}
         className={className}
       >
         <Folder

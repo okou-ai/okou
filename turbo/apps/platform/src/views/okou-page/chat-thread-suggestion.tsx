@@ -1,6 +1,6 @@
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { cn, PopoverContent } from "@okouai/ui";
+import { cn, PopoverContent, Skeleton } from "@okouai/ui";
 import { Folder, MessageCircle, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
@@ -111,8 +111,8 @@ function ArtifactSuggestionPlaceholder() {
       data-testid="chat-thread-suggestion-loading"
       className="flex h-8 w-full items-center gap-2 px-2"
     >
-      <span className="size-4 shrink-0 rounded bg-muted motion-safe:animate-pulse" />
-      <span className="h-3 w-44 max-w-[60%] rounded bg-muted motion-safe:animate-pulse" />
+      <Skeleton className="size-4 shrink-0 rounded" />
+      <Skeleton className="h-3 w-44 max-w-[60%] rounded" />
     </div>
   );
 }
@@ -153,35 +153,36 @@ export function ComposerMentionSuggestionMenu({
       className="flex max-h-[min(16rem,var(--available-height))] w-(--anchor-width) flex-col overflow-hidden p-0 md:max-h-[min(20rem,var(--available-height))]"
       data-testid="chat-thread-suggestion-menu"
     >
-      <div
-        role="listbox"
-        className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5 [scroll-padding-block:6px]"
-      >
-        <div className="pt-1.5">
-          {chatThreads.map((chatThread, index) => {
-            return (
-              <ComposerMentionSuggestionItem
-                key={`${suggestionKind(chatThread)}:${chatThread.id}`}
-                suggestion={chatThread}
-                selected={index === selectedIndex}
-                onSelect={() => {
-                  onSelectChatThread(chatThread);
-                }}
-                onHighlight={() => {
-                  onHighlight(index);
-                }}
-              />
-            );
-          })}
-          {loading && <ArtifactSuggestionPlaceholder />}
-          {!loading && chatThreads.length === 0 && (
-            <div className="flex h-8 items-center px-2 text-sm text-muted-foreground">
-              {t(($) => {
-                return $.sidebar.noResults;
-              })}
-            </div>
-          )}
-        </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5 [scroll-padding-block:6px]">
+        {chatThreads.length > 0 || loading ? (
+          <div role="listbox" className="pt-1.5">
+            {chatThreads.map((chatThread, index) => {
+              return (
+                <ComposerMentionSuggestionItem
+                  key={`${suggestionKind(chatThread)}:${chatThread.id}`}
+                  suggestion={chatThread}
+                  selected={index === selectedIndex}
+                  onSelect={() => {
+                    onSelectChatThread(chatThread);
+                  }}
+                  onHighlight={() => {
+                    onHighlight(index);
+                  }}
+                />
+              );
+            })}
+            {loading && <ArtifactSuggestionPlaceholder />}
+          </div>
+        ) : (
+          <div
+            role="status"
+            className="mt-1.5 flex h-8 items-center px-2 text-sm text-muted-foreground"
+          >
+            {t(($) => {
+              return $.sidebar.noResults;
+            })}
+          </div>
+        )}
       </div>
     </PopoverContent>
   );

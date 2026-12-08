@@ -461,10 +461,11 @@ function composerSuggestionSignals(
       query: range.query,
       scopeKey,
       chatThreads: rankMentionMatches(
-        [...legacy.chatThreads, ...candidates],
+        [...legacy.chatThreads, ...candidates.rows],
         range.query,
         MAX_MENTION_SUGGESTIONS,
       ),
+      artifactsPending: candidates.pending,
     };
   });
   const sessionActive$ = computed((get) => {

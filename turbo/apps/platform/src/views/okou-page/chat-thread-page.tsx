@@ -7055,7 +7055,6 @@ function UserMessageArtifactReference({
     <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
       <span
         data-structured-artifact-reference=""
-        title={part.titleSnapshot}
         className={STRUCTURED_INLINE_REFERENCE_CLASS}
       >
         <Package

@@ -3,6 +3,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import type { ReactNode } from "react";
@@ -576,8 +577,8 @@ function useComposerWorkflowSuggestions(
 /**
  * The @-mention menu shows results for the current query. Project and chat
  * rows show as soon as they are ranked; while the Project's artifacts are still
- * loading, a placeholder row holds their place. A query with no match keeps
- * the menu open to say so.
+ * loading or being searched for, a placeholder row holds their place. A query
+ * with no match keeps the menu open to say so.
  */
 function useComposerMentionSuggestions(
   composer: ComposerSignals,
@@ -586,7 +587,12 @@ function useComposerMentionSuggestions(
   const chatThreadRange = useGet(
     composer.suggestion.activeChatThreadSuggestionRange$,
   );
-  const merged = useLoadable(composer.suggestion.chatThreadSuggestions$);
+  // The last result stays while the same query refreshes (a catalog change or
+  // a directory search), so its rows and the selection over them hold still.
+  const merged = useLastResolved(composer.suggestion.chatThreadSuggestions$);
+  const mergedState = useLoadableState(
+    composer.suggestion.chatThreadSuggestions$,
+  );
   const local = useLastResolved(
     composer.suggestion.localChatThreadSuggestions$,
   );
@@ -602,18 +608,26 @@ function useComposerMentionSuggestions(
       result.scopeKey === scopeKey
     );
   }
-  const mergedResult = merged.state === "hasData" ? merged.data : undefined;
   let chatThreads: readonly ComposerChatThreadSuggestion[] = [];
   let loading = false;
   let resolved = false;
-  if (current(mergedResult)) {
-    chatThreads = mergedResult.chatThreads;
+  if (current(merged)) {
+    chatThreads = merged.chatThreads;
+    // Artifacts that became part of this query after its first rows (the
+    // Project's candidates load once the query starts) are still to come.
+    loading =
+      merged.artifactsPending === true ||
+      (artifactsActive &&
+        mergedState === "loading" &&
+        !merged.chatThreads.some((row) => {
+          return row.kind === "artifact";
+        }));
     resolved = true;
-  } else if (current(local)) {
+  } else if (current(local) && artifactsActive && mergedState !== "hasError") {
+    // The query's artifacts are on their way; a failed load keeps the menu's
+    // previous behavior and is reported where the query started it.
     chatThreads = local.chatThreads;
-    // A failed artifact load leaves the local rows; its error is reported
-    // where the query started it.
-    loading = artifactsActive && merged.state !== "hasError";
+    loading = true;
     resolved = true;
   }
   return {
