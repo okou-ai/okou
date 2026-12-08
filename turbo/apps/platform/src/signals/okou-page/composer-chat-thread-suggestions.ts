@@ -12,6 +12,8 @@ export interface ComposerChatThreadSuggestionResult {
   readonly query: string | null;
   readonly scopeKey?: string;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
+  /** The query's Project artifacts are still to be searched for. */
+  readonly artifactsPending?: boolean;
 }
 
 function* titledChatThreads(

@@ -101,7 +101,6 @@ import {
 } from "lucide-react";
 import {
   cn,
-  inlineReferenceVariants,
   getShortcutLabel,
   getShortcutParts,
   Button,
@@ -7053,7 +7052,19 @@ function UserMessageArtifactReference({
   part: Extract<UserMessagePart, { type: "artifact" }>;
 }) {
   return (
-    <span className={inlineReferenceVariants()}>{part.titleSnapshot}</span>
+    <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
+      <span
+        data-structured-artifact-reference=""
+        className={STRUCTURED_INLINE_REFERENCE_CLASS}
+      >
+        <Package
+          size={13}
+          className="shrink-0 text-selected-foreground"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+      </span>
+    </span>
   );
 }
 

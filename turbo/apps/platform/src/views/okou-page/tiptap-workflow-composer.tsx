@@ -3,6 +3,7 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import type { ReactNode } from "react";
@@ -23,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { i18n } from "../../i18n/index.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
+import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerMentionSuggestionMenu } from "./chat-thread-suggestion.tsx";
@@ -397,7 +399,11 @@ function handleSuggestionMenuKeyDown(
   context: ComposerSuggestionKeyDownContext,
   onKeyDown: ComposerKeyDownContext["onKeyDown"],
 ): boolean {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+  if (
+    (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+    // An open menu with no rows (no match yet) leaves the caret its arrows.
+    context.suggestionOrder.length > 0
+  ) {
     event.preventDefault();
     const direction = event.key === "ArrowDown" ? 1 : -1;
     const next = nextSuggestionIndex(
@@ -456,7 +462,9 @@ interface ComposerSuggestionMenuState {
   readonly quickActions: readonly SlashAction[];
   readonly showWorkflows: boolean;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
+  readonly mentionsLoading: boolean;
   readonly showMentions: boolean;
+  readonly highlightSuggestion: (index: number) => void;
   readonly selectWorkflow: (workflow: ComposerSlashWorkflow) => void;
   readonly selectChatThread: (chatThread: ComposerChatThreadSuggestion) => void;
   readonly handleKeyDown: (event: KeyboardEvent) => boolean;
@@ -567,7 +575,10 @@ function useComposerWorkflowSuggestions(
 }
 
 /**
- * The @-mention menu shows results for the current query.
+ * The @-mention menu shows results for the current query. Project and chat
+ * rows show as soon as they are ranked; while the Project's artifacts are still
+ * loading or being searched for, a placeholder row holds their place. A query
+ * with no match keeps the menu open to say so.
  */
 function useComposerMentionSuggestions(
   composer: ComposerSignals,
@@ -576,22 +587,53 @@ function useComposerMentionSuggestions(
   const chatThreadRange = useGet(
     composer.suggestion.activeChatThreadSuggestionRange$,
   );
-  const chatThreadResult = useLastResolved(
+  // The last result stays while the same query refreshes (a catalog change or
+  // a directory search), so its rows and the selection over them hold still.
+  const merged = useLastResolved(composer.suggestion.chatThreadSuggestions$);
+  const mergedState = useLoadableState(
     composer.suggestion.chatThreadSuggestions$,
   );
+  const local = useLastResolved(
+    composer.suggestion.localChatThreadSuggestions$,
+  );
+  const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
   const scopeKey = useGet(composer.suggestion.chatThreadSuggestionScopeKey$);
-  const result =
-    chatThreadRange &&
-    chatThreadResult &&
-    chatThreadResult.query === chatThreadRange.query &&
-    chatThreadResult.scopeKey === scopeKey
-      ? chatThreadResult
-      : null;
-  const chatThreads = result?.chatThreads ?? [];
+  function current(
+    result: ComposerChatThreadSuggestionResult | undefined,
+  ): result is ComposerChatThreadSuggestionResult {
+    return (
+      chatThreadRange !== null &&
+      result !== undefined &&
+      result.query === chatThreadRange.query &&
+      result.scopeKey === scopeKey
+    );
+  }
+  let chatThreads: readonly ComposerChatThreadSuggestion[] = [];
+  let loading = false;
+  let resolved = false;
+  if (current(merged)) {
+    chatThreads = merged.chatThreads;
+    // Artifacts that became part of this query after its first rows (the
+    // Project's candidates load once the query starts) are still to come.
+    loading =
+      merged.artifactsPending === true ||
+      (artifactsActive &&
+        mergedState === "loading" &&
+        !merged.chatThreads.some((row) => {
+          return row.kind === "artifact";
+        }));
+    resolved = true;
+  } else if (current(local) && artifactsActive && mergedState !== "hasError") {
+    // The query's artifacts are on their way; a failed load keeps the menu's
+    // previous behavior and is reported where the query started it.
+    chatThreads = local.chatThreads;
+    loading = true;
+    resolved = true;
+  }
   return {
     chatThreads,
-    showMentions:
-      slashRange === null && chatThreadRange !== null && chatThreads.length > 0,
+    loading,
+    showMentions: slashRange === null && chatThreadRange !== null && resolved,
   };
 }
 
@@ -888,7 +930,9 @@ function useComposerSuggestionMenu({
     quickActions: slashActions.quickActions,
     showWorkflows,
     chatThreads,
+    mentionsLoading: mentions.loading,
     showMentions,
+    highlightSuggestion: setSelectedIndex,
     selectWorkflow: insertWorkflow,
     selectChatThread: insertChatThread,
     handleKeyDown,
@@ -1033,8 +1077,10 @@ function ComposerSuggestionSession({
             menuRef={setMentionHintMenuRef}
             anchor={suggestionAnchor}
             chatThreads={suggestionMenu.chatThreads}
+            loading={suggestionMenu.mentionsLoading}
             selectedIndex={suggestionMenu.selectedIndex}
             onSelectChatThread={suggestionMenu.selectChatThread}
+            onHighlight={suggestionMenu.highlightSuggestion}
           />
         )}
       </Popover>

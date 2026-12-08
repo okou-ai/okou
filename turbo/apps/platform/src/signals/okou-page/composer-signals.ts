@@ -147,6 +147,14 @@ type ComposerSuggestionSignals = Pick<
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
   readonly chatThreadSuggestionScopeKey$: Computed<string>;
+  /**
+   * The query's project and chat rows, ranked like the full result, without
+   * waiting for the Project's artifacts. The menu shows them while artifact
+   * candidates or a directory search are still pending.
+   */
+  readonly localChatThreadSuggestions$: WorkflowComposerSignals["chatThreadSuggestions$"];
+  /** The query's Project artifacts are part of the @ menu's results. */
+  readonly artifactMentionsActive$: Computed<boolean>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
     [HTMLElement | null, (event: KeyboardEvent) => boolean]
@@ -424,6 +432,23 @@ function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
 ): ComposerSuggestionSignals {
+  const localChatThreadSuggestions$ = computed(async (get) => {
+    const scopeKey = get(artifacts.scopeKey$);
+    const range = get(composer.activeChatThreadSuggestionRange$);
+    const legacy = await get(composer.chatThreadSuggestions$);
+    if (!range) {
+      return { ...legacy, scopeKey };
+    }
+    return {
+      query: range.query,
+      scopeKey,
+      chatThreads: rankMentionMatches(
+        legacy.chatThreads,
+        range.query,
+        MAX_MENTION_SUGGESTIONS,
+      ),
+    };
+  });
   const chatThreadSuggestions$ = computed(async (get) => {
     const scopeKey = get(artifacts.scopeKey$);
     const range = get(composer.activeChatThreadSuggestionRange$);
@@ -436,10 +461,11 @@ function composerSuggestionSignals(
       query: range.query,
       scopeKey,
       chatThreads: rankMentionMatches(
-        [...legacy.chatThreads, ...candidates],
+        [...legacy.chatThreads, ...candidates.rows],
         range.query,
         MAX_MENTION_SUGGESTIONS,
       ),
+      artifactsPending: candidates.pending,
     };
   });
   const sessionActive$ = computed((get) => {
@@ -478,6 +504,8 @@ function composerSuggestionSignals(
     activeSlashRange$: composer.activeSlashRange$,
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
+    localChatThreadSuggestions$,
+    artifactMentionsActive$: artifacts.active$,
     chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
