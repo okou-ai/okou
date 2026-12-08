@@ -121,7 +121,7 @@
     <string name="connector_device_failed">No se pudo completar la autorización del dispositivo.</string>
     <string name="connector_access_scope">Las políticas de acceso se aplican a todos tus chats en este espacio de trabajo.</string>
     <string name="connector_access_policy">Política de acceso</string>
-    <string name="connector_access_timed">Permitido · quedan %1$s</string>
+    <string name="connector_access_timed">Permitido · durante %1$s más</string>
     <string name="connector_access_deny">Denegar</string>
     <string name="connector_access_expired">Acceso caducado</string>
     <string name="connector_access_allow_always">Permitir siempre</string>
