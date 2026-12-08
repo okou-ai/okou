@@ -645,7 +645,7 @@ if mode == "steer-early-exit":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    (steer_req,) = read_expected_requests("session/prompt")
+    read_expected_requests("session/prompt")
     sys.exit(17)
 
 if mode == "steer-natural-finish-then-rpc-error":
@@ -985,7 +985,7 @@ if mode == "steer-multi-thought-then-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
+    steer_1 = read_expected_requests("session/prompt", count=2)[0]
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -1020,7 +1020,7 @@ if mode == "steer-initial-thought-then-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
+    steer_1 = read_expected_requests("session/prompt", count=2)[0]
     # Reasoning emitted while Prompt 1 is still in flight must not confirm steer 1.
     send_update(
         session,
@@ -1263,7 +1263,7 @@ if mode == "steer-session-change-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    (steer_req,) = read_expected_requests("session/prompt")
+    read_expected_requests("session/prompt")
     send_update(
         "11111111-1111-4111-8111-111111111111",
         {
@@ -1401,7 +1401,7 @@ if mode == "steer-quoted-notice-slow-prose":
 if mode == "steer-orphaned-cancel-timeout":
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    (steer_req,) = read_expected_requests("session/prompt")
+    read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
