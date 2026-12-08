@@ -12,6 +12,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -86,6 +87,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -131,6 +133,7 @@ class OkouAppTest {
         chatService: ChatListService = TestChatService(),
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
+        namePresentation: WorkspaceNamePresentation? = null,
     ): MemberPreferencesModel {
         val models = compose.runOnIdle {
             val provider =
@@ -262,6 +265,7 @@ class OkouAppTest {
                                 models.first.second,
                                 controls,
                                 projectExpansion = null,
+                                namePresentation = namePresentation,
                                 defaultModel = defaultModel,
                                 snackbar = snackbar,
                                 feedbackInOverlay = feedbackInOverlay,
@@ -478,7 +482,21 @@ class OkouAppTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateOverflowOpensTheSameFilterMenu() {
-        render(updateState = { availableUpdate })
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            render(
+                updateState = { availableUpdate },
+                namePresentation = WorkspaceNamePresentation(),
+            )
+            assertUpdateOverflowFilterMenu()
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    private fun assertUpdateOverflowFilterMenu() {
         val more = compose.onNodeWithContentDescription("More actions")
         more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         more.performClick()
