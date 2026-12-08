@@ -18,6 +18,14 @@ def read_msg():
     return json.loads(line)
 
 
+def read_expected_requests(method, *, count=1):
+    """Read the whole group before checking its methods."""
+    requests = [read_msg() for _ in range(count)]
+    for request in requests:
+        assert request["method"] == method
+    return requests
+
+
 def send_msg(obj):
     print(json.dumps(obj), flush=True)
 
@@ -72,8 +80,7 @@ def wait_for_release_socket(release_sock_path, marker_path, marker_text):
 
 
 def expect_resume(session_id, append):
-    req = read_msg()
-    assert req["method"] == "session/resume"
+    (req,) = read_expected_requests("session/resume")
     assert req["params"]["sessionId"] == session_id
     if append:
         actual = req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"]
@@ -87,8 +94,7 @@ def expect_resume(session_id, append):
 
 
 def expect_close(session_id):
-    req = read_msg()
-    assert req["method"] == "session/close"
+    (req,) = read_expected_requests("session/close")
     assert req["params"] == {"sessionId": session_id}
     return req["id"]
 
@@ -216,8 +222,7 @@ print(
 )
 
 # 1. initialize
-init_req = read_msg()
-assert init_req["method"] == "initialize"
+(init_req,) = read_expected_requests("initialize")
 send_result(
     init_req["id"],
     {
@@ -260,8 +265,7 @@ if mode.startswith("resume"):
             sys.exit(0)
 
 if not retained_session:
-    req = read_msg()
-    assert req["method"] == "session/new"
+    (req,) = read_expected_requests("session/new")
     assert "_meta" not in req["params"]
     if mode == "auth":
         send_error(req["id"], -32000, "Authentication required")
@@ -275,13 +279,11 @@ if not retained_session:
         send_result(expect_resume(session, rule), {})
 
 # 3. session/set_mode & session/set_config_option
-mode_req = read_msg()
-assert mode_req["method"] == "session/set_mode"
+(mode_req,) = read_expected_requests("session/set_mode")
 assert mode_req["params"] == {"sessionId": session, "modeId": "accept-edits"}
 send_result(mode_req["id"], {})
 
-model_req = read_msg()
-assert model_req["method"] == "session/set_config_option"
+(model_req,) = read_expected_requests("session/set_config_option")
 assert model_req["params"] == {
     "sessionId": session,
     "configId": "model",
@@ -289,8 +291,7 @@ assert model_req["params"] == {
 }
 send_result(model_req["id"], {})
 
-effort_req = read_msg()
-assert effort_req["method"] == "session/set_config_option"
+(effort_req,) = read_expected_requests("session/set_config_option")
 assert effort_req["params"] == {
     "sessionId": session,
     "configId": "thought_level",
@@ -299,8 +300,7 @@ assert effort_req["params"] == {
 send_result(effort_req["id"], {})
 
 # 4. initial session/prompt
-prompt_req = read_msg()
-assert prompt_req["method"] == "session/prompt"
+(prompt_req,) = read_expected_requests("session/prompt")
 assert prompt_req["params"] == {
     "sessionId": session,
     "prompt": [{"type": "text", "text": 'First line\n"Second" line.'}],
@@ -387,8 +387,7 @@ if mode == "ai-credits-low":
 
 if mode == "cancel":
     (directory / "ready").write_text(str(os.getpid()))
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(prompt_req["id"], {"stopReason": "cancelled"})
     finish(session)
@@ -410,8 +409,7 @@ if mode == "cancel-drain-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     send_error(prompt_req["id"], -32603, "cancel failed: provider-private-marker")
     # If the Guest erroneously attempts a clean session/close after an RPC error
@@ -442,8 +440,7 @@ if mode in ("cancel-hold-timeout", "cancel-hold-user"):
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     release_sock_path = directory / "r.sock"
     release_sock_path.unlink(missing_ok=True)
@@ -478,8 +475,7 @@ if mode == "cancel-grace-exceeded":
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     (directory / "cancel-received").write_text("cancel-received\n")
     # Withhold the prompt response so CANCEL_GRACE must expire; if the Guest
@@ -572,8 +568,7 @@ if mode == "steer":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     assert steer_req["params"] == {
         "sessionId": session,
         "prompt": [{"type": "text", "text": "Steer to the new answer."}],
@@ -625,8 +620,7 @@ if mode == "steer-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_update(
         session,
         {
@@ -651,8 +645,7 @@ if mode == "steer-early-exit":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     sys.exit(17)
 
 if mode == "steer-natural-finish-then-rpc-error":
@@ -667,8 +660,7 @@ if mode == "steer-natural-finish-then-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_update(
         session,
         {
@@ -717,8 +709,7 @@ if mode == "steer-executor-not-idle":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -743,8 +734,7 @@ if mode == "steer-quota":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -772,8 +762,7 @@ if mode == "steer-cancelled-response":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_result(steer_req["id"], {"stopReason": "cancelled"})
     finish(session)
@@ -791,8 +780,7 @@ if mode == "steer-response-only":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(
         prompt_req["id"],
         {
@@ -829,10 +817,7 @@ if mode == "steer-concurrent-two":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_result(steer_1["id"], {"stopReason": "end_turn"})
     send_update(
@@ -859,11 +844,9 @@ if mode == "steer-cancel-pending":
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     (directory / "steer-received").write_text("steer-received\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     (directory / "cancel-received").write_text("cancel-received\n")
     # Even if prompt #1 finishes and emits late output during cancel drain,
@@ -893,10 +876,7 @@ if mode == "steer-cancel-multi-handoff":
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     # Match real `agy 1.5.25` multi-steer handoff: both P1 and S1 settle early
     # with `end_turn` while P1's tool finishes and S2 holds the bundled turn.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
@@ -912,8 +892,7 @@ if mode == "steer-cancel-multi-handoff":
         },
     )
     (directory / "steer-received").write_text("steer-received\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     (directory / "cancel-received").write_text("cancel-received\n")
     send_result(steer_2["id"], {"stopReason": "cancelled"})
@@ -933,11 +912,9 @@ if mode == "steer-timeout-pending":
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     (directory / "steer-received").write_text("steer-received\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     (directory / "cancel-received").write_text("cancel-received\n")
     send_result(prompt_req["id"], {"stopReason": "cancelled"})
@@ -965,10 +942,7 @@ if mode == "steer-multi-thought-then-cancel":
     )
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     send_update(
         session,
         {
@@ -992,8 +966,7 @@ if mode == "steer-multi-thought-then-cancel":
             "content": {"type": "text", "text": "More reasoning for steer 1"},
         },
     )
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(steer_1["id"], {"stopReason": "cancelled"})
     send_result(steer_2["id"], {"stopReason": "cancelled"})
@@ -1012,10 +985,7 @@ if mode == "steer-multi-thought-then-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -1050,10 +1020,7 @@ if mode == "steer-initial-thought-then-rpc-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     # Reasoning emitted while Prompt 1 is still in flight must not confirm steer 1.
     send_update(
         session,
@@ -1079,8 +1046,7 @@ if mode == "steer-after-executor-error-recovers":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_update(
         session,
         {
@@ -1137,8 +1103,7 @@ if mode == "steer-after-executor-error-empty":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_update(
         session,
         {
@@ -1169,8 +1134,7 @@ if mode == "steer-inherited-tool-then-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     # `agy` resolves P1 immediately with `end_turn` on steer arrival while P1's
     # in-flight tool finishes, then fails the LLM call carrying S1.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
@@ -1213,10 +1177,7 @@ if mode == "steer-multi-handoff-then-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_result(steer_1["id"], {"stopReason": "end_turn"})
     send_update(
@@ -1255,10 +1216,7 @@ if mode == "steer-multi-handoff-response-only":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_result(steer_1["id"], {"stopReason": "end_turn"})
     send_result(steer_2["id"], {"stopReason": "end_turn"})
@@ -1277,10 +1235,7 @@ if mode == "steer-out-of-order-handoff":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     # Match real `agy 1.5.25` concurrent steer race: P1 and the newer steer_2
     # resolve early with `end_turn` while steer_1 retains the active turn.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
@@ -1308,8 +1263,7 @@ if mode == "steer-session-change-error":
         },
     )
     (directory / "ready").write_text(str(os.getpid()))
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_update(
         "11111111-1111-4111-8111-111111111111",
         {
@@ -1323,8 +1277,7 @@ if mode == "steer-session-change-error":
 if mode == "steer-orphaned-401":
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     # Match live `agy 1.5.25`: resolve P1 with `end_turn` on steer handoff,
     # emit safe partial text + split terminal error notice + async title metadata,
     # and withhold `steer_req`'s JSON-RPC response until `session/cancel`.
@@ -1361,8 +1314,7 @@ if mode == "steer-orphaned-401":
     )
     sync_peer_consumed("sync-orphan-401")
     (directory / "notice-armed").write_text("notice-armed\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(
         steer_req["id"],
@@ -1377,10 +1329,7 @@ if mode == "steer-orphaned-401":
 if mode == "steer-orphaned-multi-quota":
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_1 = read_msg()
-    steer_2 = read_msg()
-    assert steer_1["method"] == "session/prompt"
-    assert steer_2["method"] == "session/prompt"
+    steer_1, steer_2 = read_expected_requests("session/prompt", count=2)
     # Match live `agy 1.5.25` multi-steer handoff: both P1 and S1 settle early
     # with `end_turn`, then the active HTTP request fails with a 429 quota
     # error and leaves S2 orphaned until `session/cancel`.
@@ -1409,8 +1358,7 @@ if mode == "steer-orphaned-multi-quota":
     )
     sync_peer_consumed("sync-orphan-multi")
     (directory / "notice-armed").write_text("notice-armed\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     send_result(steer_2["id"], {"stopReason": "cancelled"})
     finish(session)
@@ -1419,8 +1367,7 @@ if mode == "steer-orphaned-multi-quota":
 if mode == "steer-quoted-notice-slow-prose":
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -1454,8 +1401,7 @@ if mode == "steer-quoted-notice-slow-prose":
 if mode == "steer-orphaned-cancel-timeout":
     (directory / "peer-pid").write_text(str(os.getpid()))
     (directory / "ready").write_text("ready\n")
-    steer_req = read_msg()
-    assert steer_req["method"] == "session/prompt"
+    (steer_req,) = read_expected_requests("session/prompt")
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     send_update(
         session,
@@ -1473,8 +1419,7 @@ if mode == "steer-orphaned-cancel-timeout":
     )
     sync_peer_consumed("sync-orphan-timeout")
     (directory / "notice-armed").write_text("notice-armed\n")
-    cancel_msg = read_msg()
-    assert cancel_msg["method"] == "session/cancel"
+    (cancel_msg,) = read_expected_requests("session/cancel")
     assert cancel_msg["params"] == {"sessionId": session}
     (directory / "cancel-received").write_text("cancel-received\n")
     # Withhold the cancel response so CANCEL_GRACE expires; if the Guest
