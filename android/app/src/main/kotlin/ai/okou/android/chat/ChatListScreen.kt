@@ -60,14 +60,18 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -76,6 +80,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -88,6 +93,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -144,7 +150,7 @@ internal fun ChatListScreen(
     open: (ConfirmedChat) -> Unit,
     provisionalChats: List<ProvisionalChat>,
     openProvisional: (ProvisionalChat) -> Unit,
-    performRowAction: (String, ChatRowAction) -> Unit,
+    performRowAction: (String, ChatRowAction) -> Boolean,
     requestMove: (String) -> Unit,
     moveFocus: ProjectMoveFocus?,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
@@ -196,7 +202,7 @@ internal fun ChatListScreen(
                 dismiss = { deletingId = null },
                 confirm = {
                     deletingId = null
-                    performRowAction(id, ChatRowAction.Delete)
+                    performRowAction(id, ChatRowAction.Delete).let {}
                 },
             )
         } else {
@@ -244,7 +250,45 @@ internal fun ChatListScreen(
         ) {
             state.projectUnreadChatIds(unreadChatIds)
         }
-    val groups =
+    val archiveSwipes =
+        remember(listState, projectExpansion, state.filter) {
+            mutableStateMapOf<String, ChatArchiveSwipe>()
+        }
+    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    for ((id, swipe) in archiveSwipes) {
+        val current = state.threads.firstOrNull { it.id == id }
+        val sameRow =
+            current != null && current.hidden != true && current.projectId == swipe.thread.projectId
+        val exit = swipe.leavesFilter && sameRow && current.archived != swipe.thread.archived
+        val waitingForProjection =
+            swipe.leavesFilter && sameRow && !exit && state.pendingRowActions[id] == swipe.action
+        key(id) {
+            LaunchedEffect(swipe, sameRow, exit, waitingForProjection) {
+                if (!waitingForProjection) {
+                    if (sameRow) swipe.settle(exit)
+                    archiveSwipes.remove(id)
+                }
+            }
+        }
+    }
+    // Keep the original filter membership for the moving slot, but use the latest row content.
+    val listThreads =
+        if (archiveSwipes.isEmpty()) state.threads
+        else
+            remember(state.threads, archiveSwipes.toMap()) {
+                state.threads.map { row ->
+                    val swipe = archiveSwipes[row.id]
+                    if (
+                        swipe != null &&
+                            swipe.leavesFilter &&
+                            row.projectId == swipe.thread.projectId &&
+                            row.archived != swipe.thread.archived
+                    )
+                        row.copy(archived = swipe.thread.archived)
+                    else row
+                }
+            }
+    val currentGroups =
         rememberChatListGroups(
             state.threads,
             state.projects,
@@ -252,6 +296,16 @@ internal fun ChatListScreen(
             projectUnreadChatIds,
             pendingByProject.keys,
         )
+    val groups =
+        if (listThreads === state.threads) currentGroups
+        else
+            rememberChatListGroups(
+                listThreads,
+                state.projects,
+                state.filter,
+                projectUnreadChatIds,
+                pendingByProject.keys,
+            )
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val renameRejection =
@@ -608,6 +662,9 @@ internal fun ChatListScreen(
             ) {
                 sections.forEach { section ->
                     val group = section.group
+                    val actionGroup =
+                        if (groups === currentGroups) group
+                        else currentGroups.firstOrNull { it.projectId == group.projectId }
                     val project = group.project
                     val pending = section.provisionalChats
                     if (project != null) {
@@ -771,24 +828,48 @@ internal fun ChatListScreen(
                                     ?: group.threads[confirmedIndex(index)].id
                             },
                         ) { index ->
+                            val provisional = pending.getOrNull(index - firstPending)
+                            val threadIndex = confirmedIndex(index)
+                            val thread =
+                                if (provisional == null) group.threads[threadIndex] else null
+                            val id = provisional?.threadId ?: checkNotNull(thread).id
+                            val archiveSwipe = archiveSwipes[id]
                             val rowModifier =
                                 Modifier.animateItem(
-                                    fadeInSpec =
-                                        projectChildFade.takeIf {
-                                            project != null && project.id in newlyExpanded
-                                        },
-                                    placementSpec = placement,
-                                    fadeOutSpec = projectChildFade.takeIf { project != null },
-                                )
+                                        fadeInSpec =
+                                            projectChildFade.takeIf {
+                                                project != null && project.id in newlyExpanded
+                                            },
+                                        placementSpec = placement,
+                                        fadeOutSpec =
+                                            projectChildFade.takeIf {
+                                                project != null && archiveSwipe == null
+                                            },
+                                    )
+                                    .then(
+                                        if (archiveSwipe == null) Modifier
+                                        else
+                                            Modifier.clipToBounds()
+                                                .layout { measurable, constraints ->
+                                                    val child = measurable.measure(constraints)
+                                                    layout(
+                                                        child.width,
+                                                        archiveSwipe.slotHeight(child.height),
+                                                    ) {
+                                                        child.place(0, 0)
+                                                    }
+                                                }
+                                                .graphicsLayer { alpha = archiveSwipe.alpha() }
+                                                .then(
+                                                    if (archiveSwipe.leavesFilter)
+                                                        Modifier.clearAndSetSemantics {}
+                                                    else Modifier,
+                                                ),
+                                    )
                             Column(
                                 if (group.projectId == null) rowModifier
                                 else rowModifier.projectChildIndent(outline),
                             ) {
-                                val provisional = pending.getOrNull(index - firstPending)
-                                val threadIndex = confirmedIndex(index)
-                                val thread =
-                                    if (provisional == null) group.threads[threadIndex] else null
-                                val id = provisional?.threadId ?: checkNotNull(thread).id
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
                                     id,
@@ -808,12 +889,50 @@ internal fun ChatListScreen(
                                     row = section.firstChatRow + index,
                                     actions =
                                         thread
-                                            ?.takeIf { chatActionsEnabled }
-                                            ?.let { state.rowActions(it, group, threadIndex) }
+                                            ?.takeIf { chatActionsEnabled && archiveSwipe == null }
+                                            ?.let {
+                                                val indexInActionGroup =
+                                                    if (actionGroup === group) threadIndex
+                                                    else actionGroup?.threads?.indexOf(it) ?: -1
+                                                state.rowActions(
+                                                    it,
+                                                    actionGroup,
+                                                    indexInActionGroup,
+                                                )
+                                            }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],
                                     enabled =
-                                        chatActionsEnabled || cachedRowsOpen && thread != null,
+                                        archiveSwipe?.leavesFilter != true &&
+                                            (chatActionsEnabled ||
+                                                cachedRowsOpen && thread != null),
+                                    archiveSwipe = archiveSwipe,
+                                    commitArchive = { action, offset, width ->
+                                        if (
+                                            performRowAction(id, action) &&
+                                                thread != null &&
+                                                motionScale?.scaleFactor != 0f
+                                        ) {
+                                            val leavesFilter =
+                                                when (state.filter) {
+                                                    ChatListFilter.Inbox ->
+                                                        action == ChatRowAction.Archive
+                                                    ChatListFilter.Archived ->
+                                                        action == ChatRowAction.Unarchive &&
+                                                            project?.archived != true
+                                                    ChatListFilter.Unread,
+                                                    ChatListFilter.Muted -> false
+                                                }
+                                            archiveSwipes[id] =
+                                                ChatArchiveSwipe(
+                                                    thread,
+                                                    action,
+                                                    leavesFilter,
+                                                    offset,
+                                                    width,
+                                                )
+                                        }
+                                    },
                                     deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
                                     rename = { restore -> renameThread(id, restore) },
@@ -833,7 +952,7 @@ internal fun ChatListScreen(
                                         when (action) {
                                             ChatRowAction.Delete -> deletingId = id
                                             ChatRowAction.MoveProject -> requestMove(id)
-                                            else -> performRowAction(id, action)
+                                            else -> performRowAction(id, action).let {}
                                         }
                                     },
                                 ) {
@@ -1398,6 +1517,8 @@ private fun ChatRow(
     actions: List<ChatRowAction>,
     pendingAction: ChatRowAction?,
     enabled: Boolean,
+    archiveSwipe: ChatArchiveSwipe?,
+    commitArchive: (ChatRowAction, Float, Int) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
     rename: (Boolean) -> Unit,
@@ -1454,6 +1575,8 @@ private fun ChatRow(
         readAction = readAction.takeIf { openMenu != null },
         archiveAction = archiveAction.takeIf { openMenu != null },
         performAction = performAction,
+        archiveSwipe = archiveSwipe,
+        commitArchive = commitArchive,
     ) { swipeModifier ->
         WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
             ListItem(

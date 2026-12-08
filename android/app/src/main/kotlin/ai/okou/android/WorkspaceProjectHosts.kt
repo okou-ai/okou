@@ -122,7 +122,7 @@ internal fun WorkspaceChatListPane(
     listToolbar: @Composable () -> Unit,
     onOpenChat: (ConfirmedChat) -> Unit,
     onOpenProvisionalChat: (ProvisionalChat) -> Unit,
-    onRowAction: (String, ChatRowAction) -> Unit,
+    onRowAction: (String, ChatRowAction) -> Boolean,
     onRequestMove: (String) -> Unit,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
