@@ -370,6 +370,10 @@ govern confirmed and failed transitions.
 | One                       | Static summary between header and reply. Use known duration, otherwise `Working` in progress or `Completed` after end.                                      |
 | Two or more               | Expandable summary in place with latest reply still visible. Count each earlier independent reply as a step. Start collapsed and restore expansion by turn. |
 
+When history confirms successful completion, discard unmatched streaming
+previews for that run. Show the latest saved reply as the main response.
+Continue to show partial text after a failure or stop.
+
 Use known execution duration, otherwise elapsed since turn start.
 Exclude pre-start queuing. At less than an hour round to seconds, otherwise round to minutes,
 carrying into the next unit. Show up to two successive units at or below
@@ -945,6 +949,9 @@ are reached through Find.
   Queue. Search for the prompt before it is claimed and verify Find
   returns to the same bubble after claim. Repeat with Stop before claim
   and verify the bubble stays visible through waiting and the next run.
+- Steer a run while a reply is streaming so it abandons that preview.
+  Verify that successful completion removes the fragment and shows the
+  full saved reply without a refresh.
 - Verify the 24dp clearance before the composer at the end of a full
   transcript in all available activity and terminal states, at default
   and large text. Compare a short queued-only transcript with a short

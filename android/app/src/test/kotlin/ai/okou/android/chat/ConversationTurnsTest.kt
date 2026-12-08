@@ -60,6 +60,34 @@ class ConversationTurnsTest {
     }
 
     @Test
+    fun confirmedCompletionShowsTheSavedReplyEvenWithAnOlderPreviewSnapshot() {
+        val input = row(1, "input.prompt")
+        val steer = row(2, "input.prompt")
+        val saved = row(3)
+        val completed = row(4, "run.completed")
+        val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val nextInput = row(5, "input.prompt", run = nextRun)
+        val abandoned =
+            HistoryMessage(
+                "abandoned",
+                HISTORY_RUN,
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "I will check the")),
+                streaming = true,
+            )
+        val live = abandoned.copy(id = "next-preview", runId = nextRun)
+        val staleOutput =
+            RunOutputState(CHAT_PERSONAL, listOf(abandoned, live), RunOutputPhase.Live)
+
+        val result = content(input, steer, saved, completed, nextInput, output = staleOutput)
+        assertEquals(
+            listOf(input.id, steer.id, saved.id, nextInput.id, live.id),
+            result.messages.map { it.message.id },
+        )
+        assertEquals(ReplyPhase.Completed, result.messages[2].summary?.phase)
+    }
+
+    @Test
     fun structuredFailureReplacesLegacyFeedbackInPlaceWithinItsTurn() {
         val input = row(1, "input.prompt")
         val legacy = row(2, "output.error", payload = """{"error":"Could not continue"}""")

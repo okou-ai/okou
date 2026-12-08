@@ -132,6 +132,7 @@ class RunOutputModelTest {
             owner.target,
             RunOutputSignal.Delta(delta(1).value.copy(threadId = "other")),
         )
+        assertEquals("prefix", owner.model.state.value.messages.single().blocks.single().text)
         val terminal =
             HistoryEvent.decode(
                 historyEventWire("terminal", 1, type = "run.completed", payload = "null"),
@@ -139,10 +140,10 @@ class RunOutputModelTest {
         owner.persisted(terminal)
         assertNull(owner.model.target.value)
         owner.model.receive(old, delta(1, "terminal late"))
-        assertEquals("prefix", owner.model.state.value.messages.single().blocks.single().text)
+        assertTrue(owner.model.state.value.messages.isEmpty())
         owner.current = owner.current.copy(generation = 1)
         owner.model.reconcile()
-        assertEquals("prefix", owner.model.state.value.messages.single().blocks.single().text)
+        assertTrue(owner.model.state.value.messages.isEmpty())
     }
 
     @Test
@@ -301,9 +302,6 @@ class RunOutputModelTest {
         )
         assertNull(owner.model.target.value)
         assertTrue(owner.current.controlRunIds(owner.model.state.value).isEmpty())
-        assertEquals(
-            "prefix continuation",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        assertTrue(owner.model.state.value.messages.isEmpty())
     }
 }
