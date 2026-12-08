@@ -302,6 +302,15 @@ open class TestOkouApplication : OkouApplication() {
                 fixture?.featureSwitches()
                     ?: ai.okou.android.api.generated.EnabledFeatureSwitches(emptyList())
 
+            override suspend fun labFeatureSwitches() =
+                (fixture ?: canonical.value).labFeatureSwitches()
+
+            override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+                (fixture ?: canonical.value).updateFeatureSwitches(switches)
+
+            override suspend fun resetFeatureSwitches() =
+                (fixture ?: canonical.value).resetFeatureSwitches()
+
             override suspend fun activateModelAccount(accountId: String) =
                 (fixture ?: canonical.value).activateModelAccount(accountId)
 

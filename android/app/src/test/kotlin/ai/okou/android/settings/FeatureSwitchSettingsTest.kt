@@ -1,0 +1,328 @@
+package ai.okou.android.settings
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.SettingsApiFixture
+import ai.okou.android.api.generated.FeatureSwitches
+import ai.okou.android.api.generated.LabFeatureSwitches
+import ai.okou.android.auth.WorkspaceSession
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class FeatureSwitchSettingsTest {
+    @Test
+    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
+        val release = CompletableDeferred<Unit>()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                val clock = TestTimeSource()
+                val entered = CompletableDeferred<Unit>()
+                var reads = 0
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitches {
+                            if (++reads == 3) {
+                                entered.complete(Unit)
+                                release.await()
+                            }
+                            return api.service.labFeatureSwitches()
+                        }
+                    }
+                val model =
+                    FeatureSwitchSettings(backgroundScope, service, { true }, {}, {}, {}, clock)
+                model.show()
+                model.state.first { it.catalog.value != null }
+                model.hide()
+                fixture.labReadStatus = 400
+                model.show()
+                runCurrent()
+                assertNotNull(model.state.value.catalog.value)
+                assertFalse(model.state.value.catalog.refreshing)
+                model.state.first { it.catalog.unavailable }
+                clock += 11.minutes
+                assertNotNull(model.state.value.catalog.value)
+                model.setForeground(false)
+                model.setForeground(true)
+                entered.await()
+                assertTrue(model.state.value.catalog.refreshing)
+                assertNotNull(model.state.value.catalog.value)
+                release.complete(Unit)
+                model.state.first { it.catalog.unavailable }
+                assertNotNull(model.state.value.catalog.value)
+                model.hide()
+                model.show()
+                assertNull(model.state.value.catalog.value)
+                model.state.first { it.catalog.initialFailure }
+                model.hide()
+            }
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun lazyCatalogAndSingleKeyPatchPreserveOtherServerValues() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            fixture.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+            val effective = mutableListOf<Map<String, Boolean>>()
+            val model =
+                FeatureSwitchSettings(
+                    backgroundScope,
+                    api.service,
+                    { true },
+                    { throw it },
+                    {},
+                    effective::add,
+                )
+            runCurrent()
+            assertEquals(0, fixture.labReads.get())
+            model.show()
+            model.state.first { it.catalog.value != null }
+            model.toggle("futureFeature", true)
+            val confirmed =
+                model.state.first {
+                    it.pending == null &&
+                        it.catalog.value?.items?.any { row ->
+                            row.key == "futureFeature" && row.enabled
+                        } == true
+                }
+            assertTrue(confirmed.catalog.value!!.items.first { it.key == "_debug" }.enabled)
+            assertTrue(
+                api.service
+                    .featureSwitches()
+                    .enabled
+                    .containsAll(listOf("futureFeature", "_debug", "remoteDevices")),
+            )
+            assertEquals(listOf(mapOf("futureFeature" to true)), fixture.featureWrites.toList())
+            assertTrue(effective.last()["_debug"] == true)
+        }
+    }
+
+    @Test
+    fun overlappingMutationsAreRejectedAndSubmittedWriteSurvivesPageClosure() = runTest {
+        val release = CompletableDeferred<Unit>()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = SettingsApiFixture(api)
+                val entered = CompletableDeferred<Unit>()
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun updateFeatureSwitches(
+                            switches: Map<String, Boolean>,
+                        ): FeatureSwitches {
+                            entered.complete(Unit)
+                            release.await()
+                            return api.service.updateFeatureSwitches(switches)
+                        }
+                    }
+                val model =
+                    FeatureSwitchSettings(backgroundScope, service, { true }, { throw it }, {}, {})
+                model.show()
+                model.state.first { it.catalog.value != null }
+                model.toggle("futureFeature", true)
+                entered.await()
+                model.toggle("remoteDevices", true)
+                model.resetAll()
+                model.hide()
+                release.complete(Unit)
+                model.state.first { it.pending == null }
+                assertEquals(listOf(mapOf("futureFeature" to true)), fixture.featureWrites.toList())
+                assertEquals(0, fixture.featureResets.get())
+                assertTrue("futureFeature" in api.service.featureSwitches().enabled)
+            }
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun confirmedWriteSurvivesFailedMetadataRefresh() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            val notices = mutableListOf<SettingsNotice>()
+            val model =
+                FeatureSwitchSettings(backgroundScope, api.service, { true }, {}, notices::add, {})
+            model.show()
+            model.state.first { it.catalog.value != null }
+            fixture.labReadStatus = 400
+            model.toggle("futureFeature", true)
+            val failedRefresh = model.state.first { it.catalog.unavailable }
+            assertNull(failedRefresh.pending)
+            assertTrue(
+                failedRefresh.catalog.value!!.items.first { it.key == "futureFeature" }.enabled,
+            )
+            assertTrue(SettingsNotice.FeatureSwitchRefreshFailed in notices)
+            assertFalse(SettingsNotice.FeatureSwitchSaveFailed in notices)
+        }
+    }
+
+    @Test
+    fun ambiguousCommittedWriteReadsBackWithoutResendingAndBlocksUntilReadback() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            val notices = mutableListOf<SettingsNotice>()
+            val model =
+                FeatureSwitchSettings(backgroundScope, api.service, { true }, {}, notices::add, {})
+            model.show()
+            model.state.first { it.catalog.value != null }
+            fixture.featureWriteStatus = 500
+            fixture.applyFeatureSwitchBeforeError = true
+            fixture.labReadStatus = 400
+            model.toggle("futureFeature", true)
+            val unresolved = model.state.first { it.catalog.unavailable }
+            assertNotNull(unresolved.pending)
+            model.resetAll()
+            assertEquals(0, fixture.featureResets.get())
+            fixture.labReadStatus = 200
+            model.hide()
+            model.show()
+            val current = model.state.first { it.pending == null && !it.catalog.unavailable }
+            assertTrue(current.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            assertEquals(1, fixture.featureWrites.size)
+            assertTrue(SettingsNotice.FeatureSwitchUnconfirmed in notices)
+        }
+    }
+
+    @Test
+    fun rejectedWriteRestoresConfirmedStateAndResetUsesServerDefaults() = runTest {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            fixture.enabledFeatureSwitches = listOf("_debug", "futureFeature")
+            val notices = mutableListOf<SettingsNotice>()
+            val effective = mutableListOf<Map<String, Boolean>>()
+            val model =
+                FeatureSwitchSettings(
+                    backgroundScope,
+                    api.service,
+                    { true },
+                    {},
+                    notices::add,
+                    effective::add,
+                )
+            model.show()
+            model.state.first { it.catalog.value != null }
+            fixture.featureWriteStatus = 403
+            model.toggle("futureFeature", false)
+            model.state.first {
+                it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+            }
+            assertTrue(
+                model.state.value.catalog.value!!.items.first { it.key == "futureFeature" }.enabled,
+            )
+            fixture.featureWriteStatus = 200
+            model.resetAll()
+            val reset =
+                model.state.first {
+                    it.pending == null &&
+                        it.catalog.value?.items?.first { row -> row.key == "_debug" }?.enabled ==
+                            false
+                }
+            assertFalse(reset.catalog.value!!.items.first { it.key == "futureFeature" }.enabled)
+            assertEquals(listOf("remoteDevices"), api.service.featureSwitches().enabled)
+            assertEquals(false, effective.last()["_debug"])
+        }
+    }
+
+    @Test
+    fun retiredOwnerCannotPublishLateCatalog() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var authorized = true
+        try {
+            ChatListApiFixture().use { api ->
+                SettingsApiFixture(api)
+                val entered = CompletableDeferred<Unit>()
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitches {
+                            val response = api.service.labFeatureSwitches()
+                            entered.complete(Unit)
+                            release.await()
+                            return response
+                        }
+                    }
+                val effective = mutableListOf<Map<String, Boolean>>()
+                val model =
+                    FeatureSwitchSettings(
+                        backgroundScope,
+                        service,
+                        { authorized },
+                        {},
+                        {},
+                        effective::add,
+                    )
+                model.show()
+                entered.await()
+                authorized = false
+                release.complete(Unit)
+                runCurrent()
+                assertNull(model.state.value.catalog.value)
+                assertTrue(effective.isEmpty())
+            }
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun retiredOwnerCannotApplyAWriteThatTheServerCompleted() = runTest {
+        val release = CompletableDeferred<Unit>()
+        var authorized = true
+        try {
+            ChatListApiFixture().use { api ->
+                SettingsApiFixture(api)
+                val entered = CompletableDeferred<Unit>()
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun updateFeatureSwitches(
+                            switches: Map<String, Boolean>,
+                        ): FeatureSwitches {
+                            val response = api.service.updateFeatureSwitches(switches)
+                            entered.complete(Unit)
+                            release.await()
+                            return response
+                        }
+                    }
+                val effective = mutableListOf<Map<String, Boolean>>()
+                val model =
+                    FeatureSwitchSettings(
+                        backgroundScope,
+                        service,
+                        { authorized },
+                        {},
+                        {},
+                        effective::add,
+                    )
+                model.show()
+                model.state.first { it.catalog.value != null }
+                model.toggle("futureFeature", true)
+                entered.await()
+                authorized = false
+                release.complete(Unit)
+                runCurrent()
+                assertFalse(
+                    model.state.value.catalog.value!!
+                        .items
+                        .first { it.key == "futureFeature" }
+                        .enabled,
+                )
+                assertFalse(effective.last().getValue("futureFeature"))
+                assertTrue("futureFeature" in api.service.featureSwitches().enabled)
+            }
+        } finally {
+            release.complete(Unit)
+        }
+    }
+}

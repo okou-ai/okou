@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">Ignorata perché lo spazio di lavoro era in primo piano</string>
     <string name="settings_push_diagnostics_available">Disponibile</string>
     <string name="settings_push_diagnostics_recent">Registrazioni push recenti</string>
+    <string name="settings_feature_switches">Interruttori funzionalità</string>
+    <string name="settings_feature_switches_scope">Salvati sul server per questo spazio di lavoro. Alcuni influiscono su tutti i membri.</string>
+    <string name="settings_feature_switches_search">Cerca funzionalità</string>
+    <string name="settings_feature_switches_maintainer">Responsabile</string>
+    <string name="settings_feature_switches_all_maintainers">Tutti i responsabili</string>
+    <string name="settings_feature_switches_maintainer_value">Responsabile: %1$s</string>
+    <string name="settings_feature_switches_reset">Ripristina tutto</string>
+    <string name="settings_feature_switches_reset_title">Ripristinare tutte le funzionalità?</string>
+    <string name="settings_feature_switches_reset_body">Cancella le tue impostazioni e quelle condivise di %1$s. Verranno applicati i valori del server. Le opzioni sviluppatore potrebbero essere nascoste.</string>
+    <string name="settings_feature_switches_debug_off_title">Disattivare le opzioni sviluppatore?</string>
+    <string name="settings_feature_switches_debug_off">Disattiva</string>
+    <string name="settings_feature_switches_debug_off_body">Le opzioni sviluppatore verranno chiuse e nascoste. Puoi riattivare il selettore _debug in Web Lab, se disponibile.</string>
+    <string name="settings_feature_switches_empty">Nessuna funzionalità corrispondente</string>
+    <string name="settings_feature_switches_refreshing">Aggiornamento delle funzionalità</string>
+    <string name="settings_feature_switches_save_failed">Impossibile salvare la funzionalità.</string>
+    <string name="settings_feature_switches_unconfirmed">Modifica non confermata. Verifica delle impostazioni attuali del server.</string>
+    <string name="settings_feature_switches_refresh_failed">Impossibile aggiornare. Le impostazioni confermate restano visibili.</string>
+    <string name="settings_feature_switches_released">Rilasciate</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Interne</string>
+    <string name="settings_feature_switches_pending">In attesa della conferma del server. Riapri questa pagina per verificare.</string>
 </resources>

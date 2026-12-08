@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">Ignorée car l’espace de travail était au premier plan</string>
     <string name="settings_push_diagnostics_available">Disponible</string>
     <string name="settings_push_diagnostics_recent">Derniers enregistrements push</string>
+    <string name="settings_feature_switches">Fonctionnalités</string>
+    <string name="settings_feature_switches_scope">Enregistrées sur le serveur pour cet espace de travail. Certaines affectent tous les membres.</string>
+    <string name="settings_feature_switches_search">Rechercher des fonctionnalités</string>
+    <string name="settings_feature_switches_maintainer">Responsable</string>
+    <string name="settings_feature_switches_all_maintainers">Tous les responsables</string>
+    <string name="settings_feature_switches_maintainer_value">Responsable : %1$s</string>
+    <string name="settings_feature_switches_reset">Tout réinitialiser</string>
+    <string name="settings_feature_switches_reset_title">Réinitialiser toutes les fonctionnalités ?</string>
+    <string name="settings_feature_switches_reset_body">Effacer vos réglages et les réglages partagés de %1$s. Les valeurs du serveur seront appliquées. Les options pour les développeurs pourraient être masquées.</string>
+    <string name="settings_feature_switches_debug_off_title">Désactiver les options pour les développeurs ?</string>
+    <string name="settings_feature_switches_debug_off">Désactiver</string>
+    <string name="settings_feature_switches_debug_off_body">Les options pour les développeurs seront fermées et masquées. Vous pourrez réactiver le commutateur _debug dans Web Lab si disponible.</string>
+    <string name="settings_feature_switches_empty">Aucune fonctionnalité correspondante</string>
+    <string name="settings_feature_switches_refreshing">Actualisation des fonctionnalités</string>
+    <string name="settings_feature_switches_save_failed">Impossible d’enregistrer la fonctionnalité.</string>
+    <string name="settings_feature_switches_unconfirmed">Modification non confirmée. Vérification des réglages du serveur.</string>
+    <string name="settings_feature_switches_refresh_failed">Actualisation impossible. Les réglages confirmés restent visibles.</string>
+    <string name="settings_feature_switches_released">Publiées</string>
+    <string name="settings_feature_switches_beta">Bêta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Internes</string>
+    <string name="settings_feature_switches_pending">Confirmation du serveur en attente. Rouvrez cette page pour vérifier.</string>
 </resources>

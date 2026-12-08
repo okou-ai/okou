@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">वर्कस्पेस फ़ोरग्राउंड में था, इसलिए छोड़ दी गई</string>
     <string name="settings_push_diagnostics_available">उपलब्ध</string>
     <string name="settings_push_diagnostics_recent">हाल के पुश रिकॉर्ड</string>
+    <string name="settings_feature_switches">फ़ीचर स्विच</string>
+    <string name="settings_feature_switches_scope">इस कार्यक्षेत्र के लिए सर्वर पर सहेजे जाते हैं। कुछ स्विच सभी सदस्यों को प्रभावित करते हैं।</string>
+    <string name="settings_feature_switches_search">फ़ीचर स्विच खोजें</string>
+    <string name="settings_feature_switches_maintainer">ज़िम्मेदार</string>
+    <string name="settings_feature_switches_all_maintainers">सभी ज़िम्मेदार</string>
+    <string name="settings_feature_switches_maintainer_value">ज़िम्मेदार: %1$s</string>
+    <string name="settings_feature_switches_reset">सभी रीसेट करें</string>
+    <string name="settings_feature_switches_reset_title">सभी फ़ीचर स्विच रीसेट करें?</string>
+    <string name="settings_feature_switches_reset_body">%1$s में आपके और कार्यक्षेत्र के साझा ओवरराइड हटाएँ। सर्वर के डिफ़ॉल्ट लागू होंगे। डेवलपर विकल्प छिप सकते हैं।</string>
+    <string name="settings_feature_switches_debug_off_title">डेवलपर विकल्प बंद करें?</string>
+    <string name="settings_feature_switches_debug_off">बंद करें</string>
+    <string name="settings_feature_switches_debug_off_body">इससे डेवलपर विकल्प बंद और छिप जाएँगे। उपलब्ध होने पर Web Lab में _debug स्विच फिर चालू कर सकते हैं।</string>
+    <string name="settings_feature_switches_empty">कोई मेल खाता फ़ीचर स्विच नहीं</string>
+    <string name="settings_feature_switches_refreshing">फ़ीचर स्विच रीफ़्रेश हो रहे हैं</string>
+    <string name="settings_feature_switches_save_failed">फ़ीचर स्विच सहेजा नहीं जा सका।</string>
+    <string name="settings_feature_switches_unconfirmed">बदलाव की पुष्टि नहीं हो सकी। सर्वर की मौजूदा सेटिंग जाँची जा रही हैं।</string>
+    <string name="settings_feature_switches_refresh_failed">फ़ीचर स्विच रीफ़्रेश नहीं हुए। पुष्टि की गई सेटिंग दिखती रहेंगी।</string>
+    <string name="settings_feature_switches_released">रिलीज़ किए गए</string>
+    <string name="settings_feature_switches_beta">बीटा</string>
+    <string name="settings_feature_switches_alpha">अल्फ़ा</string>
+    <string name="settings_feature_switches_internal">आंतरिक</string>
+    <string name="settings_feature_switches_pending">सर्वर की पुष्टि बाकी है। फिर जाँचने के लिए यह पेज दोबारा खोलें।</string>
 </resources>

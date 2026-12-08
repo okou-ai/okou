@@ -221,6 +221,19 @@ internal fun SessionRoot(
                                 WorkspaceSettingsProgress(destination, it)
                             }
                         },
+                        settingsActions = { destination ->
+                            val settings = ready?.settings ?: entries?.settings
+                            if (
+                                destination == SettingsDestination.FeatureSwitches &&
+                                    settings != null
+                            ) {
+                                ai.okou.android.settings.FeatureSwitchToolbar(
+                                    settings.featureSwitches,
+                                    ready?.organization?.name ?: workspace?.name.orEmpty(),
+                                    enabled = ready != null,
+                                )
+                            }
+                        },
                         recovery = ready?.recovery,
                         artifacts = entries?.artifacts,
                         chatArtifacts = entries?.chatArtifacts,
@@ -416,25 +429,34 @@ private fun WorkspaceSettingsContent(
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
     var restore by rememberSettingsReturnFocus()
     var restoreEmail by rememberSettingsFlag()
+    var restoreFeatureSwitches by rememberSettingsFlag()
     fun focusFor(page: SettingsDestination) =
         Modifier.focusRequester(rowFocus.getValue(page)).onFocusChanged {
             if (it.isFocused) focused = page else if (focused == page) focused = null
         }
     fun openPage(page: SettingsDestination) {
         restoreEmail = false
-        restore = page.takeIf { it == focused }
+        if (page == SettingsDestination.FeatureSwitches) {
+            restoreFeatureSwitches = page == focused
+        } else restore = page.takeIf { it == focused }
         open(page)
     }
     LaunchedEffect(destination, settings, waitingForSettings, developerOptionsUnavailable) {
         if (
-            destination == SettingsDestination.DeveloperOptions &&
+            destination in
+                setOf(SettingsDestination.DeveloperOptions, SettingsDestination.FeatureSwitches) &&
                 (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
-            if (restore == SettingsDestination.DeveloperOptions) restore = null
+            restoreFeatureSwitches = false
+            restore = SettingsDestination.Account
             open(SettingsDestination.Overview)
         }
     }
     LaunchedEffect(destination) {
+        if (destination == SettingsDestination.DeveloperOptions && restoreFeatureSwitches) {
+            rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
+            restoreFeatureSwitches = false
+        }
         if (destination == SettingsDestination.Overview) {
             if (restoreEmail) emailFocus.requestFocus()
             else
@@ -453,6 +475,7 @@ private fun WorkspaceSettingsContent(
             SettingsDestination.CreditBalance -> settings != null
             SettingsDestination.BuiltInTools -> tools != null
             SettingsDestination.ProactiveServices -> proactive != null
+            SettingsDestination.FeatureSwitches -> settings != null
             else -> true
         }
     if (!hasPageContent && !waitingForSettings) {
@@ -477,7 +500,29 @@ private fun WorkspaceSettingsContent(
             AccountSettings(account, state.entryFailure == SessionEntryFailure.SignOut, signOut)
         SettingsDestination.DeveloperOptions -> {
             if (showDeveloperOptions) {
-                DeveloperOptionsPage(pushDiagnostics = pushDiagnostics)
+                DeveloperOptionsPage(
+                    pushDiagnostics = pushDiagnostics,
+                    featureSwitches = {
+                        SettingsGroup {
+                            SettingsRow(
+                                stringResource(R.string.settings_feature_switches),
+                                leading = {},
+                                modifier = focusFor(SettingsDestination.FeatureSwitches),
+                                onClick = { openPage(SettingsDestination.FeatureSwitches) },
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        SettingsDestination.FeatureSwitches -> {
+            if (showDeveloperOptions) {
+                ai.okou.android.settings.FeatureSwitchPage(
+                    workspaceName,
+                    settings.featureSwitches,
+                    actionsEnabled,
+                    viewportHeight,
+                )
             }
         }
         SettingsDestination.BuiltInTools ->

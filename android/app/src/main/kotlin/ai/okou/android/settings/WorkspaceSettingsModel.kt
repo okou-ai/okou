@@ -82,6 +82,7 @@ private val debugVisibleDestinations =
         SettingsDestination.Overview,
         SettingsDestination.Instructions,
         SettingsDestination.DeveloperOptions,
+        SettingsDestination.FeatureSwitches,
     )
 
 private val accountsSerializer = ListSerializer(RecoverySubscriptionsSubscriptionsItem.serializer())
@@ -110,6 +111,9 @@ internal enum class SettingsNotice {
     ToolSaveUnconfirmed,
     MorningBriefSaveFailed,
     SuggestionsSaveFailed,
+    FeatureSwitchSaveFailed,
+    FeatureSwitchUnconfirmed,
+    FeatureSwitchRefreshFailed,
 }
 
 internal data class WorkspaceSettingsState(
@@ -193,6 +197,36 @@ internal constructor(
         }
 
     private var visible: SettingsDestination? = null
+
+    internal val featureSwitches =
+        FeatureSwitchSettings(
+            viewModelScope,
+            service,
+            authorized,
+            ::reportSessionFailure,
+            ::reportActionFailure,
+            ::applyFeatureSwitchStates,
+            clock = monotonicTimeSource(monotonicMillis),
+        )
+
+    private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
+        if (!authorized()) return
+        debugOptionsRead?.cancel()
+        debugRestore?.cancel()
+        debugRestored = true
+        debugRefreshedForVisit = true
+        val confirmed = ConfirmedSetting(effective[OKOU_DEBUG_FEATURE_SWITCH] == true, nowMillis())
+        mutable.update {
+            it.copy(debugOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
+        }
+        cache?.save(
+            identity,
+            WorkspaceSettingsResource.DebugOptions.cacheKey,
+            Boolean.serializer(),
+            confirmed,
+        )
+    }
+
     private var restore: Job? = null
     private var restored = cache == null
     private var debugRestore: Job? = null
@@ -321,6 +355,7 @@ internal constructor(
 
     private fun refreshDebugOptions() {
         if (!canReadDebug()) return
+        if (visible == SettingsDestination.FeatureSwitches) return
         if (visible !in debugVisibleDestinations) return
         if (debugRefreshedForVisit || debugOptionsRead?.isActive == true) return
         debugOptionsRead = viewModelScope.launch {
@@ -829,6 +864,7 @@ internal constructor(
         proactive?.synchronizeAfterSessionFailure()
         defaultModel.synchronizeAfterSessionFailure()
         builtInTools?.synchronizeAfterSessionFailure()
+        featureSwitches.synchronizeAfterSessionFailure()
     }
 }
 

@@ -103,6 +103,14 @@ internal fun WorkspaceSettingsProgress(
     destination: SettingsDestination,
     model: WorkspaceSettingsModel,
 ) {
+    if (destination == SettingsDestination.FeatureSwitches) {
+        val state by model.featureSwitches.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_feature_switches_refreshing,
+            visible = state.catalog.refreshing,
+        )
+        return
+    }
     val label =
         when (destination) {
             SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
@@ -212,6 +220,11 @@ private val SettingsNotice.message: Int
             SettingsNotice.ModelAccountResetNothingToReset ->
                 R.string.settings_account_reset_nothing
             SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
+            SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
+            SettingsNotice.FeatureSwitchUnconfirmed ->
+                R.string.settings_feature_switches_unconfirmed
+            SettingsNotice.FeatureSwitchRefreshFailed ->
+                R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
             SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
@@ -297,6 +310,7 @@ private fun openExternalUri(browser: UriHandler, context: Context, url: String) 
 internal fun DeveloperOptionsPage(
     commitSha: String = BuildConfig.GIT_COMMIT_SHA,
     pushDiagnostics: @Composable (() -> Unit)? = null,
+    featureSwitches: @Composable (() -> Unit)? = null,
 ) {
     val browser = LocalUriHandler.current
     val context = LocalContext.current
@@ -311,6 +325,7 @@ internal fun DeveloperOptionsPage(
             onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
         )
     }
+    featureSwitches?.invoke()
     pushDiagnostics?.invoke()
 }
 

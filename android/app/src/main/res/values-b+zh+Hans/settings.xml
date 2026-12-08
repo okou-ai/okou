@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">工作区在前台，已跳过</string>
     <string name="settings_push_diagnostics_available">可用</string>
     <string name="settings_push_diagnostics_recent">最近推送记录</string>
+    <string name="settings_feature_switches">功能开关</string>
+    <string name="settings_feature_switches_scope">配置保存在服务端，作用于当前工作区。部分开关会影响所有成员。</string>
+    <string name="settings_feature_switches_search">搜索功能开关</string>
+    <string name="settings_feature_switches_maintainer">负责人</string>
+    <string name="settings_feature_switches_all_maintainers">全部负责人</string>
+    <string name="settings_feature_switches_maintainer_value">负责人：%1$s</string>
+    <string name="settings_feature_switches_reset">全部恢复默认</string>
+    <string name="settings_feature_switches_reset_title">恢复全部功能开关？</string>
+    <string name="settings_feature_switches_reset_body">清除你在 %1$s 的个人覆盖配置及工作区共享覆盖配置，应用服务端默认值。开发者选项可能会被隐藏。</string>
+    <string name="settings_feature_switches_debug_off_title">关闭开发者选项？</string>
+    <string name="settings_feature_switches_debug_off">关闭</string>
+    <string name="settings_feature_switches_debug_off_body">这会关闭开发者选项并隐藏入口。如可使用 Web Lab，可在那里重新开启 _debug 开关。</string>
+    <string name="settings_feature_switches_empty">没有匹配的功能开关</string>
+    <string name="settings_feature_switches_refreshing">正在刷新功能开关</string>
+    <string name="settings_feature_switches_save_failed">无法保存功能开关。</string>
+    <string name="settings_feature_switches_unconfirmed">无法确认修改结果，正在核对服务端当前配置。</string>
+    <string name="settings_feature_switches_refresh_failed">无法刷新功能开关，已确认的配置仍可查看。</string>
+    <string name="settings_feature_switches_released">已发布</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">内部</string>
+    <string name="settings_feature_switches_pending">修改尚待服务端确认。重新进入此页可再次核对。</string>
 </resources>

@@ -153,6 +153,14 @@ interface WorkspaceSession :
 
     suspend fun featureSwitches(): EnabledFeatureSwitches
 
+    suspend fun labFeatureSwitches(): ai.okou.android.api.generated.LabFeatureSwitches
+
+    suspend fun updateFeatureSwitches(
+        switches: Map<String, Boolean>,
+    ): ai.okou.android.api.generated.FeatureSwitches
+
+    suspend fun resetFeatureSwitches(): ai.okou.android.api.generated.DeletedFeatureSwitches
+
     suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 
     /**
@@ -384,6 +392,13 @@ class CanonicalWorkspaceSession(
         api.updateEmailSubscription(subscribed)
 
     override suspend fun featureSwitches() = api.featureSwitches()
+
+    override suspend fun labFeatureSwitches() = api.labFeatureSwitches()
+
+    override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+        api.updateFeatureSwitches(switches)
+
+    override suspend fun resetFeatureSwitches() = api.resetFeatureSwitches()
 
     override suspend fun recoverySubscriptions() = api.recoverySubscriptions()
 
