@@ -713,6 +713,24 @@ describe("chat-events-identity", () => {
         { [FeatureSwitchKey.RemoteDevices]: true },
       );
 
+      // Choosing another direct host is a new selection and stays rejected.
+      const otherHost = await hosts.start(actor, owner.run, {
+        hostName: "Other Desk Mac",
+      });
+      const switched = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId: boundRun.threadId,
+          prompt: "Switch this chat to another direct host",
+          computerUseHostId: otherHost.hostId,
+          clientEventId: randomUUID(),
+        },
+        [404],
+      );
+      expect(switched.body).toMatchObject({
+        error: { message: "Computer-use host not found" },
+      });
+
       // Installed iOS builds resend the thread's stored host with every message.
       const echoedRun = await fixture.sendChatRun(actor, {
         threadId: boundRun.threadId,

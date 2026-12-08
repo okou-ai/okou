@@ -1217,13 +1217,18 @@ const resolveSendThread$ = command(
       if ("status" in runSettings) {
         return runSettings;
       }
-      const computerAccess = args.host
-        ? await readCapturedComputerAccess(args.host, signal)
-        : await set(
-            requestedThreadComputerAccess$,
-            { ...member, body: args.body, current },
-            signal,
-          );
+      // The speculative host lookup runs before the thread is read, so it
+      // cannot recognize an echo of the stored binding. Resolve that echo
+      // against the thread; remove with the echo fallback in
+      // requestedThreadComputerAccess$.
+      const computerAccess =
+        args.host && args.body.computerUseHostId !== current.computerUseHostId
+          ? await readCapturedComputerAccess(args.host, signal)
+          : await set(
+              requestedThreadComputerAccess$,
+              { ...member, body: args.body, current },
+              signal,
+            );
       if ("status" in computerAccess) {
         return computerAccess;
       }
