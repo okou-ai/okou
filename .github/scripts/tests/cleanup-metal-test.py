@@ -1729,7 +1729,7 @@ class CleanupTests(unittest.TestCase):
 
     def test_stripe_preview_subscribes_to_the_task_invoice_lifecycle(self):
         self.stripe_fixture()
-        with self.stripe_controller(STRIPE_SECRET_KEY="rk_test_previewfixture") as process:
+        with self.stripe_controller(STRIPE_SECRET_KEY="rk_test_fixture") as process:
             output, errors = process.communicate(timeout=20)
             self.assertEqual(process.returncode, 0, output + errors)
         command = next(
