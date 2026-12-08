@@ -202,6 +202,24 @@ internal fun settingsDetailsStacked(): Boolean {
 }
 
 @Composable
+internal fun SettingsDetailRow(label: String, value: String, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodyMedium
+    val valueStyle = style.copy(fontFeatureSettings = "tnum")
+    val row = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+    if (settingsDetailsStacked()) {
+        Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, Modifier.fillMaxWidth(), style = style)
+            Text(value, Modifier.fillMaxWidth(), style = valueStyle)
+        }
+    } else {
+        Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, Modifier.weight(1f), style = style)
+            Text(value, Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End)
+        }
+    }
+}
+
+@Composable
 internal fun SettingsRow(
     title: String,
     leading: @Composable () -> Unit,

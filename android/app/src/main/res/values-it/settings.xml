@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">Reimpostare l’utilizzo?</string>
     <string name="settings_account_reset_action">Reimposta l’utilizzo</string>
     <string name="settings_account_resetting">Reimpostazione…</string>
-    <string name="settings_account_reset_available">Reimpostazioni disponibili · %1$s</string>
+    <string name="settings_account_reset_available">Reimpostazioni disponibili</string>
     <string name="settings_account_reset_expires_today">Scade oggi alle %1$s</string>
     <string name="settings_account_reset_expires">Scade il %1$s alle %2$s</string>
     <string name="settings_account_reset_confirm">Usa 1 credito di reimpostazione per azzerare le finestre di utilizzo attuali di %1$s (%2$s rimanenti). Questa azione non può essere annullata.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Quota temporaneamente non disponibile</string>
     <string name="settings_quota_resets_today">Si azzera oggi alle %1$s</string>
     <string name="settings_quota_resets">Si azzera il %1$s alle %2$s</string>
-    <string name="settings_provider_credit_balance">Crediti %1$s · %2$s</string>
+    <string name="settings_provider_credit_balance">Crediti %1$s</string>
     <string name="settings_credits_unlimited">Illimitati</string>
     <string name="settings_credits_unavailable_value">Non disponibile</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Opzioni sviluppatore</string>
     <string name="settings_developer_build_commit">Commit di build</string>
     <string name="settings_push_diagnostics">Diagnostica push</string>
-    <string name="settings_push_diagnostics_device">Stato delle notifiche del dispositivo</string>
-    <string name="settings_push_diagnostics_registration">Registrazione push</string>
-    <string name="settings_push_diagnostics_receipt">Ultima notifica push ricevuta</string>
+    <string name="settings_push_diagnostics_registration">Esito della registrazione</string>
+    <string name="settings_push_diagnostics_receipt">Elaborazione push</string>
     <string name="settings_push_diagnostics_checking">Verifica in corso…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play Services: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">Notifiche dell’app: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Canale delle esecuzioni della chat: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play Services</string>
+    <string name="settings_push_diagnostics_app_permission">Notifiche dell’app</string>
+    <string name="settings_push_diagnostics_channel">Canale delle esecuzioni della chat</string>
     <string name="settings_push_diagnostics_not_applicable">Non applicabile</string>
     <string name="settings_push_diagnostics_channel_missing">Non creato</string>
-    <string name="settings_push_diagnostics_no_event">Nessun evento in questa sessione</string>
+    <string name="settings_push_diagnostics_no_event">Nessun dato</string>
     <string name="settings_push_diagnostics_registered">Registrato</string>
     <string name="settings_push_diagnostics_not_registered">Non registrato</string>
     <string name="settings_push_diagnostics_sync_failed">Sincronizzazione della registrazione non riuscita</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">Ignorata per la sessione corrente</string>
     <string name="settings_push_diagnostics_foreground">Ignorata perché lo spazio di lavoro era in primo piano</string>
     <string name="settings_push_diagnostics_available">Disponibile</string>
+    <string name="settings_push_diagnostics_recent">Registrazioni push recenti</string>
 </resources>
