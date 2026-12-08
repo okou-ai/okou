@@ -364,13 +364,13 @@ private final class PinOrderFixture: Sendable {
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
       }
       let path = request.url?.path ?? ""
-      switch path {
-      case "/api/projects/snapshot":
+      switch (request.httpMethod, path) {
+      case ("GET", "/api/projects/snapshot"):
         return ChatHTTPResponse(
           body:
             "{\"latestEventId\":null,\"latestSeqId\":0,\"projects\":[{\"id\":\"\(Self.project)\",\"name\":\"Launch\",\"createdAt\":\"2026-11-10T00:00:00Z\",\"updatedAt\":\"2026-11-10T00:00:00Z\"}]}"
         )
-      case "/api/chat-threads/snapshot":
+      case ("GET", "/api/chat-threads/snapshot"):
         // Chats 4 and 5 are the project's; their ranks sit after the workspace pins.
         let rows = (1...5).map { index in
           let project = index > 3 ? "\"\(Self.project)\"" : "null"
@@ -386,7 +386,7 @@ private final class PinOrderFixture: Sendable {
           body:
             "{\"chatThreads\":[\(rows.joined(separator: ","))],\"latestEventId\":null,\"latestSeqId\":null}"
         )
-      case "/api/chat-threads/events":
+      case ("GET", "/api/chat-threads/events"):
         let since =
           Int(
             URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
@@ -394,14 +394,17 @@ private final class PinOrderFixture: Sendable {
         let events = state.value.withLock { Array($0.events.dropFirst(since)) }
         return ChatHTTPResponse(
           body: "{\"events\":[\(events.joined(separator: ","))],\"hasMore\":false}")
-      case "/api/indicators":
+      case ("GET", "/api/indicators"):
         return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
       default:
-        guard request.httpMethod == "POST", path.hasPrefix("/api/chat-threads/"),
-          path.hasSuffix("/pin-order")
+        guard request.httpMethod == "POST",
+          let threadID = (1...5).map(Self.id).first(where: {
+            path == "/api/chat-threads/\($0)/pin-order"
+          })
+
         else { throw URLError(.unsupportedURL) }
         var write = try JSONDecoder().decode(Write.self, from: chatRequestBody(request))
-        write.threadID = String(path.split(separator: "/")[2])
+        write.threadID = threadID
         state.value.withLock { state in
           state.writes.append(write)
           state.events.append(
@@ -464,8 +467,8 @@ private final class PinFixture: Sendable {
     self.gates = gates
     http = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
-      switch path {
-      case "/api/chat-threads/snapshot":
+      switch (request.httpMethod, path) {
+      case ("GET", "/api/chat-threads/snapshot"):
         let readGate = state.value.withLock { state in
           let gate = state.nextReadGate
           state.nextReadGate = nil
@@ -480,7 +483,7 @@ private final class PinFixture: Sendable {
             {"id":"\(Self.peer)","title":"Existing pinned chat","createdAt":"2026-10-19T00:00:00Z","updatedAt":"2026-10-19T00:00:00Z","sortAt":"2026-10-19T00:00:00Z","pinnedAt":"2026-10-19T00:00:00Z","pinOrder":"a0"}
             ],"latestEventId":null,"latestSeqId":null}
             """)
-      case "/api/chat-threads/events":
+      case ("GET", "/api/chat-threads/events"):
         let since =
           Int(
             URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first {
@@ -490,16 +493,27 @@ private final class PinFixture: Sendable {
           body:
             "{\"events\":[\(state.value.withLock { Array($0.events.dropFirst(since)).joined(separator: ",") })],\"hasMore\":false}"
         )
-      case "/api/indicators":
+      case ("GET", "/api/indicators"):
         return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-      case "/api/chat-threads/\(Self.target)/pin", "/api/chat-threads/\(Self.target)/unpin":
+      case ("POST", "/api/chat-threads/\(Self.target)/pin"),
+        ("POST", "/api/chat-threads/\(Self.target)/unpin"):
         let query =
           URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems
           ?? []
-        let eventID = try XCTUnwrap(query.first { $0.name == "eventId" }?.value)
+        guard let eventID = query.first(where: { $0.name == "eventId" })?.value,
+          UUID(uuidString: eventID) != nil
+        else { throw URLError(.unsupportedURL) }
+        let rank = query.first(where: { $0.name == "pinOrder" })?.value
+        var expected = ["eventId": eventID]
+        if let rank {
+          guard path.hasSuffix("/pin"), (2...2048).contains(rank.count)
+          else { throw URLError(.unsupportedURL) }
+          expected["pinOrder"] = rank
+        }
+        guard matchesChatRequest(request, method: "POST", path: path, query: expected)
+        else { throw URLError(.unsupportedURL) }
         let write = Write(
-          action: String(path.split(separator: "/").last!), eventID: eventID,
-          rank: query.first { $0.name == "pinOrder" }?.value)
+          action: path.hasSuffix("/pin") ? "pin" : "unpin", eventID: eventID, rank: rank)
         let index = state.value.withLock { state in
           state.writes.append(write)
           return state.writes.count - 1

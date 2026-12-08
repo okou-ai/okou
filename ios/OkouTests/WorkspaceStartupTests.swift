@@ -292,9 +292,9 @@ final class WorkspaceStartupTests: XCTestCase {
             ),
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-      case "/api/chat-threads/\(storeThreadID)/mark-read":
+      case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
         oldMarkReadRequests.withLock { $0.append(request.httpMethod ?? "") }
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T12:00:00Z\"}")
       default: throw URLError(.unsupportedURL)
@@ -333,9 +333,9 @@ final class WorkspaceStartupTests: XCTestCase {
               payload: "{\"content\":\"Fresh workspace answer\"}"),
             historyEvent(sequence: 2, type: "run.completed")
           ], lastSequence: 2)
-      case "/api/chat-threads/\(storeThreadID)":
+      case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
-      case "/api/chat-threads/\(storeThreadID)/mark-read":
+      case "/api/chat-threads/\(storeThreadID)/mark-read" where request.httpMethod == "POST":
         return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-09-17T10:00:00Z\"}")
       default: throw URLError(.unsupportedURL)
       }

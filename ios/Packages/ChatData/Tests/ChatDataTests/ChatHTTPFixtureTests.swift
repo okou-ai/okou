@@ -41,6 +41,39 @@ final class ChatHTTPFixtureTests: XCTestCase {
     XCTAssertEqual(served.withLock { $0 }, 1)
   }
 
+  func testPermissionHistoryRejectsAnUnpairedCursorBeforeRecordingTheRequest() async throws {
+    let rejected = Mutex(0)
+    let observed = Mutex(0)
+    let fixture = PermissionBatchHTTPFixture(
+      onUnhandledRequest: { _ in rejected.withLock { $0 += 1 } },
+      beforeRequest: { _ in observed.withLock { $0 += 1 } })
+    let path = "/api/chat-threads/\(PermissionBatchHTTPFixture.threadID)/event-rows"
+    let invalid = try XCTUnwrap(
+      URL(string: path + "?sinceSeqId=1&limit=50", relativeTo: fixture.http.baseURL)?.absoluteURL)
+    do {
+      _ = try await fixture.http.session.data(from: invalid)
+      XCTFail("Accepted a continuation without its event ID")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .unsupportedURL)
+    }
+    XCTAssertEqual(rejected.withLock { $0 }, 1)
+    XCTAssertEqual(observed.withLock { $0 }, 0)
+    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
+
+    let coldStart = try XCTUnwrap(
+      URL(string: path + "?sinceSeqId=0", relativeTo: fixture.http.baseURL)?.absoluteURL)
+    let (data, _) = try await fixture.http.session.data(from: coldStart)
+    struct Page: Decodable {
+      struct Cursor: Decodable { let lastEventId: String }
+      let cursor: Cursor
+    }
+    XCTAssertEqual(
+      try JSONDecoder().decode(Page.self, from: data).cursor.lastEventId,
+      PermissionHTTPFixture.messageID)
+    XCTAssertEqual(observed.withLock { $0 }, 1)
+    XCTAssertEqual(fixture.state.withLock { $0.requests.map(\.url) }, [coldStart])
+  }
+
   func testRunUsageFixtureRejectsAnotherThreadOrRun() throws {
     let base = try XCTUnwrap(URL(string: "https://fixture.example.invalid"))
     var request = URLRequest(url: base.appending(path: "api/chat-threads/owned/usage"))

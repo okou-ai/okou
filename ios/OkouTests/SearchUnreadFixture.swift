@@ -80,10 +80,10 @@ final class SearchUnreadFixture: Sendable {
   final class LockedState: Sendable { let value = Mutex(State()) }
   let state: LockedState
   let http: ChatHTTPFixture
-  init() {
+  init(onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) }) {
     let state = LockedState()
     self.state = state
-    http = ChatHTTPFixture { [state] request in
+    http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { [state] request in
       if request.httpMethod == "GET", let empty = emptySearchResources(request) { return empty }
       let path = request.url?.path ?? ""
       switch (request.httpMethod, path) {
@@ -203,6 +203,9 @@ final class SearchUnreadFixture: Sendable {
           "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
       )
     case ("GET", threadPath + "/event-rows"):
+      let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
+        (1...161).contains(sequence) ? Self.rowID(sequence) : nil
+      }
       let gate = state.value.withLock { value -> SearchResponseGate? in
         let gate = value.historyGate
         value.historyGate = nil
@@ -211,8 +214,7 @@ final class SearchUnreadFixture: Sendable {
         return gate
       }
       if let gate { await gate.wait() }
-      let after = Int(query(request, "sinceSeqId") ?? "0") ?? 0
-      let last = min(161, after + 50)
+      let last = min(161, after + limit)
       let rows =
         after < last
         ? ((after + 1)...last).map { sequence in

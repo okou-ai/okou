@@ -73,7 +73,7 @@ final class AttachmentFlowFixture: Sendable {
       case "/api/uploads/prepare", "/storage/object", "/api/uploads/complete":
         return try await Self.uploadResponse(
           request, attachment: attachment, state: state, failUpload: failUpload, storage: storage)
-      case "/api/chat-threads":
+      case "/api/chat-threads" where request.httpMethod == "POST":
         if let creationResponse { return try await creationResponse(request) }
         guard await creation() else {
           return ChatHTTPResponse(
@@ -88,7 +88,7 @@ final class AttachmentFlowFixture: Sendable {
             "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}")
       case let path where path.hasSuffix("/event-rows"):
         return try Self.historyResponse(request, state: state)
-      case "/api/chat-threads/\(Self.threadID)":
+      case "/api/chat-threads/\(Self.threadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat/events":
         return await Self.sendResponse(
