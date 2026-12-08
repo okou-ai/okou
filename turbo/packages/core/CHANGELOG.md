@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.926.2](https://github.com/okou-ai/okou/compare/core-v8.926.1...core-v8.926.2) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.2
+
+## [8.926.1](https://github.com/okou-ai/okou/compare/core-v8.926.0...core-v8.926.1) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.1
+
 ## [8.926.0](https://github.com/okou-ai/okou/compare/core-v8.925.2...core-v8.926.0) (2026-12-08)
 
 

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
 import ai.okou.android.api.generated.ChatSnapshot
@@ -59,7 +60,7 @@ class ChatListSync(
                 } catch (error: ApiFailure.Http) {
                     if (error.status >= 500) return@withContext null
                     throw error
-                } catch (error: ChatSnapshotUnavailable) {
+                } catch (error: SignedTransferHttpException) {
                     if (error.status >= 500) return@withContext null
                     throw error
                 }

@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
@@ -48,7 +49,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
-import ai.okou.android.chat.ChatSnapshotUnavailable
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
@@ -622,9 +622,8 @@ class CanonicalWorkspaceSession(
             val address = url.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
             try {
                 transfers.download(address, read)
-            } catch (error: ApiFailure.Http) {
-                throw ChatSnapshotUnavailable(error.status, error.retryAfterSeconds)
             } catch (error: IOException) {
+                if (error is SignedTransferHttpException) throw error
                 throw ApiFailure.Network(error)
             } catch (_: SerializationException) {
                 throw ApiFailure.IncompatibleResponse()

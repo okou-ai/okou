@@ -1,5 +1,5 @@
 {
-  "id": "235754cf-e929-4fb1-8433-bdda0852b066",
+  "id": "d3a40722-36c6-40dc-87b1-9f1f3ed0b388",
   "prevId": "af09913b-b0ac-4220-943a-19dabf656769",
   "version": "7",
   "dialect": "postgresql",
@@ -9948,12 +9948,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "gateway_credential_hash": {
-          "name": "gateway_credential_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "connection_generation": {
           "name": "connection_generation",
           "type": "integer",
@@ -10069,22 +10063,6 @@
           ],
           "isUnique": true,
           "where": "installation_id IS NOT NULL AND revoked_at IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_computer_use_hosts_gateway_credential_hash": {
-          "name": "idx_computer_use_hosts_gateway_credential_hash",
-          "columns": [
-            {
-              "expression": "gateway_credential_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "gateway_credential_hash IS NOT NULL AND revoked_at IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -20255,120 +20233,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.ios_live_activities": {
-      "name": "ios_live_activities",
-      "schema": "",
-      "columns": {
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "activity_id": {
-          "name": "activity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "push_token": {
-          "name": "push_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "environment": {
-          "name": "environment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_ids": {
-          "name": "thread_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "content_digest": {
-          "name": "content_digest",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pushed_at": {
-          "name": "pushed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_ios_live_activities_user_org": {
-          "name": "idx_ios_live_activities_user_org",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

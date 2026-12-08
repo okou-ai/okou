@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.64](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.63...runner-remote-v0.33.64) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
 ## [0.33.63](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.62...runner-remote-v0.33.63) (2026-12-08)
 
 ## [0.33.62](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.61...runner-remote-v0.33.62) (2026-12-07)

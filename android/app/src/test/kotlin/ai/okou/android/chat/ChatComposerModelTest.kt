@@ -1083,7 +1083,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertEquals(1, observations)
         assertEquals(listOf(frozen), service.requests)
-        for ((index, seconds) in listOf(7L, 6L, 12L, 24L, 48L, 48L).withIndex()) {
+        for ((index, seconds) in listOf(7L, 3L, 3L, 6L, 12L, 24L, 48L, 48L).withIndex()) {
             advanceTimeBy(seconds * 1_000 - 1)
             runCurrent()
             assertEquals(index + 1, service.requests.size)

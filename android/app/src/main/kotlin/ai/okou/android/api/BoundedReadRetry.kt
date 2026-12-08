@@ -9,16 +9,22 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
 
+internal fun Throwable.isWorkspaceSessionFailure(): Boolean =
+    this is ApiFailure.Unauthenticated ||
+        this is ApiFailure.UpdateRequired ||
+        this is ApiFailure.Http && status == 401
+
 internal fun Throwable.retryAfterSeconds(): Long? =
     when (this) {
         is ApiFailure.Http -> retryAfterSeconds
+        is SignedTransferHttpException -> retryAfterSeconds
         is IOException -> retryAfter(httpRejection()?.retryAfter)
         else -> null
     }
@@ -26,9 +32,13 @@ internal fun Throwable.retryAfterSeconds(): Long? =
 internal fun retryAfterDelayMillis(seconds: Long?): Long? =
     seconds?.takeIf { it >= 0L }?.coerceAtMost(Long.MAX_VALUE / 1_000)?.times(1_000)
 
-internal fun continuousRetryDelayMillis(retries: Int, retryAfterSeconds: Long? = null): Long =
+internal fun continuousRetryDelayMillis(index: Int, retryAfterSeconds: Long? = null): Long =
     retryAfterDelayMillis(retryAfterSeconds)
-        ?: continuousRetryDelays[retries.coerceAtMost(continuousRetryDelays.lastIndex)]
+        ?: continuousRetryDelays[index.coerceAtMost(continuousRetryDelays.lastIndex)]
+
+internal fun nextContinuousRetryIndex(index: Int, retryAfterSeconds: Long?): Int =
+    if (retryAfterSeconds != null && retryAfterSeconds >= 0L) index
+    else (index + 1).coerceAtMost(continuousRetryDelays.lastIndex)
 
 /** Await a scheduled retry delay that a manual user action can advance immediately. */
 internal class InterruptibleRetryWait {
@@ -122,11 +132,11 @@ internal suspend fun <T> readWithBoundedRetry(
  */
 internal suspend fun <T> retryContinuousForegroundRead(
     canRead: () -> Boolean,
-    foreground: StateFlow<Boolean>,
+    foreground: Flow<Boolean>,
     onFailure: (Exception, retryable: Boolean) -> Boolean,
     read: suspend () -> T,
 ): T? {
-    var backoffFailures = 0
+    var backoffIndex = 0
     while (canRead()) {
         currentCoroutineContext().ensureActive()
         try {
@@ -138,24 +148,20 @@ internal suspend fun <T> retryContinuousForegroundRead(
             if (!canRead()) return null
             val retryable = error.isTransientApiFailure()
             if (!onFailure(error, retryable) || !retryable) return null
-            val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())
+            val afterSeconds = error.retryAfterSeconds()
+            val retryAfter = retryAfterDelayMillis(afterSeconds)
             val backgrounded =
                 if (retryAfter != null) {
                     awaitRetryAfterObservingBackground(retryAfter, foreground)
                 } else {
-                    val wait = continuousRetryDelayMillis(backoffFailures)
-                    !foreground.value ||
-                        withTimeoutOrNull(wait) { foreground.first { !it } } != null
+                    val wait = continuousRetryDelayMillis(backoffIndex)
+                    withTimeoutOrNull(wait) { foreground.first { !it } } != null
                 }
             foreground.first { it }
             currentCoroutineContext().ensureActive()
             if (!canRead()) return null
-            backoffFailures =
-                when {
-                    backgrounded -> 0
-                    retryAfter != null -> backoffFailures
-                    else -> (backoffFailures + 1).coerceAtMost(continuousRetryDelays.lastIndex)
-                }
+            backoffIndex =
+                if (backgrounded) 0 else nextContinuousRetryIndex(backoffIndex, afterSeconds)
         }
     }
     return null
@@ -163,12 +169,9 @@ internal suspend fun <T> retryContinuousForegroundRead(
 
 private suspend fun awaitRetryAfterObservingBackground(
     waitMillis: Long,
-    foreground: StateFlow<Boolean>,
+    foreground: Flow<Boolean>,
 ): Boolean {
-    if (!foreground.value) {
-        delay(waitMillis)
-        return true
-    }
+    if (waitMillis == 0L) return !foreground.first()
     var backgrounded = false
     coroutineScope {
         val watcher =
@@ -207,8 +210,8 @@ internal fun Throwable.isTransientApiFailure(): Boolean =
 
 internal fun IOException.boundedTransportRetryDelayMillis(retries: Int): Long? {
     if (this is ResponseLimitExceeded) return null
-    val rejection = httpRejection()
-    if (rejection != null && !isTransientHttpStatus(rejection.status)) return null
+    val status = (this as? SignedTransferHttpException)?.status ?: httpRejection()?.status
+    if (status != null && !isTransientHttpStatus(status)) return null
     return boundedRetryDelayMillis(retries, this)
 }
 

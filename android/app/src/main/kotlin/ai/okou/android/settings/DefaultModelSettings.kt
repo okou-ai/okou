@@ -2,8 +2,8 @@ package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.boundedUnexecutedWriteRetryDelayMillis
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
 import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
@@ -22,13 +22,11 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
-import android.os.SystemClock
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -128,12 +126,7 @@ internal enum class DefaultModelNotice {
 }
 
 /** The current workspace owner keeps optimistic writes in memory until they are confirmed. */
-internal data class DefaultModelSave(
-    val request: UpdateDefaultModelPreference,
-    val failedAttempts: Int = 0,
-    val lastFailureElapsedMillis: Long? = null,
-    val retryDelayMillis: Long? = null,
-)
+internal class DefaultModelSave(val request: UpdateDefaultModelPreference)
 
 internal data class DefaultModelState(
     val record: DefaultModelRecord? = null,
@@ -180,7 +173,6 @@ internal class DefaultModelSettings(
     private val store: DefaultModelStore,
     private val authorized: () -> Boolean,
     private val nowMillis: () -> Long = System::currentTimeMillis,
-    private val monotonicMillis: () -> Long = SystemClock::elapsedRealtime,
     private val onFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(DefaultModelState())
@@ -196,7 +188,6 @@ internal class DefaultModelSettings(
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
-    private var saveWait: Job? = null
 
     init {
         scope.launch {
@@ -304,7 +295,6 @@ internal class DefaultModelSettings(
                 save = DefaultModelSave(request),
                 saveFeedback = null,
             )
-        saveWait?.cancel()
         synchronizeSaves()
     }
 
@@ -382,52 +372,52 @@ internal class DefaultModelSettings(
     }
 
     private suspend fun refreshPreferences() {
-        var failures = 0
+        val callerJob = currentCoroutineContext()[Job]
         while (authorized()) {
             val last = state.first { it.save == null }.record?.lastRefreshMillis
             val age = last?.let { nowMillis() - it }
             if (age != null && age in 0 until preferenceRefreshMillis) {
                 delay(preferenceRefreshMillis - age)
             }
-            try {
-                preferenceRequests.withLock {
-                    val current = mutable.value
-                    if (current.save != null || current.record?.lastRefreshMillis != last)
-                        return@withLock
-                    val remote = service.userModels().preference.toDefaultModelPreference()
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized()) {
-                        synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                        return
+            val failure =
+                retryBoundedRead(canRead = authorized) {
+                    try {
+                        preferenceRequests.withLock {
+                            val current = mutable.value
+                            if (current.save != null || current.record?.lastRefreshMillis != last)
+                                return@withLock
+                            val remote = service.userModels().preference.toDefaultModelPreference()
+                            currentCoroutineContext().ensureActive()
+                            if (!authorized()) {
+                                synchronizeAfterSessionFailure(callerJob)
+                                return@withLock
+                            }
+                            if (mutable.value.save == null) {
+                                publishConfirmed(
+                                    DefaultModelRecord(remote, lastRefreshMillis = nowMillis()),
+                                )
+                            }
+                        }
+                        null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        if (error.isModelCatalogAccessDenied()) {
+                            evictCatalogOptions(
+                                unavailable = error is ApiFailure.Http && error.status == 403,
+                                callerJob = callerJob,
+                            )
+                        }
+                        onFailure(error)
+                        if (!authorized()) {
+                            synchronizeAfterSessionFailure(callerJob)
+                            return@retryBoundedRead null
+                        }
+                        error
                     }
-                    if (mutable.value.save != null) return@withLock
-                    publishConfirmed(DefaultModelRecord(remote, lastRefreshMillis = nowMillis()))
                 }
-                failures = 0
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (error.isModelCatalogAccessDenied()) {
-                    evictCatalogOptions(
-                        unavailable = error is ApiFailure.Http && error.status == 403,
-                        callerJob = currentCoroutineContext()[Job],
-                    )
-                }
-                onFailure(error)
-                if (!authorized()) {
-                    synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                    return
-                }
-                val wait = error.boundedApiRetryDelayMillis(failures++)
-                if (wait != null) {
-                    delay(wait)
-                    currentCoroutineContext().ensureActive()
-                } else {
-                    failures = 0
-                    delay(preferenceRefreshMillis)
-                }
-            }
+            if (failure != null) delay(preferenceRefreshMillis)
         }
     }
 
@@ -505,55 +495,49 @@ internal class DefaultModelSettings(
     private suspend fun savePreferences() {
         val callerJob = currentCoroutineContext()[Job]
         while (canSave()) {
-            val retryMillis = preferenceRequests.withLock {
-                if (!canSave()) {
-                    synchronizeAfterSessionFailure(callerJob)
-                    return
-                }
-                val current = mutable.value
-                val pending = checkNotNull(current.save)
-                val elapsed = pending.lastFailureElapsedMillis?.let { monotonicMillis() - it }
-                val delay = pending.retryDelayMillis
-                if (elapsed != null && delay != null && elapsed in 0 until delay) {
-                    return@withLock delay - elapsed
-                }
-                val save =
-                    if (
-                        pending.request.serviceTier != null &&
-                            current.selected?.fastMultiplier == null
-                    ) {
-                        // The catalog can change while a save waits for its turn or retries.
-                        pending.copy(request = pending.request.copy(serviceTier = null)).also {
-                            mutable.value = current.copy(save = it)
+            var save = mutable.value.save ?: break
+            val outcome =
+                attemptCoalescedWrite<Unit>(
+                    canWrite = authorized,
+                    isSuperseded = { mutable.value.save !== save },
+                    awaitSuperseded = { state.first { it.save !== save } },
+                    onError = { error ->
+                        if (error.isUnauthenticatedModelFailure()) {
+                            evictCatalogOptions(callerJob = callerJob)
                         }
-                    } else pending
-                val request = save.request
-                try {
-                    val remote = service.updateDefaultModelPreference(request)
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized()) {
-                        synchronizeAfterSessionFailure(callerJob)
-                        return
+                        onFailure(error)
+                    },
+                ) {
+                    preferenceRequests.withLock {
+                        val current = mutable.value
+                        if (!authorized() || current.save !== save) return@withLock
+                        if (
+                            save.request.serviceTier != null &&
+                                current.selected?.fastMultiplier == null
+                        ) {
+                            // Capability can change while a save waits for its turn or retries.
+                            save = DefaultModelSave(save.request.copy(serviceTier = null))
+                            mutable.value = current.copy(save = save)
+                        }
+                        val request = save.request
+                        val remote = service.updateDefaultModelPreference(request)
+                        currentCoroutineContext().ensureActive()
+                        if (authorized()) applySaveResponse(request, remote)
                     }
-                    applySaveResponse(request, remote)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (error.isUnauthenticatedModelFailure()) {
-                        evictCatalogOptions(callerJob = callerJob)
-                    }
-                    onFailure(error)
-                    if (!authorized()) {
-                        synchronizeAfterSessionFailure(callerJob)
-                        return
-                    }
-                    handleSaveFailure(save, error)
-                    currentCoroutineContext().ensureActive()
                 }
-                0L
+            if (
+                outcome is CoalescedWriteAttempt.Rejected ||
+                    outcome is CoalescedWriteAttempt.Unresolved
+            ) {
+                val current = mutable.value
+                if (current.save === save) {
+                    mutable.value =
+                        current.copy(
+                            save = null,
+                            saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack),
+                        )
+                }
             }
-            if (retryMillis > 0 && canSave()) waitToSave(retryMillis)
         }
         synchronizeAfterSessionFailure(callerJob)
     }
@@ -569,39 +553,6 @@ internal class DefaultModelSettings(
             checkNotNull(current.record).confirm(request, response),
             save = if (fulfilled) null else DefaultModelSave(latest.request),
         )
-    }
-
-    private fun handleSaveFailure(save: DefaultModelSave, error: Exception) {
-        val current = mutable.value
-        if (current.save !== save) return
-        val wait = error.boundedUnexecutedWriteRetryDelayMillis(save.failedAttempts)
-        mutable.value =
-            if (wait == null) {
-                current.copy(
-                    save = null,
-                    saveFeedback = FeedbackReceipt(DefaultModelNotice.SaveRolledBack),
-                )
-            } else {
-                current.copy(
-                    save =
-                        save.copy(
-                            failedAttempts = save.failedAttempts + 1,
-                            lastFailureElapsedMillis = monotonicMillis(),
-                            retryDelayMillis = wait,
-                        ),
-                )
-            }
-    }
-
-    private suspend fun waitToSave(millis: Long) = coroutineScope {
-        val wait = launch(start = CoroutineStart.LAZY) { delay(millis) }
-        saveWait = wait
-        wait.start()
-        try {
-            wait.join()
-        } finally {
-            if (saveWait === wait) saveWait = null
-        }
     }
 
     fun dismissSaveFailure(receipt: FeedbackReceipt<DefaultModelNotice>) {
@@ -654,7 +605,6 @@ internal class DefaultModelSettings(
 
     internal fun synchronizeAfterSessionFailure(callerJob: Job? = null) {
         if (authorized()) return
-        saveWait?.cancel()
         val retiringSave = saving?.takeIf { it !== callerJob }
         if (retiringSave != null) saving = null
         val current = mutable.value

@@ -5,6 +5,7 @@ import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -263,11 +264,6 @@ internal constructor(
     }
 
     private fun reportSessionFailure(failure: ApiFailure) {
-        if (
-            failure is ApiFailure.UpdateRequired ||
-                failure is ApiFailure.Unauthenticated ||
-                failure is ApiFailure.Http && failure.status == 401
-        )
-            onSessionFailure(failure)
+        if (failure.isWorkspaceSessionFailure()) onSessionFailure(failure)
     }
 }

@@ -144,7 +144,7 @@ export function ComputerUseDownloadDialog({
   );
 }
 
-export function ComputerUseGuideContent({
+function ComputerUseGuideContent({
   downloadUrl,
   onBack,
 }: {

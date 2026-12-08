@@ -8,6 +8,7 @@ import java.net.ConnectException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.Json
@@ -122,6 +123,7 @@ internal class ConnectorApiFixture(
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     @Volatile var failOauthCompletion = false
+    val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
     @Volatile var oauthCompletion: String? = null
     @Volatile var oauthCompletionReplyGate: CountDownLatch? = null
     val calendarReadbackStarted = CountDownLatch(1)
@@ -664,6 +666,9 @@ internal class ConnectorApiFixture(
             }
             parts.getOrNull(1) == "connector-accounts" &&
                 parts.getOrNull(2) == "oauth-completions" -> {
+                nextOauthCompletionRetryAfter.getAndSet(null)?.let {
+                    return rejected(429).setHeader("Retry-After", it)
+                }
                 if (failOauthCompletion) return rejected(503)
                 val id = oauthCompletion ?: return rejected(404)
                 if (parts.last() != CONNECTOR_OAUTH_ATTEMPT || accounts[id]?.slug != querySlug)

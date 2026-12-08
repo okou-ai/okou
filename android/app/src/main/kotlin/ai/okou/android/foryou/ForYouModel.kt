@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.ForYouReceiptSnapshot
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.AttachmentSkip
@@ -672,13 +673,7 @@ internal constructor(
     }
 
     private fun report(error: Exception) {
-        if (
-            authorized() &&
-                (error is ApiFailure.Unauthenticated ||
-                    error is ApiFailure.UpdateRequired ||
-                    error is ApiFailure.Http && error.status == 401)
-        )
-            sessionFailure(error)
+        if (authorized() && (error.isWorkspaceSessionFailure())) sessionFailure(error)
     }
 
     private suspend fun requireCurrent() {

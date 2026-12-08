@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorBrowseFilter
@@ -380,20 +381,15 @@ internal constructor(
                 } catch (error: Exception) {
                     context.ensureActive()
                     if (!authorized()) return
-                    if (
-                        error is ApiFailure.Unauthenticated ||
-                            error is ApiFailure.UpdateRequired ||
-                            error is ApiFailure.Http && error.status == 401
-                    ) {
+                    if (error.isWorkspaceSessionFailure()) {
                         onFailure(error)
                     }
                     val retryDelay = error.boundedApiRetryDelayMillis(failures)
                     if (authorized()) {
                         publish(
                             when {
-                                error is ApiFailure.Unauthenticated ||
-                                    error is ApiFailure.UpdateRequired ||
-                                    error is ApiFailure.Http && error.status in setOf(401, 403) ->
+                                error.isWorkspaceSessionFailure() ||
+                                    error is ApiFailure.Http && error.status == 403 ->
                                     SearchRead.AccessLost
                                 retryDelay == null -> SearchRead.Failed
                                 else -> SearchRead.Retrying

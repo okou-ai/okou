@@ -6,6 +6,9 @@ import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryAfterDelayMillis
+import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -16,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -228,6 +232,7 @@ class ConnectorModel(
     private var deviceJob: Job? = null
     private var verificationJob: Job? = null
     private var verificationFailures = 0
+    private var verificationNotBefore: TimeMark? = null
     private var permissionsRequested = false
     private var open = false
     private var loadBrowse = true
@@ -323,7 +328,7 @@ class ConnectorModel(
         refreshDetail()
         if (permissionsRequested) refreshPermissions()
         mutableState.value.impact?.let { refreshImpact(it.accountId) }
-        checkAuthorization()
+        if (verificationNotBefore == null || !scheduleVerification()) checkAuthorization()
     }
 
     private fun refreshDirectory(browse: Boolean = true, accounts: Boolean = true) {
@@ -1145,6 +1150,7 @@ class ConnectorModel(
         verificationJob?.cancel()
         verificationJob = null
         verificationFailures = 0
+        verificationNotBefore = null
         authorizationDeadline = null
         pendingExternalCode = null
         mutableState.update { it.copy(action = null) }
@@ -1311,6 +1317,9 @@ class ConnectorModel(
         block: suspend () -> Unit,
     ): Boolean {
         if (!authorized() || actionJob?.isActive == true) return false
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationNotBefore = null
         mutableState.update { it.copy(action = action.copy(busy = true, problem = null)) }
         launchTracked({ actionJob = it }) {
             try {
@@ -1325,7 +1334,11 @@ class ConnectorModel(
                         error.status != 429
                 val connectionFailed = error.connectionFailed()
                 val uncertain = error.hasUncertainResponse()
-                val canRetryBrowserReceipt = uncertain && !authorizationExpired()
+                val throttled = error is ApiFailure.Http && error.status == 429
+                val canRetryBrowserReceipt = (uncertain || throttled) && !authorizationExpired()
+                retryAfterDelayMillis(error.retryAfterSeconds())?.let {
+                    verificationNotBefore = clock.markNow() + it.milliseconds
+                }
                 updateAction {
                     val checkExternalSession =
                         it.authorization is ConnectorAuthorization.External &&
@@ -1390,7 +1403,7 @@ class ConnectorModel(
         return true
     }
 
-    private fun scheduleVerification() {
+    private fun scheduleVerification(): Boolean {
         val action = mutableState.value.action
         val authReadback =
             action?.authorization is ConnectorAuthorization.Receipt ||
@@ -1399,30 +1412,30 @@ class ConnectorModel(
                         (it.problem == ConnectorProblem.VerificationPending ||
                             it.problem == ConnectorProblem.VerificationNetwork)
                 } == true
-        if (
-            !open ||
-                !foreground ||
-                !authorized() ||
-                verificationJob?.isActive == true ||
-                !authReadback
-        )
-            return
+        if (!open || !foreground || !authorized() || !authReadback) return false
+        if (verificationJob?.isActive == true) return true
         val wait =
-            when (verificationFailures++) {
-                0 -> 2.seconds
-                1 -> 8.seconds
-                else -> 30.seconds
-            }
+            verificationNotBefore?.let { -it.elapsedNow() }
+                ?: when (verificationFailures++) {
+                    0 -> 2.seconds
+                    1 -> 8.seconds
+                    else -> 30.seconds
+                }
+        val completingAction = actionJob
         launchTracked({ verificationJob = it }) {
             delay(wait)
+            // Retry-After can be zero while the current action is still unwinding.
+            completingAction?.join()
             if (verificationJob === coroutineContext.job) verificationJob = null
             if (open && foreground) checkAuthorization()
         }
+        return true
     }
 
     private fun complete(target: ConnectorAccountTarget, result: ConnectorResult) {
         authorizationDeadline = null
         verificationFailures = 0
+        verificationNotBefore = null
         invalidatePicker(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
     }
@@ -1639,6 +1652,7 @@ class ConnectorModel(
             authorizationDeadline = null
             pendingExternalCode = null
             verificationFailures = 0
+            verificationNotBefore = null
         }
         recentMatches.clear()
         recentServices.clear()
@@ -1678,6 +1692,7 @@ class ConnectorModel(
         authorizationDeadline = null
         pendingExternalCode = null
         verificationFailures = 0
+        verificationNotBefore = null
         mutableState.update { if (it.action == null) it else it.copy(action = null) }
     }
 
@@ -1692,12 +1707,7 @@ class ConnectorModel(
     }
 
     private fun notifySessionFailure(error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            sessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
     private inline fun clearColdReadFailure(

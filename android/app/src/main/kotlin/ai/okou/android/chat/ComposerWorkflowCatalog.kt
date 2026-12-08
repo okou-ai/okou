@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ComposerWorkflows
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import android.util.AtomicFile
@@ -190,12 +191,7 @@ internal class ComposerWorkflowCatalog(
         }
 
     private fun reportSessionFailure(error: Exception) {
-        if (
-            error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            report(error)
+        if (error.isWorkspaceSessionFailure()) report(error)
     }
 
     private suspend fun hydrate() = cacheUpdates.withLock {

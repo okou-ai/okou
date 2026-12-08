@@ -79,11 +79,13 @@ another attempt is safe.
   End the scope on success, loss of access, closure of the reading scope,
   or process exit.
 - A valid `Retry-After` overrides the wait for the next eligible automatic
-  attempt only. Eligibility and remaining attempts still follow the operation's
-  rule. Each retry belongs to its original scope.
+  attempt. Keep the same backoff step for the next failure without a server
+  delay. The failure still counts toward feedback thresholds and the bounded
+  attempt budget. Each retry belongs to its original scope.
 - When authorization is invalidated, cancel the affected pending attempts
   and timers. Enter sign-in for an expired session, access recovery for a
   workspace, chat or resource denial, or reauthorization on an affected account.
+  A rejection from a signed file transfer affects the requested resource.
   A later grant triggers the feature's ordinary read path.
 
 Standard reads recover through the existing automatic business triggers.

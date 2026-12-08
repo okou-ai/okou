@@ -4450,8 +4450,15 @@
     {
       "idx": 1714,
       "version": "7",
-      "when": 1796748051961,
-      "tag": "1714_add_gateway_credential_hash",
+      "when": 1796764127372,
+      "tag": "1714_drop_ios_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 1715,
+      "version": "7",
+      "when": 1796771715896,
+      "tag": "1715_add_gateway_credential_hash",
       "breakpoints": true
     }
   ]

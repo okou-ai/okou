@@ -3,22 +3,57 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.chat.ComposerTarget
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() {
+    @Test
+    fun automaticBrowserReceiptCheckHonorsThrottlingAcrossForegroundReturn() {
+        val clock = TestTimeSource()
+        withModel("gmail", clock = clock) { fixture, model ->
+            model.startAuthorization(null, "oauth", emptyMap())
+            model.await {
+                it.action?.busy == false &&
+                    it.action.authorization is ConnectorAuthorization.Browser
+            }
+            model.openBrowser { true }
+            fixture.nextOauthCompletionRetryAfter.set(30)
+            model.resume()
+            model.await {
+                it.action?.busy == false &&
+                    it.action.problem == ConnectorProblem.VerificationPending
+            }
+            fixture.authorizeGmail()
+
+            model.pause()
+            clock += 20.seconds
+            model.resume()
+            assertFalse(checkNotNull(model.uiState.value.action).busy)
+            model.pause()
+
+            fixture.nextOauthCompletionRetryAfter.set(0)
+            clock += 10.seconds
+            model.resume()
+            val confirmed = model.await { it.action?.result == ConnectorResult.Authorized }
+            assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
+        }
+    }
+
     @Test
     fun accountListDenialDuringVerificationClearsBothSurfacesAfterDirectoryExit() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
