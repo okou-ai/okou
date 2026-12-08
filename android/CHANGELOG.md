@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.105.0](https://github.com/okou-ai/okou/compare/android-v0.104.0...android-v0.105.0) (2026-12-08)
+
+
+### Features
+
+* **android:** animate workspace search from the chat list ([#55108](https://github.com/okou-ai/okou/issues/55108)) ([536f694](https://github.com/okou-ai/okou/commit/536f694089d9407dc7a22abae031edf65bdbe00a))
+
 ## [0.104.0](https://github.com/okou-ai/okou/compare/android-v0.103.0...android-v0.104.0) (2026-12-08)
 
 

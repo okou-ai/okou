@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.17](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.16...runner-supervisor-v0.32.17) (2026-12-08)
+
+
+### Refactoring
+
+* retire direct app state transfer and require desktop 0.61.0 ([#55113](https://github.com/okou-ai/okou/issues/55113)) ([81bab2d](https://github.com/okou-ai/okou/commit/81bab2df1f6d79bfe690063904061dd847292ee1))
+
 ## [0.32.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.15...runner-supervisor-v0.32.16) (2026-12-08)
 
 ## [0.32.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.32.14...runner-supervisor-v0.32.15) (2026-12-08)
