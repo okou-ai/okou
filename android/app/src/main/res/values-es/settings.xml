@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">Omitida porque el espacio de trabajo estaba en primer plano</string>
     <string name="settings_push_diagnostics_available">Disponible</string>
     <string name="settings_push_diagnostics_recent">Registros push recientes</string>
+    <string name="settings_feature_switches">Interruptores de funciones</string>
+    <string name="settings_feature_switches_scope">Se guardan en el servidor para este espacio de trabajo. Algunos afectan a todos los miembros.</string>
+    <string name="settings_feature_switches_search">Buscar funciones</string>
+    <string name="settings_feature_switches_maintainer">Responsable</string>
+    <string name="settings_feature_switches_all_maintainers">Todos los responsables</string>
+    <string name="settings_feature_switches_maintainer_value">Responsable: %1$s</string>
+    <string name="settings_feature_switches_reset">Restablecer todo</string>
+    <string name="settings_feature_switches_reset_title">¿Restablecer todas las funciones?</string>
+    <string name="settings_feature_switches_reset_body">Borrar tus ajustes y los compartidos de %1$s. Se aplicarán los valores del servidor. Las opciones para desarrolladores podrían ocultarse.</string>
+    <string name="settings_feature_switches_debug_off_title">¿Desactivar las opciones para desarrolladores?</string>
+    <string name="settings_feature_switches_debug_off">Desactivar</string>
+    <string name="settings_feature_switches_debug_off_body">Se cerrarán y ocultarán las opciones para desarrolladores. Puedes volver a activar el interruptor _debug en Web Lab si está disponible.</string>
+    <string name="settings_feature_switches_empty">No hay funciones coincidentes</string>
+    <string name="settings_feature_switches_refreshing">Actualizando funciones</string>
+    <string name="settings_feature_switches_save_failed">No se pudo guardar la función.</string>
+    <string name="settings_feature_switches_unconfirmed">No se pudo confirmar el cambio. Comprobando los ajustes del servidor.</string>
+    <string name="settings_feature_switches_refresh_failed">No se pudieron actualizar las funciones. Los ajustes confirmados siguen visibles.</string>
+    <string name="settings_feature_switches_released">Publicadas</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Internas</string>
+    <string name="settings_feature_switches_pending">Pendiente de confirmación del servidor. Vuelve a abrir esta página para comprobarlo.</string>
 </resources>

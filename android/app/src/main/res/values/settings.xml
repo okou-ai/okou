@@ -147,4 +147,26 @@
     <string name="settings_push_diagnostics_foreground">Skipped while workspace was in the foreground</string>
     <string name="settings_push_diagnostics_available">Available</string>
     <string name="settings_push_diagnostics_recent">Recent push records</string>
+    <string name="settings_feature_switches">Feature switches</string>
+    <string name="settings_feature_switches_scope">Saved on the server for this workspace. Some switches affect all workspace members.</string>
+    <string name="settings_feature_switches_search">Search feature switches</string>
+    <string name="settings_feature_switches_maintainer">Maintainer</string>
+    <string name="settings_feature_switches_all_maintainers">All maintainers</string>
+    <string name="settings_feature_switches_maintainer_value">Maintainer: %1$s</string>
+    <string name="settings_feature_switches_reset">Reset all</string>
+    <string name="settings_feature_switches_reset_title">Reset all feature switches?</string>
+    <string name="settings_feature_switches_reset_body">Clear your overrides and shared workspace overrides in %1$s. Server defaults will apply. This may hide Developer options.</string>
+    <string name="settings_feature_switches_debug_off_title">Turn off Developer options?</string>
+    <string name="settings_feature_switches_debug_off">Turn off</string>
+    <string name="settings_feature_switches_debug_off_body">This closes Developer options and hides its entry. You can turn the _debug switch back on in Web Lab where available.</string>
+    <string name="settings_feature_switches_empty">No matching feature switches</string>
+    <string name="settings_feature_switches_refreshing">Refreshing feature switches</string>
+    <string name="settings_feature_switches_save_failed">Couldn’t save the feature switch.</string>
+    <string name="settings_feature_switches_unconfirmed">Couldn’t confirm the change. Checking current server settings.</string>
+    <string name="settings_feature_switches_refresh_failed">Couldn’t refresh feature switches. Confirmed settings remain visible.</string>
+    <string name="settings_feature_switches_released">Released</string>
+    <string name="settings_feature_switches_beta">Beta</string>
+    <string name="settings_feature_switches_alpha">Alpha</string>
+    <string name="settings_feature_switches_internal">Internal</string>
+    <string name="settings_feature_switches_pending">Awaiting server confirmation. Reopen this page to check again.</string>
 </resources>

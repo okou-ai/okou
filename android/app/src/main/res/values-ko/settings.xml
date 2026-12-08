@@ -143,4 +143,26 @@
     <string name="settings_push_diagnostics_foreground">워크스페이스가 포그라운드에 있어 건너뜀</string>
     <string name="settings_push_diagnostics_available">사용 가능</string>
     <string name="settings_push_diagnostics_recent">최근 푸시 기록</string>
+    <string name="settings_feature_switches">기능 스위치</string>
+    <string name="settings_feature_switches_scope">이 워크스페이스의 설정은 서버에 저장됩니다. 일부 스위치는 모든 멤버에게 영향을 줍니다.</string>
+    <string name="settings_feature_switches_search">기능 스위치 검색</string>
+    <string name="settings_feature_switches_maintainer">담당자</string>
+    <string name="settings_feature_switches_all_maintainers">모든 담당자</string>
+    <string name="settings_feature_switches_maintainer_value">담당자: %1$s</string>
+    <string name="settings_feature_switches_reset">모두 초기화</string>
+    <string name="settings_feature_switches_reset_title">모든 기능 스위치를 초기화할까요?</string>
+    <string name="settings_feature_switches_reset_body">%1$s의 개인 설정과 워크스페이스 공유 설정을 지우고 서버 기본값을 적용합니다. 개발자 옵션이 숨겨질 수 있습니다.</string>
+    <string name="settings_feature_switches_debug_off_title">개발자 옵션을 끌까요?</string>
+    <string name="settings_feature_switches_debug_off">끄기</string>
+    <string name="settings_feature_switches_debug_off_body">개발자 옵션을 닫고 숨깁니다. Web Lab을 사용할 수 있다면 _debug 스위치를 다시 켤 수 있습니다.</string>
+    <string name="settings_feature_switches_empty">일치하는 기능 스위치 없음</string>
+    <string name="settings_feature_switches_refreshing">기능 스위치 새로고침 중</string>
+    <string name="settings_feature_switches_save_failed">기능 스위치를 저장하지 못했습니다.</string>
+    <string name="settings_feature_switches_unconfirmed">변경을 확인하지 못했습니다. 현재 서버 설정을 확인 중입니다.</string>
+    <string name="settings_feature_switches_refresh_failed">새로고침하지 못했습니다. 확인된 설정은 계속 표시됩니다.</string>
+    <string name="settings_feature_switches_released">출시됨</string>
+    <string name="settings_feature_switches_beta">베타</string>
+    <string name="settings_feature_switches_alpha">알파</string>
+    <string name="settings_feature_switches_internal">내부</string>
+    <string name="settings_feature_switches_pending">서버 확인을 기다리고 있습니다. 이 페이지를 다시 열어 확인하세요.</string>
 </resources>

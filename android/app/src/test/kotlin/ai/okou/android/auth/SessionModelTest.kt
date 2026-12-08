@@ -97,6 +97,13 @@ abstract class SessionModelTestFixture {
 
         override suspend fun featureSwitches() = canonical.featureSwitches()
 
+        override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()
+
+        override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+            canonical.updateFeatureSwitches(switches)
+
+        override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
+
         override suspend fun updateDefaultModelPreference(
             update: ai.okou.android.api.generated.UpdateDefaultModelPreference,
         ) = canonical.updateDefaultModelPreference(update)

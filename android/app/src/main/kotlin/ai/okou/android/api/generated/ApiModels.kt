@@ -13894,6 +13894,38 @@ data class EnabledFeatureSwitches(
 )
 
 @Serializable
+enum class LabFeatureSwitchesItemsItemRolloutStage {
+    @SerialName("released") RELEASED,
+    @SerialName("beta") BETA,
+    @SerialName("alpha") ALPHA,
+    @SerialName("internal") INTERNAL,
+}
+
+@Serializable
+data class LabFeatureSwitchesItemsItem(
+    val `key`: String,
+    val `enabled`: Boolean,
+    val `maintainer`: String,
+    val `description`: String,
+    val `rolloutStage`: LabFeatureSwitchesItemsItemRolloutStage,
+)
+
+@Serializable
+data class LabFeatureSwitches(
+    val `items`: List<LabFeatureSwitchesItemsItem>,
+)
+
+@Serializable
+data class UpdateFeatureSwitchesRequest(
+    val `switches`: Map<String, Boolean>,
+)
+
+@Serializable
+data class DeletedFeatureSwitches(
+    val `deleted`: CanonicalTrue,
+)
+
+@Serializable
 enum class MorningBriefPreferenceStatus {
     @SerialName("preparing") PREPARING,
     @SerialName("enabled") ENABLED,

@@ -258,6 +258,7 @@ internal fun OkouApp(
     feedbackInOverlay: Boolean = false,
     namePresentation: WorkspaceNamePresentation? = null,
     settingsProgress: @Composable (SettingsDestination) -> Unit = {},
+    settingsActions: @Composable (SettingsDestination) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
     incomingShare: IncomingShare? = null,
@@ -788,8 +789,10 @@ internal fun OkouApp(
         }
     }
     val settingsPosition = rememberScrollState()
+    val developerOptionsPosition = rememberScrollState()
     val subpagePosition =
-        if (
+        if (settings == SettingsDestination.DeveloperOptions) developerOptionsPosition
+        else if (
             settings != null &&
                 settings != SettingsDestination.Overview &&
                 settings != SettingsDestination.Instructions
@@ -2093,6 +2096,12 @@ internal fun OkouApp(
             return
         }
         when (settings) {
+            SettingsDestination.FeatureSwitches ->
+                navigation =
+                    navigation.copy(
+                        settings = SettingsDestination.DeveloperOptions,
+                        settingsReturnDirectly = false,
+                    )
             SettingsDestination.Instructions,
             SettingsDestination.ModelAccounts,
             SettingsDestination.CreditBalance,
@@ -2529,6 +2538,8 @@ internal fun OkouApp(
             SettingsDestination.BuiltInTools -> stringResource(R.string.settings_built_in_tools)
             SettingsDestination.DeveloperOptions ->
                 stringResource(R.string.settings_developer_options)
+            SettingsDestination.FeatureSwitches ->
+                stringResource(R.string.settings_feature_switches)
             SettingsDestination.Account -> stringResource(R.string.settings_account_security)
             null ->
                 when (target) {
@@ -2899,7 +2910,8 @@ internal fun OkouApp(
                     else TopAppBarDefaults.windowInsets,
                 actions =
                     if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
-                    else if (settings == null) ({ detailActions() }) else null,
+                    else if (settings == null) ({ detailActions() })
+                    else ({ settingsActions(settings) }),
             )
             LaunchedEffect(shareVisit) {
                 if (shareVisit != null && restoreShareFocus) shareCloseFocus.requestFocus()

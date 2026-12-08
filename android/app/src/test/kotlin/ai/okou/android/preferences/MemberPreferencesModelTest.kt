@@ -57,6 +57,19 @@ class MemberPreferencesModelTest {
             ai.okou.android.api.generated.EnabledFeatureSwitches =
             error("Feature switches are outside this fixture")
 
+        override suspend fun labFeatureSwitches():
+            ai.okou.android.api.generated.LabFeatureSwitches =
+            error("Feature switches are outside this fixture")
+
+        override suspend fun updateFeatureSwitches(
+            switches: Map<String, Boolean>,
+        ): ai.okou.android.api.generated.FeatureSwitches =
+            error("Feature switches are outside this fixture")
+
+        override suspend fun resetFeatureSwitches():
+            ai.okou.android.api.generated.DeletedFeatureSwitches =
+            error("Feature switches are outside this fixture")
+
         override suspend fun updateDefaultModelPreference(
             update: ai.okou.android.api.generated.UpdateDefaultModelPreference,
         ): ai.okou.android.api.generated.DefaultModelPreference =
