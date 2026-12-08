@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import {
   createConnection,
   createServer,
@@ -497,6 +497,37 @@ describe("pipe host launch command", () => {
         });
       })
       .toBe(pipeUrl);
+  });
+
+  it("prefers OKOU_GATEWAY_BIN without requiring Node.js", async () => {
+    const marker = join(directory, "gateway-args.txt");
+    const fakeGateway = join(directory, "okou-gateway");
+    await writeFile(
+      fakeGateway,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(marker)}\n`,
+    );
+    await chmod(fakeGateway, 0o755);
+
+    const pipeUrl = buildSignedPipeUrl(testPipeGrant(), "wss://pipe.okou.site");
+    const command = buildHostLaunchCommand("ignored-node-script", pipeUrl);
+
+    const { stdout } = await execFileAsync("sh", ["-c", command], {
+      env: {
+        HOME: directory,
+        OKOU_GATEWAY_BIN: fakeGateway,
+        PATH: "/usr/bin:/bin",
+      },
+    });
+
+    expect(stdout).toContain("okou-pipe-host-ready-42");
+    const recorded = (await readFile(marker, "utf8")).trim().split("\n");
+    expect(recorded).toEqual([
+      "pipe-host",
+      "--daemonize",
+      "--log",
+      join(directory, ".okou/pipe/host.log"),
+      pipeUrl,
+    ]);
   });
 
   it("rejects URLs that would need shell quoting", () => {

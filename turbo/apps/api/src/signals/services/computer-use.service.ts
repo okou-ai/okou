@@ -81,14 +81,11 @@ import {
 } from "../external/realtime";
 import { putS3Object$, signPresignedGetUrl$ } from "../external/s3";
 import { joinAll, settle, settleIncludingAbort, tapError } from "../utils";
-import {
-  verifyClerkComputerUseSession,
-  clerkRateLimit,
-  clerkReadUnavailable,
-} from "../external/clerk";
+import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   computerUseHostAuthorityCondition,
   resolveComputerUseHost$,
+  verifyComputerUseHostSession$,
   type ComputerUseHostAuthority,
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
@@ -1110,7 +1107,7 @@ export const startComputerUseHost$ = command(
         ? "presence-only"
         : "presence"
       : "heartbeat";
-    if (!(await verifyClerkComputerUseSession(params, signal))) {
+    if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
     const minimum = desktopMinimumSupportedVersion();

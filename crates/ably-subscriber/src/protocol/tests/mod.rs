@@ -282,3 +282,29 @@ fn build_attach_msg_resume_without_channel_serial_sets_resume_flag() {
     assert_ne!(f & flags::ATTACH_RESUME, 0);
     assert_ne!(f & flags::MODE_SUBSCRIBE, 0);
 }
+
+#[test]
+fn build_attach_msg_with_presence_sets_presence_mode_flag() {
+    let msg = build_attach_msg_with_presence("host-channel", None, None, AttachMode::Clean, true);
+    let f = msg.flags.unwrap();
+    assert_ne!(f & flags::MODE_SUBSCRIBE, 0);
+    assert_ne!(f & flags::MODE_PRESENCE, 0);
+    assert_eq!(f & flags::ATTACH_RESUME, 0);
+}
+
+#[test]
+fn build_presence_enter_msg_encodes_enter_action_and_serial() {
+    let msg = build_presence_enter_msg("host-channel", Some("user_123"), 0);
+    assert_eq!(msg.action, action::PRESENCE);
+    assert_eq!(msg.channel.as_deref(), Some("host-channel"));
+    assert_eq!(msg.msg_serial, Some(0));
+    let entries = msg.presence.as_ref().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].action, presence_action::ENTER);
+    assert_eq!(entries[0].client_id.as_deref(), Some("user_123"));
+    let encoded = encode_msg(&msg).unwrap();
+    let decoded = decode_msg(&encoded).unwrap();
+    assert_eq!(decoded.action, action::PRESENCE);
+    assert_eq!(decoded.channel.as_deref(), Some("host-channel"));
+    assert_eq!(decoded.msg_serial, Some(0));
+}

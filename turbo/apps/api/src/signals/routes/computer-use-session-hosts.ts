@@ -20,7 +20,10 @@ import {
   createComputerUseHostRealtimeToken,
   publishUserSignal,
 } from "../external/realtime";
-import { resolveComputerUseHost$ } from "../services/computer-use-host-auth.service";
+import {
+  oauthHostSessionId,
+  resolveComputerUseHost$,
+} from "../services/computer-use-host-auth.service";
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -31,6 +34,8 @@ import {
   claimNextComputerUseHostCommand$,
   completeComputerUseHostCommand$,
 } from "../services/computer-use.service";
+
+const GATEWAY_HOST_OAUTH_SCOPE = "okou:gateway:host";
 
 const invalidSession = Object.freeze({
   status: 401 as const,
@@ -48,11 +53,24 @@ const invalidConnection = Object.freeze(
     "Computer-use host connection is no longer authorized",
   ),
 );
+
 const identity$ = computed((get) => {
   const auth = get(organizationAuthContext$);
-  return auth.tokenType === "session" && auth.sessionId
-    ? { userId: auth.userId, orgId: auth.orgId, sessionId: auth.sessionId }
-    : null;
+  if (auth.tokenType === "session" && auth.sessionId) {
+    return {
+      userId: auth.userId,
+      orgId: auth.orgId,
+      sessionId: auth.sessionId,
+    };
+  }
+  if (auth.tokenType === "oauth") {
+    return {
+      userId: auth.userId,
+      orgId: auth.orgId,
+      sessionId: oauthHostSessionId(auth.clientId),
+    };
+  }
+  return null;
 });
 
 function sessionRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
@@ -60,7 +78,8 @@ function sessionRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
     {
       requireOrganization: true,
       missingOrganizationStatus: 401,
-      accept: ["session"],
+      accept: ["session", "oauth"],
+      oauthScope: GATEWAY_HOST_OAUTH_SCOPE,
     },
     command(async ({ set }, signal: AbortSignal) => {
       const result = await settle(set(handler$, signal), signal);
@@ -74,7 +93,7 @@ function sessionRoute<T>(handler$: Command<Promise<T>, [AbortSignal]>) {
           status: 429 as const,
           body: {
             error: {
-              code: "TOO_MANY_REQUESTS",
+              code: "TOO_MANY_REQUESTS" as const,
               message: "Authentication provider is rate limited",
             },
           },

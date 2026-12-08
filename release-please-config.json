@@ -227,6 +227,9 @@
     },
     "crates/guest-control-tests": {
       "release-type": "rust"
+    },
+    "crates/okou-gateway": {
+      "release-type": "rust"
     }
   },
   "plugins": [
