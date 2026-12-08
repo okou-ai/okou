@@ -224,7 +224,6 @@ public struct SidebarFeatureSwitches: Codable, Sendable {
   public var stacksChatImages: Bool { enabled.contains("iosChatImageStacks") }
   public var canLinkSubscriptions: Bool { enabled.contains("subscriptionLinkingEntry") }
   public var usesRemoteDevices: Bool { enabled.contains("remoteDevices") }
-  public var followsTasksInLiveActivity: Bool { enabled.contains("iosLiveActivities") }
 
   private enum CodingKeys: String, CodingKey {
     case enabled

@@ -517,6 +517,8 @@ export const iosClientContracts: readonly {
     id: "ios.iosNotificationsContract.reconcile",
     route: iosNotificationsContract.reconcile,
   },
+  // Retain the retired routes in the compatibility inventory until the
+  // supported iOS floor excludes builds calling /api/ios-live-activities.
   {
     id: "ios.iosLiveActivitiesContract.register",
     route: iosLiveActivitiesContract.register,
