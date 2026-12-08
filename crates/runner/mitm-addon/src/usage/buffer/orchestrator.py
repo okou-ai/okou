@@ -23,7 +23,6 @@ from .models import (
     UsageEvent,
     UsageFlushTrigger,
     _BatchEnqueueError,
-    _DeliveryCompletion,
     _PendingBatch,
     _PendingFlush,
     _RetainBatchesResult,
@@ -249,11 +248,8 @@ class UsageEventBuffer:
         return self._flush_owner_lock.acquire(blocking=trigger in ("runner", "shutdown"))
 
     def _defer_unowned_flush(self, trigger: UsageFlushTrigger) -> None:
-        timer_to_start: _TimerHandle | None = None
         with self._lock:
-            if trigger != "shutdown":
-                timer_to_start = self._schedule_timer_if_buffered_locked()
-            self._sync_buffered_counter_locked()
+            timer_to_start = self._prepare_flush_retry_locked(trigger)
         if timer_to_start is not None:
             self._start_timer(timer_to_start)
 
@@ -278,9 +274,7 @@ class UsageEventBuffer:
                 if live_snapshot_attempted and trigger != "shutdown":
                     snapshot_live = False
                 if pending_flush is None:
-                    if trigger != "shutdown":
-                        timer_to_start = self._schedule_timer_if_buffered_locked()
-                    self._sync_buffered_counter_locked()
+                    timer_to_start = self._prepare_flush_retry_locked(trigger)
                 else:
                     self._state.begin_delivery(pending_flush, trigger, flush_generation)
                     self._sync_buffered_counter_locked()
@@ -303,9 +297,8 @@ class UsageEventBuffer:
                     retain_result = self._state.complete_admission(
                         pending_flush, exc.admitted_batch_count
                     )
-                    timer_to_start = self._prepare_admission_retry_locked(
-                        trigger,
-                        schedule_retry=bool(retain_result.retained_batches),
+                    timer_to_start = self._prepare_flush_retry_locked(
+                        trigger if retain_result.retained_batches else None
                     )
                 self._finish_failed_flush_retention(
                     trigger,
@@ -320,10 +313,7 @@ class UsageEventBuffer:
                 duration_ms = _elapsed_ms(started_at)
                 with self._lock:
                     retain_result = self._state.fail_enqueue(pending_flush, flush_generation)
-                    timer_to_start = self._prepare_admission_retry_locked(
-                        trigger,
-                        schedule_retry=True,
-                    )
+                    timer_to_start = self._prepare_flush_retry_locked(trigger)
                 self._finish_failed_flush_retention(
                     trigger,
                     pending_flush,
@@ -337,9 +327,8 @@ class UsageEventBuffer:
             flushed_batch_count += admitted_batch_count
             with self._lock:
                 retain_result = self._state.complete_admission(pending_flush, admitted_batch_count)
-                timer_to_start = self._prepare_admission_retry_locked(
-                    trigger,
-                    schedule_retry=bool(retain_result.retained_batches),
+                timer_to_start = self._prepare_flush_retry_locked(
+                    trigger if retain_result.retained_batches else None
                 )
             if retain_result.dropped_batches:
                 _log_dropped_batches(
@@ -352,14 +341,9 @@ class UsageEventBuffer:
             if admitted_batch_count < len(pending_flush.batches):
                 return flushed_batch_count
 
-    def _prepare_admission_retry_locked(
-        self,
-        trigger: UsageFlushTrigger,
-        *,
-        schedule_retry: bool,
-    ) -> _TimerHandle | None:
+    def _prepare_flush_retry_locked(self, trigger: UsageFlushTrigger | None) -> _TimerHandle | None:
         timer_to_start = None
-        if schedule_retry and trigger != "shutdown":
+        if trigger is not None and trigger != "shutdown":
             timer_to_start = self._schedule_timer_if_buffered_locked()
         self._sync_buffered_counter_locked()
         return timer_to_start
@@ -454,17 +438,14 @@ class UsageEventBuffer:
         pending_batch: _PendingBatch,
         outcome: WebhookDeliveryOutcome,
     ) -> None:
-        timer_to_start: _TimerHandle | None = None
-        completion: _DeliveryCompletion | None = None
         with self._lock:
             completion = self._state.record_delivery_outcome(pending_flush, pending_batch, outcome)
-            if (
-                completion is not None
-                and completion.retained_batches
-                and completion.trigger != "shutdown"
-            ):
-                timer_to_start = self._schedule_timer_if_buffered_locked()
-            self._sync_buffered_counter_locked()
+            retry_trigger = (
+                completion.trigger
+                if completion is not None and completion.retained_batches
+                else None
+            )
+            timer_to_start = self._prepare_flush_retry_locked(retry_trigger)
 
         if completion is not None and completion.retained_batches:
             _log_retained_batches(

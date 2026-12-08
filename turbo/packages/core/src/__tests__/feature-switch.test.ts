@@ -93,7 +93,6 @@ describe("isFeatureEnabled", () => {
     }
   });
   it.each([
-    FeatureSwitchKey.RemoteDevices,
     FeatureSwitchKey.IosChatImageStacks,
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
@@ -135,8 +134,8 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables FollowupPlaceholder for everyone and honors Lab overrides", () => {
-    const key = FeatureSwitchKey.FollowupPlaceholder;
+  it("enables remoteDevices for everyone and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.RemoteDevices;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [
       {},

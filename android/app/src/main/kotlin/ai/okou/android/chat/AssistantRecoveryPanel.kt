@@ -2,7 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.settings.modelAccountQuotaLabel
+import ai.okou.android.settings.quotas
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -29,6 +32,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -38,6 +42,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.NumberFormat
 
 @Composable
 fun AssistantRecoveryPanel(
@@ -241,37 +246,70 @@ fun AssistantRecoveryPanel(
     }
 }
 
-private data class RecoveryFact(@StringRes val label: Int, val value: String)
+private data class RecoveryFact(val label: String, val value: String)
 
 @Composable
 internal fun RecoveryInformation(data: FailureRecoveryData) {
-    val context = LocalContext.current
     val facts = buildList {
         data.account?.let {
-            add(
-                RecoveryFact(
-                    R.string.recovery_account,
-                    it.accountEmail ?: it.workspaceName ?: it.id,
-                ),
-            )
+            add(RecoveryFact(stringResource(R.string.recovery_account), it.label()))
         }
         for (value in data.resetTimes) {
-            val time = remember(value) { runCatching { chatTime(value) }.getOrNull() }
-            if (time != null) {
-                val formatted =
-                    DateUtils.formatDateTime(
-                        context,
-                        time,
-                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                    )
-                add(RecoveryFact(R.string.recovery_reset_time, formatted))
+            recoveryDate(value)?.let {
+                add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
             }
         }
         data.account?.subscriptionResetCredits?.let {
-            add(RecoveryFact(R.string.recovery_credits, it.toString()))
+            add(RecoveryFact(stringResource(R.string.recovery_credits), it.toString()))
         }
-        data.billing?.let { add(RecoveryFact(R.string.recovery_billing, it.credits.toString())) }
+        data.billing?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_billing), it.credits.toString()))
+        }
     }
+    RecoveryFacts(facts)
+}
+
+@Composable
+internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsItem) {
+    val locale = LocalConfiguration.current.locales[0]
+    val percent =
+        remember(locale) {
+            NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 }
+        }
+    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val quotas = remember(account) { account.quotas() }
+    val facts = buildList {
+        add(RecoveryFact(stringResource(R.string.recovery_account), account.label()))
+        for (quota in quotas) {
+            quota.remaining?.let {
+                add(RecoveryFact(modelAccountQuotaLabel(quota), percent.format(it / 100)))
+            }
+        }
+        recoveryDate(account.subscriptionNextResetAt)?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
+        }
+        account.subscriptionResetCredits?.let {
+            add(RecoveryFact(stringResource(R.string.recovery_credits), integer.format(it)))
+        }
+    }
+    RecoveryFacts(facts)
+}
+
+@Composable
+private fun recoveryDate(value: String?): String? {
+    val context = LocalContext.current
+    val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
+    return time?.let {
+        DateUtils.formatDateTime(
+            context,
+            it,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
+        )
+    }
+}
+
+@Composable
+private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
     val style = MaterialTheme.typography.bodyMedium
     val valueStyle = style.copy(fontFeatureSettings = "tnum")
@@ -287,7 +325,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
                     maxItemsInEachRow = if (stacked) 1 else 2,
                 ) {
                     Text(
-                        stringResource(fact.label),
+                        fact.label,
                         style = style,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -350,7 +388,7 @@ internal fun FailureFeedbackCard(
 }
 
 @Composable
-private fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
+internal fun RecoveryNote(text: String, error: Boolean = false, announced: Boolean = error) {
     Text(
         text,
         modifier =

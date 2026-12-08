@@ -43,11 +43,6 @@ export function deleteThreadlessRunHistorySql(input: {
           ${sql.param(input.cancellationRecoveryCompleted, agentRuns.cancellationRecoveryCompleted)}
         AND trigger_source IS NOT NULL AND chat_thread_id IS NULL
         AND NOT EXISTS (
-          SELECT 1 FROM ${agentRunCallbacks}
-          WHERE ${agentRunCallbacks.runId} = locked_run.id
-            AND ${agentRunCallbacks.status} = 'pending'
-        )
-        AND NOT EXISTS (
           SELECT 1 FROM ${usageEvent}
           WHERE ${usageEvent.runId} = locked_run.id
             AND ${usageEvent.status} = 'pending'
@@ -55,7 +50,6 @@ export function deleteThreadlessRunHistorySql(input: {
     ), removed_callbacks AS (
       DELETE FROM ${agentRunCallbacks}
       WHERE ${agentRunCallbacks.runId} IN (SELECT id FROM eligible_run)
-        AND ${agentRunCallbacks.status} <> 'pending'
       RETURNING ${agentRunCallbacks.id}
     ), detached_usage AS (
       UPDATE ${usageEvent} SET ${sql.identifier(usageEvent.runId.name)} = NULL

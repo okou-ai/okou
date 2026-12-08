@@ -1,0 +1,210 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.R
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.chat.WorkspaceConversationActionModel.Entry
+import ai.okou.android.chat.WorkspaceConversationActionModel.Phase
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal val LocalWorkspaceConversationActions =
+    staticCompositionLocalOf<WorkspaceConversationActionModel?> { null }
+
+@Composable
+internal fun WorkspaceConversationActionCard(
+    request: ConversationWorkspaceRequest,
+    modifier: Modifier = Modifier,
+) {
+    val model = LocalWorkspaceConversationActions.current
+    if (model == null) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
+    LifecycleResumeEffect(model, request) {
+        model.read(request)
+        onPauseOrDispose {}
+    }
+    val state by model.state.collectAsStateWithLifecycle()
+    val entry = state[request] ?: Entry(Phase.Reading)
+    if (entry.phase == Phase.Unavailable) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
+    when (request) {
+        is ConversationWorkspaceRequest.Browser ->
+            BrowserAuthorizationCard(request, model, entry, modifier)
+        is ConversationWorkspaceRequest.Reset -> CodexResetCard(request, model, entry, modifier)
+    }
+}
+
+@Composable
+private fun BrowserAuthorizationCard(
+    request: ConversationWorkspaceRequest.Browser,
+    model: WorkspaceConversationActionModel,
+    entry: Entry,
+    modifier: Modifier,
+) {
+    val ready = entry.phase == Phase.Ready
+    val status =
+        when (entry.phase) {
+            Phase.Ready ->
+                if (entry.browserCompleted) R.string.conversation_browser_allowed else null
+            Phase.ReadFailed -> R.string.conversation_browser_read_failed
+            Phase.Applying -> R.string.conversation_browser_approving
+            Phase.RetryApply -> R.string.conversation_browser_unconfirmed
+            Phase.Sending -> R.string.chat_remote_sending_followup
+            Phase.RetryFollowup -> R.string.chat_remote_followup_unconfirmed
+            Phase.Authorized -> R.string.conversation_browser_allowed
+            Phase.Sent -> R.string.chat_remote_followup_sent
+            Phase.Canceled -> R.string.chat_remote_cancelled
+            else -> null
+        }
+    val action =
+        when (entry.phase) {
+            Phase.Ready ->
+                if (entry.browserCompleted) R.string.recovery_continue
+                else R.string.conversation_browser_allow
+            Phase.ReadFailed,
+            Phase.RetryApply -> R.string.retry
+            Phase.RetryFollowup -> R.string.chat_remote_retry_followup
+            else -> null
+        }
+    FailureFeedbackCard(
+        R.string.conversation_browser_title,
+        modifier,
+        R.string.conversation_browser_description.takeIf { ready && !entry.browserCompleted },
+        testTag = "conversation_browser_authorization",
+    ) {
+        if (entry.phase == Phase.Reading) {
+            ConversationActionSkeleton(request, "conversation_browser_skeleton")
+        }
+        status?.let { RecoveryNote(stringResource(it), announced = true) }
+        if (action != null) {
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        if (entry.phase == Phase.ReadFailed) model.read(request)
+                        else model.allow(request)
+                    },
+                ) {
+                    Text(stringResource(action))
+                }
+                if (ready) {
+                    OutlinedButton(onClick = { model.cancel(request) }) {
+                        Text(stringResource(R.string.settings_cancel))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodexResetCard(
+    request: ConversationWorkspaceRequest.Reset,
+    model: WorkspaceConversationActionModel,
+    entry: Entry,
+    modifier: Modifier,
+) {
+    val account = entry.account
+    val refreshing = entry.phase == Phase.Reading
+    val canReset = entry.phase == Phase.Ready && account?.canReset() == true
+    var reviewed by
+        remember(request, model) { mutableStateOf<RecoverySubscriptionsSubscriptionsItem?>(null) }
+    reviewed?.let { selection ->
+        OkouConfirmationDialog(
+            title = stringResource(R.string.recovery_reset_title),
+            confirm = stringResource(R.string.recovery_reset_title),
+            onDismiss = { reviewed = null },
+            onConfirm = {
+                reviewed = null
+                model.reset(request, selection)
+            },
+            confirmEnabled = canReset && account.label() == selection.label(),
+        ) {
+            Text(stringResource(R.string.recovery_reset_confirmation, selection.label()))
+        }
+    }
+    val status =
+        when (entry.phase) {
+            Phase.Ready ->
+                when {
+                    account?.needsReconnect == true -> R.string.conversation_reset_reconnect
+                    account?.subscriptionResetSupported != true ->
+                        R.string.conversation_reset_unsupported
+                    account.subscriptionResetCredits == null ->
+                        R.string.conversation_reset_credits_unknown
+                    account.subscriptionResetCredits <= 0 -> R.string.conversation_reset_no_credit
+                    else -> null
+                }
+            Phase.ReadFailed -> R.string.recovery_read_failed
+            Phase.CheckingReset,
+            Phase.Applying -> R.string.recovery_checking_reset
+            Phase.RetryApply -> R.string.recovery_reset_unknown
+            Phase.ResetDone ->
+                when (entry.outcome) {
+                    ResetSubscriptionResultOutcome.RESET -> R.string.conversation_reset_done
+                    ResetSubscriptionResultOutcome.ALREADYREDEEMED ->
+                        R.string.conversation_reset_already_redeemed
+                    ResetSubscriptionResultOutcome.NOTHINGTORESET ->
+                        R.string.conversation_reset_nothing
+                    ResetSubscriptionResultOutcome.NOCREDIT -> R.string.recovery_no_credit
+                    null -> null
+                }
+            else -> null
+        }
+    FailureFeedbackCard(
+        R.string.conversation_reset_title,
+        modifier,
+        testTag = "conversation_codex_reset",
+    ) {
+        when (entry.phase) {
+            Phase.Reading,
+            Phase.Ready,
+            Phase.ReadFailed ->
+                if (account != null) CodexResetInformation(account)
+                else if (refreshing)
+                    ConversationActionSkeleton(request, "conversation_reset_skeleton")
+            else -> Unit
+        }
+        status?.let { RecoveryNote(stringResource(it), announced = true) }
+        when {
+            canReset || refreshing && account?.canReset() == true ->
+                Button(
+                    onClick = { reviewed = account },
+                    modifier = Modifier.padding(top = 8.dp),
+                    enabled = canReset,
+                ) {
+                    Text(stringResource(R.string.recovery_reset_title))
+                }
+            entry.phase == Phase.ReadFailed ->
+                Button(onClick = { model.read(request) }, Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.retry))
+                }
+            entry.phase == Phase.RetryApply ->
+                Button(onClick = { model.retryReset(request) }, Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.recovery_reset_retry))
+                }
+        }
+    }
+}

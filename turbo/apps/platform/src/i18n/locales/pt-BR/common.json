@@ -51,8 +51,6 @@
       "featureFlags": "Flags de recurso",
       "filterSkills": "Filtrar skills por nome ou caminho",
       "firewalls": "Firewalls",
-      "modelProvider": "Provedor do modelo",
-      "modelRoute": "Rota do modelo",
       "mountKind": {
         "instructions": "Instruções",
         "memory": "Memória",
@@ -75,10 +73,7 @@
       "readOnly": "Somente leitura",
       "readWrite": "Leitura/gravação",
       "runId": "ID da execução",
-      "runtimeModel": "Modelo de runtime",
-      "runtimeProvider": "Provedor de runtime",
       "secrets": "Segredos",
-      "selectedModel": "Modelo selecionado",
       "session": "Sessão",
       "skillsCount": "Skills ({{total}})",
       "status": "Status",
@@ -92,11 +87,6 @@
     },
     "detail": {
       "activity": "Atividade",
-      "contextUnavailable": {
-        "description": "O contexto de execução não está disponível para esta execução. Talvez seja uma execução antiga, criada antes da ativação dos snapshots de contexto.",
-        "title": "Contexto indisponível"
-      },
-      "downloadRawData": "Baixar dados brutos",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Aguarde a conclusão da execução atual antes de iniciar outra.",
@@ -117,37 +107,7 @@
         "status": "Status",
         "time": "Horário"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} fornecido por {{provider}}",
-      "networkEmpty": {
-        "description": "Nenhum tráfego de rede foi registrado para esta execução.",
-        "title": "Nenhum log de rede"
-      },
-      "notFound": {
-        "back": "Voltar para os chats",
-        "description": "Este log não existe ou você não tem permissão para visualizá-lo no espaço de trabalho atual.",
-        "title": "Log não encontrado"
-      },
-      "runner": {
-        "environment": "Ambiente",
-        "framework": "Framework",
-        "generation": "Geração",
-        "hostname": "Nome do host",
-        "provisioning": "Provisionando",
-        "runnerId": "ID do runner",
-        "startup": "Inicialização",
-        "startupBlank": "Inicialização com sandbox vazio",
-        "startupBlankDescription": "Um sandbox preparado iniciou com um novo diretório pessoal.",
-        "startupCold": "Inicialização a frio",
-        "startupColdDescription": "Um novo sandbox e workspace foram preparados.",
-        "startupHome": "Reutilização do diretório pessoal",
-        "startupHomeDescription": "Um novo sandbox restaurou um diretório pessoal em cache.",
-        "startupSandbox": "Reutilização da sandbox",
-        "startupSandboxDescription": "O sandbox e seu workspace foram reutilizados.",
-        "startupUnknown": "Desconhecido",
-        "startupUnknownDescription": "Os detalhes de reutilização na inicialização não estão disponíveis.",
-        "unavailable": "Indisponível"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondentes)",
         "noEvents": "Nenhum evento disponível",
@@ -160,11 +120,9 @@
       "tabs": {
         "context": "Contexto",
         "network": "Rede",
-        "runner": "Runner",
         "steps": "Etapas"
       }
     },
-    "documentTitle": "Atividade",
     "events": {
       "agents_one": "agente",
       "agents_many": "agentes",
@@ -1501,7 +1459,9 @@
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
       "googleDrivePicker": {
         "action": "Fazer upload do Google Drive",
-        "authorizationError": "Não foi possível abrir o Google Drive. Verifique as permissões de pop-up e as configurações de origens permitidas no Google Cloud e tente novamente.",
+        "authorizationError": "Não foi possível abrir o Google Drive. Verifique se os pop-ups estão permitidos e tente novamente.",
+        "chooseAccount": "Escolher uma conta do Google",
+        "downloadFailed": "Não foi possível obter {{filename}} do Google Drive.",
         "otherAccount": "Usar outra conta do Google",
         "switchAccount": "Trocar de conta"
       },
@@ -2585,9 +2545,6 @@
       "add": "Adicionar",
       "configureModel": "Configurar modelo",
       "create": {
-        "documentPlaceholder": "O que você gostaria de incluir no seu documento?",
-        "imagePlaceholder": "Descreva a imagem que você quer criar…",
-        "presentationPlaceholder": "Qual é o tema da sua apresentação?",
         "reportPrompt": "Descreva o tema, o público e as fontes do seu relatório.",
         "slideCount": "Número de slides",
         "slideCountAuto": "Automático",
@@ -2599,7 +2556,6 @@
       "mentionHint": "Pesquise conversas ou projetos…",
       "message": "Mensagem",
       "modelForThisChat": "Modelo para este chat",
-      "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas...",
       "presentationFormat": {
         "html": "Slides web",
         "htmlDescription": "Crie slides com rapidez e flexibilidade.",
@@ -2912,7 +2868,7 @@
           "unit": "por membro"
         },
         "pendingState": "{{amount}} pendentes",
-        "rewardsNote": "As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
+        "rewardsNote": "Os créditos costumam cair em até 10 minutos após a conclusão de uma tarefa elegível. As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
         "slack": {
           "action": "Adicionar",
           "description": "Onde seu time já trabalha",
@@ -2963,7 +2919,9 @@
         "discard": "Descartar",
         "discarded": "Descartado",
         "discarding": "Descartando…",
-        "discardTitle": "Descartar {{quantity}} rascunhos?",
+        "discardTitle_one": "Descartar este rascunho?",
+        "discardTitle_many": "Descartar {{count}} rascunhos?",
+        "discardTitle_other": "Descartar {{count}} rascunhos?",
         "draftCount_one": "{{count}} rascunho",
         "draftCount_many": "{{count}} rascunhos",
         "draftCount_other": "{{count}} rascunhos",
@@ -2974,6 +2932,9 @@
         "expandEmail": "Expandir {{subject}}",
         "failed": "Falhou",
         "fromSender": "De: {{sender}}",
+        "moreEmails_one": "+{{count}} a mais",
+        "moreEmails_many": "+{{count}} a mais",
+        "moreEmails_other": "+{{count}} a mais",
         "noDrafts": "Não há mais rascunhos",
         "review": "Revisar lote de e-mails",
         "selectEmail": "Selecionar {{subject}}",
@@ -2981,6 +2942,7 @@
         "sendEmails_one": "Enviar {{count}} e-mail",
         "sendEmails_many": "Enviar {{count}} e-mails",
         "sendEmails_other": "Enviar {{count}} e-mails",
+        "sendProgress": "Enviando {{done}} de {{total}}…",
         "sendTitle_one": "Enviar {{count}} e-mail?",
         "sendTitle_many": "Enviar {{count}} e-mails?",
         "sendTitle_other": "Enviar {{count}} e-mails?",
@@ -3019,6 +2981,9 @@
         "openEmail": "Abrir e-mail: {{subject}}",
         "result": "{{succeeded}} concluídos · {{failed}} com falha",
         "resultAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio",
+        "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
+        "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
+        "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",
@@ -3277,8 +3242,6 @@
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Ver logs de atividade",
-      "viewLogs": "Ver logs da execução",
       "waitingIn": "Aguardando na",
       "workedFor": "Trabalhou por {{duration}}",
       "workingFor": "Trabalhando há {{duration}}"
@@ -5898,6 +5861,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Adicionar dispositivo",
+    "description": "Salve uma rede para usar ao conectar seus dispositivos.",
+    "discard": "Descartar alterações",
+    "discardHelp": "Suas credenciais e alterações não salvas serão apagadas.",
+    "discardTitle": "Descartar esta configuração?",
+    "done": "Concluído",
+    "getCredentials": "Obter credenciais",
+    "hideGuide": "Ocultar guia",
+    "notTested": "A conexão do dispositivo ainda não foi testada.",
+    "oauthCredentials": "Credenciais OAuth",
+    "pasteHelp": "Você pode colar os dois cabeçalhos CF-Access em qualquer um dos campos.",
+    "saved": "Rede salva",
+    "savedHelp": "Use esta rede ao adicionar um dispositivo."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancelar substituição",
+    "discard": "Descartar alterações",
+    "discardDescription": "Suas alterações não foram salvas.",
+    "discardTitle": "Descartar alterações?",
+    "noConnections": "Nenhuma conexão ainda",
+    "replace": "Substituir",
+    "saveChanges": "Salvar alterações"
+  },
   "projects": {
     "archiveProject": "Arquivar",
     "back": "Back",
@@ -6103,7 +6090,6 @@
     "deleteConnection": "Excluir conexão",
     "deleteNetwork": "Excluir rede",
     "deviceAddress": "Endereço do dispositivo",
-    "deviceHeading": "Dispositivo",
     "direct": "Conexão direta",
     "directDescription": "Informe o endereço do dispositivo e os dados de login.",
     "directHelp": "Use o endereço de Internet fornecido pelo provedor do servidor ou administrador.",
@@ -6190,6 +6176,7 @@
     "usedBy": "Conexões que usam esta credencial"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Aplica-se imediatamente a todas as conexões neste dispositivo.",
     "add": "Adicionar dispositivo",
     "addConnection": "Adicionar conexão",
     "addConnectionTo": "Adicionar uma conexão a {{device}}",
@@ -6202,6 +6189,8 @@
     "authorizedCount": "{{value}} com acesso",
     "cancel": "Cancelar",
     "choosePaired": "Escolha uma conexão pareada",
+    "connectionAddedAccessNudge": "{{connection}} salvo. Altere o acesso acima quando quiser que o Okou use este dispositivo.",
+    "connectionAddedBadge": "Adicionado",
     "connectionCount_one": "{{count}} conexão",
     "connectionCount_many": "{{count}} conexões",
     "connectionCount_other": "{{count}} conexões",
@@ -6226,8 +6215,10 @@
     "moveToDevice": "Mover para outro dispositivo",
     "name": "Nome do dispositivo",
     "noConnections": "Sem conexões",
+    "noConnectionsHelp": "Adicione uma conexão para acessar este dispositivo.",
     "noMatches": "Nenhum dispositivo correspondente",
     "noMatchingConnections": "Nenhuma conexão correspondente",
+    "noPairedMacTitle": "Nenhum Mac pareado disponível ainda",
     "off": "Desativado",
     "pairDesktopHelp": "Entre no Okou Desktop no seu Mac. As conexões de uso do computador que você pode adicionar a este dispositivo aparecerão aqui.",
     "policy": "Acesso a {{device}}, {{status}}",
@@ -6696,6 +6687,18 @@
       "imageModel": {
         "description": "A geração de imagens integrada usa este modelo nas suas tarefas.",
         "label": "Modelo",
+        "modelDescriptions": {
+          "flux31Image": "Fotos de produto realistas em 4K",
+          "gptImage2": "Layouts com texto e imagem",
+          "gptImage25Flare": "Imagens rápidas para o dia a dia",
+          "gptImage25Sunburst": "Edições precisas em partes da imagem",
+          "gptImage26Sunburst": "Composições complexas e detalhadas",
+          "nanoBanana21": "Mantenha o mesmo elemento entre cenas",
+          "nanoBanana2Lite": "Rascunhos com menos créditos",
+          "qwenImage3": "Texto em chinês e outros idiomas",
+          "recraft41Vector": "Gráficos vetoriais editáveis",
+          "seedream55": "Imagens com fundo transparente"
+        },
         "saveError": "Seu modelo de imagem não foi salvo."
       },
       "loadError": "Não foi possível carregar suas configurações.",
@@ -7976,10 +7979,6 @@
       "settings": "Configurações",
       "workflow": "Fluxo de trabalho",
       "workflows": "Fluxos de trabalho"
-    },
-    "composer": {
-      "nextMessage": "Digite sua próxima mensagem…",
-      "placeholder": "Peça para automatizar fluxos de trabalho, gerenciar tarefas..."
     },
     "createDialog": {
       "addAutomation": "Adicionar automação",

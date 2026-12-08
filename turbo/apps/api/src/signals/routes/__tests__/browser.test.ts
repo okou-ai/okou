@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/contracts/browser";
 import { browserUserActionsContract } from "@okouai/api-contracts/contracts/browser-user-actions";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -32,6 +33,7 @@ import {
   START,
 } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { createRouteMocks } from "./helpers/route-test";
@@ -94,6 +96,17 @@ function signIn(actor: ApiTestUser) {
     actor.orgRole,
   );
   return sessionHeaders;
+}
+
+async function disableRemoteDevices(actor: ApiTestUser): Promise<void> {
+  if (!actor.orgId) {
+    throw new Error("Expected an organization member");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
 }
 
 function bearerHeaders(token: string) {
@@ -1591,6 +1604,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
           await hosts.cleanup();
         },
       });
+      await disableRemoteDevices(owned.actor);
       await accept(
         userPreferencesClient().update({
           headers: signIn(owned.actor),
@@ -1685,6 +1699,7 @@ describe("Browser user-action, preference, isolation, and authorization routes",
           await hosts.cleanup();
         },
       });
+      await disableRemoteDevices(owned.actor);
       const host = await hosts.start(owned.actor, owned.run, {
         appVersion: "0.54.0",
       });

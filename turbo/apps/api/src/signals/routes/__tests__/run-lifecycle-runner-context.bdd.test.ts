@@ -5,7 +5,6 @@ import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-s
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   AVAILABLE_PAID_TOOL_IDS,
   DISABLED_PAID_TOOLS_ENV_VAR,
@@ -50,7 +49,6 @@ import { authMeRoutes } from "../auth-me";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { paidToolsRoutes } from "../paid-tools";
 import { runnersRoutes } from "../runners";
@@ -138,10 +136,6 @@ const runnersSteerApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersSteerContract);
-const logsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -267,23 +261,14 @@ function createRunTracker() {
       }
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          logsByIdApi.getById({
+        const cancel = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancel.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -1221,9 +1206,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou ssh --help",
         "the relevant subcommand's `--help` before use",
         "okou ssh diagnose",
-        "okou ssh request-access",
         "okou vnc diagnose",
-        "okou vnc request-access",
+        "okou remote list --json",
+        "okou remote request-access",
       ]) {
         expect(prompt).toContain(expectedSnippet);
       }
@@ -1541,14 +1526,13 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         }),
         [200],
       );
-      const cancelled = await accept(
-        logsByIdApi.getById({
-          headers: SESSION_HEADERS,
-          params: { id: launched.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const cancelled = await runs.readThreadRunOutcome(
+        setup.actor,
+        launched.threadId,
+        launched.runId,
       );
-      expect(cancelled.body.status).toBe("cancelled");
+      expect(cancelled.status).toBe("cancelled");
     },
   );
 });

@@ -4,8 +4,8 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite;
 
 use crate::protocol::{
-    AttachMode, ErrorInfo, ProtocolMessage, action, build_attach_msg, decode_msg, encode_msg,
-    error_code,
+    AttachMode, ErrorInfo, ProtocolMessage, action, build_attach_msg_with_presence,
+    build_presence_enter_msg, decode_msg, encode_msg, error_code,
 };
 use crate::types::{Error, TimingConfig, TokenDetails};
 
@@ -180,9 +180,29 @@ pub(super) fn encode_attach_for_channel(
     channel_params: Option<&HashMap<String, String>>,
     channel_serial: Option<&str>,
     attach_mode: AttachMode,
+    enter_presence: bool,
 ) -> Result<Vec<u8>, Error> {
-    let attach = build_attach_msg(channel, channel_params, channel_serial, attach_mode);
+    let attach = build_attach_msg_with_presence(
+        channel,
+        channel_params,
+        channel_serial,
+        attach_mode,
+        enter_presence,
+    );
     encode_msg(&attach)
+}
+
+pub(super) async fn send_protocol_presence_enter(
+    ws_write: &mut WsWrite,
+    channel: &str,
+    client_id: Option<&str>,
+    msg_serial: i64,
+) -> Result<(), Error> {
+    let presence = build_presence_enter_msg(channel, client_id, msg_serial);
+    ws_write
+        .send(tungstenite::Message::Binary(encode_msg(&presence)?.into()))
+        .await?;
+    Ok(())
 }
 
 pub(super) async fn send_pending_attach(
@@ -191,8 +211,15 @@ pub(super) async fn send_pending_attach(
     channel_params: Option<&HashMap<String, String>>,
     channel_serial: Option<&str>,
     attach_mode: AttachMode,
+    enter_presence: bool,
 ) -> Result<(), Error> {
-    let encoded = encode_attach_for_channel(channel, channel_params, channel_serial, attach_mode)?;
+    let encoded = encode_attach_for_channel(
+        channel,
+        channel_params,
+        channel_serial,
+        attach_mode,
+        enter_presence,
+    )?;
     transport
         .write_mut()?
         .send(tungstenite::Message::Binary(encoded.into()))
@@ -200,12 +227,14 @@ pub(super) async fn send_pending_attach(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn connect_and_attach(
     realtime_host: &str,
     token: TokenDetails,
     channel: &str,
     channel_params: Option<&HashMap<String, String>>,
     heartbeat_interval: Option<std::time::Duration>,
+    enter_presence: bool,
     timing: &TimingConfig,
     close_tracker: TransportCloseTracker,
 ) -> Result<(WsTransport, ConnState), Error> {
@@ -219,8 +248,17 @@ pub(crate) async fn connect_and_attach(
         channel_params,
         None,
         AttachMode::Clean,
+        enter_presence,
     )
     .await?;
     conn_state.channel_serial = wait_for_attached(&mut transport, channel).await?;
+    if enter_presence {
+        let client_id = connected_msg
+            .connection_details
+            .as_ref()
+            .and_then(|details| details.client_id.as_deref())
+            .or(conn_state.token.client_id.as_deref());
+        send_protocol_presence_enter(transport.write_mut()?, channel, client_id, 0).await?;
+    }
     Ok((transport.into_transport()?, conn_state))
 }

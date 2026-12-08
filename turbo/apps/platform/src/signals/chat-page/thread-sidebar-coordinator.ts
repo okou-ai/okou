@@ -503,6 +503,13 @@ export const activeSidebarMailDraftId$ = computed((get): string | null => {
     : null;
 });
 
+export const activeSidebarMailDraftBatch$ = computed(
+  (get): MailDraftBatchSignals | null => {
+    const active = get(activeThreadSidebar$);
+    return active?.target.type === "email-batch" ? active.target.signals : null;
+  },
+);
+
 export const activeSidebarBrowserThreadId$ = computed((get): string | null => {
   const active = get(activeThreadSidebar$);
   return active?.target.type === "browser" ? active.thread.threadId : null;

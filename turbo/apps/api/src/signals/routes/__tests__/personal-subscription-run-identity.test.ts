@@ -24,7 +24,6 @@ import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-suppor
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
@@ -174,7 +173,6 @@ describe("member-effective model contract", () => {
 describe("personal subscription run identity", () => {
   const bdd = createBddApi(context);
   const runsApi = createRunsApi(context);
-  const runReads = createRunReadsApi(context);
   const chat = createChatFilesBddApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
   const webhooks = createWebhookCallbackApi(context);
@@ -205,14 +203,15 @@ describe("personal subscription run identity", () => {
         }
       }
       for (const runId of runIds) {
-        const run = await runsApi.readRun(actor, runId);
-        if (["queued", "pending", "running"].includes(run.status)) {
-          await runsApi.requestCancelRun(actor, run.id, [200, 400]);
-        }
-        const token = tokens.get(run.id);
-        if (token && !["completed", "failed", "timeout"].includes(run.status)) {
+        const cancelled = await runsApi.requestCancelRun(
+          actor,
+          runId,
+          [200, 400, 404],
+        );
+        const token = tokens.get(runId);
+        if (token && cancelled.status === 200) {
           await webhooks.requestAgentComplete(
-            { runId: run.id, exitCode: 1, error: "Run cancelled" },
+            { runId, exitCode: 1, error: "Run cancelled" },
             { authorization: `Bearer ${token}` },
             [200],
           );
@@ -270,7 +269,11 @@ describe("personal subscription run identity", () => {
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
 
-      const running = await runsApi.readRun(actor, launched.runId);
+      const running = await runsApi.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
+      );
       expect(running.status).toBe("running");
       expect(
         execution.secretConnectorMetadataMap?.CLAUDE_CODE_OAUTH_TOKEN,
@@ -288,7 +291,11 @@ describe("personal subscription run identity", () => {
       );
       await flushWaitUntilForTest();
 
-      const failed = await runsApi.readRun(actor, launched.runId);
+      const failed = await runsApi.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
+      );
       expect(failed.status).toBe("failed");
     },
   );
@@ -326,7 +333,11 @@ describe("personal subscription run identity", () => {
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
 
-      const running = await runsApi.readRun(actor, launched.runId);
+      const running = await runsApi.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
+      );
       expect(running.status).toBe("running");
       expect(
         execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
@@ -344,7 +355,11 @@ describe("personal subscription run identity", () => {
       );
       await flushWaitUntilForTest();
 
-      const failed = await runsApi.readRun(actor, launched.runId);
+      const failed = await runsApi.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
+      );
       expect(failed.status).toBe("failed");
     },
   );
@@ -420,7 +435,11 @@ describe("personal subscription run identity", () => {
       });
       expect(finalClaimed).toHaveLength(1);
 
-      const finalRun = await runsApi.readRun(actor, runId);
+      const finalRun = await runsApi.readThreadRunOutcome(
+        actor,
+        thread.id,
+        runId,
+      );
       expect(finalRun.status).toBe("completed");
     },
   );
@@ -445,20 +464,11 @@ describe("personal subscription run identity", () => {
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
 
-      const logBefore = await runReads.requestReadLogById(
-        actor,
-        launched.runId,
-        [200],
-      );
-      if (logBefore.status !== 200) {
-        throw new Error("Expected log read to succeed");
-      }
-      expect(logBefore.body).toMatchObject({
-        selectedModel: "claude-opus-5-5",
-        modelRuntimeProvider: "claude-code-oauth-token",
-        modelRuntimeModel: "claude-opus-5-5",
-      });
+      expect(execution.cliAgentType).toBe("claude-code");
       expect(execution.environment?.ANTHROPIC_MODEL).toBe("claude-opus-5-5");
+      expect(execution.secretConnectorMap?.CLAUDE_CODE_OAUTH_TOKEN).toBe(
+        "claude-code-oauth-token",
+      );
       expect(JSON.stringify(execution.environment ?? {})).not.toContain(
         exactSecret,
       );
@@ -468,17 +478,17 @@ describe("personal subscription run identity", () => {
       expect(
         execution.secretConnectorMetadataMap?.CLAUDE_CODE_OAUTH_TOKEN?.sourceId,
       ).toBe(provider.providerId);
+      await expect(
+        chat.readThreadMetadata(actor, launched.threadId),
+      ).resolves.toMatchObject({ selectedModel: "claude-opus-5-5" });
 
       await runsApi.updateUserModelPreference(actor, "claude-sonnet-5-5");
-      const logAfter = await runReads.requestReadLogById(
-        actor,
-        launched.runId,
-        [200],
-      );
-      if (logAfter.status !== 200) {
-        throw new Error("Expected second log read to succeed");
-      }
-      expect(logAfter.body).toStrictEqual(logBefore.body);
+      await expect(
+        chat.readThreadMetadata(actor, launched.threadId),
+      ).resolves.toMatchObject({ selectedModel: "claude-opus-5-5" });
+      await expect(
+        runsApi.readThreadRunOutcome(actor, launched.threadId, launched.runId),
+      ).resolves.toMatchObject({ status: "running" });
 
       firewall.seedClerkDirectory(actor);
       const authResult = await firewall.requestFirewallAuth(
@@ -527,20 +537,11 @@ describe("personal subscription run identity", () => {
       const execution = await runsApi.executionInput(launched.runId);
       tokens.set(launched.runId, execution.sandboxToken);
 
-      const logBefore = await runReads.requestReadLogById(
-        actor,
-        launched.runId,
-        [200],
-      );
-      if (logBefore.status !== 200) {
-        throw new Error("Expected log read to succeed");
-      }
-      expect(logBefore.body).toMatchObject({
-        selectedModel: "gpt-6-sol",
-        modelRuntimeProvider: "codex-oauth-token",
-        modelRuntimeModel: "gpt-6-sol",
-      });
+      expect(execution.cliAgentType).toBe("codex");
       expect(execution.environment?.OPENAI_MODEL).toBe("gpt-6-sol");
+      expect(execution.secretConnectorMap?.CHATGPT_ACCESS_TOKEN).toBe(
+        "codex-oauth-token",
+      );
       expect(JSON.stringify(execution.environment ?? {})).not.toContain(
         exactAccessToken,
       );
@@ -550,17 +551,17 @@ describe("personal subscription run identity", () => {
       expect(
         execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN?.sourceId,
       ).toBe(provider.providerId);
+      await expect(
+        chat.readThreadMetadata(actor, launched.threadId),
+      ).resolves.toMatchObject({ selectedModel: "gpt-6-sol" });
 
       await runsApi.updateUserModelPreference(actor, "gpt-6-astra");
-      const logAfter = await runReads.requestReadLogById(
-        actor,
-        launched.runId,
-        [200],
-      );
-      if (logAfter.status !== 200) {
-        throw new Error("Expected second log read to succeed");
-      }
-      expect(logAfter.body).toStrictEqual(logBefore.body);
+      await expect(
+        chat.readThreadMetadata(actor, launched.threadId),
+      ).resolves.toMatchObject({ selectedModel: "gpt-6-sol" });
+      await expect(
+        runsApi.readThreadRunOutcome(actor, launched.threadId, launched.runId),
+      ).resolves.toMatchObject({ status: "running" });
 
       firewall.seedClerkDirectory(actor);
       const authResult = await firewall.requestFirewallAuth(

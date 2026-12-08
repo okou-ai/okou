@@ -253,11 +253,12 @@ export const chooseCloudflareAccessScope$ = command(
   },
 );
 
-export const openCloudflareAccessDialog$ = command(
+const prepareCloudflareAccessDialog$ = command(
   async (
     { get, set },
     kind: CloudflareAccessDialogState["kind"],
     config: ScopedCloudflareAccessConfig | null,
+    updateLocation: boolean,
     signal: AbortSignal,
   ) => {
     const identity = await get(cloudflareAccessIdentity$);
@@ -279,9 +280,25 @@ export const openCloudflareAccessDialog$ = command(
       config,
       scope: config?.scope ?? "personal",
     });
-    if (kind === "create" || kind === "edit") {
+    if (updateLocation && (kind === "create" || kind === "edit")) {
       set(openRemoteNetworkEditor$, "cloudflare", config?.id ?? null);
     }
+  },
+);
+
+export const openCloudflareAccessDialog$ = command(
+  (
+    { set },
+    kind: CloudflareAccessDialogState["kind"],
+    config: ScopedCloudflareAccessConfig | null,
+    signal: AbortSignal,
+  ) => {
+    return set(prepareCloudflareAccessDialog$, kind, config, true, signal);
+  },
+);
+export const startCloudflareAccessCreation$ = command(
+  ({ set }, signal: AbortSignal) => {
+    return set(prepareCloudflareAccessDialog$, "create", null, false, signal);
   },
 );
 

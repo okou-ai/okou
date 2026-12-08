@@ -16,7 +16,6 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
@@ -70,7 +69,6 @@ import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorProposalRoutes } from "../custom-connectors-proposal";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
-import { logsRoutes } from "../logs";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -159,7 +157,6 @@ const app = setupApp({
     ...meModelProvidersUpsertRoutes,
     ...userModelPreferenceRoutes,
     ...runnersRoutes,
-    ...logsRoutes,
     ...runsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
@@ -187,7 +184,6 @@ const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
 const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
-const logsByIdApi = app(logsByIdContract);
 const runsQueueApi = app(runsQueueContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
@@ -463,27 +459,14 @@ function prepareRunEnvironment(
         const ownerHeaders = signIn(actor);
         await Promise.all(
           activeRuns.map(async (tracked) => {
-            const current = await accept(
-              logsByIdApi.getById({
+            const cancel = await accept(
+              runsCancelApi.cancel({
                 headers: ownerHeaders,
                 params: { id: tracked.runId },
               }),
-              [200],
+              [200, 400, 404],
             );
-            if (
-              ["queued", "pending", "running"].includes(current.body.status)
-            ) {
-              await accept(
-                runsCancelApi.cancel({
-                  headers: ownerHeaders,
-                  params: { id: tracked.runId },
-                }),
-                [200],
-              );
-            }
-            if (
-              !["completed", "failed", "timeout"].includes(current.body.status)
-            ) {
+            if (cancel.status === 200) {
               await accept(
                 agentCompleteApi.complete({
                   headers: bearerHeaders(tracked.sandboxToken),
@@ -1563,14 +1546,13 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ).toBe("allow");
 
       await envSetup.cancelRun(started);
-      const afterCancel = await accept(
-        logsByIdApi.getById({
-          headers: signIn(actor),
-          params: { id: started.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const afterCancel = await runs.readThreadRunOutcome(
+        actor,
+        started.threadId,
+        started.runId,
       );
-      expect(afterCancel.body.status).toBe("cancelled");
+      expect(afterCancel.status).toBe("cancelled");
     },
   );
 
@@ -3813,14 +3795,12 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const sessionId = `session-${randomUUID().replaceAll("-", "")}`;
       await envSetup.completeRunOk(firstRun, sessionId);
 
-      const firstStatus = await accept(
-        logsByIdApi.getById({
-          headers: signIn(actor),
-          params: { id: firstRun.runId },
-        }),
-        [200],
+      const firstStatus = await runs.readThreadRunOutcome(
+        actor,
+        firstRun.threadId,
+        firstRun.runId,
       );
-      expect(firstStatus.body.status).toBe("completed");
+      expect(firstStatus.status).toBe("completed");
 
       const continuation = await envSetup.startRun({
         prompt: "Second turn resuming session",

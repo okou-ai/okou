@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.3.0...pipe-worker-v0.4.0) (2026-12-08)
+
+
+### Features
+
+* **pipe-worker:** add subject-bound grants and observability summary logs ([#55100](https://github.com/okou-ai/okou/issues/55100)) ([b8e855f](https://github.com/okou-ai/okou/commit/b8e855f9d502f189e42db023d7cf5e817ad7b50b))
+
 ## [0.3.0](https://github.com/okou-ai/okou/compare/pipe-worker-v0.2.0...pipe-worker-v0.3.0) (2026-12-07)
 
 

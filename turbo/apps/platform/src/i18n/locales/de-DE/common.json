@@ -49,8 +49,6 @@
       "featureFlags": "Feature-Flags",
       "filterSkills": "Skills nach Name oder Pfad filtern",
       "firewalls": "Firewalls",
-      "modelProvider": "Modellanbieter",
-      "modelRoute": "Modellroute",
       "mountKind": {
         "instructions": "Anweisungen",
         "memory": "Speicher",
@@ -73,10 +71,7 @@
       "readOnly": "Schreibgeschützt",
       "readWrite": "Lesen/Schreiben",
       "runId": "Ausführungs-ID",
-      "runtimeModel": "Laufzeitmodell",
-      "runtimeProvider": "Laufzeitanbieter",
       "secrets": "Secrets",
-      "selectedModel": "Ausgewähltes Modell",
       "session": "Sitzung",
       "skillsCount": "Skills ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Aktivität",
-      "contextUnavailable": {
-        "description": "Für diese Ausführung ist kein Ausführungskontext verfügbar. Möglicherweise handelt es sich um eine ältere Ausführung, die erstellt wurde, bevor Kontext-Snapshots aktiviert wurden.",
-        "title": "Kontext nicht verfügbar"
-      },
-      "downloadRawData": "Rohdaten herunterladen",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Warten Sie, bis Ihre aktuelle Ausführung abgeschlossen ist, bevor Sie eine neue starten.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Zeit"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} bereitgestellt von {{provider}}",
-      "networkEmpty": {
-        "description": "Für diese Ausführung wurde kein Netzwerkverkehr aufgezeichnet.",
-        "title": "Keine Netzwerkprotokolle"
-      },
-      "notFound": {
-        "back": "Zurück zu den Chats",
-        "description": "Dieses Protokoll existiert nicht oder Sie haben keine Berechtigung, es im aktuellen Arbeitsbereich anzuzeigen.",
-        "title": "Protokoll nicht gefunden"
-      },
-      "runner": {
-        "environment": "Umgebung",
-        "framework": "Framework",
-        "generation": "Generation",
-        "hostname": "Hostname",
-        "provisioning": "Wird bereitgestellt",
-        "runnerId": "Runner-ID",
-        "startup": "Start",
-        "startupBlank": "Start mit leerer Sandbox",
-        "startupBlankDescription": "Eine vorbereitete Sandbox startete mit einem neuen Home-Verzeichnis.",
-        "startupCold": "Kaltstart",
-        "startupColdDescription": "Eine neue Sandbox und ein neuer Arbeitsbereich wurden vorbereitet.",
-        "startupHome": "Wiederverwendung des Home-Verzeichnisses",
-        "startupHomeDescription": "Eine neue Sandbox stellte ein zwischengespeichertes Home-Verzeichnis wieder her.",
-        "startupSandbox": "Sandbox-Wiederverwendung",
-        "startupSandboxDescription": "Die Sandbox und ihr Arbeitsbereich wurden wiederverwendet.",
-        "startupUnknown": "Unbekannt",
-        "startupUnknownDescription": "Details zur Wiederverwendung beim Start sind nicht verfügbar.",
-        "unavailable": "Nicht verfügbar"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} stimmt überein)",
         "noEvents": "Keine Veranstaltungen verfügbar",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Kontext",
         "network": "Netzwerk",
-        "runner": "Runner",
         "steps": "Schritte"
       }
     },
-    "documentTitle": "Aktivität",
     "events": {
       "agents_one": "Agent",
       "agents_other": "Agenten",
@@ -1476,7 +1434,9 @@
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
       "googleDrivePicker": {
         "action": "Aus Google Drive hochladen",
-        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe die Pop-up-Berechtigungen und die Einstellungen für zulässige Ursprünge in Google Cloud und versuche es dann erneut.",
+        "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe, ob Pop-ups erlaubt sind, und versuche es erneut.",
+        "chooseAccount": "Google-Konto auswählen",
+        "downloadFailed": "{{filename}} konnte nicht aus Google Drive abgerufen werden.",
         "otherAccount": "Anderes Google-Konto verwenden",
         "switchAccount": "Konto wechseln"
       },
@@ -2555,9 +2515,6 @@
       "add": "Hinzufügen",
       "configureModel": "Modell konfigurieren",
       "create": {
-        "documentPlaceholder": "Was möchtest du in deinem Dokument festhalten?",
-        "imagePlaceholder": "Beschreibe das gewünschte Bild…",
-        "presentationPlaceholder": "Worum geht es in deiner Präsentation?",
         "reportPrompt": "Beschreibe das Thema, die Zielgruppe und die Quellen für deinen Bericht.",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
@@ -2569,7 +2526,6 @@
       "mentionHint": "Chats oder Projekte suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
-      "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
       "presentationFormat": {
         "html": "Web-Folien",
         "htmlDescription": "Webfolien schnell und flexibel erstellen.",
@@ -2876,7 +2832,7 @@
           "unit": "pro Mitglied"
         },
         "pendingState": "{{amount}} ausstehend",
-        "rewardsNote": "Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
+        "rewardsNote": "Nach Abschluss einer prämienberechtigten Aufgabe werden die Credits in der Regel innerhalb von 10 Minuten gutgeschrieben. Aufgabenprämien verfallen 7 Tage nach der Gutschrift. Das Einchecken beginnt um 00:00 UTC neu. Slack-Prämien gehen an die Organisation, alle anderen an dein persönliches Guthaben.",
         "slack": {
           "action": "Hinzufügen",
           "description": "Da, wo dein Team schon arbeitet",
@@ -2927,7 +2883,8 @@
         "discard": "Verwerfen",
         "discarded": "Verworfen",
         "discarding": "Wird verworfen…",
-        "discardTitle": "{{quantity}} Entwürfe verwerfen?",
+        "discardTitle_one": "Diesen Entwurf verwerfen?",
+        "discardTitle_other": "{{count}} Entwürfe verwerfen?",
         "draftCount_one": "{{count}} Entwurf",
         "draftCount_other": "{{count}} Entwürfe",
         "emailCount_one": "{{count}} E-Mail",
@@ -2936,12 +2893,15 @@
         "expandEmail": "{{subject}} ausklappen",
         "failed": "Fehlgeschlagen",
         "fromSender": "Von: {{sender}}",
+        "moreEmails_one": "+{{count}} weitere",
+        "moreEmails_other": "+{{count}} weitere",
         "noDrafts": "Keine Entwürfe mehr",
         "review": "E-Mail-Stapel prüfen",
         "selectEmail": "{{subject}} auswählen",
         "selectReady": "Alle sendebereiten E-Mails auswählen",
         "sendEmails_one": "{{count}} E-Mail senden",
         "sendEmails_other": "{{count}} E-Mails senden",
+        "sendProgress": "Senden {{done}} von {{total}}…",
         "sendTitle_one": "{{count}} E-Mail senden?",
         "sendTitle_other": "{{count}} E-Mails senden?",
         "sentCount_one": "{{count}} gesendet",
@@ -2978,6 +2938,9 @@
         "openEmail": "E-Mail öffnen: {{subject}}",
         "result": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen",
         "resultAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend",
+        "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
+        "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
+        "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
         "search": "Nach Betreff oder Absender suchen",
         "selectAll": "Alle auswählen",
         "selected": "{{quantity}} ausgewählt",
@@ -3227,8 +3190,6 @@
         "default": "Denke nach..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Aktivitätsprotokolle anzeigen",
-      "viewLogs": "Ausführungsprotokolle anzeigen",
       "waitingIn": "Warten",
       "workedFor": "Ausgeführt in {{duration}}",
       "workingFor": "Seit {{duration}} in Arbeit"
@@ -5833,6 +5794,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Gerät hinzufügen",
+    "description": "Speichere ein Netzwerk, um deine Geräte damit zu verbinden.",
+    "discard": "Änderungen verwerfen",
+    "discardHelp": "Deine ungespeicherten Zugangsdaten und Änderungen werden gelöscht.",
+    "discardTitle": "Diese Einrichtung verwerfen?",
+    "done": "Fertig",
+    "getCredentials": "Zugangsdaten abrufen",
+    "hideGuide": "Anleitung ausblenden",
+    "notTested": "Die Geräteverbindung wurde noch nicht getestet.",
+    "oauthCredentials": "OAuth-Zugangsdaten",
+    "pasteHelp": "Du kannst beide CF-Access-Header in eines der Felder einfügen.",
+    "saved": "Netzwerk gespeichert",
+    "savedHelp": "Verwende dieses Netzwerk beim Hinzufügen eines Geräts."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Ersetzen abbrechen",
+    "discard": "Änderungen verwerfen",
+    "discardDescription": "Deine Änderungen wurden nicht gespeichert.",
+    "discardTitle": "Änderungen verwerfen?",
+    "noConnections": "Noch keine Verbindungen",
+    "replace": "Ersetzen",
+    "saveChanges": "Änderungen speichern"
+  },
   "projects": {
     "archiveProject": "Archivieren",
     "back": "Back",
@@ -6033,7 +6018,6 @@
     "deleteConnection": "Verbindung löschen",
     "deleteNetwork": "Netzwerk löschen",
     "deviceAddress": "Geräteadresse",
-    "deviceHeading": "Gerät",
     "direct": "Direkte Verbindung",
     "directDescription": "Gib die Geräteadresse und die Anmeldedaten ein.",
     "directHelp": "Verwende die Internetadresse deines Serveranbieters oder Administrators.",
@@ -6120,6 +6104,7 @@
     "usedBy": "Verbindungen mit diesen Zugangsdaten"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Gilt sofort für alle Verbindungen auf diesem Gerät.",
     "add": "Gerät hinzufügen",
     "addConnection": "Verbindung hinzufügen",
     "addConnectionTo": "Verbindung zu {{device}} hinzufügen",
@@ -6132,6 +6117,8 @@
     "authorizedCount": "{{value}} freigegeben",
     "cancel": "Abbrechen",
     "choosePaired": "Gekoppelte Verbindung auswählen",
+    "connectionAddedAccessNudge": "{{connection}} gespeichert. Ändere oben den Zugriff, wenn Okou dieses Gerät verwenden soll.",
+    "connectionAddedBadge": "Hinzugefügt",
     "connectionCount_one": "{{count}} Verbindung",
     "connectionCount_other": "{{count}} Verbindungen",
     "connections": "Verbindungen",
@@ -6155,8 +6142,10 @@
     "moveToDevice": "Auf ein anderes Gerät verschieben",
     "name": "Gerätename",
     "noConnections": "Keine Verbindungen",
+    "noConnectionsHelp": "Füge eine Verbindung hinzu, um dieses Gerät zu erreichen.",
     "noMatches": "Keine passenden Geräte",
     "noMatchingConnections": "Keine passenden Verbindungen",
+    "noPairedMacTitle": "Noch kein gekoppelter Mac verfügbar",
     "off": "Aus",
     "pairDesktopHelp": "Melde dich auf deinem Mac bei Okou Desktop an. Verfügbare Computer-Use-Verbindungen erscheinen hier.",
     "policy": "Zugriff für {{device}}, {{status}}",
@@ -6621,6 +6610,18 @@
       "imageModel": {
         "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
+        "modelDescriptions": {
+          "flux31Image": "Realistische 4K-Produktbilder",
+          "gptImage2": "Layouts mit Text und Bild",
+          "gptImage25Flare": "Schnelle Bilder für den Alltag",
+          "gptImage25Sunburst": "Einzelne Bildbereiche präzise bearbeiten",
+          "gptImage26Sunburst": "Detailreiche, komplexe Bildkompositionen",
+          "nanoBanana21": "Gleiche Motive in verschiedenen Szenen",
+          "nanoBanana2Lite": "Entwürfe für weniger Guthaben",
+          "qwenImage3": "Chinesischer und mehrsprachiger Text",
+          "recraft41Vector": "Bearbeitbare Vektorgrafiken",
+          "seedream55": "Bilder mit transparentem Hintergrund"
+        },
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",
@@ -7891,10 +7892,6 @@
       "settings": "Einstellungen",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Geben Sie Ihre nächste Nachricht ein ...",
-      "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten..."
     },
     "createDialog": {
       "addAutomation": "Fügen Sie Automatisierung hinzu",

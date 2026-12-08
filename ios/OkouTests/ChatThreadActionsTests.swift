@@ -11,7 +11,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testProjectMovesUpdateBeforeConfirmationAndSurvivePickerCancellation() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
     let original = try XCTUnwrap(store.list.threads.first)
@@ -33,7 +33,6 @@ final class ChatThreadActionsTests: XCTestCase {
         }
       }
       addTeardownBlock { @MainActor in
-        store.close()
         moving.cancel()
         gate.open()
         _ = await moving.value
@@ -63,7 +62,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testFailedProjectMoveRetriesItsIdentityAndSettlesEarlierFailedMoves() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     fixture.state.value.withLock { $0.failNext["project"] = 503 }
     let failed = await store.moveToProject(
@@ -95,7 +94,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testOpenMenuUsesTheLatestTitleWhenSettingStatusOrMovingToProject() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     var movedTitle: String?
     let menu = ChatThreadMenu(
@@ -115,7 +114,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testOpenMenuCannotMarkUnreadAfterTheChatBecomesMuted() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     let menu = ChatThreadMenu(
       workspace: store, threadID: ThreadActionsFixture.thread, moveToProject: { _ in })
@@ -132,7 +131,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testRenameUpdatesListAndOpenChatBeforeSavingAndReconcilesWithRemoteTitles() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
     store.list.beginRename(ThreadActionsFixture.thread)
@@ -146,7 +145,6 @@ final class ChatThreadActionsTests: XCTestCase {
     }
     let saving = Task { await store.list.saveRename() }
     addTeardownBlock { @MainActor in
-      store.close()
       saving.cancel()
       gate.open()
       await saving.value
@@ -171,7 +169,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testRenameTrimsSkipsUnchangedTitlesAndKeepsInputForExplicitRetry() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
     store.list.beginRename(ThreadActionsFixture.thread)
@@ -208,7 +206,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testUnmuteMarksReadBeforeExposingPastRepliesAndRetriesFailures() async throws {
     let fixture = ThreadActionsFixture(muted: true)
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     XCTAssertFalse(try XCTUnwrap(store.list.threads.first).isUnread)
@@ -235,7 +233,7 @@ final class ChatThreadActionsTests: XCTestCase {
   func testMuteDenialAndUnmuteFailureKeepRecoverableState() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     fixture.state.value.withLock { $0.failNext["mute"] = 404 }
@@ -262,7 +260,7 @@ final class ChatThreadActionsTests: XCTestCase {
     for operation in ["archive", "mute", "rename"] {
       let fixture = ThreadActionsFixture()
       let store = fixture.workspace()
-      defer { store.close() }
+      defer { await store.close().value }
       await store.prepareWorkspaceComposer()
       await store.refresh()
       store.selectChat(ThreadActionsFixture.thread)
@@ -285,20 +283,20 @@ final class ChatThreadActionsTests: XCTestCase {
         }
       }
       addTeardownBlock { @MainActor in
-        store.close()
         pending.cancel()
         gate.open()
         await pending.value
       }
       await fulfillment(of: [requested], timeout: 3)
-      store.close()
+      let closing = store.close()
       gate.open()
       await pending.value
+      await closing.value
       XCTAssertNil(store.threadFeedback)
       XCTAssertNil(store.list.renameRequest)
       let freshFixture = ThreadActionsFixture()
       let fresh = freshFixture.workspace()
-      defer { fresh.close() }
+      defer { await fresh.close().value }
       await fresh.refresh()
       XCTAssertEqual(fresh.list.threads.first?.title, "Planning a useful week")
       XCTAssertFalse(try XCTUnwrap(fresh.list.threads.first).isMuted)
@@ -328,7 +326,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testArchiveDismissesAttentionWhilePreservingUnreadStateAndUndo() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.sidebar.select(.unread)
@@ -362,7 +360,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testAcceptedArchiveKeepsUndoWhenTheFollowingListRefreshFails() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     fixture.state.value.withLock { $0.failNext["events"] = 503 }
@@ -383,7 +381,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testListArchiveAndUndoKeepTheCurrentPageAndDraft() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
@@ -413,7 +411,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testDetailArchiveWaitsForNewChatCreationToReleaseNavigation() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
@@ -435,7 +433,6 @@ final class ChatThreadArchiveTests: XCTestCase {
     }
     let creating = Task { await store.createChat() }
     addTeardownBlock { @MainActor in
-      store.close()
       creating.cancel()
       gate.open()
       await creating.value
@@ -477,7 +474,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
@@ -538,7 +535,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   {
     let fixture = ThreadActionsFixture(muted: true)
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
@@ -599,7 +596,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testRetryReconcilesALostArchiveResponseBeforeSendingAnotherWrite() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     let id = ThreadActionsFixture.thread
     store.selectChat(id)
@@ -632,7 +629,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testOpeningAnotherChatWhileUndoIsPendingKeepsItsDraftAndConsumesTheUndo() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     let first = ThreadActionsFixture.thread
     let second = ThreadActionsFixture.createdThread
     fixture.remote(kind: "created", threadID: second)
@@ -674,7 +671,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testLeavingTheListExpiresUndoAndDirectUnarchiveOffersItsOwnSingleUndo() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     fixture.remote(kind: "created", threadID: ThreadActionsFixture.createdThread)
     await store.refresh()
     let id = ThreadActionsFixture.thread
@@ -718,7 +715,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testDirectUnarchiveFromArchivedSupersedesAnUnconfirmedArchive() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.refresh()
     let id = ThreadActionsFixture.thread
     fixture.state.value.withLock { $0.failNext["archive"] = 503 }
@@ -737,7 +734,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testLateArchiveAcknowledgementPreservesTheNewerChatUndo() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     let first = ThreadActionsFixture.thread
     let second = ThreadActionsFixture.createdThread
     fixture.remote(kind: "created", threadID: second)
@@ -769,7 +766,7 @@ final class ChatThreadArchiveTests: XCTestCase {
   func testArchivedDetailDoesNotReadRepliesBehindTheList() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)

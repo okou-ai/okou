@@ -216,14 +216,12 @@ describe("runner-ssh authority, invalidation and observations", () => {
           continue;
         }
         const cleaned = await settleIncludingAbort(async () => {
-          const current = await runs.readRun(entry.actor, entry.runId);
-          if (["queued", "pending", "running"].includes(current.status)) {
-            await runs.requestCancelRun(entry.actor, entry.runId, [200]);
-          }
-          if (
-            entry.sandboxToken &&
-            !["completed", "failed", "timeout"].includes(current.status)
-          ) {
+          const cancel = await runs.requestCancelRun(
+            entry.actor,
+            entry.runId,
+            [200, 400, 404],
+          );
+          if (entry.sandboxToken && cancel.status === 200) {
             pendingCompletions.push(
               webhooks.requestAgentComplete(
                 {
@@ -487,6 +485,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const tracker = createRunTracker();
       const owner = bdd.user({ orgRole: "org:admin" });
       const ownerIdentity = requireOrgOwner(owner);
+      await updateFeatureSwitchesForUser(context, ownerIdentity, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const [runnerGroup, , host] = await Promise.all([
         runs.configureRunnerGroup({ maxConcurrent: 4 }),
@@ -613,6 +614,12 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const ownerA = bdd.user({ orgRole: "org:admin" });
       const ownerB = bdd.user({ orgRole: "org:admin" });
       const identityA = requireOrgOwner(ownerA);
+      await updateFeatureSwitchesForUser(context, identityA, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(ownerB), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const [runnerGroup, , hostA] = await Promise.all([
         runs.configureRunnerGroup({ maxConcurrent: 4 }),
@@ -736,6 +743,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
       const owner = bdd.user({ orgRole: "org:admin" });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const runnerIdentity = {
         runnerId: randomUUID(),
@@ -780,7 +790,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       if (!pendingRunId) {
         throw new Error("Expected a committed pending Run id");
       }
-      const pendingRunState = await runs.readRun(owner, pendingRunId);
+      const pendingRunState = await runs.readThreadRunOutcome(
+        owner,
+        pendingSent.body.threadId,
+        pendingRunId,
+      );
       expect(pendingRunState.status).toBe("pending");
 
       const [pendingResolve, pendingPin] = await Promise.all([
@@ -868,6 +882,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const kmsProbe = prepareRunMocks();
       const tracker = createRunTracker();
       const owner = bdd.user({ orgRole: "org:admin" });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const [runnerGroup] = await Promise.all([
         runs.configureRunnerGroup({ maxConcurrent: 4 }),
@@ -888,7 +905,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await runs.requestCancelRun(owner, cancelledRun.runId, [200]);
       await flushWaitUntilForTest();
-      const cancelledState = await runs.readRun(owner, cancelledRun.runId);
+      const cancelledState = await runs.readThreadRunOutcome(
+        owner,
+        cancelledRun.threadId,
+        cancelledRun.runId,
+      );
       expect(cancelledState.status).toBe("cancelled");
 
       const [cancelledResolve, cancelledPin] = await Promise.all([
@@ -951,7 +972,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       tracker.markDone(failedRun.runId);
       await flushWaitUntilForTest();
-      const failedState = await runs.readRun(owner, failedRun.runId);
+      const failedState = await runs.readThreadRunOutcome(
+        owner,
+        failedRun.threadId,
+        failedRun.runId,
+      );
       expect(failedState.status).toBe("failed");
 
       const [failedResolve, failedPin] = await Promise.all([
@@ -996,6 +1021,15 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const owner2 = bdd.user({ orgRole: "org:admin" });
       const owner3 = bdd.user({ orgRole: "org:admin" });
       const owner1Identity = requireOrgOwner(owner1);
+      await updateFeatureSwitchesForUser(context, owner1Identity, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner2), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner3), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const runnerIdentity = {
         runnerId: randomUUID(),
@@ -1297,6 +1331,23 @@ describe("runner-ssh authority, invalidation and observations", () => {
         userId: owner.userId,
         orgRole: "org:admin",
       });
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
+      await updateFeatureSwitchesForUser(
+        context,
+        requireOrgOwner(foreignOwner),
+        {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        },
+      );
+      await updateFeatureSwitchesForUser(
+        context,
+        requireOrgOwner(sameUserOtherOrg),
+        {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        },
+      );
 
       const runnerIdentity = {
         runnerId: randomUUID(),
@@ -1466,6 +1517,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const tracker = createRunTracker();
       const owner = bdd.user({ orgRole: "org:admin" });
       const ownerIdentity = requireOrgOwner(owner);
+      await updateFeatureSwitchesForUser(context, ownerIdentity, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const [runnerGroup] = await Promise.all([
         runs.configureRunnerGroup({ maxConcurrent: 4 }),
@@ -1517,9 +1571,10 @@ describe("runner-ssh authority, invalidation and observations", () => {
       };
       tracker.track(owner, runId, dispatch.executionContext.sandboxToken);
 
-      await expect(runs.readRun(owner, runId)).resolves.toMatchObject({
-        id: runId,
-        triggerSource: "automation-event",
+      await expect(
+        runs.readThreadRunOutcome(owner, started.body.chatThreadId, runId),
+      ).resolves.toMatchObject({
+        status: "running",
       });
 
       await accept(
@@ -1652,6 +1707,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const owner = bdd.user({ orgRole: "org:admin" });
       const outsider = bdd.user({ orgRole: "org:admin" });
       const cli = await runs.createCliToken(outsider);
+      await updateFeatureSwitchesForUser(context, requireOrgOwner(owner), {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
       const [runnerGroup, , host] = await Promise.all([
         runs.configureRunnerGroup({ maxConcurrent: 4 }),
         deliverOrganizationCreated(context, owner),
@@ -1720,6 +1778,9 @@ describe("runner-ssh authority, invalidation and observations", () => {
       const tracker = createRunTracker();
       const owner = bdd.user({ orgRole: "org:admin" });
       const ownerIdentity = requireOrgOwner(owner);
+      await updateFeatureSwitchesForUser(context, ownerIdentity, {
+        [FeatureSwitchKey.RemoteDevices]: false,
+      });
 
       const privateKey = `key-${randomUUID()}`;
       const [runnerGroup, , host] = await Promise.all([

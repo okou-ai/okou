@@ -1,5 +1,98 @@
 # Changelog
 
+## [0.259.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.17...runner-rs-v0.259.18) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share usage flush retry preparation ([#55097](https://github.com/okou-ai/okou/issues/55097)) ([b648d26](https://github.com/okou-ai/okou/commit/b648d26bd7508a2608b12889b73f25620e6e1455))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.16...runner-rs-v0.259.17) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.15...runner-rs-v0.259.16) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.14...runner-rs-v0.259.15) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.13...runner-rs-v0.259.14) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share json prefix probe member colon handling ([#55061](https://github.com/okou-ai/okou/issues/55061)) ([d149422](https://github.com/okou-ai/okou/commit/d149422a628a3f2e7def0ca5554bb2cb6e9175ec))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.12...runner-rs-v0.259.13) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.11...runner-rs-v0.259.12) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** centralize charged-memory window ownership checks ([#55033](https://github.com/okou-ai/okou/issues/55033)) ([932128d](https://github.com/okou-ai/okou/commit/932128d3abe1699d08c92cf8379c1e9d31e3859c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.10...runner-rs-v0.259.11) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share sse event completion at end of stream ([#55011](https://github.com/okou-ai/okou/issues/55011)) ([90edbbb](https://github.com/okou-ai/okou/commit/90edbbb84a65193dbe38c9c6004ab6a3a64209b5))
+
+## [0.259.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.9...runner-rs-v0.259.10) (2026-12-08)
+
+## [0.259.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.8...runner-rs-v0.259.9) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.7...runner-rs-v0.259.8) (2026-12-08)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.259.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.6...runner-rs-v0.259.7) (2026-12-08)
+
+## [0.259.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.5...runner-rs-v0.259.6) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** share guest preparation frame fixtures ([#54941](https://github.com/okou-ai/okou/issues/54941)) ([e4d3941](https://github.com/okou-ai/okou/commit/e4d3941bcf3f793fe3989345e9b951f356908474))
+* **runner:** share original guarded idle witness validation ([#54934](https://github.com/okou-ai/okou/issues/54934)) ([745106e](https://github.com/okou-ai/okou/commit/745106eac375a8c35193d70964be02a391a9667d))
+* **runner:** share service launch path validation ([#54931](https://github.com/okou-ai/okou/issues/54931)) ([8cd2287](https://github.com/okou-ai/okou/commit/8cd2287a6a46cbadd3d07ec977e0fcbba2a44c7a)) [#54930](https://github.com/okou-ai/okou/issues/54930)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.4...runner-rs-v0.259.5) (2026-12-07)
 
 

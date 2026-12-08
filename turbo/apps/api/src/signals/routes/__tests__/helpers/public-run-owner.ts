@@ -159,28 +159,24 @@ async function cleanupPublicRuns(
       }
     }
     for (const runId of runIds) {
-      const read = await runs.requestReadRun(actor, runId, [200, 404]);
-      if (read.status !== 200) {
+      const cancel = await runs.requestCancelRun(actor, runId, [200, 400, 404]);
+      if (cancel.status === 404) {
         continue;
       }
-      const run = read.body;
       let completionAcknowledged = false;
-      if (["queued", "pending", "running"].includes(run.status)) {
-        await runs.requestCancelRun(actor, run.id, [200]);
-      }
-      const token = tokens.get(run.id);
-      if (token && !["completed", "failed", "timeout"].includes(run.status)) {
+      const token = tokens.get(runId);
+      if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
-          { runId: run.id, exitCode: 1, error: "Run cancelled" },
+          { runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${token}` },
           [200],
         );
         completionAcknowledged = true;
       }
       receipt.push({
-        id: run.id,
-        status: run.status,
-        startedAt: run.startedAt,
+        id: runId,
+        status: cancel.status === 200 ? "cancelled" : "terminal",
+        startedAt: null,
         completionAcknowledged,
       });
     }

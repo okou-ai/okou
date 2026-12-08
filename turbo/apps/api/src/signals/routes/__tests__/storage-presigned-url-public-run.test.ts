@@ -227,6 +227,14 @@ async function publishWorkflow(
   return name;
 }
 
+function threadOf(execution: RunnerExecutionInput): string {
+  const threadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected the dispatched Run threadId");
+  }
+  return threadId;
+}
+
 test(
   "storage-presigned-url-cache-003 retains the exact connected skill archive after a Run fails",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -236,11 +244,11 @@ test(
     const first = await scene.start("Read the release catalog");
     const reference = connector.skill(first);
     await scene.fail(first);
-    await expect(runs.readRun(scene.actor, first.runId)).resolves.toMatchObject(
-      {
-        status: "failed",
-      },
-    );
+    await expect(
+      runs.readThreadRunOutcome(scene.actor, threadOf(first), first.runId),
+    ).resolves.toMatchObject({
+      status: "failed",
+    });
 
     const second = await scene.start("Read the same catalog on a fresh Run");
     expect(connector.skill(second)).toStrictEqual(reference);
@@ -291,11 +299,11 @@ test(
       "172800",
     );
     await scene.cancel(first);
-    await expect(runs.readRun(scene.actor, first.runId)).resolves.toMatchObject(
-      {
-        status: "cancelled",
-      },
-    );
+    await expect(
+      runs.readThreadRunOutcome(scene.actor, threadOf(first), first.runId),
+    ).resolves.toMatchObject({
+      status: "cancelled",
+    });
 
     const second = await scene.start(
       "Read the same catalog after cancellation",

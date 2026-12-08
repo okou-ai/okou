@@ -10,14 +10,15 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
-import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -96,6 +97,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Instant
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
@@ -280,8 +282,8 @@ internal fun SettingsWebAction(
 
 private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
 
-internal fun githubCommitUrl(commitSha: String): String =
-    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build().toString()
+internal fun githubCommitUrl(commitSha: String): HttpUrl =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 private fun openExternalUri(browser: UriHandler, context: Context, url: String) {
     try {
@@ -298,17 +300,25 @@ internal fun DeveloperOptionsPage(
     commitSha: String = BuildConfig.GIT_COMMIT_SHA,
     pushDiagnostics: @Composable (() -> Unit)? = null,
 ) {
-    val browser = LocalUriHandler.current
     val context = LocalContext.current
     SettingsGroup {
         SettingsRow(
             stringResource(R.string.settings_developer_build_commit),
-            leading = { SettingsIcon(R.drawable.ic_code) },
+            leading = {},
             supportingText = commitSha,
             supportingTextStyle =
                 MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             trailingIcon = R.drawable.ic_open_in_new,
-            onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
+            onClick = {
+                if (!openWebLink(context, githubCommitUrl(commitSha))) {
+                    Toast.makeText(
+                            context,
+                            R.string.artifact_browser_unavailable,
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+                }
+            },
         )
     }
     pushDiagnostics?.invoke()
@@ -657,7 +667,7 @@ private fun ModelAccountRow(
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
             .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {
             SettingsWebAction(
@@ -694,8 +704,9 @@ private fun ModelAccountRow(
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
                         else -> formatBalance(credits.balance)
                     }
-                SettingsDetailStatus(
-                    stringResource(R.string.settings_provider_credit_balance, providerName, value),
+                SettingsDetailRow(
+                    stringResource(R.string.settings_provider_credit_balance, providerName),
+                    value,
                 )
             }
             if (resetCredits != null) {
@@ -731,20 +742,14 @@ private fun ModelAccountResetSection(
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
     val countText = NumberFormat.getIntegerInstance(locale).format(credits)
-    val metadata: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val expiration: @Composable (Modifier) -> Unit = { modifier ->
+        if (expiresAt != null) {
             Text(
-                stringResource(R.string.settings_account_reset_available, countText),
+                expiryLabel(expiresAt, locale, nowMillis),
+                modifier,
                 color = colors.onSurfaceVariant,
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             )
-            if (expiresAt != null) {
-                Text(
-                    expiryLabel(expiresAt, locale, nowMillis),
-                    color = colors.onSurfaceVariant,
-                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
         }
     }
     val action: @Composable () -> Unit = {
@@ -773,9 +778,10 @@ private fun ModelAccountResetSection(
             }
         }
     }
+    SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
     if (stacked) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            metadata(Modifier.fillMaxWidth())
+            expiration(Modifier.fillMaxWidth())
             action()
         }
     } else {
@@ -784,9 +790,27 @@ private fun ModelAccountResetSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            metadata(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) { expiration(Modifier.fillMaxWidth()) }
             action()
         }
+    }
+}
+
+@Composable
+internal fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val seconds = quota.windowSeconds
+    return when {
+        seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
+            stringResource(R.string.settings_weekly_quota)
+        seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
+            stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
+        seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
+            stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
+        seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
+            stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
+        seconds == null && quota.period == QuotaPeriod.Short ->
+            stringResource(R.string.settings_hour_quota, 5)
+        else -> stringResource(R.string.settings_quota)
     }
 }
 
@@ -795,21 +819,7 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: L
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
-    val seconds = quota.windowSeconds
-    val label =
-        when {
-            seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
-                stringResource(R.string.settings_weekly_quota)
-            seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
-                stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
-            seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
-                stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
-            seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
-                stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
-            seconds == null && quota.period == QuotaPeriod.Short ->
-                stringResource(R.string.settings_hour_quota, 5)
-            else -> stringResource(R.string.settings_quota)
-        }
+    val label = modelAccountQuotaLabel(quota)
     val remaining = quota.remaining
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -970,13 +980,12 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
     val typography = MaterialTheme.typography
     SettingsGroup {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     formatBalance(balance),
-                    Modifier.weight(1f, fill = false),
                     style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                 )
@@ -988,13 +997,7 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
                 )
             }
             breakdown.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(label, Modifier.weight(1f), style = typography.bodyMedium)
-                    Text(
-                        formatBalance(value),
-                        style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
+                SettingsDetailRow(label, formatBalance(value))
             }
         }
     }

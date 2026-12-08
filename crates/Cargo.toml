@@ -46,6 +46,7 @@ members = [
     "guest-control-client",
     "guest-control-proto",
     "guest-control-tests",
+    "okou-gateway",
     "xtask",
 ]
 

@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">¿Restablecer el uso?</string>
     <string name="settings_account_reset_action">Restablecer el uso</string>
     <string name="settings_account_resetting">Restableciendo…</string>
-    <string name="settings_account_reset_available">Restablecimientos disponibles · %1$s</string>
+    <string name="settings_account_reset_available">Restablecimientos disponibles</string>
     <string name="settings_account_reset_expires_today">Caduca hoy a las %1$s</string>
     <string name="settings_account_reset_expires">Caduca el %1$s a las %2$s</string>
     <string name="settings_account_reset_confirm">Usa 1 crédito de restablecimiento para restablecer los períodos de uso actuales de %1$s (%2$s restantes). Esta acción no se puede deshacer.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Cuota temporalmente no disponible</string>
     <string name="settings_quota_resets_today">Se restablece hoy a las %1$s</string>
     <string name="settings_quota_resets">Se restablece el %1$s a las %2$s</string>
-    <string name="settings_provider_credit_balance">Créditos de %1$s · %2$s</string>
+    <string name="settings_provider_credit_balance">Créditos de %1$s</string>
     <string name="settings_credits_unlimited">Ilimitados</string>
     <string name="settings_credits_unavailable_value">No disponible</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Opciones para desarrolladores</string>
     <string name="settings_developer_build_commit">Commit de compilación</string>
     <string name="settings_push_diagnostics">Diagnóstico de notificaciones push</string>
-    <string name="settings_push_diagnostics_device">Estado de notificaciones del dispositivo</string>
-    <string name="settings_push_diagnostics_registration">Registro de notificaciones push</string>
-    <string name="settings_push_diagnostics_receipt">Última notificación push recibida</string>
+    <string name="settings_push_diagnostics_registration">Resultado del registro</string>
+    <string name="settings_push_diagnostics_receipt">Procesamiento push</string>
     <string name="settings_push_diagnostics_checking">Comprobando…</string>
-    <string name="settings_push_diagnostics_play_services">Servicios de Google Play: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">Notificaciones de la app: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Canal de ejecuciones de chat: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Servicios de Google Play</string>
+    <string name="settings_push_diagnostics_app_permission">Notificaciones de la app</string>
+    <string name="settings_push_diagnostics_channel">Canal de ejecuciones de chat</string>
     <string name="settings_push_diagnostics_not_applicable">No aplicable</string>
     <string name="settings_push_diagnostics_channel_missing">Sin crear</string>
-    <string name="settings_push_diagnostics_no_event">Sin eventos en esta sesión</string>
+    <string name="settings_push_diagnostics_no_event">Sin registros</string>
     <string name="settings_push_diagnostics_registered">Registrado</string>
     <string name="settings_push_diagnostics_not_registered">Sin registrar</string>
     <string name="settings_push_diagnostics_sync_failed">Error al sincronizar el registro</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">Omitida para la sesión actual</string>
     <string name="settings_push_diagnostics_foreground">Omitida porque el espacio de trabajo estaba en primer plano</string>
     <string name="settings_push_diagnostics_available">Disponible</string>
+    <string name="settings_push_diagnostics_recent">Registros push recientes</string>
 </resources>

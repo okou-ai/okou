@@ -49,8 +49,6 @@
       "featureFlags": "功能开关",
       "filterSkills": "按名称或路径筛选技能",
       "firewalls": "防火墙",
-      "modelProvider": "模型提供方",
-      "modelRoute": "模型路由",
       "mountKind": {
         "instructions": "指令",
         "memory": "记忆",
@@ -73,10 +71,7 @@
       "readOnly": "只读",
       "readWrite": "读写",
       "runId": "运行 ID",
-      "runtimeModel": "运行时模型",
-      "runtimeProvider": "运行时提供方",
       "secrets": "密钥",
-      "selectedModel": "所选模型",
       "session": "会话",
       "skillsCount": "技能（{{total}}）",
       "status": "状态",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "活动",
-      "contextUnavailable": {
-        "description": "本次运行没有执行上下文。它可能是在启用上下文快照之前创建的较早运行。",
-        "title": "无执行上下文"
-      },
-      "downloadRawData": "下载原始数据",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "请等当前运行结束后再发起新的运行。",
@@ -115,37 +105,7 @@
         "status": "状态",
         "time": "时间"
       },
-      "log": "日志",
       "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "networkEmpty": {
-        "description": "本次运行没有记录到网络流量。",
-        "title": "无网络日志"
-      },
-      "notFound": {
-        "back": "返回聊天",
-        "description": "该日志不存在，或者你在当前工作区没有查看权限。",
-        "title": "未找到日志"
-      },
-      "runner": {
-        "environment": "环境",
-        "framework": "框架",
-        "generation": "代次",
-        "hostname": "主机名",
-        "provisioning": "置备",
-        "runnerId": "运行器 ID",
-        "startup": "启动",
-        "startupBlank": "预备沙箱启动",
-        "startupBlankDescription": "使用预备好的空白沙箱与全新的主目录。",
-        "startupCold": "冷启动",
-        "startupColdDescription": "已准备全新的沙箱和工作区。",
-        "startupHome": "主目录复用",
-        "startupHomeDescription": "全新的沙箱恢复了缓存的主目录。",
-        "startupSandbox": "沙箱复用",
-        "startupSandboxDescription": "沙箱及其工作区都被复用。",
-        "startupUnknown": "未知",
-        "startupUnknownDescription": "暂无启动复用详情。",
-        "unavailable": "不可用"
-      },
       "steps": {
         "matched": "（匹配 {{matched}}/{{total}}）",
         "noEvents": "暂无事件",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "上下文",
         "network": "网络",
-        "runner": "运行器",
         "steps": "步骤"
       }
     },
-    "documentTitle": "活动",
     "events": {
       "agents_one": "个智能体",
       "agents_other": "个智能体",
@@ -1472,7 +1430,9 @@
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
       "googleDrivePicker": {
         "action": "从 Google Drive 上传",
-        "authorizationError": "无法打开 Google Drive。请检查弹窗权限和 Google Cloud 允许的来源设置，然后重试。",
+        "authorizationError": "无法打开 Google Drive。请确认浏览器允许弹出窗口，然后重试。",
+        "chooseAccount": "选择 Google 账号",
+        "downloadFailed": "无法从 Google Drive 获取 {{filename}}。",
         "otherAccount": "使用其他 Google 账号",
         "switchAccount": "切换账号"
       },
@@ -2549,9 +2509,6 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
-        "documentPlaceholder": "你希望文档包含哪些内容？",
-        "imagePlaceholder": "描述你想生成的图片…",
-        "presentationPlaceholder": "你的演示文稿要讲什么？",
         "reportPrompt": "描述报告的主题、目标读者和可用资料。",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
@@ -2563,7 +2520,6 @@
       "mentionHint": "搜索聊天或项目…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
-      "placeholder": "让我自动化工作流、管理任务…",
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
@@ -2867,7 +2823,7 @@
           "unit": "每位成员"
         },
         "pendingState": "{{amount}} 待发放",
-        "rewardsNote": "任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
+        "rewardsNote": "完成符合奖励条件的任务后，积分通常会在 10 分钟内到账。任务奖励在发放后 7 天过期。签到在 UTC 00:00 重置。Slack 奖励归入组织，其他奖励进入你的个人余额。",
         "slack": {
           "action": "添加",
           "description": "团队日常办公的地方",
@@ -2918,18 +2874,20 @@
         "discard": "丢弃",
         "discarded": "已丢弃",
         "discarding": "正在丢弃…",
-        "discardTitle": "丢弃 {{quantity}} 封草稿？",
+        "discardTitle_other": "丢弃 {{count}} 封草稿？",
         "draftCount_other": "{{count}} 封草稿",
         "emailCount_other": "{{count}} 封邮件",
         "expandAll": "全部展开",
         "expandEmail": "展开 {{subject}}",
         "failed": "失败",
         "fromSender": "发件人：{{sender}}",
+        "moreEmails_other": "还有 {{count}} 封",
         "noDrafts": "没有剩余草稿",
         "review": "查看批量邮件",
         "selectEmail": "选择 {{subject}}",
         "selectReady": "选择所有可发送邮件",
         "sendEmails_other": "发送 {{count}} 封邮件",
+        "sendProgress": "正在发送 {{done}} / {{total}}…",
         "sendTitle_other": "发送 {{count}} 封邮件？",
         "sentCount_other": "已发送 {{count}} 封",
         "separateEmails": "每封草稿将单独发送。",
@@ -2964,6 +2922,9 @@
         "openEmail": "打开邮件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失败",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认",
+        "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
+        "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
+        "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
         "search": "搜索主题或发件人",
         "selectAll": "全选",
         "selected": "已选 {{quantity}} 封",
@@ -3068,8 +3029,8 @@
       "yourPhone": "你的手机"
     },
     "presentationActions": {
-      "animation": "增加动效",
-      "notes": "增加演讲稿",
+      "animation": "添加动画",
+      "notes": "添加演讲者备注",
       "video": "转成视频"
     },
     "promptDocumentTitle": "提示词",
@@ -3212,8 +3173,6 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "查看活动日志",
-      "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -5808,6 +5767,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "添加设备",
+    "description": "保存网络，以便连接设备时使用。",
+    "discard": "放弃更改",
+    "discardHelp": "未保存的凭据和更改将被清除。",
+    "discardTitle": "放弃此次配置？",
+    "done": "完成",
+    "getCredentials": "获取凭据",
+    "hideGuide": "收起指南",
+    "notTested": "尚未测试设备连通性。",
+    "oauthCredentials": "OAuth 凭据",
+    "pasteHelp": "可以将两行 CF-Access 凭据粘贴到任一字段。",
+    "saved": "网络已保存",
+    "savedHelp": "添加设备时可使用此网络。"
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消替换",
+    "discard": "放弃更改",
+    "discardDescription": "你的更改尚未保存。",
+    "discardTitle": "放弃更改？",
+    "noConnections": "暂无连接",
+    "replace": "替换",
+    "saveChanges": "保存更改"
+  },
   "projects": {
     "archiveProject": "归档",
     "back": "返回",
@@ -6006,7 +5989,6 @@
     "deleteConnection": "删除连接",
     "deleteNetwork": "删除网络",
     "deviceAddress": "设备地址",
-    "deviceHeading": "设备",
     "direct": "直接连接",
     "directDescription": "填写设备地址和登录信息。",
     "directHelp": "填写服务器提供商或管理员给你的外网连接地址。",
@@ -6093,6 +6075,7 @@
     "usedBy": "使用此凭据的连接"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "更改后立即应用于此设备上的所有连接。",
     "add": "添加设备",
     "addConnection": "添加连接",
     "addConnectionTo": "向 {{device}} 添加连接",
@@ -6105,6 +6088,8 @@
     "authorizedCount": "{{value}} 台已授权",
     "cancel": "取消",
     "choosePaired": "选择已配对的连接",
+    "connectionAddedAccessNudge": "已保存 {{connection}}。需要让 Okou 使用此设备时，在上方更改访问权限即可。",
+    "connectionAddedBadge": "已添加",
     "connectionCount_one": "{{count}} 个连接",
     "connectionCount_other": "{{count}} 个连接",
     "connections": "连接",
@@ -6128,8 +6113,10 @@
     "moveToDevice": "移至其他设备",
     "name": "设备名称",
     "noConnections": "暂无连接",
+    "noConnectionsHelp": "添加一个连接即可访问此设备。",
     "noMatches": "没有匹配的设备",
     "noMatchingConnections": "没有匹配的连接",
+    "noPairedMacTitle": "暂无已配对的 Mac",
     "off": "关闭",
     "pairDesktopHelp": "在 Mac 上登录 Okou Desktop。可添加到此设备的「电脑操作」连接会出现在这里。",
     "policy": "{{device}} 的访问权限，{{status}}",
@@ -6593,6 +6580,18 @@
       "imageModel": {
         "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 产品图",
+          "gptImage2": "擅长图文排版",
+          "gptImage25Flare": "快速出配图",
+          "gptImage25Sunburst": "精准局部修图",
+          "gptImage26Sunburst": "擅长复杂构图",
+          "nanoBanana21": "换场景，保持主体一致",
+          "nanoBanana2Lite": "省积分出草稿",
+          "qwenImage3": "中文和多语言排版",
+          "recraft41Vector": "可编辑的矢量图",
+          "seedream55": "直接生成透明底图"
+        },
         "saveError": "图片模型没有保存成功。"
       },
       "loadError": "无法加载你的工具设置。",
@@ -7860,10 +7859,6 @@
       "settings": "设置",
       "workflow": "工作流",
       "workflows": "工作流"
-    },
-    "composer": {
-      "nextMessage": "输入下一条消息…",
-      "placeholder": "让我帮你自动化工作流、管理任务…"
     },
     "createDialog": {
       "addAutomation": "添加自动化",

@@ -26,6 +26,43 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+data class BrowserAuthorizationRequest(
+    val `id`: String,
+    val `chatThreadId`: String,
+    val `expiresAt`: String,
+    val `completedAt`: String?,
+    val `cloudBrowserEnabled`: Boolean,
+)
+
+@Serializable data object ApplyBrowserAuthorizationRequest
+
+@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
+
+object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): CanonicalTrue {
+        val input =
+            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
+        if (input.decodeJsonElement() != JsonPrimitive(true))
+            throw SerializationException("Unexpected boolean literal")
+        return CanonicalTrue
+    }
+
+    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
+        val output =
+            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
+        output.encodeJsonElement(JsonPrimitive(true))
+    }
+}
+
+@Serializable
+data class BrowserAuthorizationResult(
+    val `ok`: CanonicalTrue,
+    val `cloudBrowserEnabled`: CanonicalTrue,
+)
+
+@Serializable
 data class ConnectorDiscoveryConnectorsItemIcon(
     val `url`: String,
     val `invertInDarkMode`: Boolean,
@@ -537,6 +574,396 @@ data class ConnectorAccountPolicyRequest(
     val `policy`: ConnectorAccountPolicyRequestPolicy,
 )
 
+@Serializable(with = ApproveConnectorAccountRequestTargetSerializer::class)
+sealed interface ApproveConnectorAccountRequestTarget
+
+@Serializable
+enum class ApproveConnectorAccountRequestTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ApproveConnectorAccountRequestTargetVariant1(
+    val `kind`: ApproveConnectorAccountRequestTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ApproveConnectorAccountRequestTarget
+
+@Serializable
+enum class ApproveConnectorAccountRequestTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ApproveConnectorAccountRequestTargetVariant2(
+    val `kind`: ApproveConnectorAccountRequestTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ApproveConnectorAccountRequestTarget
+
+object ApproveConnectorAccountRequestTargetSerializer :
+    KSerializer<ApproveConnectorAccountRequestTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.ApproveConnectorAccountRequestTarget",
+        )
+
+    override fun deserialize(decoder: Decoder): ApproveConnectorAccountRequestTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ApproveConnectorAccountRequestTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ApproveConnectorAccountRequestTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ApproveConnectorAccountRequestTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ApproveConnectorAccountRequestTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ApproveConnectorAccountRequestTargetVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown ApproveConnectorAccountRequestTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ApproveConnectorAccountRequestTarget) {
+        when (value) {
+            is ApproveConnectorAccountRequestTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ApproveConnectorAccountRequestTargetVariant1.serializer(),
+                    value,
+                )
+            is ApproveConnectorAccountRequestTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ApproveConnectorAccountRequestTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class ApproveConnectorAccountRequest(
+    val `target`: ApproveConnectorAccountRequestTarget,
+)
+
+@Serializable(with = ConnectorPermissionGrantsTargetSerializer::class)
+sealed interface ConnectorPermissionGrantsTarget
+
+@Serializable
+enum class ConnectorPermissionGrantsTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ConnectorPermissionGrantsTargetVariant1(
+    val `kind`: ConnectorPermissionGrantsTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ConnectorPermissionGrantsTarget
+
+@Serializable
+enum class ConnectorPermissionGrantsTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ConnectorPermissionGrantsTargetVariant2(
+    val `kind`: ConnectorPermissionGrantsTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ConnectorPermissionGrantsTarget
+
+object ConnectorPermissionGrantsTargetSerializer : KSerializer<ConnectorPermissionGrantsTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ConnectorPermissionGrantsTarget")
+
+    override fun deserialize(decoder: Decoder): ConnectorPermissionGrantsTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorPermissionGrantsTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorPermissionGrantsTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorPermissionGrantsTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionGrantsTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionGrantsTargetVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ConnectorPermissionGrantsTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorPermissionGrantsTarget) {
+        when (value) {
+            is ConnectorPermissionGrantsTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionGrantsTargetVariant1.serializer(),
+                    value,
+                )
+            is ConnectorPermissionGrantsTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionGrantsTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class ConnectorPermissionGrantsGrantsItemAction {
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ConnectorPermissionGrantsGrantsItem(
+    val `permission`: String,
+    val `action`: ConnectorPermissionGrantsGrantsItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+data class ConnectorPermissionGrants(
+    val `target`: ConnectorPermissionGrantsTarget,
+    val `grants`: List<ConnectorPermissionGrantsGrantsItem>,
+)
+
+@Serializable(with = ConnectorPermissionPatchTargetSerializer::class)
+sealed interface ConnectorPermissionPatchTarget
+
+@Serializable
+enum class ConnectorPermissionPatchTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ConnectorPermissionPatchTargetVariant1(
+    val `kind`: ConnectorPermissionPatchTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ConnectorPermissionPatchTarget
+
+@Serializable
+enum class ConnectorPermissionPatchTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ConnectorPermissionPatchTargetVariant2(
+    val `kind`: ConnectorPermissionPatchTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ConnectorPermissionPatchTarget
+
+object ConnectorPermissionPatchTargetSerializer : KSerializer<ConnectorPermissionPatchTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ConnectorPermissionPatchTarget")
+
+    override fun deserialize(decoder: Decoder): ConnectorPermissionPatchTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorPermissionPatchTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorPermissionPatchTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorPermissionPatchTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionPatchTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionPatchTargetVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ConnectorPermissionPatchTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorPermissionPatchTarget) {
+        when (value) {
+            is ConnectorPermissionPatchTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionPatchTargetVariant1.serializer(),
+                    value,
+                )
+            is ConnectorPermissionPatchTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionPatchTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class ConnectorPermissionPatchMode {
+    @SerialName("patch") PATCH,
+    @SerialName("replace") REPLACE,
+}
+
+@Serializable(with = ConnectorPermissionPatchGrantsItemSerializer::class)
+sealed interface ConnectorPermissionPatchGrantsItem
+
+@Serializable
+enum class ConnectorPermissionPatchGrantsItemVariant1Action {
+    @SerialName("allow") ALLOW,
+}
+
+@Serializable
+enum class ConnectorPermissionPatchGrantsItemVariant1ExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class ConnectorPermissionPatchGrantsItemVariant1(
+    val `permission`: String,
+    val `action`: ConnectorPermissionPatchGrantsItemVariant1Action,
+    val `expiresIn`: ConnectorPermissionPatchGrantsItemVariant1ExpiresIn? = null,
+) : ConnectorPermissionPatchGrantsItem
+
+@Serializable
+enum class ConnectorPermissionPatchGrantsItemVariant2Action {
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ConnectorPermissionPatchGrantsItemVariant2(
+    val `permission`: String,
+    val `action`: ConnectorPermissionPatchGrantsItemVariant2Action,
+) : ConnectorPermissionPatchGrantsItem
+
+object ConnectorPermissionPatchGrantsItemSerializer :
+    KSerializer<ConnectorPermissionPatchGrantsItem> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItem",
+        )
+
+    override fun deserialize(decoder: Decoder): ConnectorPermissionPatchGrantsItem {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorPermissionPatchGrantsItem",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorPermissionPatchGrantsItem",
+                )
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("allow")
+                } == true,
+                ((value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("deny")
+                } == true) && (!value.containsKey("expiresIn")),
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorPermissionPatchGrantsItem variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionPatchGrantsItemVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionPatchGrantsItemVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown ConnectorPermissionPatchGrantsItem variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorPermissionPatchGrantsItem) {
+        when (value) {
+            is ConnectorPermissionPatchGrantsItemVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionPatchGrantsItemVariant1.serializer(),
+                    value,
+                )
+            is ConnectorPermissionPatchGrantsItemVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionPatchGrantsItemVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class ConnectorPermissionPatch(
+    val `target`: ConnectorPermissionPatchTarget,
+    val `mode`: ConnectorPermissionPatchMode,
+    val `grants`: List<ConnectorPermissionPatchGrantsItem>,
+)
+
 @Serializable(with = ConnectorAccountsConnectionsItemTargetSerializer::class)
 sealed interface ConnectorAccountsConnectionsItemTarget
 
@@ -1018,26 +1445,6 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
     @SerialName("configuration_incomplete") CONFIGURATION_INCOMPLETE,
     @SerialName("configuration_invalid") CONFIGURATION_INVALID,
     @SerialName("account_unavailable") ACCOUNT_UNAVAILABLE,
-}
-
-@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
-
-object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
-    override val descriptor = JsonPrimitive.serializer().descriptor
-
-    override fun deserialize(decoder: Decoder): CanonicalTrue {
-        val input =
-            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
-        if (input.decodeJsonElement() != JsonPrimitive(true))
-            throw SerializationException("Unexpected boolean literal")
-        return CanonicalTrue
-    }
-
-    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
-        val output =
-            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
-        output.encodeJsonElement(JsonPrimitive(true))
-    }
 }
 
 @Serializable
@@ -4842,6 +5249,59 @@ data class ArtifactVisibilityUpdate(
     val `visibility`: ArtifactVisibilityUpdateVisibility,
     val `audienceRole`: ArtifactVisibilityUpdateAudienceRole? = null,
     val `expectedVisibility`: ArtifactVisibilityUpdateExpectedVisibility? = null,
+)
+
+@Serializable
+data class ConversationShareCreated(
+    val `id`: String,
+)
+
+@Serializable
+enum class CreateConversationShareRequestAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class CreateConversationShareRequest(
+    val `eventIds`: List<String>,
+    val `id`: String? = null,
+    val `audience`: CreateConversationShareRequestAudience,
+)
+
+@Serializable
+enum class ConversationShareVisibilityAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class ConversationShareVisibilityOrganization(
+    val `id`: String,
+    val `name`: String,
+)
+
+@Serializable
+data class ConversationShareVisibility(
+    val `id`: String,
+    val `audience`: ConversationShareVisibilityAudience,
+    val `revision`: String?,
+    val `organization`: ConversationShareVisibilityOrganization,
+)
+
+@Serializable
+enum class UpdateConversationShareVisibilityRequestAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class UpdateConversationShareVisibilityRequest(
+    val `audience`: UpdateConversationShareVisibilityRequestAudience,
+    val `expectedRevision`: String?,
 )
 
 @Serializable
@@ -16172,6 +16632,50 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("ios") IOS,
+    @SerialName("ssh") SSH,
+    @SerialName("vnc") VNC,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `id`: String,
+    val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `displayName`: String,
+    val `lastSeenAt`: String?,
+    val `sshDependencyIds`: List<String>,
+)
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItem(
+    val `id`: String,
+    val `displayName`: String,
+    val `accessAllowed`: Boolean,
+    val `accessExpiresAt`: String?,
+    val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+)
+
+@Serializable
+data class RemoteDeviceDirectory(
+    val `devices`: List<RemoteDeviceDirectoryDevicesItem>,
+)
+
+@Serializable
+data class ApproveRemoteDeviceRequest(
+    val `deviceId`: String,
+)
+
+@Serializable
+data class RemoteDevice(
+    val `id`: String,
+    val `displayName`: String,
+    val `accessAllowed`: Boolean,
+    val `accessExpiresAt`: String?,
+)
+
+@Serializable
 data class OnboardingStatus(
     val `needsOnboarding`: Boolean,
     val `onboardingComplete`: Boolean,
@@ -17210,6 +17714,90 @@ object ConnectorAccountPoliciesQuerySerializer : KSerializer<ConnectorAccountPol
             is ConnectorAccountPoliciesQueryVariant2 ->
                 encoder.encodeSerializableValue(
                     ConnectorAccountPoliciesQueryVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable(with = ConnectorPermissionGrantsQuerySerializer::class)
+sealed interface ConnectorPermissionGrantsQuery
+
+@Serializable
+enum class ConnectorPermissionGrantsQueryVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ConnectorPermissionGrantsQueryVariant1(
+    val `kind`: ConnectorPermissionGrantsQueryVariant1Kind,
+    val `connectorSlug`: String,
+) : ConnectorPermissionGrantsQuery
+
+@Serializable
+enum class ConnectorPermissionGrantsQueryVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ConnectorPermissionGrantsQueryVariant2(
+    val `kind`: ConnectorPermissionGrantsQueryVariant2Kind,
+    val `customConnectorId`: String,
+) : ConnectorPermissionGrantsQuery
+
+object ConnectorPermissionGrantsQuerySerializer : KSerializer<ConnectorPermissionGrantsQuery> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ConnectorPermissionGrantsQuery")
+
+    override fun deserialize(decoder: Decoder): ConnectorPermissionGrantsQuery {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorPermissionGrantsQuery",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorPermissionGrantsQuery",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorPermissionGrantsQuery variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionGrantsQueryVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorPermissionGrantsQueryVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ConnectorPermissionGrantsQuery variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorPermissionGrantsQuery) {
+        when (value) {
+            is ConnectorPermissionGrantsQueryVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionGrantsQueryVariant1.serializer(),
+                    value,
+                )
+            is ConnectorPermissionGrantsQueryVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorPermissionGrantsQueryVariant2.serializer(),
                     value,
                 )
         }

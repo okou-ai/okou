@@ -3,13 +3,18 @@ import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
-import { invalidateUserModels$ } from "./user-models.ts";
+import {
+  invalidateUserModels$,
+  runModelsPushRevision$,
+} from "./user-models.ts";
 
 const internalReloadThirdPartySubscriptions$ = state(0);
 
-/** Account reads outside the shared list share its mutation invalidation. */
+/** Account reads outside the shared list share its mutation and realtime invalidations. */
 export const personalModelProviderAccountRevision$ = computed((get) => {
-  return get(internalReloadThirdPartySubscriptions$);
+  return (
+    get(internalReloadThirdPartySubscriptions$) + get(runModelsPushRevision$)
+  );
 });
 
 /** Reuse recent upstream usage reads for opportunistic UI refreshes. */
@@ -26,7 +31,7 @@ export const reloadThirdPartySubscriptions$ = command(({ set }) => {
 });
 
 export const thirdPartySubscriptions$ = computed(async (get) => {
-  get(internalReloadThirdPartySubscriptions$);
+  get(personalModelProviderAccountRevision$);
   const createClient = get(apiClient$);
   const client = createClient(thirdPartySubscriptionsMainContract);
   const result = await accept(client.list(), [200]);

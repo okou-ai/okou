@@ -140,7 +140,7 @@ final class ConversationRowPreparationsTests: XCTestCase {
   }
 
   private func finished(_ label: String) -> ConversationCollectionRow {
-    ConversationCollectionRow(content: .finished(label: label, followups: nil, showsAvatar: false))
+    ConversationCollectionRow(content: .finished(label: label, showsAvatar: false))
   }
 
   private func answer(_ id: String) -> ConversationCollectionRow {

@@ -386,7 +386,7 @@ test.each([
       transport: { type: "tailscale", needsRebind: true },
     }),
     guidance:
-      "This host needs a new Tailscale network. Edit it to select or create one.",
+      "Select or create a Tailscale network to rebind this host. Its SSH login and trusted host key are preserved.",
   },
   {
     label: "cloudflare_access",
@@ -399,7 +399,7 @@ test.each([
       transport: { type: "cloudflare_access", needsRebind: true },
     }),
     guidance:
-      "This host needs a new Cloudflare Access configuration. Edit it to rebind or choose Direct. It will not connect until you do.",
+      "Choose a permitted Cloudflare Access configuration or Direct to restore this host. Nothing will change until you save.",
   },
 ])(
   "A retained $label host explains its actual recovery availability",
@@ -417,16 +417,10 @@ test.each([
     expect(fingerprint).not.toBeVisible();
     click(identity);
     expect(fingerprint).toBeVisible();
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
     expect(getConnectorAction("button", "Reset host key")).toBeEnabled();
-    const remove = await remoteMenuItem(
-      retained.displayName,
-      "Delete connection",
-    );
-    expect(remove).not.toHaveAttribute("aria-disabled", "true");
-    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    expect(getConnectorAction("button", "Delete connection")).toBeEnabled();
     expect(
-      screen.getByRole("dialog", { name: "Connection details" }),
+      screen.getByRole("dialog", { name: retained.displayName }),
     ).toBeVisible();
   },
 );
@@ -498,16 +492,16 @@ test.each([
     });
     expect(resetRequest.expectedGeneration).toBe(1);
 
-    click(await remoteMenuItem(learned.displayName, "Delete connection"));
+    click(getConnectorAction("button", "Delete connection"));
     const deletion = await screen.findByRole("dialog", {
       name: "Delete connection",
     });
     click(getConnectorAction("button", "Delete connection", deletion));
 
-    await expect(
-      screen.findByText(
-        "This configuration is unavailable or you no longer have access.",
-      ),
-    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: learned.displayName }),
+      ).not.toBeInTheDocument();
+    });
   },
 );

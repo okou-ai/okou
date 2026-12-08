@@ -175,6 +175,11 @@ describe("standalone Computer Use host directory", () => {
         throw new Error("Expected an organization member");
       }
       const memberOrgId = member.orgId;
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
 
       await api.startComputerUseHost(member, {
         hostName: "Other Online Desktop",

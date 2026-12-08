@@ -38,6 +38,7 @@ import {
 export interface DirectRunInput {
   readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
   readonly facts: AdmittedExecutionFacts;
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -57,7 +58,7 @@ export interface ExecutionBundleCacheObservation {
     readonly timestamp: string;
     readonly startedAt: number;
     readonly readyAt: number;
-    readonly singleLocalMiss: boolean;
+    readonly localMissCount: number;
   };
 }
 
@@ -66,6 +67,7 @@ interface PreparedExecutionBundleUrls {
     ReturnType<(typeof signExecutionContentBundles$)["write"]>
   >;
   readonly timing: ExecutionBundleCacheObservation["timing"];
+  readonly readyAt: number;
 }
 
 export type ExecutionBundleUrlsRead =
@@ -80,7 +82,10 @@ export interface DirectRunCachePublication {
     readonly startedAt: string;
     readonly durationMs: number;
     readonly consumerWaitMs: number;
-    readonly singleLocalMiss: boolean;
+    readonly localMissCount: number;
+    readonly signedCount: number;
+    readonly signingMs: number | undefined;
+    readonly urlConsumerWaitMs: number;
   };
   readonly networkPolicyPreparation: {
     readonly startedAt: string;
@@ -122,7 +127,7 @@ export function createExecutionBundleCache(
             timestamp,
             startedAt,
             readyAt: startedAt,
-            singleLocalMiss: remaining.length === 1,
+            localMissCount: remaining.length,
           },
         };
       }
@@ -141,7 +146,12 @@ export function createExecutionBundleCache(
           context: cache,
           rows: [...rows, ...row.cachedBundleUrls],
         },
-        timing: { timestamp, startedAt, readyAt, singleLocalMiss: false },
+        timing: {
+          timestamp,
+          startedAt,
+          readyAt,
+          localMissCount: remaining.length,
+        },
       };
     },
   );
@@ -165,7 +175,7 @@ export const prepareExecutionBundleUrls$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return { signed, timing: snapshot.timing };
+    return { signed, timing: snapshot.timing, readyAt: monotonicNow() };
   },
 );
 
@@ -234,7 +244,10 @@ export function completeDirectRunPreparation(
         startedAt: publication.timing.timestamp,
         durationMs: publication.timing.readyAt - publication.timing.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
-        singleLocalMiss: publication.timing.singleLocalMiss,
+        localMissCount: publication.timing.localMissCount,
+        signedCount: publication.signed.cacheWrites.length,
+        signingMs: publication.signed.signingMs,
+        urlConsumerWaitMs: Math.max(0, publication.readyAt - prepared.readyAt),
       },
       networkPolicyPreparation: {
         startedAt: prepared.networkPolicyTiming.timestamp,
@@ -287,7 +300,11 @@ export const publishDirectRunCache$ = command(
           ...dimensions,
           span_kind: "nested",
           bundle_cache_consumer_wait_ms: args.bundleCacheRead.consumerWaitMs,
-          ...(args.bundleCacheRead.singleLocalMiss
+          bundle_url_local_miss_count: args.bundleCacheRead.localMissCount,
+          bundle_url_signed_count: args.bundleCacheRead.signedCount,
+          bundle_url_signing_ms: args.bundleCacheRead.signingMs,
+          bundle_url_consumer_wait_ms: args.bundleCacheRead.urlConsumerWaitMs,
+          ...(args.bundleCacheRead.localMissCount === 1
             ? { outcome: "single_miss_local_sign" }
             : {}),
         },

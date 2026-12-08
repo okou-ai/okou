@@ -277,7 +277,7 @@ export interface WorkflowComposerSignals {
   >;
   readonly insertText$: Command<void, [string]>;
   readonly readVoiceContext$: Command<VoiceIoEditorContext, []>;
-  readonly selectOrAppendText$: Command<void, [string]>;
+  readonly selectOrAppendText$: Command<void, [string, PromptTextOptions?]>;
   /** Rewrites the prompt this composer inserted last instead of stacking. */
   readonly replacePromptText$: Command<void, [string]>;
   /** Restores the draft before injection only while it remains unchanged. */
@@ -398,15 +398,41 @@ function chatThreadMentionText(node: ProseMirrorNode): string {
   return serializeChatThreadMention(threadId, title);
 }
 
-function createChatThreadMentionNodeView(node: ProseMirrorNode): NodeView {
+interface InlineReferenceNodeViewContent {
+  readonly title: string;
+  /** Marks the chip's DOM with the same data attribute its renderHTML writes. */
+  readonly mark: (dom: HTMLElement) => void;
+}
+
+const CHAT_THREAD_ICON_PATHS = [
+  "M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1",
+] as const;
+// lucide `package` and `folder`, the icons the @ menu rows use for the same entities.
+const ARTIFACT_ICON_PATHS = [
+  "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z",
+  "M12 22V12",
+  "M3.29 7 12 12 20.71 7",
+  "m7.5 4.27 9 5.15",
+] as const;
+const PROJECT_ICON_PATHS = [
+  "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+] as const;
+
+/**
+ * Chat, artifact and project references share one chip: a type icon, one
+ * truncated line, and a visible node selection.
+ */
+function createInlineReferenceNodeView(
+  node: ProseMirrorNode,
+  iconPaths: readonly string[],
+  content: (node: ProseMirrorNode) => InlineReferenceNodeViewContent,
+): NodeView {
   const dom = document.createElement("span");
   dom.className = COMPOSER_INLINE_REFERENCE_CLASS;
   dom.contentEditable = "false";
   dom.style.outline = "none";
   dom.style.userSelect = "none";
-  const icon = createComposerIcon(13, 1.7, [
-    "M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1",
-  ]);
+  const icon = createComposerIcon(13, 1.7, iconPaths);
   icon.setAttribute("class", "shrink-0 text-selected-foreground");
   const title = document.createElement("span");
   title.className = "min-w-0 select-none truncate";
@@ -418,9 +444,9 @@ function createChatThreadMentionNodeView(node: ProseMirrorNode): NodeView {
 
   let currentNode = node;
   function render(nextNode: ProseMirrorNode): void {
-    const attributes = chatThreadMentionAttributes(nextNode);
-    dom.dataset.chatThreadMention = attributes.threadId;
-    title.textContent = attributes.title;
+    const next = content(nextNode);
+    next.mark(dom);
+    title.textContent = next.title;
   }
   render(node);
 
@@ -444,6 +470,64 @@ function createChatThreadMentionNodeView(node: ProseMirrorNode): NodeView {
       return true;
     },
   };
+}
+
+function createChatThreadMentionNodeView(node: ProseMirrorNode): NodeView {
+  return createInlineReferenceNodeView(node, CHAT_THREAD_ICON_PATHS, (next) => {
+    const attributes = chatThreadMentionAttributes(next);
+    return {
+      title: attributes.title,
+      mark: (dom) => {
+        dom.dataset.chatThreadMention = attributes.threadId;
+      },
+    };
+  });
+}
+
+function createComposerArtifactMentionNode() {
+  return createArtifactMentionNode().extend({
+    addNodeView() {
+      return ({ node }) => {
+        return createInlineReferenceNodeView(
+          node,
+          ARTIFACT_ICON_PATHS,
+          (next) => {
+            const title = artifactMentionText(next);
+            return {
+              title,
+              mark: (dom) => {
+                dom.dataset.artifactMention = String(next.attrs.artifactId);
+                dom.dataset.artifactTitle = title;
+              },
+            };
+          },
+        );
+      };
+    },
+  });
+}
+
+function createComposerProjectMentionNode() {
+  return createProjectMentionNode().extend({
+    addNodeView() {
+      return ({ node }) => {
+        return createInlineReferenceNodeView(
+          node,
+          PROJECT_ICON_PATHS,
+          (next) => {
+            const name = String(next.attrs.name);
+            return {
+              title: name,
+              mark: (dom) => {
+                dom.dataset.projectMention = String(next.attrs.projectId);
+                dom.dataset.projectName = name;
+              },
+            };
+          },
+        );
+      };
+    },
+  });
 }
 
 const ChatThreadMentionNode = Node.create({
@@ -1455,6 +1539,80 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
+export interface PromptTextOptions {
+  /** Mark the appended text once so the person sees where the chip put it. */
+  readonly landed?: boolean;
+}
+
+/** Transaction meta carrying the range to mark, or `null` to clear it. */
+const LANDED_TEXT_META = "landedText";
+interface LandedTextRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * Text a chip just appended plays one highlight. The mark leaves when the
+ * animation ends or as soon as the draft is edited, so a later keystroke never
+ * replays it. Under reduced motion the class has no effect.
+ */
+const LandedText = Extension.create({
+  name: "landedText",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: new PluginKey("landedText"),
+        state: {
+          init() {
+            return DecorationSet.empty;
+          },
+          apply(transaction, decorations) {
+            const meta: unknown = transaction.getMeta(LANDED_TEXT_META);
+            if (meta === null || transaction.docChanged) {
+              return DecorationSet.empty;
+            }
+            if (isLandedTextRange(meta)) {
+              return DecorationSet.create(transaction.doc, [
+                Decoration.inline(meta.from, meta.to, {
+                  class: "rounded-[3px] motion-safe:animate-text-landed",
+                }),
+              ]);
+            }
+            return decorations;
+          },
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state);
+          },
+          handleDOMEvents: {
+            animationend(view, event) {
+              if (
+                event.animationName === "okou-text-landed" &&
+                this.getState(view.state) !== DecorationSet.empty
+              ) {
+                view.dispatch(view.state.tr.setMeta(LANDED_TEXT_META, null));
+              }
+              return false;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});
+
+function isLandedTextRange(value: unknown): value is LandedTextRange {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "from" in value &&
+    "to" in value &&
+    typeof value.from === "number" &&
+    typeof value.to === "number"
+  );
+}
+
 // Decorations keep URLs editable as literal text in drafts and sent messages.
 const UrlHighlight = Extension.create({
   name: "urlHighlight",
@@ -1687,11 +1845,12 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createTemplateAttachmentNode(runtime),
       createInlineTemplateNode(),
       createFeedbackItemNode(runtime),
-      createArtifactMentionNode(),
-      createProjectMentionNode(),
+      createComposerArtifactMentionNode(),
+      createComposerProjectMentionNode(),
       ChatThreadMentionNode,
       WorkflowHighlight,
       UrlHighlight,
+      LandedText,
     ],
     content: valueToWorkflowComposerDoc(""),
     editorProps: {
@@ -2675,7 +2834,7 @@ function createPromptTextCommands(editor: Editor) {
     return true;
   };
 
-  const appendText = (value: string) => {
+  const appendText = (value: string, options?: PromptTextOptions) => {
     const text = value.trim();
     if (!text) {
       return;
@@ -2684,13 +2843,23 @@ function createPromptTextCommands(editor: Editor) {
     const textblock = activeTextblock(editor);
     const content = textblock?.value.trimEnd() ? `\n${text}` : text;
     editor.commands.insertContent(content);
+    if (options?.landed) {
+      const to = editor.state.selection.from;
+      const range: LandedTextRange = { from: to - text.length, to };
+      editor.commands.command(({ tr }) => {
+        tr.setMeta(LANDED_TEXT_META, range);
+        return true;
+      });
+    }
   };
 
-  const selectOrAppendText$ = command((_context, value: string) => {
-    if (!selectText(value)) {
-      appendText(value);
-    }
-  });
+  const selectOrAppendText$ = command(
+    (_context, value: string, options?: PromptTextOptions) => {
+      if (!selectText(value)) {
+        appendText(value, options);
+      }
+    },
+  );
 
   /**
    * A suggestion row owns one prompt inside the draft, so the prompt it wrote

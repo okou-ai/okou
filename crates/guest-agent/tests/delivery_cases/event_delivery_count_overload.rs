@@ -17,7 +17,7 @@ async fn claude_code_event_delivery_count_overload_keeps_recent_events()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock_cli = common::build_and_locate_mock()?;
     let tmp = tempfile::tempdir()?;
-    let mut server = common::ControlledHttpServer::start().await?;
+    let mut server = common::ControlledHttpServer::start_without_recording().await?;
     let mut prompt_lines = vec!["@ECHO@".to_string()];
     prompt_lines.extend(
         (0..640).map(|index| common::claude_text_event(format!("Output {index}")).to_string()),

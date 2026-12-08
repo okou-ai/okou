@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,7 +67,11 @@ async function start(query: string) {
     vncCredentials: [screenLogin],
     tailscale: [network],
   });
-  await setupPage({ context, path: query });
+  await setupPage({
+    context,
+    path: query,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 }
 const action = (name: string | RegExp, container?: HTMLElement) => {
   return findFastControl("button", name, container);
@@ -150,15 +155,10 @@ test("remote-control-guided-setup-085 The saved-login bookmark still explains di
     const hostName = record.hosts[0]!.displayName;
     click(await findFastControl("link", hostName, details));
     const connection = await screen.findByRole("dialog", {
-      name: "Connection details",
+      name: hostName,
     });
-    await expect(
-      within(connection).findByText(hostName),
-    ).resolves.toBeVisible();
-    const back = await findFastControl("button", "Back", connection);
-    expect(back).toHaveAccessibleName("Back");
-    expect(back.querySelector("svg")).toBeNull();
-    click(back);
+    expect(queryFastControl("button", "Back", connection)).toBeNull();
+    click(await findFastControl("button", "Close", connection));
     const returned = await screen.findByRole("dialog", { name: record.name });
     await expect(
       findFastControl("link", hostName, returned),
@@ -197,7 +197,7 @@ test("Back keeps a credential name within its detail and clears replacement secr
     "fixture-only",
   );
   expect(name).toHaveValue("Draft login");
-  await press("Back", editor);
+  await press("Cancel", editor);
   const reopened = await edit();
   expect(reopened.name).toHaveValue("Draft login");
   expect(
@@ -205,7 +205,7 @@ test("Back keeps a credential name within its detail and clears replacement secr
       selector: PASSWORD_FIELD_SELECTOR,
     }),
   ).toBeNull();
-  await press("Back", reopened.editor);
+  await press("Cancel", reopened.editor);
   await press("Back", await screen.findByRole("dialog", { name: shell.name }));
   click(await findFastControl("link", shell.name));
   expect((await edit()).name).toHaveValue(shell.name);
@@ -249,7 +249,11 @@ test("remote-control-guided-setup-033 Reopening network settings discards the re
 });
 test("remote-control-guided-setup-013 The Tailscale-only preparation guide closes back through the two distinct setup pages", async () => {
   mockRemoteInventory(context);
-  await setupPage({ context, path: base + "&setup=computer" });
+  await setupPage({
+    context,
+    path: base + "&setup=computer",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await press("Set up Tailscale");
   const dialog = await screen.findByRole("dialog", {
     name: "Download Tailscale",
@@ -272,7 +276,11 @@ test("remote-control-guided-setup-013 The Tailscale-only preparation guide close
 });
 test("remote-control-guided-setup-050 Switching to private networks abandons an unfinished SSH login", async () => {
   mockRemoteInventory(context);
-  await setupPage({ context, path: base + "&setup=ssh&step=login" });
+  await setupPage({
+    context,
+    path: base + "&setup=ssh&step=login",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const name = await screen.findByLabelText("SSH username");
   await fill(name, "draft-owner");
   await press("Close");

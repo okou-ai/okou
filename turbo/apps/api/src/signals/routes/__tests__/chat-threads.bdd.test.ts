@@ -34,6 +34,7 @@ import {
   chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -56,6 +57,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -321,6 +323,19 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
     const bdd = createBddApi(context);
     const member = bdd.user();
     const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
+    if (!member.orgId) {
+      throw new Error("Expected an organization member");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: member.userId, orgId: member.orgId, orgRole: member.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: peer.userId, orgId: member.orgId, orgRole: peer.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     const created = await createThread(member);
     const host =
       await createComputerUseBddApi(context).startComputerUseHost(member);
@@ -494,30 +509,41 @@ describe("CHAT-01 run state and thread read cursors", () => {
       expect(deleted.body).toBeUndefined();
       await flushWaitUntilForTest();
       const [
-        targetRun,
+        queue,
         siblingRun,
         otherRun,
         cancellation,
+        otherCancellation,
         missing,
         lifecycle,
       ] = await Promise.all([
-        runs.readRun(member, target.runId),
-        runs.readRun(member, sibling.runId),
-        runs.readRun(member, other.runId),
+        runs.readRunQueue(member),
+        runs.readThreadRunOutcome(member, sibling.threadId, sibling.runId),
+        runs.readThreadRunOutcome(member, other.threadId, other.runId),
         runs.readRunnerCancellation(
           target.sandboxToken,
           target.runId,
           owner.runnerGroup,
         ),
+        runs.readRunnerCancellation(
+          other.sandboxToken,
+          other.runId,
+          owner.runnerGroup,
+        ),
         fixture.chat.requestReadThread(member, target.threadId, [404]),
         events(member),
       ]);
-      expect([
-        targetRun.status,
-        siblingRun.status,
-        otherRun.status,
-      ]).toStrictEqual(["cancelled", "completed", "running"]);
+      expect(
+        queue.body.runningTasks.map((task) => {
+          return task.runId;
+        }),
+      ).toStrictEqual([other.runId]);
+      expect([siblingRun.status, otherRun.status]).toStrictEqual([
+        "completed",
+        "running",
+      ]);
       expect(cancellation).toMatchObject({ mode: "hard" });
+      expect(otherCancellation).toMatchObject({ state: "present", mode: null });
       expect(missing.status).toBe(404);
       expect(lifecycle.events).toContainEqual(
         expect.objectContaining({

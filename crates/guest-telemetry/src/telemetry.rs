@@ -152,17 +152,17 @@ impl FileLockGuard {
 }
 
 #[derive(Serialize)]
-struct SandboxOpEntry {
+struct SandboxOpEntry<'a> {
     ts: String,
-    action_type: String,
+    action_type: &'a str,
     duration_ms: u64,
     success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
+    error: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    outcome: Option<String>,
+    outcome: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
+    reason: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     runner_startup_path: Option<guest_contracts::sandbox_startup::SandboxStartupPath>,
 }
@@ -226,12 +226,12 @@ pub fn record_sandbox_op_with_dimensions(
 
     let entry = SandboxOpEntry {
         ts: log::timestamp(),
-        action_type: action_type.to_string(),
+        action_type,
         duration_ms: duration_ms(duration),
         success,
-        error: error.map(String::from),
-        outcome: dimensions.outcome.map(String::from),
-        reason: dimensions.reason.map(String::from),
+        error,
+        outcome: dimensions.outcome,
+        reason: dimensions.reason,
         runner_startup_path: sink.startup_path,
     };
 

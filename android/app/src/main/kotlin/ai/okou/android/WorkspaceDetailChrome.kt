@@ -51,6 +51,7 @@ internal fun WorkspaceDetailTopBar(
     backLabel: String = stringResource(R.string.back),
     backEnabled: Boolean = true,
     backModifier: Modifier = Modifier,
+    backIcon: Int = R.drawable.ic_arrow_back,
     horizontalInset: Dp = 12.dp,
     noBackTitleStartInset: Dp = horizontalInset,
     showDivider: Boolean = true,
@@ -75,7 +76,7 @@ internal fun WorkspaceDetailTopBar(
                         enabled = backEnabled,
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_arrow_back),
+                            painterResource(backIcon),
                             backLabel,
                             modifier = Modifier.size(24.dp),
                         )

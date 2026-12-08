@@ -1,6 +1,5 @@
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { integrationModelRecoveryForDelivery$ } from "./integration-model-recovery.service";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -28,7 +27,7 @@ import {
 import { db$, writeDb$ } from "../external/db";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { now } from "../../lib/time";
-import { settleIncludingAbort } from "../utils";
+import { settle } from "../utils";
 import {
   feishuChatCallbackPayloadSchema,
   type FeishuDeliveryTarget,
@@ -68,32 +67,6 @@ interface ClaimedFeishuChatDelivery {
   readonly runId: string;
   readonly payload: unknown;
 }
-
-const claimFeishuChatDelivery$ = command(
-  async (
-    { set },
-    callbackId: string,
-    signal: AbortSignal,
-  ): Promise<readonly ClaimedFeishuChatDelivery[]> => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    return await db
-      .update(agentRunCallbacks)
-      .set({ attempts: 1 })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "feishu:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-          eq(agentRunCallbacks.attempts, 0),
-        ),
-      )
-      .returning({
-        runId: agentRunCallbacks.runId,
-        payload: agentRunCallbacks.payload,
-      });
-  },
-);
 
 const loadFeishuChatDeliveryContext$ = command(
   async (
@@ -662,75 +635,56 @@ export const clearCanonicalFeishuThinkingReaction$ = command(
   },
 );
 
-const tryFeishuChatDelivery$ = command(
-  ({ set }, callback: ClaimedFeishuChatDelivery, signal: AbortSignal) => {
-    return settleIncludingAbort(
-      set(deliverClaimedFeishuChatCallback$, { callback }, signal),
-    );
-  },
-);
-
-/** A claimed delivery must record its terminal outcome, including cancellation. */
-const completeFeishuChatDelivery$ = command(
+export const dispatchFeishuChatDeliveryOnce$ = command(
   async (
     { set },
     args: {
-      readonly callbackId: string;
       readonly runId: string;
-      readonly startedAt: number;
+      readonly chatEventId: string;
+      readonly target: FeishuDeliveryTarget;
     },
-    delivery: Awaited<ReturnType<typeof tryFeishuChatDelivery$.write>>,
+    signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
+    const startedAt = now();
+    const delivery = await settle(
+      set(
+        deliverClaimedFeishuChatCallback$,
+        {
+          callback: {
+            runId: args.runId,
+            payload: { ...args.target, chatEventId: args.chatEventId },
+          },
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
     if (!delivery.ok) {
-      await db
-        .update(agentRunCallbacks)
-        .set({ status: "failed" })
-        .where(eq(agentRunCallbacks.id, args.callbackId));
       recordDelivery({
         runId: args.runId,
-        startedAt: args.startedAt,
+        startedAt,
         success: false,
         outcome: "failed",
       });
       L.warn("Canonical Feishu delivery failed", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
         error: delivery.error,
       });
       return;
     }
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "delivered" })
-      .where(eq(agentRunCallbacks.id, args.callbackId));
     recordDelivery({
       runId: args.runId,
-      startedAt: args.startedAt,
+      startedAt,
       success: true,
       outcome: delivery.value,
     });
     if (delivery.value === "skipped_revoked") {
       L.debug("Skipped canonical Feishu delivery after binding revocation", {
-        callbackId: args.callbackId,
         runId: args.runId,
+        chatEventId: args.chatEventId,
       });
     }
-  },
-);
-
-export const dispatchFeishuChatDeliveryOnce$ = command(
-  async ({ set }, callbackId: string, signal: AbortSignal): Promise<void> => {
-    const startedAt = now();
-    const [callback] = await set(claimFeishuChatDelivery$, callbackId, signal);
-    if (!callback) {
-      return;
-    }
-    const delivery = await set(tryFeishuChatDelivery$, callback, signal);
-    return await set(
-      completeFeishuChatDelivery$,
-      { callbackId, runId: callback.runId, startedAt },
-      delivery,
-    );
   },
 );

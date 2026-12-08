@@ -72,10 +72,7 @@ import {
   Smile,
   Trophy,
   Image,
-  ChartLine,
   Video,
-  Sparkles,
-  StickyNote,
   File,
   Copy,
   Check,
@@ -87,8 +84,6 @@ import {
   Coins,
   Loader2,
   Play,
-  MessageCircle,
-  Mail,
   SmilePlus,
   Package,
   Route,
@@ -97,11 +92,13 @@ import {
   Clock,
   Hourglass,
   Share2,
+  NotepadText,
+  SplinePointer,
+  Clapperboard,
   type LucideIcon,
 } from "lucide-react";
 import {
   cn,
-  inlineReferenceVariants,
   getShortcutLabel,
   getShortcutParts,
   Button,
@@ -137,6 +134,8 @@ import {
   useMediaQuery,
   buttonVariants,
   surfaceVariants,
+  toggleFilterClassName,
+  toggleFilterRestClassName,
 } from "@okouai/ui";
 import { RUN_ERROR_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -176,8 +175,8 @@ import {
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
-import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
+import { QuotedMathText } from "../components/math-formula.tsx";
 import { hasChatEventBodyContent } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import { i18n } from "../../i18n/index.ts";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
@@ -321,7 +320,6 @@ import {
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
 import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
-import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
 import {
   defaultPresentationActions,
   emptyPresentationActions$,
@@ -353,6 +351,7 @@ import {
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { ChatComposer } from "./chat-composer.tsx";
 import { ComposerCapabilityTray } from "./composer-capability-tray.tsx";
+import { RAIL_ITEM_ENTER, railItemEnterDelay } from "./composer-rail.tsx";
 import {
   ModelProviderPicker,
   type ModelProviderSelection,
@@ -420,8 +419,6 @@ import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ShimmerText } from "./shimmer-text.tsx";
 import { SCROLL_FADE_Y_END } from "./scroll-fade.ts";
 import { assistantName$ } from "../../signals/branding.ts";
-
-type RecommendedFollowup = ChatRecommendedFollowup;
 
 type UserMessageAnnotationRenderPart = Extract<
   UserMessageRenderPart,
@@ -3763,33 +3760,6 @@ function ScrollToBottomWorkingDots() {
   );
 }
 
-function RecommendedFollowupIcon({
-  followup,
-}: {
-  followup: RecommendedFollowup;
-}) {
-  if (followup.kind === "workflow") {
-    return <Route size={16} />;
-  }
-  if (followup.kind === "email") {
-    return <Mail size={16} />;
-  }
-  if (followup.kind !== "generate") {
-    return <MessageCircle size={16} />;
-  }
-
-  if (followup.generationType === "image") {
-    return <Image size={16} />;
-  }
-  if (followup.generationType === "presentation") {
-    return <ChartLine size={16} />;
-  }
-  if (followup.generationType === "website") {
-    return <LinkIcon size={16} />;
-  }
-  return <Package size={16} />;
-}
-
 function recommendedFollowupShownKey(
   source: RecommendedFollowupSource,
 ): string {
@@ -3806,7 +3776,7 @@ function reportRecommendedFollowupsShown(
   element: HTMLDivElement | null,
   source: RecommendedFollowupSource,
   threadId: string,
-  layout: "rows" | "quick-reply-rail" | "presentation-actions",
+  layout: "presentation-actions",
 ): void {
   if (!element) {
     return;
@@ -3826,130 +3796,23 @@ function reportRecommendedFollowupsShown(
   });
 }
 
-function RecommendedFollowupList({
-  thread,
-  source,
-}: {
-  thread: ChatPanelSignals;
-  source: RecommendedFollowupSource;
-}) {
-  const { t } = useTranslation();
-  // Quick replies only on actual mobile/touch text-entry devices, mirroring the
-  // composer auto-focus heuristic. A desktop window dragged narrow must still
-  // render the flat list, so container width is not the deciding factor.
-  const showFollowupCards = isMobileTextInputDevice();
-  const layout = showFollowupCards ? "quick-reply-rail" : "rows";
-  const selectOrAppendComposerText = useSet(
-    thread.composer.editor.selectOrAppendText$,
-  );
-  const handleRecommendedFollowupsRef = (element: HTMLDivElement | null) => {
-    reportRecommendedFollowupsShown(element, source, thread.threadId, layout);
-  };
-
-  const handleSelect = (
-    followup: RecommendedFollowup,
-    followupIndex: number,
-  ) => {
-    captureRecommendedFollowupSelected({
-      threadId: thread.threadId,
-      messageId: source.eventId,
-      layout,
-      followupIndex,
-      followupCount: source.followups.length,
-      followup,
-    });
-    selectOrAppendComposerText(followup.prompt);
-  };
-
-  return (
-    <div
-      ref={handleRecommendedFollowupsRef}
-      role="group"
-      aria-label={t(($) => {
-        return $.chat.run.keepGoing;
-      })}
-      // The layout is decided by the device, not by width, so it is not
-      // observable through a media query. Tests and e2e read this instead of
-      // the styling classes.
-      data-followup-layout={layout}
-      className={cn(
-        // The flat list pulls out by the row buttons' own px-2 so its text
-        // aligns with the message column. The rail carries a deeper inner
-        // offset of its own, so it stays flush with the column and the
-        // composer instead of pulling out to meet them.
-        showFollowupCards
-          ? "flex items-stretch gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          : "-mx-2",
-      )}
-    >
-      {source.followups.map((followup, followupIndex) => {
-        return (
-          <button
-            key={followup.prompt}
-            type="button"
-            className={cn(
-              "group flex text-left transition-colors",
-              // A quick reply sizes to its own text, so a short suggestion
-              // stays small and more than one fits on screen. The rail equalises
-              // their heights, which is why the contents align to the top: a
-              // one-line reply has to start on the same line as its two-line
-              // neighbour rather than float in the middle of the taller box.
-              //
-              // `active:` rather than `hover:` carries the press: Tailwind gates
-              // `hover:` behind `(hover: hover)`, which is exactly the devices
-              // this branch never runs on. Rest already sits on the hover layer,
-              // so hover and press each take the next step up the ladder.
-              showFollowupCards
-                ? "max-w-[min(17rem,72%)] shrink-0 items-start gap-1.5 rounded-surface bg-state-hover px-4 py-3 hover:bg-state-selected active:bg-state-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                : "min-h-8 w-full items-center gap-0 rounded-lg px-2 py-1 hover:bg-state-hover",
-            )}
-            onClick={() => {
-              handleSelect(followup, followupIndex);
-            }}
-          >
-            <span
-              className={cn(
-                "text-muted-foreground transition-colors group-hover:text-foreground",
-                // A quick reply drops the 28px response rail, but keeps the
-                // icons for generation and setup requests so their intent
-                // stays visible. `h-6` is one line box, so the glyph centres
-                // on the first line of a wrapped suggestion instead of on
-                // the whole text block.
-                showFollowupCards
-                  ? "inline-flex h-6 shrink-0 items-center justify-center"
-                  : CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS,
-                showFollowupCards && followup.kind === "talk" && "hidden",
-              )}
-            >
-              <RecommendedFollowupIcon followup={followup} />
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 break-words group-hover:text-foreground",
-                CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
-                // Prompt length is unbounded server-side, so a runaway
-                // suggestion is clamped rather than allowed to grow the rail.
-                // Two lines is also the rail's ceiling: every card matches the
-                // tallest one, so this bounds the whole block.
-                showFollowupCards && "line-clamp-2",
-              )}
-            >
-              {followup.prompt}
-            </span>
-            <ArrowUpRight
-              aria-hidden
-              size={16}
-              className={cn(
-                "pointer-events-none ml-3 shrink-0 text-muted-foreground/60 opacity-0 transition-colors group-hover:text-foreground group-hover:opacity-100",
-                showFollowupCards && "hidden",
-              )}
-            />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+/**
+ * Delivered-deck chips wear the filter pill's frame (hairline, muted ink that
+ * reaches full ink on hover) so they sit below the reply instead of out-weighing
+ * it, and rise 36px on a coarse pointer.
+ */
+const PRESENTATION_ACTION_CHIP_CLASS = cn(
+  toggleFilterClassName,
+  toggleFilterRestClassName,
+  "max-w-full pointer-coarse:h-9 active:bg-state-pressed [&_svg]:size-4 [&_svg]:shrink-0",
+);
+const PRESENTATION_ACTION_ROW_CLASS =
+  "col-start-1 row-start-1 flex flex-wrap gap-2";
+const PRESENTATION_ACTION_ICONS = {
+  animation: SplinePointer,
+  notes: NotepadText,
+  video: Clapperboard,
+} satisfies Record<PresentationDeliveryAction, LucideIcon>;
 
 function PresentationSuggestions({
   thread,
@@ -3964,10 +3827,6 @@ function PresentationSuggestions({
   const selectOrAppendComposerText = useSet(
     thread.composer.editor.selectOrAppendText$,
   );
-  if (actions === undefined) {
-    return <div aria-hidden="true" className="h-8" />;
-  }
-  const icons = { animation: Sparkles, notes: StickyNote, video: Play };
   const labels = {
     animation: t(($) => {
       return $.chat.presentationActions.animation;
@@ -3979,6 +3838,57 @@ function PresentationSuggestions({
       return $.chat.presentationActions.video;
     }),
   };
+  return (
+    // The default set stays mounted, invisible, in the same grid cell as the
+    // real chips: the row is as tall as the largest possible result from its
+    // first frame, so inspection resolving never moves the thread or tucks the
+    // last chip under the composer's fade, whatever it returns.
+    <div className="grid">
+      <div
+        aria-hidden="true"
+        className={cn(PRESENTATION_ACTION_ROW_CLASS, "invisible")}
+      >
+        {defaultPresentationActions.map((action) => {
+          const Icon = PRESENTATION_ACTION_ICONS[action];
+          return (
+            <span key={action} className={PRESENTATION_ACTION_CHIP_CLASS}>
+              <Icon aria-hidden />
+              <span className="min-w-0 truncate leading-5">
+                {labels[action]}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      {actions ? (
+        <PresentationSuggestionChips
+          thread={thread}
+          eventId={eventId}
+          actions={actions}
+          labels={labels}
+          onSelect={(label) => {
+            selectOrAppendComposerText(label, { landed: true });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function PresentationSuggestionChips({
+  thread,
+  eventId,
+  actions,
+  labels,
+  onSelect,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly eventId: string;
+  readonly actions: readonly PresentationDeliveryAction[];
+  readonly labels: Readonly<Record<PresentationDeliveryAction, string>>;
+  readonly onSelect: (label: string) => void;
+}) {
+  const { t } = useTranslation();
   const followups = actions.map((action): ChatRecommendedFollowup => {
     return { kind: "talk", prompt: labels[action] };
   });
@@ -3988,7 +3898,7 @@ function PresentationSuggestions({
       aria-label={t(($) => {
         return $.chat.run.keepGoing;
       })}
-      className="flex flex-wrap gap-1.5"
+      className={PRESENTATION_ACTION_ROW_CLASS}
       ref={(element) => {
         reportRecommendedFollowupsShown(
           element,
@@ -3999,14 +3909,13 @@ function PresentationSuggestions({
       }}
     >
       {actions.map((action, index) => {
-        const Icon = icons[action];
+        const Icon = PRESENTATION_ACTION_ICONS[action];
         return (
-          <Button
+          <button
             key={action}
             type="button"
-            size="sm"
-            variant="secondary"
-            className="rounded-full"
+            className={cn(PRESENTATION_ACTION_CHIP_CLASS, RAIL_ITEM_ENTER)}
+            style={{ animationDelay: railItemEnterDelay(index) }}
             onClick={() => {
               captureRecommendedFollowupSelected({
                 threadId: thread.threadId,
@@ -4016,12 +3925,12 @@ function PresentationSuggestions({
                 followupCount: actions.length,
                 followup: { kind: "talk" },
               });
-              selectOrAppendComposerText(labels[action]);
+              onSelect(labels[action]);
             }}
           >
             <Icon aria-hidden />
-            {labels[action]}
-          </Button>
+            <span className="min-w-0 truncate leading-5">{labels[action]}</span>
+          </button>
         );
       })}
     </div>
@@ -4278,7 +4187,6 @@ function FinishedStatusRow({
   finalEvent: EnrichedChatEvent | undefined;
 }) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useRecommendedFollowupSource(thread.composer.followup);
   const sharingPhase = useGet(thread.sharing.phase$);
   const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
@@ -4300,12 +4208,6 @@ function FinishedStatusRow({
     <div data-role="assistant-thinking" className="min-w-0">
       <FinishedRunRow
         thread={thread}
-        source={
-          switches?.[FeatureSwitchKey.FollowupPlaceholder] === false &&
-          !showPresentationActions
-            ? source
-            : null
-        }
         presentationEventId={
           showPresentationActions ? finalEvent?.id : undefined
         }
@@ -4317,12 +4219,10 @@ function FinishedStatusRow({
 
 function FinishedRunRow({
   thread,
-  source,
   presentationEventId,
   presentationActions,
 }: {
   thread: ChatPanelSignals;
-  source: RecommendedFollowupSource | null;
   presentationEventId: string | undefined;
   presentationActions: readonly PresentationDeliveryAction[] | undefined;
 }) {
@@ -4334,7 +4234,7 @@ function FinishedRunRow({
     });
   const runFinishedAt = useLastResolved(thread.latestRunFinishCreatedAt$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
-  const hasSuggestions = Boolean(source || presentationEventId);
+  const hasSuggestions = Boolean(presentationEventId);
   const label =
     hasSuggestions && runFinishedAt
       ? t(
@@ -4363,8 +4263,6 @@ function FinishedRunRow({
           eventId={presentationEventId}
           actions={presentationActions}
         />
-      ) : source ? (
-        <RecommendedFollowupList thread={thread} source={source} />
       ) : null}
     </div>
   );
@@ -6698,64 +6596,23 @@ function UserMessageAttachments({
   );
 }
 
-function RunLogsAction({ runId }: { runId: string }) {
-  const { t } = useTranslation();
-  return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Link
-              pathname="/activities/:activityRunId"
-              options={{ pathParams: { activityRunId: runId } }}
-              aria-label={t(($) => {
-                return $.chat.run.viewLogs;
-              })}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-xs",
-                  iconSize: "sm",
-                }),
-                "text-muted-foreground/60",
-              )}
-            >
-              <ChartLine />
-            </Link>
-          }
-        />
-        <TooltipContent side="bottom">
-          {t(($) => {
-            return $.chat.run.viewActivityLogs;
-          })}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
 // The row below a user message is part of that message's frame, not a thing the
 // copy button brings with it. It stays even when there is no button to show —
 // a message nobody can copy, or a mode that offers no per-message action — so
 // the burst spacing that is measured against it does not collapse.
 function UserMessageActions({
   showCopy,
-  runId,
   onCopy,
 }: {
   showCopy: boolean;
-  runId: string | undefined;
   onCopy: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  const showActivityLogs =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.OkouDebug] === true;
   return (
     <div
       data-chat-user-message-actions
       className={CHAT_THREAD_USER_MESSAGE_ACTIONS_CLASS}
     >
-      {showActivityLogs && runId && <RunLogsAction runId={runId} />}
       {showCopy ? (
         <CopyButton
           copyAction={onCopy}
@@ -7094,7 +6951,19 @@ function UserMessageArtifactReference({
   part: Extract<UserMessagePart, { type: "artifact" }>;
 }) {
   return (
-    <span className={inlineReferenceVariants()}>{part.titleSnapshot}</span>
+    <span className={STRUCTURED_INLINE_REFERENCE_CONTAINER_CLASS}>
+      <span
+        data-structured-artifact-reference=""
+        className={STRUCTURED_INLINE_REFERENCE_CLASS}
+      >
+        <Package
+          size={13}
+          className="shrink-0 text-selected-foreground"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+      </span>
+    </span>
   );
 }
 
@@ -7277,9 +7146,11 @@ function UserMessageFeedbackGroup({
               data-structured-feedback-quote=""
               className="border-l-2 border-border-on-fill pl-3 text-muted-foreground"
             >
-              {renderPart.suggestionContext
-                ? `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
-                : renderPart.part.quote}
+              {renderPart.suggestionContext ? (
+                `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
+              ) : (
+                <QuotedMathText text={renderPart.part.quote} />
+              )}
             </blockquote>
             <UserMessageFeedbackNote note={renderPart.note} />
           </div>
@@ -7487,11 +7358,9 @@ function UserMessageContent({
 }
 
 function UserMessageTextActions({
-  event,
   text,
   thread,
 }: {
-  event: EnrichedChatEvent & ChatInputEvent;
   text: string;
   thread: ChatPanelSignals;
 }) {
@@ -7505,7 +7374,6 @@ function UserMessageTextActions({
   return (
     <UserMessageActions
       showCopy
-      runId={event.runId}
       onCopy={() => {
         return copyEvent({ text, attachments: [] }, pageSignal);
       }}
@@ -7563,11 +7431,7 @@ function WorkflowUserMessage({
           <MessageAnnotation renderPart={renderPart} />
           {body}
           {workflowBody ? (
-            <UserMessageTextActions
-              event={event}
-              text={workflowBody}
-              thread={thread}
-            />
+            <UserMessageTextActions text={workflowBody} thread={thread} />
           ) : null}
         </div>
       </div>
@@ -7763,9 +7627,6 @@ function PagedUserMessage({
               {collapseForSharing ? null : (
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
-                  runId={
-                    sharingPhase === "idle" ? inputEvent?.runId : undefined
-                  }
                   onCopy={handleCopy}
                 />
               )}

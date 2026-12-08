@@ -39,12 +39,12 @@ pub(super) async fn prepare_mixed(
         let mut complete = false;
         let mut early = early;
         let mut warm_archives = PendingGuestArchives::default();
+        let retain_warm = early
+            .as_ref()
+            .is_some_and(|early| early.application.can_retain_warm_archives());
         async {
             let ordinary = async {
                 if concurrency > 0 {
-                    let retain_warm = early
-                        .as_ref()
-                        .is_some_and(|early| early.application.can_retain_warm_archives());
                     return prepare_ordinary(
                         groups,
                         home,
@@ -114,7 +114,10 @@ pub(super) async fn prepare_mixed(
                             concurrency,
                             Some(&cancel_fresh),
                             stage,
-                            None,
+                            retain_warm.then_some((
+                                &mut warm_archives,
+                                PendingRetentionLimit::SingleBatch,
+                            )),
                         ),
                     )
                     .await?;
@@ -406,11 +409,9 @@ pub(super) async fn prepare_ordinary(
             .await?;
         }
         check_cancel(cancel)?;
-        // Retain any complete warm batch (including sub-1 MiB and bounded
-        // multi-batch sets) so startup apply can deliver it inline.
+        // An overflow in this batch clears retention before flushing.
         if let Some((pending, _)) = pending_archives
             && retention.is_some()
-            && !stage.metrics.attempted
             && !batch.is_empty()
         {
             pending.batch = batch;

@@ -4429,8 +4429,22 @@
     {
       "idx": 1711,
       "version": "7",
-      "when": 1796695543097,
-      "tag": "1711_chat_event_v9_contract",
+      "when": 1796696140805,
+      "tag": "1711_add_last_thread_run_meta",
+      "breakpoints": true
+    },
+    {
+      "idx": 1712,
+      "version": "7",
+      "when": 1796711948290,
+      "tag": "1712_invoice_grant_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1713,
+      "version": "7",
+      "when": 1796735255136,
+      "tag": "1713_chat_event_v9_contract",
       "breakpoints": true
     }
   ]

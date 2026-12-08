@@ -138,4 +138,19 @@
     <string name="push_channel_chat_runs_description">已完成和失败的智能体回复</string>
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
+    <string name="chat_remote_access">远程设备访问</string>
+    <string name="chat_remote_allow">允许访问 1 小时</string>
+    <string name="chat_remote_checking">正在检查请求…</string>
+    <string name="chat_remote_check_failed">无法检查此请求。</string>
+    <string name="chat_remote_approving">正在授权…</string>
+    <string name="chat_remote_approval_failed">无法连接 Okou。</string>
+    <string name="chat_remote_approval_unconfirmed">无法确认授权结果。请让助手重新发起请求。</string>
+    <string name="chat_remote_allowed">已授权访问</string>
+    <string name="chat_remote_sending_followup">已授权访问。正在发送后续消息…</string>
+    <string name="chat_remote_followup_unconfirmed">已授权访问。无法确认后续消息是否已发送。</string>
+    <string name="chat_remote_retry_followup">重试发送后续消息</string>
+    <string name="chat_remote_followup_sent">后续消息已发送</string>
+    <string name="chat_remote_cancelled">已取消请求</string>
+    <string name="chat_remote_browser_handoff">在浏览器中完成 %1$s 授权。</string>
+    <string name="chat_continue_authorization">继续授权</string>
 </resources>

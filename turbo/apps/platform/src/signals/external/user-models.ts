@@ -29,6 +29,11 @@ import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const internalReloadUserModels$ = state(0);
+const internalRunModelsPushRevision$ = state(0);
+
+export const runModelsPushRevision$ = computed((get) => {
+  return get(internalRunModelsPushRevision$);
+});
 
 const refreshedUserModels$ = state<{
   readonly sessionKey: string | null;
@@ -206,6 +211,15 @@ const handleUserPreferenceChanged$ = command(
   },
 );
 
+const handleRunModelsChanged$ = command(
+  async ({ set }, signal: AbortSignal): Promise<boolean> => {
+    set(internalRunModelsPushRevision$, (value) => {
+      return value + 1;
+    });
+    return await set(refreshUserModelsOnPush$, signal);
+  },
+);
+
 export const setupUserModelsRealtime$ = command(
   ({ set }, signal: AbortSignal): void => {
     set(
@@ -213,7 +227,7 @@ export const setupUserModelsRealtime$ = command(
       {
         scope: "user",
         topic: "runModelsChanged",
-        loopCommand$: refreshUserModelsOnPush$,
+        loopCommand$: handleRunModelsChanged$,
       },
       signal,
     );

@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { openDB } from "idb";
 import { HttpResponse } from "msw";
 import { screen, waitFor } from "@testing-library/react";
@@ -109,7 +110,8 @@ test("indexeddb-client-006 Opening a private chat reports its event-rows route w
 
 test("chat-idb-002 A returning workspace keeps the previous generation's records and receives its later upgrade notification", async () => {
   const name = "vm0-chat-chat-list-user-789-chat-list-org-789";
-  const previous = await openDB(name, 32_008, {
+  const previousVersion = 32_000 + CURRENT_CHAT_EVENT_SCHEMA_VERSION;
+  const previous = await openDB(name, previousVersion, {
     upgrade(db) {
       const events = db.createObjectStore("chat_events", { keyPath: "id" });
       events.createIndex("byThreadAndSeq", ["chatThreadId", "seqId"], {
@@ -146,7 +148,7 @@ test("chat-idb-002 A returning workspace keeps the previous generation's records
   const upgraded = await openDB(name);
   const version = upgraded.version;
   try {
-    expect(version).toBeGreaterThan(32_008);
+    expect(version).toBeGreaterThan(previousVersion);
     expect(Array.from(upgraded.objectStoreNames)).toStrictEqual([
       "chat_event_cursors",
       "chat_events",

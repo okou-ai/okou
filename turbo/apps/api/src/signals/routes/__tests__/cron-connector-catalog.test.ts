@@ -8,7 +8,6 @@ import {
   builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -38,7 +37,6 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsExternalCodeRoutes } from "../connectors-external-code";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -100,7 +98,6 @@ const app = setupApp({
     ...chatEventsRoutes,
     ...connectorAccountRoutes,
     ...meModelProvidersUpsertRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -114,7 +111,6 @@ const externalCodeApi = app(builtinConnectorExternalCodeSessionContract);
 const chatEventsApi = app(chatEventsContract);
 const connectorAccountsApi = app(connectorAccountsContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
-const runByIdApi = app(logsByIdContract);
 const runCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
@@ -304,29 +300,14 @@ function prepareCatalogRunEnv(options?: {
           mockNow(issuedAtMs);
           await Promise.all(
             group.map(async (tracked) => {
-              const current = await accept(
-                runByIdApi.getById({
+              const cancelled = await accept(
+                runCancelApi.cancel({
                   headers: ownerHeaders,
                   params: { id: tracked.runId },
                 }),
-                [200],
+                [200, 400, 404],
               );
-              if (
-                ["queued", "pending", "running"].includes(current.body.status)
-              ) {
-                await accept(
-                  runCancelApi.cancel({
-                    headers: ownerHeaders,
-                    params: { id: tracked.runId },
-                  }),
-                  [200],
-                );
-              }
-              if (
-                !["completed", "failed", "timeout"].includes(
-                  current.body.status,
-                )
-              ) {
+              if (cancelled.status === 200) {
                 await accept(
                   agentCompleteApi.complete({
                     headers: bearerHeaders(tracked.sandboxToken),

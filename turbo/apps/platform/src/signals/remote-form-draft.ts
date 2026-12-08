@@ -28,8 +28,13 @@ interface FormDraft {
 const draft$ = state<FormDraft | null>(null);
 const directoryObject$ = computed((get) => {
   const params = get(searchParams$);
+  const resource = params.get("remoteResource");
+  const scopedResource =
+    resource && !resource.startsWith("ssh:") && !resource.startsWith("vnc:")
+      ? resource
+      : null;
   return (
-    params.get("remoteResource") ??
+    scopedResource ??
     params.get("remoteCredential") ??
     params.get("networkEdit") ??
     (params.has("network") ? "new-network" : null)

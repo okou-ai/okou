@@ -470,7 +470,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Check file sizes
+      - name: Check file sizes and product dependency names
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHECKOUT_REF: ${{ github.ref }}
@@ -478,6 +478,8 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           BASE_SHA=$(.github/scripts/checks/changed-base-ref.sh)
+          python3 .github/scripts/tests/check-product-names-test.py
+          python3 .github/scripts/checks/check-product-names.py "$BASE_SHA" HEAD
 
           # Get list of added/modified files (exclude deleted)
           CHANGED_FILES=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD)
@@ -2731,6 +2733,8 @@ jobs:
           done
           exit "$status"
         env:
+          AXIOM_DATASET_SUFFIX: dev
+          AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       - name: Print runner E2E trace log
         if: always()

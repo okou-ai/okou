@@ -247,11 +247,19 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true)
 
     @Test
+    fun firstSendKeepsOkouVisibleWhenClaimStatusArrivesBeforeHistory() =
+        assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = true, claimed = true)
+
+    @Test
     fun existingChatKeepsItsAcknowledgedBubbleWhenQueueStatusArrivesBeforeHistory() =
         assertAcknowledgedSendStaysVisibleBeforeHistory(newChat = false)
 
-    private fun assertAcknowledgedSendStaysVisibleBeforeHistory(newChat: Boolean) {
+    private fun assertAcknowledgedSendStaysVisibleBeforeHistory(
+        newChat: Boolean,
+        claimed: Boolean = false,
+    ) {
         val app = compose.activity.application as ComposerRootApplication
+        app.fixture.inputDisposition = if (claimed) "consumed" else "queued"
         val queueStatusRequested = CountDownLatch(1)
         val releaseQueueStatus = CountDownLatch(1)
         val historyRequested = CountDownLatch(1)
@@ -340,6 +348,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 messageText(eventId, prompt).assertIsDisplayed().getUnclippedBoundsInRoot()
             compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+            val avatar = compose.onNodeWithTag("conversation_reply_avatar", useUnmergedTree = true)
+            avatar.assertIsDisplayed()
 
             if (!newChat) {
                 // The existing composer checks the last accepted send when its activity resumes.
@@ -350,10 +360,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             releaseQueueStatus.countDown()
             awaitConversation {
                 editor?.uiState?.value?.entry(target)?.receipt?.disposition ==
-                    TextDisposition.Queued
+                    if (claimed) TextDisposition.Consumed else TextDisposition.Queued
             }
             compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+            avatar.assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.controls_stop))
+                .assertDoesNotExist()
             val queued = messageText(eventId, prompt).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertEquals(acknowledged.left, queued.left)
             assertEquals(acknowledged.right, queued.right)
@@ -366,6 +380,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithTag("open_conversation_queue").assertDoesNotExist()
             compose.onNodeWithText("Waiting to start").assertDoesNotExist()
             compose.onNodeWithText("Working…").assertIsDisplayed()
+            avatar.assertIsDisplayed()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
             releaseQueueStatus.countDown()

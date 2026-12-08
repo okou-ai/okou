@@ -161,13 +161,15 @@ async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
 
 #[tokio::test]
 async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() {
-    for (cache_state, guest_eligible, abort) in [
-        ("missing", true, false),
-        ("warm", true, false),
-        ("locked", true, false),
-        ("missing", true, true),
-        ("warm", true, true),
-        ("warm", false, false),
+    for (cache_state, guest_eligible, abort, blank_startup) in [
+        ("missing", true, false, false),
+        ("warm", true, false, false),
+        ("locked", true, false, false),
+        ("missing", true, true, false),
+        ("warm", true, true, false),
+        ("warm", false, false, false),
+        ("warm", true, false, true),
+        ("warm", false, false, true),
     ] {
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
@@ -199,10 +201,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         };
         let mut storages = Vec::new();
         let mut requests = Vec::new();
+        let mount_root = if blank_startup { "/home/user" } else { "/mnt" };
         for index in 0..FRESH_DELIVERY_PER_RUN_LIMIT {
             let server = GatedResponse::start(archive.clone()).await;
             storages.push(storage_entry_with_archive_size(
-                format!("/mnt/fresh-{index}"),
+                format!("{mount_root}/fresh-{index}"),
                 server.url.clone(),
                 &format!("fresh-{index}"),
                 "v1",
@@ -210,18 +213,27 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             ));
             requests.push(server);
         }
+        let ordinary_mount = format!("{mount_root}/ordinary");
         storages.push(storage_entry(
-            "/mnt/ordinary".into(),
+            ordinary_mount.clone(),
             ordinary_url.into(),
             "ordinary",
             "v1",
         ));
-        storages.push(storage_entry(
-            "/mnt/ready-decoded".into(),
-            "https://example.test/decoded".into(),
-            "ready-decoded",
-            "v1",
-        ));
+        let decoded_mounts = if blank_startup { 3 } else { 1 };
+        // Saturated early delivery needs decoded inputs. Force them into the
+        // continuation for the Blank cases so the first phase can inline.
+        for index in 0..decoded_mounts {
+            storages.push(storage_entry(
+                format!("{mount_root}/ready-decoded-{index}"),
+                format!(
+                    "https://example.test/decoded?{}",
+                    "q".repeat(if blank_startup { 35_000 } else { 0 })
+                ),
+                "ready-decoded",
+                "v1",
+            ));
+        }
         let mut plan = plan_from_entries(storages, Vec::new(), None);
         let admission = FreshArchiveDeliveryAdmission::new();
         let mut telemetry = new_telemetry();
@@ -235,7 +247,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         )
         .await
         .unwrap();
-        assert_eq!(plan.decoded_mount_count(), 1);
+        assert_eq!(plan.decoded_mount_count(), decoded_mounts);
         if cache_state != "missing" {
             // Seed the observed header delay without sleeping in this test.
             let mut phase = FreshArchivePhaseGuard::new(
@@ -288,6 +300,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             Arc::new(AtomicBool::new(false)),
         )
         .unwrap();
+        let application = if blank_startup {
+            application.with_blank_startup()
+        } else {
+            application
+        };
         let task = tokio::spawn({
             let sandbox = sandbox.clone();
             let home = home.clone();
@@ -324,14 +341,22 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             .await
             .unwrap()
             .unwrap();
-        assert!(input.decoded_tail.is_none());
-        assert_eq!(input.initial.files.len(), 1);
+        if blank_startup && guest_eligible {
+            assert_eq!(
+                input.decoded_tail.as_ref().unwrap().files.len(),
+                decoded_mounts
+            );
+            assert!(input.initial.files.is_empty());
+        } else {
+            assert!(input.decoded_tail.is_none());
+            assert_eq!(input.initial.files.len(), decoded_mounts);
+        }
         let ordinary = input
             .initial
             .manifest
             .storages
             .iter()
-            .find(|entry| entry.mount_path == "/mnt/ordinary")
+            .find(|entry| entry.mount_path == ordinary_mount)
             .unwrap();
         let expected_url = if cache_state == "warm" {
             format!("file://{}", guest_archive_path("ordinary", "v1"))
@@ -339,6 +364,12 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
             ordinary_url.into()
         };
         assert_eq!(ordinary.archive_url.as_deref(), Some(expected_url.as_str()));
+        let ordinary_path = guest_archive_path("ordinary", "v1");
+        let inlined = blank_startup && guest_eligible;
+        assert_eq!(
+            input.pending_archives.inline_source_bytes(&ordinary_path),
+            inlined.then_some(archive.as_slice())
+        );
         let readiness = input.initial.manifest.archive_readiness;
         assert_eq!(readiness.is_some(), guest_eligible);
         if let Some(readiness) = &readiness {
@@ -350,13 +381,11 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
                     .flat_map(|batch| batch.files)
                     .map(|file| file.path)
                     .collect::<Vec<_>>();
-                assert_eq!(
-                    paths,
-                    [
-                        guest_archive_path("fresh-0", "v1"),
-                        guest_archive_path("ordinary", "v1"),
-                    ]
-                );
+                let mut expected = vec![guest_archive_path("fresh-0", "v1")];
+                if !inlined {
+                    expected.push(ordinary_path);
+                }
+                assert_eq!(paths, expected);
                 assert_eq!(
                     admission.permits.available_permits(),
                     FRESH_DELIVERY_RUNNER_LIMIT - FRESH_DELIVERY_PER_RUN_LIMIT + 1
@@ -421,7 +450,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
                 .collect::<Vec<_>>();
             assert_eq!(
                 files.len(),
-                FRESH_DELIVERY_PER_RUN_LIMIT + usize::from(cache_state == "warm"),
+                FRESH_DELIVERY_PER_RUN_LIMIT + usize::from(cache_state == "warm" && !inlined),
             );
             assert!(files.iter().all(|file| file.content == archive));
             if let Some(readiness) = readiness {

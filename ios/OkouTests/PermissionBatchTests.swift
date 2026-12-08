@@ -167,8 +167,8 @@ final class PermissionBatchTests: XCTestCase {
         "/api/connector-permissions"
       ]
       .sorted())
-    XCTAssertEqual(
-      requests[..<continuation].dropFirst(lastWrite + 1).map { $0.url!.path }, [metadata])
+    // The continuation keeps the chat's saved access, so it follows the last write directly.
+    XCTAssertEqual(requests[..<continuation].dropFirst(lastWrite + 1).map { $0.url!.path }, [])
     gate.open()
     await confirmation.value
     XCTAssertTrue(conversation.messages.contains { $0.text == "Continue after permissions" })

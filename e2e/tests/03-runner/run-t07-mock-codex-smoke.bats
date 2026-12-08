@@ -38,7 +38,7 @@ setup() {
     [[ -n "$(runner_chat_field "$output" '.sessionId')" ]]
     local run_id
     run_id="$(runner_chat_field "$output" '.runId')"
-    run runner_api_curl "/api/logs/${run_id}"
+    run runner_e2e_run_completion_summary "$run_id" 30
     assert_success
     run jq -e --arg runId "$run_id" --arg model "$E2E_MOCK_CODEX_MODEL" '
         .id == $runId and

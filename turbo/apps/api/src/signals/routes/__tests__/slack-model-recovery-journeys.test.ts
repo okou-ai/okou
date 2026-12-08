@@ -307,7 +307,11 @@ async function slackInbox() {
 async function failedInbox() {
   const inbox = await slackInbox();
   await complete(inbox.first, "usage_limit");
-  const failed = await runs.readRun(inbox.owner.actor, inbox.first.runId);
+  const failed = await runs.readThreadRunOutcome(
+    inbox.owner.actor,
+    inbox.threadId,
+    inbox.first.runId,
+  );
   expect(failed).toMatchObject({
     status: "failed",
     failureReason: "usage_limit",
@@ -489,6 +493,7 @@ test(
     const execution = await runs.nextReceivedExecution(owner.runnerGroup);
     owner.rememberExecution(execution.runId, execution.sandboxToken);
     expect(execution.cliAgentType).toBe("codex");
+    expect(executionEnvironment(execution).OPENAI_MODEL).toBe("gpt-6-astra");
     await runs.updateUserModelPreference(actor, owner.model);
 
     const previouslySent =
@@ -506,13 +511,10 @@ test(
       [200],
     );
     await flushWaitUntilForTest();
-    const [events, saved] = await Promise.all([
-      readProjectedChatEvents(context, {
-        threadId: threadOf(execution),
-        headers: session(actor),
-      }),
-      runs.readRun(actor, execution.runId),
-    ]);
+    const events = await readProjectedChatEvents(context, {
+      threadId: threadOf(execution),
+      headers: session(actor),
+    });
     expect(events).toContainEqual(
       expect.objectContaining({
         eventType: "run.failed",
@@ -521,12 +523,6 @@ test(
         content: expect.stringContaining("usage allowance has been reached"),
       }),
     );
-    expect(saved).toMatchObject({
-      status: "failed",
-      failureReason: "usage_limit",
-      modelProvider: "codex-oauth-token",
-      selectedModel: "gpt-6-astra",
-    });
     const replies = context.mocks.slack.chat.postMessage.mock.calls
       .slice(previouslySent)
       .map(([message]) => {

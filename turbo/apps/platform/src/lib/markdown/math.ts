@@ -66,6 +66,43 @@ function inlineMathToken(source: string): MathToken | undefined {
     : undefined;
 }
 
+function isEscaped(source: string, offset: number): boolean {
+  let precedingSlashes = 0;
+  for (let index = offset - 1; index >= 0 && source[index] === "\\"; index--) {
+    precedingSlashes++;
+  }
+  return precedingSlashes % 2 !== 0;
+}
+
+/** Quoted text is plain text with optional math, rather than a Markdown document. */
+export function splitQuotedMath(
+  text: string,
+): readonly (string | (MarkdownMath & { readonly offset: number }))[] {
+  const parts: (string | (MarkdownMath & { readonly offset: number }))[] = [];
+  let offset = 0;
+  for (const match of text.matchAll(/^ {0,3}(?:\\\[|\$\$)|\\\(/gmu)) {
+    const start = match.index;
+    if (start < offset || isEscaped(text, start)) {
+      continue;
+    }
+    const token =
+      blockMathToken(text.slice(start)) ?? inlineMathToken(text.slice(start));
+    if (!token || token.source === null) {
+      continue;
+    }
+    const displayMode = token.type === BLOCK_TOKEN;
+    parts.push(text.slice(offset, start), {
+      offset: start,
+      displayMode,
+      raw: displayMode ? token.raw.trimEnd() : token.raw,
+      source: token.source,
+    });
+    offset = start + token.raw.length;
+  }
+  parts.push(text.slice(offset));
+  return parts;
+}
+
 /** Keep formula asterisks out of a display parser's emphasis boundary scan. */
 export function maskMarkdownInlineMath(
   source: string,
@@ -79,14 +116,10 @@ export function maskMarkdownInlineMath(
     start = source.indexOf(String.raw`\(`, from)
   ) {
     from = start + 2;
-    let precedingSlashes = 0;
-    for (let index = start - 1; index >= 0 && source[index] === "\\"; index--) {
-      precedingSlashes++;
-    }
     // Marked masks active escaped punctuation as ++. An opener inside code,
     // a link destination or HTML instead belongs to its existing block mask.
     if (
-      precedingSlashes % 2 !== 0 ||
+      isEscaped(source, start) ||
       upstreamMask.slice(start, start + 2) !== "++"
     ) {
       continue;

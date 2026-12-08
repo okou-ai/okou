@@ -1,5 +1,126 @@
 # Changelog
 
+## [0.103.0](https://github.com/okou-ai/okou/compare/android-v0.102.1...android-v0.103.0) (2026-12-08)
+
+
+### Features
+
+* **android:** offer new projects in chat destination pickers ([#55074](https://github.com/okou-ai/okou/issues/55074)) ([a5092a9](https://github.com/okou-ai/okou/commit/a5092a957bb4a4474eacb7b1b3a3054750cf4392))
+* **android:** share conversation snapshots from chat ([#55077](https://github.com/okou-ai/okou/issues/55077)) ([5856144](https://github.com/okou-ai/okou/commit/5856144a6a7192b218bfdbdcf8838e232355deb8))
+
+
+### Bug Fixes
+
+* **android:** prevent row taps on unsupported swipes ([#55098](https://github.com/okou-ai/okou/issues/55098)) ([cb569a5](https://github.com/okou-ai/okou/commit/cb569a53e7d58fd83e00c8659a3a5b4a4f987e92))
+
+## [0.102.1](https://github.com/okou-ai/okou/compare/android-v0.102.0...android-v0.102.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** keep okou visible while claimed input syncs ([#55078](https://github.com/okou-ai/okou/issues/55078)) ([0ac017d](https://github.com/okou-ai/okou/commit/0ac017d9d117031483845a409e43cc560be1628f))
+
+## [0.102.0](https://github.com/okou-ai/okou/compare/android-v0.101.0...android-v0.102.0) (2026-12-08)
+
+
+### Features
+
+* **android:** support cloud browser authorization and codex reset cards ([#55046](https://github.com/okou-ai/okou/issues/55046)) ([00cf49c](https://github.com/okou-ai/okou/commit/00cf49c44bffdbd827c1ac8deac342b8758dd196))
+* **android:** swipe a project to start a chat ([#55067](https://github.com/okou-ai/okou/issues/55067)) ([58fbf9f](https://github.com/okou-ai/okou/commit/58fbf9f78d0a2a08944971c917be70113293cadd))
+
+## [0.101.0](https://github.com/okou-ai/okou/compare/android-v0.100.1...android-v0.101.0) (2026-12-08)
+
+
+### Features
+
+* **android:** move new project to the end of the chat filter menu ([#55042](https://github.com/okou-ai/okou/issues/55042)) ([16d7ea6](https://github.com/okou-ai/okou/commit/16d7ea65acdef0750521a9baf82066ac24c6d603))
+
+
+### Bug Fixes
+
+* **android:** unify connector account policy rows ([#55035](https://github.com/okou-ai/okou/issues/55035)) ([47b6554](https://github.com/okou-ai/okou/commit/47b6554ecf37fcca2bc9b60a3f17cba450baa07d))
+
+
+### Refactoring
+
+* **android:** name wide saved ui state fields ([#55044](https://github.com/okou-ai/okou/issues/55044)) ([e5834fc](https://github.com/okou-ai/okou/commit/e5834fcde5fd794a412809122eab5a18c4a65d80))
+
+
+### Performance Improvements
+
+* **android:** isolate history cache revisions by chat ([#55056](https://github.com/okou-ai/okou/issues/55056)) ([6a731d6](https://github.com/okou-ai/okou/commit/6a731d68c51925e0a3f4818e7e9227f7b4bdb470))
+
+## [0.100.1](https://github.com/okou-ai/okou/compare/android-v0.100.0...android-v0.100.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** keep streaming replies steady as the transcript grows ([#55036](https://github.com/okou-ai/okou/issues/55036)) ([6ac35d0](https://github.com/okou-ai/okou/commit/6ac35d01730cef302800f3bf4958a4b5bf050817))
+
+## [0.100.0](https://github.com/okou-ai/okou/compare/android-v0.99.3...android-v0.100.0) (2026-12-08)
+
+
+### Features
+
+* **android:** support connector actions in conversations ([#54996](https://github.com/okou-ai/okou/issues/54996)) ([224bfa8](https://github.com/okou-ai/okou/commit/224bfa8b992d21bf1bb791d1c69da92539bf7605))
+
+
+### Bug Fixes
+
+* **android:** discard stale previews after run completion ([#55021](https://github.com/okou-ai/okou/issues/55021)) ([0822401](https://github.com/okou-ai/okou/commit/0822401943694e04b148d24844792fde1a33ab84))
+* **android:** use the Okou accent for chat notifications ([#55024](https://github.com/okou-ai/okou/issues/55024)) ([1251859](https://github.com/okou-ai/okou/commit/125185912b91d574b00120f886ff7c7a7bb6fa25))
+
+
+### Refactoring
+
+* **android:** extract chat list mutation owners ([#55017](https://github.com/okou-ai/okou/issues/55017)) ([bd85b75](https://github.com/okou-ai/okou/commit/bd85b75505edeab1b6a1a12d8142f36e0bd0ac45))
+
+## [0.99.3](https://github.com/okou-ai/okou/compare/android-v0.99.2...android-v0.99.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** scope project mutation gates to affected projects ([#55016](https://github.com/okou-ai/okou/issues/55016)) ([0204c7b](https://github.com/okou-ai/okou/commit/0204c7bb13f395efc3f03f3d13f04e7430974582))
+
+## [0.99.2](https://github.com/okou-ai/okou/compare/android-v0.99.1...android-v0.99.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** release mute actions before indicator refresh ([#55000](https://github.com/okou-ai/okou/issues/55000)) ([06286a7](https://github.com/okou-ai/okou/commit/06286a76828232936aad55aa6f880663cb32fe4c))
+
+
+### Refactoring
+
+* **android:** reconcile project chats across workspace panes ([#55008](https://github.com/okou-ai/okou/issues/55008)) ([c9384dc](https://github.com/okou-ai/okou/commit/c9384dceb7fa440b478ab9cbc7cdb6f820796c23))
+
+## [0.99.1](https://github.com/okou-ai/okou/compare/android-v0.99.0...android-v0.99.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** preserve drafts across pending ime updates ([#54981](https://github.com/okou-ai/okou/issues/54981)) ([3c747a5](https://github.com/okou-ai/okou/commit/3c747a53938cc78be9944f7290712b773d2f053f))
+
+## [0.99.0](https://github.com/okou-ai/okou/compare/android-v0.98.1...android-v0.99.0) (2026-12-08)
+
+
+### Features
+
+* **android:** add conversation remote device approval cards ([#54919](https://github.com/okou-ai/okou/issues/54919)) ([e5bf8de](https://github.com/okou-ai/okou/commit/e5bf8de84bb42054544f3052bb6d1806caba388d))
+
+
+### Bug Fixes
+
+* **android:** synchronize native scrolling in screenshot recipes ([#54969](https://github.com/okou-ai/okou/issues/54969)) ([aaa5359](https://github.com/okou-ai/okou/commit/aaa535914ec2fa3bb53965bf01594f426f2534b7))
+* **android:** unify settings diagnostics and detail layouts ([#54925](https://github.com/okou-ai/okou/issues/54925)) ([278da4c](https://github.com/okou-ai/okou/commit/278da4c3cc941f6a4438b7437d2c2a2d9ce6b657))
+
+## [0.98.1](https://github.com/okou-ai/okou/compare/android-v0.98.0...android-v0.98.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** restore workspace navigation and picker focus ([#54902](https://github.com/okou-ai/okou/issues/54902)) ([fe0278a](https://github.com/okou-ai/okou/commit/fe0278ae692a551a9834a9e1b27aa405eef27586))
+
 ## [0.98.0](https://github.com/okou-ai/okou/compare/android-v0.97.0...android-v0.98.0) (2026-12-07)
 
 

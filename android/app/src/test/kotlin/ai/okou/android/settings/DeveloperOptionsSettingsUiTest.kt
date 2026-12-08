@@ -12,7 +12,12 @@ import ai.okou.android.openChatListSettings
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.rememberWorkspaceNavigation
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Bundle
 import android.os.Looper
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -20,12 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -51,6 +56,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -92,7 +98,7 @@ class DeveloperOptionsSettingsUiTest {
     fun debugSwitchDisabledHidesDeveloperOptionsInSettings() {
         val app = compose.activity.application as DeveloperOptionsApplication
         app.settings.enabledFeatureSwitches = emptyList()
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         val model = compose.runOnIdle {
             checkNotNull(
@@ -124,7 +130,7 @@ class DeveloperOptionsSettingsUiTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
             compose.openChatListSettings()
             val model = compose.runOnIdle {
                 checkNotNull(
@@ -152,8 +158,8 @@ class DeveloperOptionsSettingsUiTest {
             )
             compose.onNodeWithText(BuildConfig.GIT_COMMIT_SHA).assertIsDisplayed()
             compose.onNodeWithText("Push diagnostics").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Push registration").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Last received push").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Registration result").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Push handling").performScrollTo().assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(developerRow and isFocused(), 10_000)
@@ -189,34 +195,38 @@ class DeveloperOptionsPageTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun buildCommitRowOpensGithubLinkAndShowsToastWhenNoBrowserCanHandleIt() {
+    fun buildCommitRowRequestsCustomTabsAndShowsToastWhenAndroidCannotOpenIt() {
         val sampleSha = "0123456789abcdef0123456789abcdef01234567"
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<Intent>()
         var failure: RuntimeException? = null
-        val browser =
-            object : UriHandler {
-                override fun openUri(uri: String) {
-                    failure?.let { throw it }
-                    opened += uri
-                }
-            }
         compose.setContent {
-            CompositionLocalProvider(LocalUriHandler provides browser) {
+            val context = LocalContext.current
+            val launcher =
+                remember(context) {
+                    object : ContextWrapper(context) {
+                        override fun startActivity(intent: Intent, options: Bundle?) {
+                            failure?.let { throw it }
+                            opened += intent
+                        }
+                    }
+                }
+            CompositionLocalProvider(LocalContext provides launcher) {
                 OkouTheme { DeveloperOptionsPage(commitSha = sampleSha) }
             }
         }
 
         compose.onNodeWithText("Build commit").assertIsDisplayed().performClick()
-        assertEquals(
-            listOf("https://github.com/okou-ai/okou/commit/$sampleSha"),
-            opened,
-        )
+        val intent = opened.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://github.com/okou-ai/okou/commit/$sampleSha", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertNull(intent.`package`)
 
         val expectedToast =
             InstrumentationRegistry.getInstrumentation()
                 .targetContext
                 .getString(R.string.artifact_browser_unavailable)
-        failure = IllegalArgumentException("No browser")
+        failure = ActivityNotFoundException("No browser")
         compose.onNodeWithText("Build commit").performClick()
         assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
 

@@ -12,11 +12,6 @@ final class StructuredMessageTests: XCTestCase {
     let sent = Mutex<Data?>(nil)
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
-      case "/api/chat-threads/\(threadID)/metadata":
-        return ChatHTTPResponse(
-          body:
-            "{\"id\":\"\(threadID)\",\"computerUseHostId\":null,\"cloudBrowserEnabled\":false}"
-        )
       case "/api/chat/events":
         sent.withLock { $0 = chatRequestBody(request) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(threadID)\"}")

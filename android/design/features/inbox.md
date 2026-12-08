@@ -9,10 +9,9 @@ using the remaining width, then two separate action slots. Use the [app bar
 insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 - The avatar and first action slot are each 8dp from search. Actions are
-  4dp apart. Without an update, show Filter then More. More lists New
-  Project then Settings. With an update, show Update then More, listing
-  Filter first, then New Project and Settings. Keep the search width
-  stable. The update's [visual states](app-updates.md#entry-and-presentation)
+  4dp apart. Without an update, show Filter and a direct Settings button.
+  With an update, show Update then More, listing Filter then Settings.
+  Keep the search width stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
 - The entire search pill opens the unified workspace search and tool hub,
   with its own focus and accessible name `Search workspace`. Use one line.
@@ -50,10 +49,14 @@ the row's inner end. Allow both sides to wrap at narrow widths or large
 text. Announce the filter name as a section heading. Returning to Inbox
 restores its previous position and list focus.
 
-Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
-gap and trailing check for current selection. Put `Mark all as read` at the top,
-with matching alignment. After filter selection return focus to Filter or
-More, whichever opened the menu. System Back in the Filter submenu returns
+Use `DropdownMenu`. Put `Mark all as read` first, followed by a divider
+and the four filter choices. Put `New Project` last, below a divider after
+`Muted`. The filter choices use the shared 24dp icons, 12dp gap and trailing
+check for current selection. Align the action labels with the filter labels.
+During workspace preparation, allow opening the menu when New Project is
+available and keep the filter choices disabled until the list is ready.
+After filter selection return focus to Filter or More, whichever opened the
+menu. System Back in the Filter submenu returns
 to its item in More. Tap outside or press Tab to close the entire menu.
 Toolbar actions have identical chrome across filters.
 
@@ -121,10 +124,17 @@ pin order, eligible read toggle, rename, move, mute, archive and delete.
 Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
-In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
-gestures for Android and vertical drags for list scrolling. Clip the moving
-row and reveal to its full-pill outline.
+In a left-to-right list, swipe a chat right for read/unread and left for
+archive/restore. Swipe a Project header right for `New chat` with the
+edit-square icon. The gesture is available when the Project is not archived
+and the existing new-chat action is available. A left drag on this header
+keeps it stationary and preserves its expansion state. A tap toggles
+expansion. Only the header translates during a right swipe, including when
+the Project is expanded. On a qualifying release, open the existing Project
+new-chat editor with the swiped Project as the default destination and retain
+the shared [workspace draft](composer.md#draft-persistence). Mirror the sides in a
+right-to-left list. Keep screen-edge gestures for Android and vertical drags
+for list scrolling. Clip the moving row and reveal to its full-pill outline.
 
 The row follows the first 40dp of horizontal finger travel 1:1. Resistance
 then builds smoothly. Every additional 50dp of finger travel roughly halves
@@ -140,10 +150,17 @@ displacement, on an enabled side. Change to the accent pair and scale the
 icon to 112% over 150ms standard easing. Threshold entry can use
 `GestureThresholdActivate` haptics. Dragging back out of the ready state
 restores the earlier appearance. Commit only on release while the finger
-still meets those conditions and the held side matches the release. Clear
-the reveal on commit. A short or cancelled gesture returns in 200ms standard
-easing. At reduced motion use immediate state changes and return. The menu
-provides the same actions.
+still meets those conditions and the held side matches the release. A short
+or cancelled gesture returns in 200ms standard easing. When a chat archive
+or restore swipe is accepted, apply the existing optimistic write immediately.
+If the chat leaves the current filter, continue from its visible drag offset
+in the swipe direction over 150ms accelerating exit and close its measured
+list slot over 200ms standard easing. If the row stays in the current filter,
+return it from the drag offset over 200ms standard easing. Recover from an
+early reversal of the archive state from the current offset and slot size.
+At zero animation scale update directly. Keep system-edge gestures, list
+anchoring, and confirmed Undo. Menu actions and background list updates do
+not initiate swipe completion motion.
 
 ## New chat action and list bottom
 
@@ -210,14 +227,23 @@ Use the latest toggle if recovery finishes after the user has changed it.
   moved header and scroll only as needed to reveal it. When it leaves the
   filter, focus the list. On failed order or archive, restore confirmation
   and show the originating list's Snackbar.
-- Home More opens New Project even when the list is empty. Use
-  `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
+- A pending Project deletion does not disable another Project's rename,
+  delete, archive or reorder actions. Keep conflicting actions on the same
+  Project unavailable. An in-progress archive reserves that Project; a
+  reorder reserves its source and target until the operation finishes, even
+  if synchronization confirms the new order sooner. Allow independent
+  rename and delete actions on other Projects, while keeping one naming
+  submission and one organization operation at a time. A rejected operation
+  restores only its own unconfirmed change and reports its own failure.
+- The Filter menu opens New Project even when the list is empty. Use
+  `create_new_folder` in the standard 24dp leading icon slot. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
   `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
   submission with `Project name must be 120 characters or fewer.` under the field. Short
   height allows scroll to actions. Cancel preserves filter and scroll
-  and returns to More.
+  and restores keyboard focus to Filter, or to More if an update occupies
+  the Filter slot.
 - For standalone creation, Create freezes the name and disables repeated
   submission and close with `Creating…` in the original action. An unknown
   result checks the same creation with `Checking…`. On rejection or if the
@@ -271,13 +297,23 @@ Undo. On manual read within Unread show `Chat marked as read` with Undo after
 confirmation. The inverse restores the original attribute and repositions
 the row by current filter and sort. Other successful projected changes
 use visible results. Pin and mute can be reversed from their menu.
+After a mute or unmute change is confirmed, allow the row menu and subsequent
+actions while unread and running status refreshes continue. Keep repeat or
+conflicting actions gated while the mutation and its confirmation attempt are
+still running; preserve the normal terminal failure behavior. Unmute still
+acknowledges the latest message before changing the mute state.
 Bulk read uses confirmed indicator refresh to update the list after the
 workspace write. A failed request reports `Couldn’t mark chats as read.`
 
-Start Move from the row or conversation menu. A sole destination can appear
-directly. For multiple destinations use the shared selection panel,
-with `Outside Projects` first for a chat currently in a Project. Cancel restores
-the origin. A move into a collapsed group moves focus to its header.
+Open the shared `Move chat` panel from the row or conversation menu. Show
+`Outside Projects` first when the chat is in a Project, then `New Project`,
+then active Projects in list order except the current one. Show the panel
+even when `New Project` is the only choice. Selecting an existing destination
+moves the chat directly. Selecting `New Project` opens the shared name form.
+`Create and move` creates the Project and moves the same chat in one operation.
+Keep the name on failure and reuse the original operation when checking or
+retrying an uncertain result. Cancel keeps the chat's current destination.
+A move into an existing collapsed group moves focus to its header.
 Retain Project expansion and list anchor. Preserve a global pin order
 across Project moves and deletion. Moving a pin relative to a visible
 neighbor preserves the order of other pins, including hidden ones, and
@@ -392,8 +428,26 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Hold or retry deletion of Project A, then rename and delete Project B from
+  its menu. Settle the requests in either order, including rejecting one;
+  preserve the other Project's pending state, confirmed changes and children.
+  Prevent duplicate deletion of the same Project. While a reorder or archive
+  is pending, allow unrelated Project actions but keep its source/target and
+  repeated organization submissions protected through completion.
+- Hold a status refresh while muting or unmuting a chat. After the chat change
+  is confirmed, reopen its menu and start another valid action. Completing or
+  failing the older refresh must neither unlock a still-pending newer action
+  nor replace its read/unread choice. Before mutation confirmation completes,
+  conflicting actions remain unavailable. Leaving the workspace ends its work.
 - Exercise all filters during loading, empty, and content. Verify shared
   status priority, persisted expansion, leading draft icon, and selection.
+- Open Filter directly and through More when an update is available. Verify
+  New Project appears last, with a divider after Muted and another divider
+  between Mark all as read and Inbox. Check that its icon aligns with the
+  other 24dp icons. Open New Project and cancel with the keyboard. Verify
+  focus returns to the toolbar anchor.
+- Verify Settings opens directly when no update action is visible, and
+  remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
 - Use Mark all read with an eligible unread chat in a collapsed Project.
@@ -412,6 +466,16 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
+- Swipe an expanded and a collapsed Project header with an existing workspace
+  draft. Verify only the header moves, the editor opens once with that Project
+  as the default destination, and the draft and expansion survive Back.
+  Drag in the opposite direction and verify the header stays stationary and
+  keeps its expansion state. Tap it and verify expansion toggles. Check RTL,
+  a short swipe, and an archived Project.
+- Commit a chat archive from Inbox and restore from Archived. Verify there
+  is no release snap, only the affected slot closes, and adjacent items settle
+  at their new locations. In Muted, verify a retained row returns in place.
+  Check rejection, Undo, RTL, and zero animation scale.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline

@@ -1,6 +1,33 @@
+import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
+import {
+  billingLegacyPlanInvoiceReferences,
+  billingTaskInvoiceOffers,
+  billingPlanGrantReceipts,
+} from "@okouai/db/schema/billing-invoice-grant";
+import { notifyInvoiceRewardChanged } from "../external/realtime";
+import { priorTaskReward } from "./invoice-task-receipt";
+import {
+  invoiceGrantPrice,
+  taskInvoiceIdentity,
+  registeredInvoiceGrant,
+  subscriptionIdFromInvoice,
+  type InvoiceInput,
+  type InvoiceLineInput,
+  type PlanGrantInvoiceDetails,
+  type InvoiceGrantDetails,
+  type MemberGrantInvoiceDetails,
+  type OrgGrantInvoiceDetails,
+  type BundledMemberCredits,
+  autoRechargeNeverExpiresAt,
+  creditPurchaseExpiresAt,
+  CREDIT_PURCHASE_EXPIRES_AT_METADATA_KEY,
+  customerIdFromInvoice,
+  invoiceLinePriceId,
+} from "./stripe-invoice-contract";
+import { createLegacyInvoiceReader } from "./legacy-invoice-grant";
+import { env } from "../../lib/env";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
-import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import {
   legacyPlanSubscriptionEntitlementPublication,
@@ -15,6 +42,7 @@ import {
 } from "./subscription-deletion-projection";
 import { publishLegacyPlanInvoice$ } from "./legacy-plan-invoice.service";
 import {
+  monthlyCreditsForTier,
   legacyPlanInvoiceAdmission,
   type LegacyPlanInvoice,
 } from "./legacy-plan-invoice";
@@ -23,10 +51,7 @@ import {
   refundDuplicateSubscriptionInvoice,
 } from "./billing-duplicate-subscription.service";
 import { retireMarketingMetadata } from "../../lib/marketing-metadata";
-import {
-  eligibleInvoiceUsagePackCreditGrantSql,
-  invoiceUsagePackCreditGrantSql,
-} from "./usage-pack-credit-grant-sql";
+import { invoiceUsagePackCreditGrantSql } from "./usage-pack-credit-grant-sql";
 import {
   orgCreditInvoiceGrantSql,
   pendingOrgCreditExpirationQuery,
@@ -34,10 +59,7 @@ import {
 } from "./org-credit-expiration";
 import { grantPurchasedOrgCredits$ } from "./org-credit-grant.service";
 import { grantPaidFriendReferralRewards$ } from "./friend-referrals.service";
-import {
-  orgTierSchema,
-  type OrgTier,
-} from "@okouai/api-contracts/contracts/orgs";
+import { orgTierSchema } from "@okouai/api-contracts/contracts/orgs";
 import { expireOrgCredits$ } from "./org-credit-expiration.service";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgConcurrencyEntitlements } from "@okouai/db/schema/org-concurrency-entitlement";
@@ -52,7 +74,6 @@ import {
 import { command } from "ccstate";
 import { and, eq, exists, gt, isNull, or, sql, type SQL } from "drizzle-orm";
 
-import { env } from "../../lib/env";
 import {
   pgBooleanDecoder,
   pgIntegerDecoder,
@@ -60,12 +81,11 @@ import {
 } from "../../lib/db-structured-result";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { logger } from "../../lib/log";
-import { now, nowDate } from "../../lib/time";
-import { parseRawRows } from "../../lib/db-raw-rows";
-import { boolean, object, uuid } from "zod";
+import { nowDate } from "../../lib/time";
+import { uuid } from "zod";
 import { clerk$ } from "../external/clerk";
 import { waitUntil } from "../context/wait-until";
-import { db$, writeDb$ } from "../external/db";
+import { db$, writeDb$, type Db } from "../external/db";
 import {
   getStripeClient,
   isStripeResourceMissingError,
@@ -73,12 +93,10 @@ import {
   type StripeCheckoutSession,
   type StripeInvoice,
   type StripePaymentIntent,
-  type StripeProductRef,
   type StripeSubscription,
   type StripeWebhookEvent,
 } from "../external/stripe-client";
 import { settle } from "../utils";
-import { getCampaign } from "./one-time-products";
 import {
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
@@ -135,6 +153,32 @@ import {
 } from "./archived-billing-components";
 
 const L = logger("WebhookStripe");
+const historicalPlanSource = "stripe_atom_grant";
+const historicalPlanInvoiceField = "atomPlanInvoiceId";
+// Only this compatibility boundary knows the persisted fields, Price and wallet keys of pre-cutover invoices.
+const {
+  legacyDayGrantCreditExpiresAt,
+  readLegacyInvoiceGrant,
+  isLegacyGrantInvoice,
+  legacyGrantInvoiceLine,
+  removeExcludedLegacyGrantMetadata,
+  legacyTaskInvoiceMetadata,
+  legacyWorkspaceCreditInvoice,
+  legacyMemberInvoiceId,
+} = createLegacyInvoiceReader({
+  priceId: () => {
+    return env("ATOM_GRANT_PRICE") ?? null;
+  },
+  purpose: "atom_grant",
+  expiryKey: "atomGrantExpiresAt",
+  entitlementSource: "atom_entitlement",
+  redemptionSource: "atom_redeem_code",
+  memberCreditSource: "atom_usage_pack_credits",
+  workspaceCreditSource: "atom_workspace_reward",
+  taskIssuer: "marketing",
+  bundledCreditKey: "atom-redeem-usage-pack",
+  memberCreditKey: "atom-usage-pack",
+});
 
 type BillingDowngradeCheckoutTargetTier = "limited-free-1" | "pro";
 const CANCELED_SUBSCRIPTION_TARGET_TIER = "limited-free-1";
@@ -161,76 +205,6 @@ interface CheckoutSessionInput {
   readonly payment_status?: string | null;
   readonly currency?: string | null;
 }
-
-interface InvoiceInput {
-  readonly status_transitions?: { readonly paid_at?: number | null } | null;
-  readonly billing_reason?: string | null;
-  readonly status?: StripeInvoice["status"];
-  readonly currency?: string;
-  readonly paid_out_of_band?: boolean;
-  readonly id: string;
-  readonly amount_paid: number;
-  readonly customer: string | { readonly id: string } | null;
-  readonly metadata: Record<string, string> | null;
-  readonly subtotal?: number | null;
-  readonly lines: {
-    readonly data: readonly {
-      readonly id?: string;
-      readonly amount?: number | null;
-      readonly discount_amounts?: readonly { readonly amount: number }[] | null;
-      readonly subtotal?: number | null;
-      readonly quantity?: number | null;
-      readonly metadata?: Record<string, string> | null;
-      readonly price?: {
-        readonly id: string;
-        readonly product?: StripeProductRef | null;
-      } | null;
-      readonly pricing?: {
-        readonly price_details?: {
-          readonly price?:
-            | string
-            | {
-                readonly id: string;
-                readonly product?: StripeProductRef | null;
-              }
-            | null;
-          readonly product?: StripeProductRef | null;
-        } | null;
-      } | null;
-      readonly proration?: boolean;
-      readonly taxes?:
-        | readonly {
-            readonly amount: number;
-            readonly tax_behavior: "exclusive" | "inclusive";
-          }[]
-        | null;
-      readonly period: { readonly start?: number; readonly end: number };
-      readonly parent: {
-        readonly type: "subscription_item_details" | "invoice_item_details";
-        readonly subscription_item_details?: {
-          readonly proration: boolean;
-          readonly proration_details?: {
-            readonly credited_items?: unknown;
-          } | null;
-        } | null;
-        readonly invoice_item_details?: {
-          readonly proration: boolean;
-          readonly proration_details?: {
-            readonly credited_items?: unknown;
-          } | null;
-        } | null;
-      } | null;
-    }[];
-  };
-  readonly parent: {
-    readonly subscription_details: {
-      readonly metadata?: Record<string, string> | null;
-      readonly subscription: string | { readonly id: string };
-    } | null;
-  } | null;
-}
-
-type InvoiceLineInput = InvoiceInput["lines"]["data"][number];
 
 interface SubscriptionInput {
   readonly id: string;
@@ -290,14 +264,6 @@ interface InvoicePaidOrg {
   readonly tier: string;
 }
 
-interface LockedInvoicePaidOrg extends InvoicePaidOrg {
-  readonly planEntitlementSource: string | null;
-  readonly planEntitlementPeriodEnd: Date | null;
-  readonly planEntitlementSourceMetadata: Readonly<
-    Record<string, string>
-  > | null;
-}
-
 export interface SubscriptionInvoiceDetails {
   readonly subscription: SubscriptionInput;
   readonly tier: BillingSubscriptionTier;
@@ -313,47 +279,6 @@ interface PaidWebhookOutcome {
   readonly handled: boolean;
   readonly drainOrgId: string | null;
 }
-
-type AtomGrantTier = Extract<OrgTier, "pro" | "team">;
-
-interface AtomMemberUsagePackDetails {
-  readonly userId: string;
-  readonly credits: number;
-  readonly expiresAt: Date;
-}
-
-interface AtomPlanGrantInvoiceDetails {
-  readonly kind: "plan";
-  readonly orgId: string;
-  readonly tier: AtomGrantTier;
-  readonly grantExpiresAt: Date | null;
-  readonly creditExpiresAt: Date;
-  readonly customerId: string | null;
-  readonly credits: number;
-  readonly memberUsagePack: AtomMemberUsagePackDetails | null;
-}
-
-interface AtomCreditGrantInvoiceDetails {
-  readonly kind: "credits";
-  readonly orgId: string;
-  readonly creditExpiresAt: Date;
-  readonly customerId: string | null;
-  readonly credits: number;
-}
-
-interface AtomUsagePackCreditGrantInvoiceDetails {
-  readonly kind: "usagePackCredits";
-  readonly orgId: string;
-  readonly userId: string;
-  readonly creditsExpiresAt: Date;
-  readonly customerId: string;
-  readonly credits: number;
-}
-
-type AtomGrantInvoiceDetails =
-  | AtomPlanGrantInvoiceDetails
-  | AtomCreditGrantInvoiceDetails
-  | AtomUsagePackCreditGrantInvoiceDetails;
 
 function subscriptionPeriodEnd(subscription: SubscriptionInput): Date | null {
   const periodEndUnix = knownBillingPlanPriceItem(
@@ -505,27 +430,16 @@ function requiredSubscriptionTrialEnd(subscription: SubscriptionInput): Date {
   return trialEnd;
 }
 
-function monthlyCreditsForTier(tier: OrgTier): number {
-  switch (tier) {
-    case "limited-free-1": {
-      return 0;
-    }
-    case "pro": {
-      return 20_000;
-    }
-    case "team": {
-      return 120_000;
-    }
-  }
-}
-
 function subscriptionCreditExpiresAt(
   subscription: SubscriptionInput,
   periodEndDate: Date,
 ): Date {
-  const atomGrantExpiresAt = atomDayGrantCreditExpiresAt(subscription);
-  if (atomGrantExpiresAt) {
-    return atomGrantExpiresAt;
+  const legacyExpiry = legacyDayGrantCreditExpiresAt(
+    subscription.metadata ?? {},
+    subscriptionCancelAt(subscription),
+  );
+  if (legacyExpiry) {
+    return legacyExpiry;
   }
 
   if (subscription.status === "trialing") {
@@ -538,48 +452,6 @@ function subscriptionCreditExpiresAt(
 }
 
 const CREDITS_PER_DOLLAR = 1000;
-const CREDIT_PURCHASE_EXPIRES_AT_METADATA_KEY = "creditsExpiresAt";
-const ATOM_GRANT_EXPIRES_AT_METADATA_KEY = "atomGrantExpiresAt";
-const ATOM_GRANT_PURPOSE = "atom_grant";
-const ATOM_GRANT_SUBSCRIPTION_STATUS = "atom_grant";
-
-function isAtomDayGrantSource(source: string | undefined): boolean {
-  return source === "atom_entitlement" || source === "atom_redeem_code";
-}
-
-function atomDayGrantCreditExpiresAt(
-  subscription: SubscriptionInput,
-): Date | null {
-  const metadata = subscription.metadata ?? {};
-  if (!isAtomDayGrantSource(metadata.source)) {
-    return null;
-  }
-
-  const duration = metadata.duration;
-  if (!duration || !/^\d+d$/.test(duration)) {
-    return null;
-  }
-
-  const cancelAt = subscriptionCancelAt(subscription);
-  if (!cancelAt) {
-    return null;
-  }
-
-  const metadataExpiresAt = metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY];
-  if (metadataExpiresAt) {
-    const date = new Date(metadataExpiresAt);
-    if (
-      !Number.isNaN(date.getTime()) &&
-      Math.floor(date.getTime() / 1000) ===
-        Math.floor(cancelAt.getTime() / 1000)
-    ) {
-      return date;
-    }
-  }
-
-  return cancelAt;
-}
-
 function creditsFromAmountCents(
   amountCents: number | null | undefined,
 ): number {
@@ -609,55 +481,6 @@ function checkoutSessionInvoiceId(
     return session.invoice;
   }
   return session.invoice?.id ?? null;
-}
-
-function autoRechargeNeverExpiresAt(): Date {
-  return new Date("2999-12-31T00:00:00Z");
-}
-
-function parseMetadataDate(value: string): Date | null {
-  const trimmedValue = value.trim();
-  if (!trimmedValue) {
-    return null;
-  }
-
-  const parsedDate = /^\d+$/.test(trimmedValue)
-    ? new Date(Number(trimmedValue) * 1000)
-    : new Date(trimmedValue);
-
-  return Number.isNaN(parsedDate.getTime()) ? null : parsedDate;
-}
-
-function creditPurchaseExpiresAt(
-  metadata: Readonly<Record<string, string>>,
-): Date | null {
-  const expiresAtValue = metadata[CREDIT_PURCHASE_EXPIRES_AT_METADATA_KEY];
-  if (!expiresAtValue) {
-    return autoRechargeNeverExpiresAt();
-  }
-
-  const expiresAt = parseMetadataDate(expiresAtValue);
-  if (!expiresAt || expiresAt.getTime() <= now()) {
-    return null;
-  }
-
-  return expiresAt;
-}
-
-function atomGrantPriceId(): string | null {
-  return env("ATOM_GRANT_PRICE") ?? null;
-}
-
-function invoiceAtomGrantLine(invoice: InvoiceInput): InvoiceLineInput | null {
-  const priceId = atomGrantPriceId();
-  if (!priceId) {
-    return null;
-  }
-  return (
-    invoice.lines.data.find((line) => {
-      return invoiceLinePriceId(line) === priceId;
-    }) ?? null
-  );
 }
 
 function isArchivedBillingInvoice(invoice: InvoiceInput): boolean {
@@ -710,342 +533,8 @@ function survivingInvoiceGrantMetadata(
   if (metadata.purpose === "credit_purchase") {
     delete metadata.purpose;
   }
-  if (
-    !lines.some((line) => {
-      return invoiceLinePriceId(line) === atomGrantPriceId();
-    })
-  ) {
-    if (metadata.type === ATOM_GRANT_PURPOSE) {
-      delete metadata.type;
-    }
-    if (metadata.purpose === ATOM_GRANT_PURPOSE) {
-      delete metadata.purpose;
-    }
-  }
+  removeExcludedLegacyGrantMetadata(metadata, lines);
   return metadata;
-}
-
-function isAtomGrantInvoice(invoice: InvoiceInput): boolean {
-  if (isArchivedBillingInvoice(invoice)) {
-    return false;
-  }
-
-  return (
-    invoice.metadata?.purpose === ATOM_GRANT_PURPOSE ||
-    invoice.metadata?.type === ATOM_GRANT_PURPOSE ||
-    (invoiceAtomGrantLine(invoice) !== null &&
-      !invoice.lines.data.some((line) => {
-        const priceId = invoiceLinePriceId(line);
-        return (
-          priceId !== null && tierForKnownPlanPrice({ id: priceId }) !== null
-        );
-      }))
-  );
-}
-
-function atomGrantTier(value: string | undefined): AtomGrantTier | null {
-  return value === "pro" || value === "team" ? value : null;
-}
-
-function atomGrantTierRank(tier: string | null | undefined): number {
-  switch (tier) {
-    case "team": {
-      return 2;
-    }
-    case "pro": {
-      return 1;
-    }
-    default: {
-      return 0;
-    }
-  }
-}
-
-function atomGrantTierConflictMessage(args: {
-  readonly currentTier: string | null | undefined;
-  readonly targetTier: AtomGrantTier;
-}): string {
-  return `Cannot apply Atom ${args.targetTier} grant while current tier is ${args.currentTier ?? "unknown"}`;
-}
-
-function atomGrantExpiresAt(
-  metadata: Readonly<Record<string, string>>,
-  line: InvoiceLineInput | null,
-): Date | null {
-  const metadataExpiresAt = metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY];
-  if (metadataExpiresAt) {
-    const expiresAt = parseMetadataDate(metadataExpiresAt);
-    if (expiresAt && expiresAt.getTime() > now()) {
-      return expiresAt;
-    }
-    return null;
-  }
-
-  if (metadata.duration === "forever") {
-    return null;
-  }
-
-  const periodEnd = line?.period.end;
-  if (!periodEnd) {
-    return null;
-  }
-
-  const expiresAt = new Date(periodEnd * 1000);
-  return expiresAt.getTime() > now() ? expiresAt : null;
-}
-
-function atomGrantCreditExpiresAt(grantExpiresAt: Date | null): Date {
-  if (grantExpiresAt) {
-    return grantExpiresAt;
-  }
-
-  return autoRechargeNeverExpiresAt();
-}
-
-function atomUsagePackGrantExpiresAt(
-  metadata: Readonly<Record<string, string>>,
-  line: InvoiceLineInput,
-): Date | null {
-  const creditsExpiresAt = metadata.creditsExpiresAt
-    ? parseMetadataDate(metadata.creditsExpiresAt)
-    : null;
-  if (
-    !creditsExpiresAt ||
-    creditsExpiresAt.getTime() <= now() ||
-    typeof line.period.start !== "number" ||
-    typeof line.period.end !== "number" ||
-    line.period.end <= line.period.start ||
-    line.period.end * 1000 !== creditsExpiresAt.getTime()
-  ) {
-    return null;
-  }
-
-  return creditsExpiresAt;
-}
-
-function atomUsagePackCreditGrantInvoiceDetails(
-  invoice: InvoiceInput,
-  metadata: Readonly<Record<string, string>>,
-  line: InvoiceLineInput,
-): AtomUsagePackCreditGrantInvoiceDetails | null {
-  const orgId = metadata.orgId;
-  const customerId = customerIdFromInvoice(invoice);
-  const credits = Number(metadata.creditsAmount);
-  const creditsExpiresAt = atomUsagePackGrantExpiresAt(metadata, line);
-  if (
-    metadata.source !== "atom_usage_pack_credits" ||
-    !orgId ||
-    !metadata.userId ||
-    !customerId ||
-    !Number.isSafeInteger(credits) ||
-    credits <= 0 ||
-    !creditsExpiresAt
-  ) {
-    L.warn("atom usage pack credit grant invoice has invalid metadata", {
-      invoiceId: invoice.id,
-      hasOrgId: Boolean(orgId),
-      hasUserId: Boolean(metadata.userId),
-      creditsAmount: metadata.creditsAmount ?? null,
-      creditsExpiresAt: metadata.creditsExpiresAt ?? null,
-    });
-    return null;
-  }
-
-  return {
-    kind: "usagePackCredits",
-    orgId,
-    userId: metadata.userId,
-    creditsExpiresAt,
-    customerId,
-    credits,
-  };
-}
-
-function atomPlanMemberUsagePackDetails(
-  invoice: InvoiceInput,
-  metadata: Readonly<Record<string, string>>,
-  line: InvoiceLineInput,
-):
-  | { readonly valid: true; readonly value: AtomMemberUsagePackDetails | null }
-  | { readonly valid: false } {
-  const hasMetadata =
-    metadata.userId !== undefined ||
-    metadata.creditsAmount !== undefined ||
-    metadata.creditsExpiresAt !== undefined;
-  if (!hasMetadata) {
-    return { valid: true, value: null };
-  }
-
-  const expiresAt = atomUsagePackGrantExpiresAt(metadata, line);
-  const credits = Number(metadata.creditsAmount);
-  if (
-    metadata.planVersion !== "usagePack" ||
-    metadata.source !== "atom_redeem_code" ||
-    !metadata.userId ||
-    !Number.isSafeInteger(credits) ||
-    credits <= 0 ||
-    !expiresAt
-  ) {
-    L.warn("atom redeem plan grant has invalid member usage pack metadata", {
-      invoiceId: invoice.id,
-      orgId: metadata.orgId ?? null,
-      hasUserId: Boolean(metadata.userId),
-      creditsAmount: metadata.creditsAmount ?? null,
-      creditsExpiresAt: metadata.creditsExpiresAt ?? null,
-    });
-    return { valid: false };
-  }
-
-  return {
-    valid: true,
-    value: { userId: metadata.userId, credits, expiresAt },
-  };
-}
-
-function atomCreditGrantInvoiceDetails(
-  invoice: InvoiceInput,
-  metadata: Readonly<Record<string, string>>,
-): AtomCreditGrantInvoiceDetails | null {
-  const orgId = metadata.orgId;
-  const credits = Number(metadata.creditsAmount);
-  const creditExpiresAt = creditPurchaseExpiresAt(metadata);
-  if (
-    !orgId ||
-    !Number.isSafeInteger(credits) ||
-    credits <= 0 ||
-    !creditExpiresAt
-  ) {
-    L.warn("atom credit grant invoice has invalid metadata", {
-      invoiceId: invoice.id,
-      hasOrgId: Boolean(orgId),
-      creditsAmount: metadata.creditsAmount ?? null,
-      creditsExpiresAt:
-        metadata[CREDIT_PURCHASE_EXPIRES_AT_METADATA_KEY] ?? null,
-    });
-    return null;
-  }
-
-  return {
-    kind: "credits",
-    orgId,
-    creditExpiresAt,
-    customerId: customerIdFromInvoice(invoice),
-    credits,
-  };
-}
-
-function atomGrantInvoiceDetails(
-  invoice: InvoiceInput,
-): AtomGrantInvoiceDetails | null {
-  const metadata = invoice.metadata ?? {};
-  const line = invoiceAtomGrantLine(invoice);
-  const configuredPriceId = atomGrantPriceId();
-  if (!configuredPriceId) {
-    L.warn(
-      "atom grant invoice received but ATOM_GRANT_PRICE is not configured",
-      {
-        invoiceId: invoice.id,
-      },
-    );
-    return null;
-  }
-  if (!line) {
-    L.warn("atom grant invoice missing configured grant price", {
-      invoiceId: invoice.id,
-      configuredPriceId,
-    });
-    return null;
-  }
-
-  if (metadata.grantType === "usage_pack_credits") {
-    return atomUsagePackCreditGrantInvoiceDetails(invoice, metadata, line);
-  }
-  if (metadata.grantType === "credits") {
-    return atomCreditGrantInvoiceDetails(invoice, metadata);
-  }
-  const orgId = metadata.orgId;
-  const customerId = customerIdFromInvoice(invoice);
-  const tier = atomGrantTier(metadata.tier ?? metadata.planId);
-  const grantExpiresAt = atomGrantExpiresAt(metadata, line);
-  if (!orgId || !tier) {
-    L.warn("atom grant invoice has invalid metadata", {
-      invoiceId: invoice.id,
-      hasOrgId: Boolean(orgId),
-      tier: metadata.tier ?? metadata.planId ?? null,
-    });
-    return null;
-  }
-  if (metadata.duration !== "forever" && !grantExpiresAt) {
-    L.warn("atom grant invoice has invalid grant expiration", {
-      invoiceId: invoice.id,
-      orgId,
-      duration: metadata.duration ?? null,
-      atomGrantExpiresAt: metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY] ?? null,
-    });
-    return null;
-  }
-  const memberUsagePack = atomPlanMemberUsagePackDetails(
-    invoice,
-    metadata,
-    line,
-  );
-  if (!memberUsagePack.valid) {
-    return null;
-  }
-
-  return {
-    kind: "plan",
-    orgId,
-    tier,
-    grantExpiresAt,
-    creditExpiresAt: atomGrantCreditExpiresAt(grantExpiresAt),
-    customerId,
-    credits:
-      metadata.planVersion === "usagePack" ? 0 : monthlyCreditsForTier(tier),
-    memberUsagePack: memberUsagePack.value,
-  };
-}
-
-function atomGrantWouldReplaceWithSameOrLowerTier(args: {
-  readonly lockedOrg: LockedInvoicePaidOrg;
-  readonly targetTier: AtomGrantTier;
-}): boolean {
-  if (
-    args.lockedOrg.subscriptionStatus === ATOM_GRANT_SUBSCRIPTION_STATUS &&
-    args.lockedOrg.stripeSubscriptionId === null &&
-    args.lockedOrg.tier === args.targetTier
-  ) {
-    return false;
-  }
-
-  return (
-    atomGrantTierRank(args.lockedOrg.tier) >= atomGrantTierRank(args.targetTier)
-  );
-}
-
-function atomUsagePackGrantWouldNotExtendEntitlement(args: {
-  readonly invoice: InvoiceInput;
-  readonly details: AtomPlanGrantInvoiceDetails;
-  readonly lockedOrg: LockedInvoicePaidOrg;
-}): boolean {
-  if (
-    args.invoice.metadata?.planVersion !== "usagePack" ||
-    args.lockedOrg.planEntitlementSource !== "stripe_atom_grant" ||
-    args.lockedOrg.planEntitlementSourceMetadata?.planVersion !== "usagePack" ||
-    args.lockedOrg.tier !== args.details.tier
-  ) {
-    return false;
-  }
-
-  const currentPeriodEnd = args.lockedOrg.planEntitlementPeriodEnd;
-  if (currentPeriodEnd === null) {
-    return true;
-  }
-
-  return (
-    args.details.grantExpiresAt !== null &&
-    args.details.grantExpiresAt <= currentPeriodEnd
-  );
 }
 
 function stripePreviewMetadataForEvent(
@@ -1056,6 +545,12 @@ function stripePreviewMetadataForEvent(
     case "checkout.session.failed": {
       return [event.object.metadata];
     }
+    case "invoice.created":
+    case "invoice.updated":
+    case "invoice.finalized":
+    case "invoice.deleted":
+    case "invoice.voided":
+    case "invoice.marked_uncollectible":
     case "invoice.paid": {
       return [
         event.object.metadata,
@@ -1152,19 +647,6 @@ function addBillingChangedOrgIds(
   }
 }
 
-function atomPlanInvoiceWalletColumns() {
-  return {
-    orgId: orgMetadata.orgId,
-    lastProcessedInvoiceId: orgMetadata.lastProcessedInvoiceId,
-    stripeSubscriptionId: orgMetadata.stripeSubscriptionId,
-    subscriptionStatus: orgMetadata.subscriptionStatus,
-    tier: orgMetadata.tier,
-    planEntitlementSource: orgPlanEntitlements.source,
-    planEntitlementPeriodEnd: orgPlanEntitlements.currentPeriodEnd,
-    planEntitlementSourceMetadata: orgPlanEntitlements.sourceMetadata,
-  };
-}
-
 const handleAutoRechargeInvoicePaid$ = command(
   async (
     { set },
@@ -1205,7 +687,7 @@ const handleAutoRechargeInvoicePaid$ = command(
 const handleCreditPurchaseInvoicePaid$ = command(
   async (
     { set },
-    invoice: Pick<InvoiceInput, "id" | "metadata" | "subtotal">,
+    invoice: InvoiceInput,
     signal: AbortSignal,
   ): Promise<PaidWebhookOutcome> => {
     const metadata = invoice.metadata;
@@ -1217,6 +699,20 @@ const handleCreditPurchaseInvoicePaid$ = command(
       return { handled: false, drainOrgId: null };
     }
 
+    const historicalCheckout =
+      metadata.purpose === "credit_purchase" &&
+      metadata.creditsAmountMode === "amount_subtotal" &&
+      Number(metadata.requestedCreditsAmount) > 0;
+    if (
+      metadata.userId ||
+      metadata.taskKey ||
+      (!historicalCheckout &&
+        invoice.lines.data.some((line) => {
+          return invoiceLinePriceId(line);
+        }))
+    ) {
+      return { handled: true, drainOrgId: null };
+    }
     const orgId = metadata.orgId;
     const creditsAmount = creditsFromAmountCents(invoice.subtotal);
     if (!orgId || !creditsAmount || Number.isNaN(creditsAmount)) {
@@ -1259,13 +755,17 @@ const handleCreditPurchaseInvoicePaid$ = command(
   },
 );
 
-const grantAtomMemberCredits$ = command(
+const grantInvoiceMemberCredits$ = command(
   async (
     { set },
     args: {
       readonly invoiceId: string;
-      readonly details: AtomUsagePackCreditGrantInvoiceDetails;
+      readonly details: MemberGrantInvoiceDetails;
+      readonly legacy: boolean;
+      readonly paidCents: number;
+      readonly lineId?: string;
       readonly taskPayment?: ReturnType<typeof taskInvoicePayment>;
+      readonly alternateRewardKey?: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1279,135 +779,74 @@ const grantAtomMemberCredits$ = command(
     signal.throwIfAborted();
     if (!bound) {
       throw new Error(
-        "Atom member grant customer does not belong to the invoice workspace",
+        "Member credit invoice customer does not belong to the invoice workspace",
       );
     }
-    const wallet = db
-      .select({ customerId: orgMetadata.stripeCustomerId })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, details.orgId))
-      .for("update");
-    const eligibility = sql`EXISTS (
-      SELECT 1 FROM atom_member_wallet
-      WHERE stripe_customer_id = ${details.customerId}
-    )`;
-    const grant = eligibleInvoiceUsagePackCreditGrantSql(
-      {
-        orgId: details.orgId,
-        userId: details.userId,
-        grantType: "bonus",
-        idempotencyKey: `atom-usage-pack:${invoiceId}:${details.userId}`,
-        amount: details.credits,
-        expiresAt: details.creditsExpiresAt,
-      },
-      eligibility,
-    );
-    const payment = args.taskPayment;
-    const taskReceipt = payment
-      ? sql`, atom_task_payment AS (
-      INSERT INTO ${getStartedTaskPayments}
-        (id, invoice_id, reward_key, source_event_id, quest_key, org_id, beneficiary_user_id, credits, granted_at, expires_at)
-      SELECT ${payment.id}::uuid, ${payment.invoiceId}, ${payment.rewardKey}, ${payment.sourceEventId}::uuid,
-        ${payment.questKey}, ${payment.orgId}, ${payment.beneficiaryUserId}, ${payment.credits},
-        ${sql.param(payment.grantedAt, getStartedTaskPayments.grantedAt)}, ${sql.param(payment.expiresAt, getStartedTaskPayments.expiresAt)}
-      FROM atom_member_grant ON CONFLICT(invoice_id) DO NOTHING)`
-      : sql.empty();
-    const results = parseRawRows(
-      object({ eligible: boolean(), granted: boolean() }).strict(),
-      await db.execute(sql`WITH atom_member_wallet AS MATERIALIZED (${wallet.getSQL()}),
-        atom_member_grant AS (${grant}) ${taskReceipt}
-        SELECT ${eligibility} AS eligible,
-          EXISTS (SELECT 1 FROM atom_member_grant) AS granted`),
-    );
-    const [result] = results;
-    if (results.length !== 1 || !result) {
-      throw new Error("Atom member grant result is missing");
-    }
-    if (!result.eligible) {
-      throw new Error(
-        `Atom usage pack grant ${invoiceId} requires a matching workspace customer`,
+    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: wallet arbitration, the optional refund record and the task receipt must commit together; single-statement alternative: the existing refund writer uses a top-level writable CTE and the task check needs a fresh snapshot after the wallet lock.
+    await db.transaction(async (tx) => {
+      const [wallet] = await tx
+        .select({ customerId: orgMetadata.stripeCustomerId })
+        .from(orgMetadata)
+        .where(eq(orgMetadata.orgId, details.orgId))
+        .for("update");
+      if (wallet?.customerId !== details.customerId) {
+        throw new Error("Member credit invoice customer changed");
+      }
+      const payment = args.taskPayment;
+      if (payment) {
+        if (
+          (await tx.execute(priorTaskReward(payment, args.alternateRewardKey)))
+            .rowCount
+        ) {
+          return;
+        }
+      }
+      const purchased = !args.legacy && args.paidCents > 0;
+      const { rowCount } = await tx.execute(
+        invoiceUsagePackCreditGrantSql({
+          orgId: details.orgId,
+          userId: details.userId,
+          grantType: purchased ? "purchased" : "bonus",
+          idempotencyKey: args.legacy
+            ? legacyMemberInvoiceId(invoiceId, details.userId, false)
+            : `invoice:${invoiceId}`,
+          ...(purchased
+            ? {
+                refund: {
+                  invoiceId,
+                  invoiceLineId: args.lineId ?? null,
+                  amountCents: args.paidCents,
+                },
+              }
+            : {}),
+          amount: details.credits,
+          expiresAt: details.creditsExpiresAt,
+        }),
       );
-    }
-    if (!result.granted) {
-      throw new Error("Atom member grant invoice identity changed");
-    }
+      if (rowCount !== 1) {
+        throw new Error("Member credit invoice identity changed");
+      }
+      if (payment) {
+        await tx
+          .insert(getStartedTaskPayments)
+          .values(payment)
+          .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
+      }
+      signal.throwIfAborted();
+    });
     signal.throwIfAborted();
   },
 );
 
-function rejectAtomGrantTierReplacement(args: {
-  readonly invoice: InvoiceInput;
-  readonly details: AtomPlanGrantInvoiceDetails;
-  readonly lockedOrg: LockedInvoicePaidOrg;
-}): void {
-  if (
-    args.invoice.metadata?.planVersion === "usagePack" &&
-    args.lockedOrg.stripeSubscriptionId !== null
-  ) {
-    L.warn(
-      "atom usage-pack grant is waiting for the existing subscription deletion",
-      {
-        invoiceId: args.invoice.id,
-        orgId: args.details.orgId,
-        currentTier: args.lockedOrg.tier,
-        targetTier: args.details.tier,
-        stripeSubscriptionId: args.lockedOrg.stripeSubscriptionId,
-      },
-    );
-    throw new Error(
-      `Cannot apply Atom ${args.details.tier} usage-pack grant while subscription ${args.lockedOrg.stripeSubscriptionId} still owns tier ${args.lockedOrg.tier}; retry after customer.subscription.deleted`,
-    );
-  }
-
-  L.warn("atom grant invoice rejected tier replacement", {
-    invoiceId: args.invoice.id,
-    orgId: args.details.orgId,
-    currentTier: args.lockedOrg.tier,
-    targetTier: args.details.tier,
-    reason: atomGrantTierConflictMessage({
-      currentTier: args.lockedOrg.tier,
-      targetTier: args.details.tier,
-    }),
-  });
-}
-
-function atomPlanInvoiceDisposition(args: {
-  readonly invoice: InvoiceInput;
-  readonly details: AtomPlanGrantInvoiceDetails;
-  readonly lockedOrg: LockedInvoicePaidOrg;
-}) {
-  if (args.lockedOrg.lastProcessedInvoiceId === args.invoice.id) {
-    // Paid receipt identity alone does not authorize cleanup after another
-    // purchase has replaced the Plan binding but has not delivered its invoice.
-    return args.lockedOrg.tier === args.details.tier &&
-      args.lockedOrg.subscriptionStatus === ATOM_GRANT_SUBSCRIPTION_STATUS &&
-      args.lockedOrg.stripeSubscriptionId === null
-      ? "duplicate"
-      : "superseded";
-  }
-  if (atomUsagePackGrantWouldNotExtendEntitlement(args)) {
-    return "member_only";
-  }
-  if (
-    atomGrantWouldReplaceWithSameOrLowerTier({
-      lockedOrg: args.lockedOrg,
-      targetTier: args.details.tier,
-    })
-  ) {
-    return "rejected";
-  }
-  return "publish";
-}
-
-function atomPlanInvoiceMetadata(
+function planInvoiceMetadata(
   invoice: InvoiceInput,
-  details: AtomPlanGrantInvoiceDetails,
+  details: PlanGrantInvoiceDetails,
 ) {
   return {
     tier: details.tier,
     ...(details.customerId ? { stripeCustomerId: details.customerId } : {}),
     stripeSubscriptionId: null,
-    subscriptionStatus: ATOM_GRANT_SUBSCRIPTION_STATUS,
+    subscriptionStatus: details.legacy ? "atom_grant" : "invoice_grant",
     cancelAtPeriodEnd: details.grantExpiresAt !== null,
     onboardingPaymentPending: false,
     lastProcessedInvoiceId: invoice.id,
@@ -1421,28 +860,32 @@ function atomPlanInvoiceMetadata(
   };
 }
 
-function atomGrantPlanEntitlementValues(
+function planInvoiceEntitlementValues(
   invoice: InvoiceInput,
-  details: AtomPlanGrantInvoiceDetails,
+  details: PlanGrantInvoiceDetails,
 ) {
-  const grantLine = invoiceAtomGrantLine(invoice);
+  const grantLine = legacyGrantInvoiceLine(invoice) ?? invoice.lines.data[0];
   const periodStart = grantLine?.period.start;
   const sourceMetadata = retireMarketingMetadata({
     ...invoice.metadata,
-    atomPlanInvoiceId: invoice.id,
+    ...(details.legacy
+      ? { [historicalPlanInvoiceField]: invoice.id }
+      : { invoiceId: invoice.id }),
   });
   return {
     ...orgPlanEntitlementValues(
       {
         orgId: details.orgId,
         tier: details.tier,
-        source: "stripe_atom_grant",
+        source: details.legacy ? historicalPlanSource : "stripe_invoice_grant",
         currentPeriodStart:
           typeof periodStart === "number" ? new Date(periodStart * 1000) : null,
         currentPeriodEnd: details.grantExpiresAt,
         expiresAt: details.grantExpiresAt,
         stripePriceId: grantLine ? invoiceLinePriceId(grantLine) : null,
-        showUsagePack: invoice.metadata?.planVersion === "usagePack",
+        showUsagePack:
+          invoice.metadata?.planVersion === "usagePack" ||
+          Boolean(invoice.metadata?.planExpiresAt),
         sourceMetadata,
       },
       { stripeSubscriptionId: null, sourceMetadata },
@@ -1452,9 +895,9 @@ function atomGrantPlanEntitlementValues(
   };
 }
 
-function atomPlanOrgCreditGrantSql(
+function bundledOrgCreditGrantSql(
   invoiceId: string,
-  details: AtomPlanGrantInvoiceDetails,
+  details: PlanGrantInvoiceDetails,
 ) {
   return orgCreditInvoiceGrantSql(
     details.orgId,
@@ -1468,213 +911,284 @@ function atomPlanOrgCreditGrantSql(
   );
 }
 
-function atomPlanMemberCreditGrantSql(
+function bundledMemberCreditGrantSql(
   invoiceId: string,
   orgId: string,
-  member: AtomMemberUsagePackDetails,
+  member: BundledMemberCredits,
 ) {
   return invoiceUsagePackCreditGrantSql({
     orgId,
     userId: member.userId,
     grantType: "bonus",
-    idempotencyKey: `atom-redeem-usage-pack:${invoiceId}:${member.userId}`,
+    idempotencyKey: legacyMemberInvoiceId(invoiceId, member.userId, true),
     amount: member.credits,
     expiresAt: member.expiresAt,
   });
 }
 
-const prepareAtomPlanInvoice$ = command(
-  async (
-    { set },
-    input: {
-      readonly invoice: InvoiceInput;
-      readonly details: AtomPlanGrantInvoiceDetails;
-    },
-    signal: AbortSignal,
-  ): Promise<readonly string[]> => {
-    const db = set(writeDb$);
-    const { invoice, details } = input;
-    const [current] = await db
-      .select(atomPlanInvoiceWalletColumns())
-      .from(orgMetadata)
-      .leftJoin(
-        orgPlanEntitlements,
-        eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+type BillingTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+async function lockPlanGrantWallet(
+  tx: BillingTransaction,
+  details: PlanGrantInvoiceDetails,
+) {
+  const [inserted] = await tx
+    .insert(orgMetadataCanonicalWrites)
+    .values({
+      orgId: details.orgId,
+      ...(details.customerId ? { stripeCustomerId: details.customerId } : {}),
+    })
+    .onConflictDoNothing({ target: orgMetadataCanonicalWrites.orgId })
+    .returning({ tier: orgMetadata.tier });
+  const insertedTier = orgTierSchema.safeParse(inserted?.tier);
+  if (insertedTier.success) {
+    await tx
+      .insert(orgPlanEntitlements)
+      .values(
+        orgPlanEntitlementValues(
+          {
+            orgId: details.orgId,
+            tier: insertedTier.data,
+            source: "org_metadata_migration",
+          },
+          { stripeSubscriptionId: null, sourceMetadata: {} },
+        ),
       )
-      .where(eq(orgMetadata.orgId, details.orgId));
-    signal.throwIfAborted();
-    const disposition = current
-      ? atomPlanInvoiceDisposition({ invoice, details, lockedOrg: current })
-      : "publish";
-    if (
-      disposition === "member_only" ||
-      disposition === "rejected" ||
-      disposition === "superseded"
-    ) {
-      return [];
-    }
-    if (disposition === "publish" && details.credits > 0) {
-      await set(expireOrgCredits$, details.orgId, signal);
-    }
-    const replaced = details.customerId
-      ? await replacedAtomGrantSubscriptionIdsForCustomer({
-          customerId: details.customerId,
-        })
-      : [];
-    signal.throwIfAborted();
-    return replaced;
-  },
-);
+      .onConflictDoNothing({ target: orgPlanEntitlements.orgId });
+  }
+  const [wallet] = await tx
+    .select({
+      tier: orgMetadata.tier,
+      orgCustomerId: orgMetadata.stripeCustomerId,
+      subscriptionId: orgMetadata.stripeSubscriptionId,
+      lastInvoiceId: orgMetadata.lastProcessedInvoiceId,
+      planKey: orgPlanEntitlements.planKey,
+      status: orgPlanEntitlements.status,
+      planSubscriptionId: orgPlanEntitlements.stripeSubscriptionId,
+    })
+    .from(orgMetadata)
+    .leftJoin(
+      orgPlanEntitlements,
+      eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+    )
+    .where(eq(orgMetadata.orgId, details.orgId))
+    .for("update", { of: orgMetadata });
+  return wallet;
+}
 
-const publishAtomPlanInvoice$ = command(
+async function historicalPlanAlreadySettled(
+  tx: BillingTransaction,
+  invoiceId: string,
+  details: PlanGrantInvoiceDetails,
+) {
+  if (!details.legacy) {
+    return false;
+  }
+  const [reference] = await tx
+    .select({ id: billingLegacyPlanInvoiceReferences.invoiceId })
+    .from(billingLegacyPlanInvoiceReferences)
+    .where(
+      and(
+        eq(billingLegacyPlanInvoiceReferences.orgId, details.orgId),
+        eq(billingLegacyPlanInvoiceReferences.source, historicalPlanSource),
+        eq(
+          billingLegacyPlanInvoiceReferences.metadataKey,
+          historicalPlanInvoiceField,
+        ),
+        eq(billingLegacyPlanInvoiceReferences.invoiceId, invoiceId),
+      ),
+    );
+  if (reference) {
+    return true;
+  }
+  // An older worker may still have settled a bundle after the migration.
+  const priorBundle = details.memberUsagePack
+    ? await tx
+        .select({ id: usagePackCreditGrants.id })
+        .from(usagePackCreditGrants)
+        .where(
+          eq(
+            usagePackCreditGrants.idempotencyKey,
+            legacyMemberInvoiceId(
+              invoiceId,
+              details.memberUsagePack.userId,
+              true,
+            ),
+          ),
+        )
+        .limit(1)
+    : [];
+  return priorBundle.length > 0;
+}
+
+const publishPlanGrantInvoice$ = command(
   async (
     { set },
     input: {
       readonly invoice: InvoiceInput;
-      readonly details: AtomPlanGrantInvoiceDetails;
+      readonly details: PlanGrantInvoiceDetails;
     },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
     const { invoice, details } = input;
-    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: Atom invoice receipts, shared/member credit grants and plan publication must commit or roll back together; single-statement alternative: wallet arbitration precedes a fresh expiration check, and a later rejected member grant must roll back earlier financial writes.
-    return await db.transaction(async (tx) => {
-      const [inserted] = await tx
-        .insert(orgMetadataCanonicalWrites)
-        .values({
-          orgId: details.orgId,
-          ...(details.customerId
-            ? { stripeCustomerId: details.customerId }
-            : {}),
+    const [org] = await db
+      .select({ customerId: orgMetadata.stripeCustomerId })
+      .from(orgMetadata)
+      .where(eq(orgMetadata.orgId, details.orgId));
+    signal.throwIfAborted();
+    if (
+      details.customerId &&
+      org?.customerId &&
+      details.customerId !== org.customerId
+    ) {
+      return false;
+    }
+    const customerId = details.customerId ?? org?.customerId;
+    const subscriptions = customerId
+      ? await listAllStripeSubscriptions(getStripeClient(), {
+          customer: customerId,
+          status: "all",
         })
-        .onConflictDoNothing({ target: orgMetadataCanonicalWrites.orgId })
-        .returning({ tier: orgMetadata.tier });
-      const insertedTier = orgTierSchema.safeParse(inserted?.tier);
-      if (insertedTier.success) {
-        await tx
-          .insert(orgPlanEntitlements)
-          .values(
-            orgPlanEntitlementValues(
-              {
-                orgId: details.orgId,
-                tier: insertedTier.data,
-                source: "org_metadata_migration",
-              },
-              { stripeSubscriptionId: null, sourceMetadata: {} },
-            ),
-          )
-          .onConflictDoNothing({ target: orgPlanEntitlements.orgId });
+      : [];
+    const hasMainPlan = subscriptions.some((subscription) => {
+      if (isLiveMainSubscription(subscription)) {
+        return true;
       }
-      const [lockedOrg] = await tx
-        .select(atomPlanInvoiceWalletColumns())
-        .from(orgMetadata)
-        .leftJoin(
-          orgPlanEntitlements,
-          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
-        )
-        .where(eq(orgMetadata.orgId, details.orgId))
-        .for("update", { of: orgMetadata });
-      if (!lockedOrg) {
-        return {
-          processed: false,
-          cancelReplaced: false,
-          oldSubscriptionId: null,
-        };
+      // A historical plan-only gift may lack a wallet lot. A newer purchased
+      // subscription must still supersede that gift after it has been canceled.
+      return Boolean(
+        details.legacy &&
+        invoice.created &&
+        subscription.status === "canceled" &&
+        (subscription.created ?? 0) >= invoice.created &&
+        tierFromSubscription(subscription),
+      );
+    });
+    if (details.credits > 0) {
+      await set(expireOrgCredits$, details.orgId, signal);
+    }
+    signal.throwIfAborted();
+    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: plan invoice receipts, shared/member credit grants and plan publication must commit or roll back together; single-statement alternative: wallet arbitration precedes a fresh expiration check, and a later rejected member grant must roll back earlier financial writes.
+    return await db.transaction(async (tx) => {
+      const wallet = await lockPlanGrantWallet(tx, details);
+      if (
+        !wallet ||
+        (wallet.orgCustomerId && wallet.orgCustomerId !== customerId)
+      ) {
+        return false;
       }
-      const disposition = atomPlanInvoiceDisposition({
-        invoice,
+      const alreadySettled = await historicalPlanAlreadySettled(
+        tx,
+        invoice.id,
         details,
-        lockedOrg,
-      });
-      if (disposition === "rejected" || disposition === "superseded") {
-        if (disposition === "rejected") {
-          rejectAtomGrantTierReplacement({ invoice, details, lockedOrg });
-        }
-        return {
-          processed: false,
-          cancelReplaced: false,
-          oldSubscriptionId: null,
-        };
+      );
+      const eligible =
+        !alreadySettled &&
+        !hasMainPlan &&
+        wallet.tier === "limited-free-1" &&
+        (!wallet.planKey || wallet.planKey === "limited-free-1") &&
+        wallet.status !== "suspended" &&
+        !wallet.subscriptionId &&
+        !wallet.planSubscriptionId &&
+        wallet.lastInvoiceId !== invoice.id;
+      const [receipt] = await tx
+        .insert(billingPlanGrantReceipts)
+        .values({
+          invoiceId: invoice.id,
+          orgId: details.orgId,
+          applied: eligible || alreadySettled,
+        })
+        .onConflictDoNothing()
+        .returning({ id: billingPlanGrantReceipts.invoiceId });
+      if (!eligible || !receipt) {
+        return false;
       }
-      let writeMetadata = disposition === "publish";
-      let grantMember = true;
-      if (writeMetadata && details.credits > 0) {
+      if (details.credits > 0) {
         const [pending] = await tx
           .select()
           .from(pendingOrgCreditExpirationQuery(details.orgId, nowDate()));
         requireNoPendingOrgCreditExpiration(details.orgId, pending);
-        const grantCount = (
-          await tx.execute(atomPlanOrgCreditGrantSql(invoice.id, details))
+        const count = (
+          await tx.execute(bundledOrgCreditGrantSql(invoice.id, details))
         ).rowCount;
-        if (grantCount !== 1) {
-          writeMetadata = false;
-          grantMember = false;
+        if (count !== 1) {
+          return false;
         }
       }
-      if (writeMetadata) {
-        await tx
-          .update(orgMetadata)
-          .set(atomPlanInvoiceMetadata(invoice, details))
-          .where(eq(orgMetadata.orgId, details.orgId));
-      }
-      if (
-        disposition !== "member_only" &&
-        (writeMetadata ||
-          (lockedOrg.tier === details.tier &&
-            lockedOrg.subscriptionStatus === ATOM_GRANT_SUBSCRIPTION_STATUS &&
-            lockedOrg.stripeSubscriptionId === null))
-      ) {
-        const values = atomGrantPlanEntitlementValues(invoice, details);
-        await tx.insert(orgPlanEntitlements).values(values).onConflictDoUpdate({
-          target: orgPlanEntitlements.orgId,
-          set: values,
-        });
-      }
-      if (grantMember && details.memberUsagePack) {
-        const member = details.memberUsagePack;
-        const grantCount = (
+      await tx
+        .update(orgMetadata)
+        .set(planInvoiceMetadata(invoice, details))
+        .where(eq(orgMetadata.orgId, details.orgId));
+      const values = planInvoiceEntitlementValues(invoice, details);
+      await tx
+        .insert(orgPlanEntitlements)
+        .values(values)
+        .onConflictDoUpdate({ target: orgPlanEntitlements.orgId, set: values });
+      if (details.memberUsagePack) {
+        const count = (
           await tx.execute(
-            atomPlanMemberCreditGrantSql(invoice.id, details.orgId, member),
+            bundledMemberCreditGrantSql(
+              invoice.id,
+              details.orgId,
+              details.memberUsagePack,
+            ),
           )
         ).rowCount;
-        if (grantCount !== 1) {
-          throw new Error("Atom bundled member grant invoice identity changed");
+        if (count !== 1) {
+          throw new Error("Bundled member credit invoice identity changed");
         }
       }
       signal.throwIfAborted();
-      return {
-        processed: true,
-        cancelReplaced: disposition !== "member_only",
-        oldSubscriptionId: lockedOrg.stripeSubscriptionId,
-      };
+      return true;
     });
   },
 );
 
-/** Only a signed Atom invoice can project a task payment, in the same write as its wallet credit. */
-function taskInvoicePayment(
+/** A verified paid invoice posts the task receipt in the same transaction as its credits. */
+function alternateTaskRewardKey(
   invoice: InvoiceInput,
-  details:
-    AtomCreditGrantInvoiceDetails | AtomUsagePackCreditGrantInvoiceDetails,
+  details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
 ) {
-  const metadata = invoice.metadata;
-  if (metadata?.issuedBy !== "marketing" || !metadata.taskRewardKey) {
+  const m = invoice.metadata;
+  if (m?.taskKey) {
+    return m.taskInstance;
+  }
+  const historical = isLegacyGrantInvoice(invoice)
+    ? legacyTaskInvoiceMetadata(m)
+    : undefined;
+  if (!historical) {
     return undefined;
   }
-  const key = getStartedQuestKeySchema.safeParse(
-    metadata.taskRewardKey.split(":")[0],
-  );
-  if (!key.success) {
+  return JSON.stringify([
+    details.orgId,
+    details.kind === "credits" ? null : details.userId,
+    historical.questKey,
+    historical.rewardKey,
+  ]);
+}
+
+function taskInvoicePayment(
+  invoice: InvoiceInput,
+  details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
+) {
+  const metadata = invoice.metadata;
+  const identity = taskInvoiceIdentity(metadata);
+  const task = identity
+    ? { ...identity, id: crypto.randomUUID() }
+    : isLegacyGrantInvoice(invoice)
+      ? legacyTaskInvoiceMetadata(metadata)
+      : undefined;
+  if (!task) {
     return undefined;
   }
   return {
-    id: uuid().parse(metadata.operationId),
+    id: task.id,
     invoiceId: invoice.id,
-    rewardKey: metadata.taskRewardKey,
-    sourceEventId: metadata.taskSourceEventId
+    rewardKey: task.rewardKey,
+    sourceEventId: metadata?.taskSourceEventId
       ? uuid().parse(metadata.taskSourceEventId)
       : null,
-    questKey: key.data,
+    questKey: task.questKey,
     orgId: details.orgId,
     beneficiaryUserId: details.kind === "credits" ? null : details.userId,
     credits: details.credits,
@@ -1688,23 +1202,260 @@ function taskInvoicePayment(
   };
 }
 
-const handleAtomGrantInvoicePaid$ = command(
+const invoiceCustomerMatches$ = command(
+  async (
+    { set },
+    args: { orgId: string; customerId: string; invoiceId: string },
+  ) => {
+    const [binding] = await set(writeDb$)
+      .select({ id: orgMetadata.stripeCustomerId })
+      .from(orgMetadata)
+      .where(eq(orgMetadata.orgId, args.orgId));
+    if (binding?.id) {
+      return binding.id === args.customerId;
+    }
+    // A new workspace can receive its first invoice before App has ever opened Checkout.
+    return set(bindStripeCustomerFromMetadata$, {
+      customerId: args.customerId,
+      expectedOrgId: args.orgId,
+      invoiceId: args.invoiceId,
+    });
+  },
+);
+
+/** Stripe event times have one-second resolution. Read the current draft so a delayed update cannot restore an older line. */
+async function currentTaskOfferInvoice(invoiceId: string) {
+  const result = await settle(getStripeClient().invoices.retrieve(invoiceId));
+  if (result.ok) {
+    return result.value;
+  }
+  if (isStripeResourceMissingError(result.error)) {
+    return null;
+  }
+  throw result.error;
+}
+
+const withdrawStoredTaskInvoice$ = command(
+  async ({ set }, invoiceId: string, signal: AbortSignal) => {
+    const [previous] = await set(writeDb$)
+      .update(billingTaskInvoiceOffers)
+      .set({ withdrawn: true, credits: 0, updatedAt: nowDate() })
+      .where(
+        and(
+          eq(billingTaskInvoiceOffers.invoiceId, invoiceId),
+          eq(billingTaskInvoiceOffers.withdrawn, false),
+        ),
+      )
+      .returning({
+        orgId: billingTaskInvoiceOffers.orgId,
+        userId: billingTaskInvoiceOffers.userId,
+      });
+    signal.throwIfAborted();
+    if (previous) {
+      await notifyInvoiceRewardChanged(previous.orgId, previous.userId);
+    }
+  },
+);
+
+type InvoiceWebhook = Extract<StripeWebhookEvent, { object: StripeInvoice }>;
+const reconcileUnscopedTaskInvoice$ = command(
+  async (
+    { set },
+    event: InvoiceWebhook,
+    terminal: boolean,
+    signal: AbortSignal,
+  ) => {
+    // A deletion can contain only the invoice ID. A late creation re-reads Stripe and finds it gone.
+    if (terminal) {
+      await set(withdrawStoredTaskInvoice$, event.object.id, signal);
+    } else if (event.kind === "invoice.updated") {
+      const [prior] = await set(writeDb$)
+        .select({ key: billingTaskInvoiceOffers.rewardKey })
+        .from(billingTaskInvoiceOffers)
+        .where(
+          and(
+            eq(billingTaskInvoiceOffers.invoiceId, event.object.id),
+            eq(billingTaskInvoiceOffers.withdrawn, false),
+          ),
+        );
+      signal.throwIfAborted();
+      if (prior) {
+        const current = await currentTaskOfferInvoice(event.object.id);
+        signal.throwIfAborted();
+        if (
+          !current ||
+          taskInvoiceIdentity(current.metadata)?.rewardKey !== prior.key
+        ) {
+          await set(withdrawStoredTaskInvoice$, event.object.id, signal);
+        }
+      }
+    }
+  },
+);
+function invoiceOfferValues(
+  current: StripeInvoice | null,
+  customerId: string,
+  rewardKey: string,
+) {
+  const withdrawn =
+    !current ||
+    (current.status !== "draft" && current.status !== "open") ||
+    customerIdFromInvoice(current) !== customerId ||
+    taskInvoiceIdentity(current.metadata)?.rewardKey !== rewardKey;
+  const details =
+    current && !withdrawn ? registeredInvoiceGrant(current) : null;
+  if (!details || details.kind === "plan") {
+    return { withdrawn, credits: 0, expiresAt: null };
+  }
+  return {
+    withdrawn,
+    credits: details.credits,
+    expiresAt:
+      details.kind === "credits"
+        ? details.creditExpiresAt
+        : details.creditsExpiresAt,
+  };
+}
+
+const projectTaskInvoiceOffer$ = command(
+  async (
+    { set },
+    event: Extract<StripeWebhookEvent, { object: StripeInvoice }>,
+    signal: AbortSignal,
+  ) => {
+    const snapshot = event.object;
+    const identity = taskInvoiceIdentity(snapshot.metadata);
+    const terminal =
+      event.kind === "invoice.deleted" ||
+      event.kind === "invoice.voided" ||
+      event.kind === "invoice.marked_uncollectible";
+    if (!identity || !snapshot.metadata) {
+      await set(reconcileUnscopedTaskInvoice$, event, terminal, signal);
+      return;
+    }
+    const orgId = snapshot.metadata.orgId;
+    const customerId = customerIdFromInvoice(snapshot);
+    if (!orgId || !customerId || subscriptionIdFromInvoice(snapshot)) {
+      return;
+    }
+    const checkedAt = nowDate();
+    if (
+      !(await set(invoiceCustomerMatches$, {
+        invoiceId: snapshot.id,
+        orgId,
+        customerId,
+      }))
+    ) {
+      return;
+    }
+    signal.throwIfAborted();
+    const userId = snapshot.metadata.userId ?? null;
+    const offer = {
+      invoiceId: snapshot.id,
+      orgId,
+      userId,
+      ...identity,
+      createdAt: new Date((snapshot.created ?? event.created) * 1000),
+      updatedAt: checkedAt,
+    };
+    const db = set(writeDb$);
+    if (!terminal) {
+      // An ID-only deletion must be able to withdraw the first draft while Stripe's read is in flight.
+      await db
+        .insert(billingTaskInvoiceOffers)
+        .values({ ...offer, credits: 0, withdrawn: false })
+        .onConflictDoNothing({ target: billingTaskInvoiceOffers.invoiceId });
+      signal.throwIfAborted();
+    }
+    const current = terminal
+      ? null
+      : await currentTaskOfferInvoice(snapshot.id);
+    signal.throwIfAborted();
+    // The paid event commits the wallet and task receipt together.
+    if (current?.status === "paid") {
+      return;
+    }
+    const values = invoiceOfferValues(current, customerId, identity.rewardKey);
+    const { withdrawn, credits, expiresAt } = values;
+    const sameScope = eq(
+      billingTaskInvoiceOffers.rewardKey,
+      identity.rewardKey,
+    );
+    const [changed] = await db
+      .insert(billingTaskInvoiceOffers)
+      .values({ ...offer, ...values })
+      .onConflictDoUpdate({
+        target: billingTaskInvoiceOffers.invoiceId,
+        set: {
+          credits: sql`CASE WHEN ${sameScope} THEN ${credits}::bigint ELSE 0 END`,
+          withdrawn: sql`${withdrawn}::boolean OR NOT (${sameScope})`,
+          updatedAt: checkedAt,
+          expiresAt,
+        },
+        setWhere: and(
+          eq(billingTaskInvoiceOffers.withdrawn, false),
+          withdrawn
+            ? sql`true`
+            : sql`${billingTaskInvoiceOffers.updatedAt} <= ${checkedAt.toISOString()}::timestamp`,
+        ),
+      })
+      .returning({
+        orgId: billingTaskInvoiceOffers.orgId,
+        userId: billingTaskInvoiceOffers.userId,
+      });
+    signal.throwIfAborted();
+    if (changed) {
+      await notifyInvoiceRewardChanged(changed.orgId, changed.userId);
+    }
+  },
+);
+
+const invoiceGrantRecipientMatches$ = command(
   async (
     { set },
     invoice: InvoiceInput,
+    details: InvoiceGrantDetails,
+    signal: AbortSignal,
+  ) => {
+    if (
+      !details.customerId ||
+      !(await set(invoiceCustomerMatches$, {
+        invoiceId: invoice.id,
+        orgId: details.orgId,
+        customerId: details.customerId,
+      }))
+    ) {
+      return false;
+    }
+
+    if (details.kind !== "plan") {
+      const [offer] = await set(writeDb$)
+        .select({ key: billingTaskInvoiceOffers.rewardKey })
+        .from(billingTaskInvoiceOffers)
+        .where(eq(billingTaskInvoiceOffers.invoiceId, invoice.id));
+      signal.throwIfAborted();
+      if (
+        offer &&
+        offer.key !== taskInvoiceIdentity(invoice.metadata)?.rewardKey
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  },
+);
+
+const settleCreditGrant$ = command(
+  async (
+    { set },
+    invoice: InvoiceInput,
+    details: OrgGrantInvoiceDetails | MemberGrantInvoiceDetails,
+    legacy: boolean,
     signal: AbortSignal,
   ): Promise<PaidWebhookOutcome> => {
-    if (!isAtomGrantInvoice(invoice)) {
-      return { handled: false, drainOrgId: null };
-    }
-
-    const details = atomGrantInvoiceDetails(invoice);
-    if (!details) {
-      return { handled: true, drainOrgId: null };
-    }
-
     if (details.kind === "credits") {
-      if (invoice.metadata?.source === "atom_workspace_reward") {
+      if (legacyWorkspaceCreditInvoice(invoice.metadata)) {
         if (
           !details.customerId ||
           !(await set(bindStripeCustomerFromMetadata$, {
@@ -1722,73 +1473,97 @@ const handleAtomGrantInvoicePaid$ = command(
         grantPurchasedOrgCredits$,
         {
           orgId: details.orgId,
-          source:
-            invoice.metadata?.source === "atom_workspace_reward"
+          source: invoice.metadata?.taskKey
+            ? "invoice_task_reward"
+            : legacyWorkspaceCreditInvoice(invoice.metadata)
               ? "get_started_reward"
               : "credit_purchase",
           taskPayment: taskInvoicePayment(invoice, details),
+          alternateRewardKey: alternateTaskRewardKey(invoice, details),
+          expectedCustomerId: !legacy
+            ? (details.customerId ?? undefined)
+            : undefined,
           stripeInvoiceId: invoice.id,
           amount: details.credits,
           expiresAt: details.creditExpiresAt,
         },
         signal,
       );
-      L.debug("atom credit grant invoice processed", {
-        invoiceId: invoice.id,
-        orgId: details.orgId,
-        credits: details.credits,
-        creditExpiresAt: details.creditExpiresAt.toISOString(),
-      });
-      return { handled: true, drainOrgId: details.orgId };
-    }
-
-    if (details.kind === "usagePackCredits") {
+    } else {
       await set(
-        grantAtomMemberCredits$,
+        grantInvoiceMemberCredits$,
         {
           invoiceId: invoice.id,
+          legacy,
+          paidCents: invoice.amount_paid,
+          lineId: invoice.lines.data[0]?.id,
           details,
           taskPayment: taskInvoicePayment(invoice, details),
+          alternateRewardKey: alternateTaskRewardKey(invoice, details),
         },
         signal,
       );
-      signal.throwIfAborted();
-      L.debug("atom member usage pack credit grant invoice processed", {
-        invoiceId: invoice.id,
-        orgId: details.orgId,
-        userId: details.userId,
-        credits: details.credits,
-        creditsExpiresAt: details.creditsExpiresAt.toISOString(),
+    }
+    signal.throwIfAborted();
+    if (invoice.metadata?.taskKey) {
+      await notifyInvoiceRewardChanged(
+        details.orgId,
+        invoice.metadata.userId ?? null,
+      );
+    }
+    L.debug("credit invoice processed", {
+      invoiceId: invoice.id,
+      orgId: details.orgId,
+      kind: details.kind,
+      credits: details.credits,
+    });
+    return { handled: true, drainOrgId: details.orgId };
+  },
+);
+
+const handleInvoiceGrantPaid$ = command(
+  async (
+    { set },
+    invoice: InvoiceInput,
+    signal: AbortSignal,
+  ): Promise<PaidWebhookOutcome> => {
+    const legacy = isLegacyGrantInvoice(invoice);
+    const registered =
+      !subscriptionIdFromInvoice(invoice) &&
+      invoice.lines.data.some((line) => {
+        return invoiceGrantPrice(invoiceLinePriceId(line));
       });
-      return { handled: true, drainOrgId: details.orgId };
+    if (!legacy && !registered) {
+      return { handled: false, drainOrgId: null };
     }
 
-    const replacedSubscriptionIds = await set(
-      prepareAtomPlanInvoice$,
-      { invoice, details },
-      signal,
-    );
-    const result = await set(
-      publishAtomPlanInvoice$,
-      { invoice, details },
-      signal,
-    );
-    if (!result.processed) {
+    const details = legacy
+      ? readLegacyInvoiceGrant(invoice)
+      : registeredInvoiceGrant(invoice);
+    if (!details) {
       return { handled: true, drainOrgId: null };
     }
-    if (result.cancelReplaced) {
-      await cancelReplacedSubscriptionsAfterAtomGrant({
-        orgId: details.orgId,
-        invoiceId: invoice.id,
-        subscriptionIds: [
-          ...replacedSubscriptionIds,
-          ...(result.oldSubscriptionId ? [result.oldSubscriptionId] : []),
-        ],
-      });
-      signal.throwIfAborted();
+
+    if (
+      !legacy &&
+      !(await set(invoiceGrantRecipientMatches$, invoice, details, signal))
+    ) {
+      return { handled: true, drainOrgId: null };
     }
 
-    L.debug("atom grant invoice processed", {
+    if (details.kind !== "plan") {
+      return await set(settleCreditGrant$, invoice, details, legacy, signal);
+    }
+    const applied = await set(
+      publishPlanGrantInvoice$,
+      { invoice, details },
+      signal,
+    );
+    if (!applied) {
+      return { handled: true, drainOrgId: null };
+    }
+
+    L.debug("plan grant invoice processed", {
       invoiceId: invoice.id,
       orgId: details.orgId,
       tier: details.tier,
@@ -1798,55 +1573,6 @@ const handleAtomGrantInvoicePaid$ = command(
       memberUsagePackUserId: details.memberUsagePack?.userId ?? null,
     });
     return { handled: true, drainOrgId: details.orgId };
-  },
-);
-
-const handleOneTimePurchaseCompleted$ = command(
-  async (
-    { set },
-    session: CheckoutSessionInput,
-    paidAt: Date,
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    const metadata = session.metadata ?? {};
-    const orgId = metadata.orgId;
-    const campaignKey = metadata.campaignKey;
-
-    if (!orgId || !campaignKey) {
-      L.warn("one_time_purchase missing metadata", {
-        sessionId: session.id,
-        hasOrgId: Boolean(orgId),
-        hasCampaignKey: Boolean(campaignKey),
-      });
-      return null;
-    }
-
-    const campaign = getCampaign(campaignKey);
-    if (!campaign) {
-      L.warn("one_time_purchase unknown campaign; skipping", {
-        sessionId: session.id,
-        campaignKey,
-      });
-      return null;
-    }
-
-    const expiresAt = new Date(
-      paidAt.getTime() + campaign.expiresDays * 24 * 60 * 60 * 1000,
-    );
-
-    await set(
-      grantPurchasedOrgCredits$,
-      {
-        orgId,
-        source: campaign.source,
-        stripeInvoiceId: session.id,
-        amount: campaign.credits,
-        expiresAt,
-      },
-      signal,
-    );
-
-    return orgId;
   },
 );
 
@@ -1906,36 +1632,6 @@ const handleCreditPurchaseCompleted$ = command(
     );
 
     return orgId;
-  },
-);
-
-const handlePaidCheckoutPurpose$ = command(
-  async (
-    { set },
-    session: CheckoutSessionInput,
-    purpose: "one_time_purchase",
-    paidAt: Date,
-    signal: AbortSignal,
-  ): Promise<PaidWebhookOutcome> => {
-    if (session.metadata?.purpose !== purpose) {
-      return { handled: false, drainOrgId: null };
-    }
-
-    if (session.payment_status !== "paid") {
-      L.debug(`${purpose} checkout completed before payment settled`, {
-        sessionId: session.id,
-        paymentStatus: session.payment_status ?? null,
-      });
-      return { handled: true, drainOrgId: null };
-    }
-
-    const drainOrgId = await set(
-      handleOneTimePurchaseCompleted$,
-      session,
-      paidAt,
-      signal,
-    );
-    return { handled: true, drainOrgId };
   },
 );
 
@@ -3054,88 +2750,13 @@ async function cancelReplacedPlanSubscriptions(args: {
   }
 }
 
-function isReplaceablePaidSubscriptionForAtomGrant(
-  subscription: StripeSubscription,
-): boolean {
+function isLiveMainSubscription(subscription: StripeSubscription): boolean {
   return (
-    (subscription.status === "active" || subscription.status === "trialing") &&
+    (subscription.status === "active" ||
+      subscription.status === "trialing" ||
+      subscription.status === "past_due") &&
     tierFromSubscription(subscription) !== null
   );
-}
-
-async function replacedAtomGrantSubscriptionIdsForCustomer(args: {
-  readonly customerId: string;
-}): Promise<readonly string[]> {
-  const stripe = getStripeClient();
-  const subscriptions = await listAllStripeSubscriptions(stripe, {
-    customer: args.customerId,
-    status: "all",
-  });
-
-  return subscriptions
-    .filter((subscription) => {
-      return isReplaceablePaidSubscriptionForAtomGrant(subscription);
-    })
-    .map((subscription) => {
-      return subscription.id;
-    });
-}
-
-async function cancelReplacedSubscriptionsAfterAtomGrant(args: {
-  readonly orgId: string;
-  readonly invoiceId: string;
-  readonly subscriptionIds: readonly string[];
-}): Promise<void> {
-  if (args.subscriptionIds.length === 0) {
-    return;
-  }
-
-  const stripe = getStripeClient();
-  for (const oldSubscriptionId of new Set(args.subscriptionIds)) {
-    const cancelResult = await settle(
-      stripe.subscriptions.cancel(oldSubscriptionId, {
-        invoice_now: false,
-        prorate: false,
-      }),
-    );
-    if (!cancelResult.ok) {
-      if (!isStripeResourceMissingError(cancelResult.error)) {
-        throw cancelResult.error;
-      }
-      L.warn("replaced subscription already absent during Atom grant", {
-        orgId: args.orgId,
-        invoiceId: args.invoiceId,
-        oldSubscriptionId,
-      });
-      continue;
-    }
-    L.debug("canceled replaced subscription after Atom grant invoice paid", {
-      orgId: args.orgId,
-      invoiceId: args.invoiceId,
-      oldSubscriptionId,
-    });
-  }
-}
-
-function subscriptionIdFromInvoice(invoice: InvoiceInput): string | null {
-  const subscription = invoice.parent?.subscription_details?.subscription;
-  return typeof subscription === "string"
-    ? subscription
-    : (subscription?.id ?? null);
-}
-
-function customerIdFromInvoice(invoice: InvoiceInput): string | null {
-  return typeof invoice.customer === "string"
-    ? invoice.customer
-    : (invoice.customer?.id ?? null);
-}
-
-function invoiceLinePriceId(line: InvoiceLineInput): string | null {
-  const pricingPrice = line.pricing?.price_details?.price;
-  if (typeof pricingPrice === "string") {
-    return line.price?.id ?? pricingPrice;
-  }
-  return line.price?.id ?? pricingPrice?.id ?? null;
 }
 
 function invoiceLineQuantity(line: InvoiceLineInput): number | null {
@@ -3332,23 +2953,6 @@ const handleCheckoutCompleted$ = command(
         paymentStatus: session.payment_status ?? null,
       });
       return { drainOrgId: null, orgIds: [] };
-    }
-
-    const oneTimePurchaseResult = await set(
-      handlePaidCheckoutPurpose$,
-      session,
-      "one_time_purchase",
-      paidAt,
-      signal,
-    );
-    if (oneTimePurchaseResult.handled) {
-      return {
-        drainOrgId: oneTimePurchaseResult.drainOrgId,
-        orgIds:
-          oneTimePurchaseResult.drainOrgId === null
-            ? []
-            : [oneTimePurchaseResult.drainOrgId],
-      };
     }
 
     if (session.metadata?.purpose === CONCURRENCY_SUBSCRIPTION_PURPOSE) {
@@ -3674,6 +3278,12 @@ const handleInvoicePaid$ = command(
       );
       return { orgId: concurrencyResult.drainOrgId ?? usagePackResult.orgId };
     }
+    const grantResult = await set(handleInvoiceGrantPaid$, invoice, signal);
+    signal.throwIfAborted();
+    if (grantResult.handled) {
+      return { orgId: grantResult.drainOrgId };
+    }
+
     if (!usagePackResult.handled) {
       const autoRechargeResult = await set(
         handleAutoRechargeInvoicePaid$,
@@ -3694,16 +3304,6 @@ const handleInvoicePaid$ = command(
       if (creditPurchaseResult.handled) {
         return { orgId: creditPurchaseResult.drainOrgId };
       }
-    }
-
-    const atomGrantResult = await set(
-      handleAtomGrantInvoicePaid$,
-      invoice,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (atomGrantResult.handled) {
-      return { orgId: atomGrantResult.drainOrgId };
     }
 
     const hasPlanInvoiceLine = invoiceLines.some((line) => {
@@ -4706,6 +4306,26 @@ function logIgnoredStripeBillingEvent(event: StripeWebhookEvent): void {
   });
 }
 
+function isTaskOfferWebhook(
+  event: StripeWebhookEvent,
+): event is InvoiceWebhook & {
+  kind: Exclude<InvoiceWebhook["kind"], "invoice.paid">;
+} {
+  switch (event.kind) {
+    case "invoice.created":
+    case "invoice.updated":
+    case "invoice.finalized":
+    case "invoice.deleted":
+    case "invoice.voided":
+    case "invoice.marked_uncollectible": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
 export const handleStripeWebhookEvent$ = command(
   async (
     { set },
@@ -4721,6 +4341,9 @@ export const handleStripeWebhookEvent$ = command(
       return logIgnoredStripeBillingEvent(event);
     }
 
+    if (isTaskOfferWebhook(event)) {
+      return await set(projectTaskInvoiceOffer$, event, signal);
+    }
     switch (event.kind) {
       case "payment_intent.succeeded": {
         const usagePackInvitation = await set(

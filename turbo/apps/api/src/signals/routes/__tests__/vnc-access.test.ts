@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { vncHostsContract } from "@okouai/api-contracts/contracts/vnc-access";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +22,7 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -45,6 +47,18 @@ function signIn(actor: Actor) {
   );
 }
 
+async function disableRemoteDevices(actor: Actor) {
+  await updateFeatureSwitchesForUser(
+    context,
+    {
+      userId: actor.userId,
+      orgId: actor.orgId,
+      orgRole: actor.role === "admin" ? "org:admin" : "org:member",
+    },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
+}
+
 const vncConnections = () => {
   return setupApp({ context, routes: vncConnectionsRoutes })(
     vncConnectionsContract,
@@ -61,6 +75,7 @@ const vncHosts = () => {
 
 async function createEnabledVncHost(actor: Actor, displayName: string) {
   await clerkDirectory.set(seedOrgMembership$, actor, context.signal);
+  await disableRemoteDevices(actor);
   signIn(actor);
   const created = (
     await accept(
@@ -168,6 +183,7 @@ describe("live chat VNC Run inventory", () => {
         creator,
         "Creator desktop",
       );
+      await disableRemoteDevices(colleague);
       const creatorRun = await startAgentRun(creator, { grantTeam: true });
       const colleagueRun = await startAgentRun(colleague, {
         runnerGroup: creatorRun.runnerGroup,
@@ -260,8 +276,9 @@ describe("live chat VNC Run inventory", () => {
       );
       await flushWaitUntilForTest();
 
-      const completedRun = await createRunsApi(context).readRun(
+      const completedRun = await createRunsApi(context).readThreadRunOutcome(
         run.apiUser,
+        run.threadId,
         run.runId,
       );
       expect(completedRun.status).toBe("completed");

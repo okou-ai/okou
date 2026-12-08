@@ -88,6 +88,29 @@ async function fixture(t, options) {
   };
 }
 
+// Run cancellation before the concurrent cases so sibling AWS CLI processes
+// do not consume its deadline before the upload is ready.
+test(
+  "cancellation retires the owned upload without starting another write",
+  { timeout: 15_000 },
+  async (t) => {
+    const s3 = await fixture(t, { mode: "cancel" });
+    const publication = s3.publish();
+    const rejected = assert.rejects(publication, { code: 143 });
+    await s3.currentPut;
+    publication.child.kill("SIGTERM");
+    await rejected;
+    await s3.uploadClosed;
+    assert.deepEqual(s3.objects.get(currentKey), previous);
+    assert.equal(
+      s3.requests.filter(
+        ({ method, key }) => method === "PUT" && key === currentKey,
+      ).length,
+      1,
+    );
+  },
+);
+
 describe("desktop manifest R2 publication", { concurrency: true }, () => {
 test("publication verifies R2 history and bytes after a lost PUT response", async (t) => {
   const s3 = await fixture(t, { mode: "lost-response" });
@@ -159,25 +182,4 @@ test("a change after the source read preserves the concurrent publication and fa
   });
   assert.deepEqual(s3.objects.get(currentKey), otherPublication);
 });
-
-test(
-  "cancellation retires the owned upload without starting another write",
-  { timeout: 15_000 },
-  async (t) => {
-    const s3 = await fixture(t, { mode: "cancel" });
-    const publication = s3.publish();
-    const rejected = assert.rejects(publication, { code: 143 });
-    await s3.currentPut;
-    publication.child.kill("SIGTERM");
-    await rejected;
-    await s3.uploadClosed;
-    assert.deepEqual(s3.objects.get(currentKey), previous);
-    assert.equal(
-      s3.requests.filter(
-        ({ method, key }) => method === "PUT" && key === currentKey,
-      ).length,
-      1,
-    );
-  },
-);
 });

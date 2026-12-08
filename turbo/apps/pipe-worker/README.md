@@ -10,17 +10,45 @@ verbatim.
 The Worker authenticates WebSocket upgrade requests at the edge before routing
 to any Durable Object. An authorized Run calls `POST /api/computer-use/shell/pipes`
 to obtain a fresh 256-bit `pipeId` and an HMAC-SHA256 presigned grant
-(`?exp=<unixSeconds>&sig=<base64url>`, valid for 3 hours to match the maximum
-pipe lifetime). The signature covers `v1:<pipeId>:<exp>` under the
-`PIPE_SIGNING_SECRET` Worker secret (64 hex digits, derived via HKDF-SHA256 with
-info `okou-pipe-signing-v1` from `SECRETS_ENCRYPTION_KEY`). Missing, malformed,
-expired, or mismatched grants receive `401 Unauthorized` without instantiating
-`PipeRendezvous`. The signed URL is delivered to the computer only through
-Desktop Shell, which already checks that the Run may use that computer. A pipe
-only carries TCP streams to the computer's loopback interface; servers behind it
-(an rsync daemon, a dev server) are started separately, for example through
-Desktop Shell. Multiplexing, flow control and reliability live in the CLI
+(`?sub=<orgId>:<userId>&exp=<unixSeconds>&sig=<base64url>`, valid for 3 hours to
+match the maximum pipe lifetime). The signature covers
+`v2:<pipeId>:<orgId>:<userId>:<exp>` under the `PIPE_SIGNING_SECRET` Worker
+secret (64 hex digits, derived via HKDF-SHA256 with info `okou-pipe-signing-v1`
+from `SECRETS_ENCRYPTION_KEY`). Missing, malformed, expired, or mismatched
+grants receive `401 Unauthorized` without instantiating `PipeRendezvous`. The
+signed URL is delivered to the computer only through Desktop Shell, which
+already checks that the Run may use that computer. A pipe only carries TCP
+streams to the computer's loopback interface; servers behind it (an rsync
+daemon, a dev server) are started separately, for example through Desktop Shell.
+Multiplexing, flow control and reliability live in the CLI
 (`turbo/apps/cli/src/lib/pipe`); the relay never parses binary frames.
+
+## Observability
+
+Workers Observability Logs are enabled with `redact_query_string: true` so
+signed query parameters (`sig`, `exp`) are stripped from native invocation logs.
+Each `PipeRendezvous` instance tracks directional bytes and frames in
+hibernation-safe WebSocket attachments (rolling counters into DO storage only on
+disconnect or socket replacement) and emits one structured JSON `pipe.closed`
+event when the pipe terminates:
+
+- Identity: `pipeId`, `orgId`, `userId`
+- Lifecycle & timing: `closeOutcome` (`peer_close` | `expired` |
+  `pair_timeout` | `peer_gone` | `unpaired_disconnect`), `closeCode`,
+  `closeReason`, `paired`, `pairLatencyMs`, `durationMs`
+- Connections: `clientConnects`, `hostConnects`, `clientReconnects`,
+  `hostReconnects`
+- Traffic: `clientToHostFrames`, `clientToHostBytes`, `hostToClientFrames`,
+  `hostToClientBytes`, `totalFrames`, `totalBytes`, `droppedFrames`,
+  `droppedBytes`
+
+To forward production logs to Axiom, configure an Axiom dataset (e.g.
+`okou-pipe-logs-prod`), an ingest-scoped Axiom API token, and a Cloudflare
+Workers Observability Logs destination (e.g. `okou-pipe-prod-logs` targeting
+`https://api.axiom.co/v1/logs`), then set the `CF_PIPE_LOGS_DESTINATION`
+variable in the `production` GitHub Actions environment. When set,
+`.github/scripts/deploy-pipe-worker.sh` attaches that destination to
+`observability.logs.destinations` during `wrangler deploy`.
 
 ## Reconnects
 

@@ -49,8 +49,6 @@
       "featureFlags": "機能フラグ",
       "filterSkills": "名前またはパスでスキルを絞り込み",
       "firewalls": "ファイアウォール",
-      "modelProvider": "モデルプロバイダー",
-      "modelRoute": "モデルルート",
       "mountKind": {
         "instructions": "指示",
         "memory": "メモリ",
@@ -73,10 +71,7 @@
       "readOnly": "読み取り専用",
       "readWrite": "読み取り/書き込み",
       "runId": "実行ID",
-      "runtimeModel": "ランタイムモデル",
-      "runtimeProvider": "ランタイムプロバイダー",
       "secrets": "シークレット",
-      "selectedModel": "選択されたモデル",
       "session": "セッション",
       "skillsCount": "スキル ({{total}})",
       "status": "ステータス",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "アクティビティ",
-      "contextUnavailable": {
-        "description": "この実行では実行コンテキストを使用できません。コンテキスト スナップショットが有効になる前に作成された古い実行である可能性があります。",
-        "title": "コンテキストが利用できません"
-      },
-      "downloadRawData": "生データをダウンロード",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "現在の実行が完了するまで待ってから、新しい実行を開始してください。",
@@ -115,37 +105,7 @@
         "status": "ステータス",
         "time": "時間"
       },
-      "log": "ログ",
       "modelProvidedBy": "{{model}} は {{provider}} によって提供されます",
-      "networkEmpty": {
-        "description": "この実行ではネットワーク トラフィックは記録されませんでした。",
-        "title": "ネットワークログがありません"
-      },
-      "notFound": {
-        "back": "チャットに戻る",
-        "description": "このログは存在しないか、現在のワークスペースで表示する権限がありません。",
-        "title": "ログが見つかりません"
-      },
-      "runner": {
-        "environment": "環境",
-        "framework": "フレームワーク",
-        "generation": "世代",
-        "hostname": "ホスト名",
-        "provisioning": "プロビジョニング中",
-        "runnerId": "ランナー ID",
-        "startup": "起動",
-        "startupBlank": "空のサンドボックスから起動",
-        "startupBlankDescription": "準備済みのサンドボックスが新しいホームディレクトリで起動しました。",
-        "startupCold": "コールドスタート",
-        "startupColdDescription": "新しいサンドボックスとワークスペースが準備されました。",
-        "startupHome": "ホームディレクトリの再利用",
-        "startupHomeDescription": "新しいサンドボックスでキャッシュ済みのホームディレクトリが復元されました。",
-        "startupSandbox": "サンドボックス再利用",
-        "startupSandboxDescription": "サンドボックスとそのワークスペースが再利用されました。",
-        "startupUnknown": "不明",
-        "startupUnknownDescription": "起動時の再利用に関する詳細は利用できません。",
-        "unavailable": "利用不可"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} が一致しました)",
         "noEvents": "利用可能なイベントはありません",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "コンテキスト",
         "network": "ネットワーク",
-        "runner": "ランナー",
         "steps": "ステップ"
       }
     },
-    "documentTitle": "アクティビティ",
     "events": {
       "agents_one": "エージェント",
       "agents_other": "エージェント",
@@ -1472,7 +1430,9 @@
       "fileTooLarge": "{{filename}} が 5 GB の制限を超えています",
       "googleDrivePicker": {
         "action": "Google Drive からアップロード",
-        "authorizationError": "Google Drive を開けませんでした。ポップアップの許可設定と Google Cloud の許可された生成元の設定を確認してから、もう一度お試しください。",
+        "authorizationError": "Google Drive を開けませんでした。ポップアップが許可されていることを確認してから、もう一度お試しください。",
+        "chooseAccount": "Google アカウントを選択",
+        "downloadFailed": "Google Drive から {{filename}} を取得できませんでした。",
         "otherAccount": "別の Google アカウントを使用",
         "switchAccount": "アカウントを切り替える"
       },
@@ -2549,9 +2509,6 @@
       "add": "追加",
       "configureModel": "モデルの構成",
       "create": {
-        "documentPlaceholder": "ドキュメントにどのような内容を含めますか？",
-        "imagePlaceholder": "作成したい画像を説明してください…",
-        "presentationPlaceholder": "プレゼンテーションのテーマは何ですか？",
         "reportPrompt": "レポートのテーマ、想定読者、参考資料を入力してください。",
         "slideCount": "スライド数",
         "slideCountAuto": "自動",
@@ -2563,7 +2520,6 @@
       "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
-      "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
       "presentationFormat": {
         "html": "Webスライド",
         "htmlDescription": "スライドをすばやく柔軟に作成。",
@@ -2867,7 +2823,7 @@
           "unit": "メンバーごと"
         },
         "pendingState": "{{amount}} 件承諾待ち",
-        "rewardsNote": "タスクの報酬は付与から7日後に失効します。チェックインは UTC 00:00 にリセットされます。Slack の報酬は組織に、それ以外は個人残高に加算されます。",
+        "rewardsNote": "対象のタスクを完了すると、通常10分以内にクレジットが残高に反映されます。タスクの報酬は付与から7日後に失効します。チェックインは UTC 00:00 にリセットされます。Slack の報酬は組織に、それ以外は個人残高に加算されます。",
         "slack": {
           "action": "追加",
           "description": "チームがすでに使っている場所へ",
@@ -2918,18 +2874,20 @@
         "discard": "破棄",
         "discarded": "破棄済み",
         "discarding": "破棄中…",
-        "discardTitle": "下書き {{quantity}} 件を破棄しますか？",
+        "discardTitle_other": "下書き {{count}} 件を破棄しますか？",
         "draftCount_other": "下書き {{count}} 通",
         "emailCount_other": "{{count}} 通のメール",
         "expandAll": "すべて展開",
         "expandEmail": "{{subject}} を展開",
         "failed": "失敗",
         "fromSender": "差出人: {{sender}}",
+        "moreEmails_other": "ほか {{count}} 通",
         "noDrafts": "下書きは残っていません",
         "review": "一括メールを確認",
         "selectEmail": "{{subject}} を選択",
         "selectReady": "送信可能なメールをすべて選択",
         "sendEmails_other": "{{count}} 通のメールを送信",
+        "sendProgress": "送信中 {{done}} / {{total}}…",
         "sendTitle_other": "{{count}} 通のメールを送信しますか？",
         "sentCount_other": "送信済み {{count}} 通",
         "separateEmails": "下書きはそれぞれ個別に送信されます。",
@@ -2964,6 +2922,9 @@
         "openEmail": "メールを開く：{{subject}}",
         "result": "{{succeeded}} 件完了 · {{failed}} 件失敗",
         "resultAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち",
+        "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
+        "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
+        "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
         "search": "件名または送信者で検索",
         "selectAll": "すべて選択",
         "selected": "{{quantity}} 件選択中",
@@ -3212,8 +3173,6 @@
         "default": "考え中..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "アクティビティログを表示する",
-      "viewLogs": "実行ログを表示する",
       "waitingIn": "待機中",
       "workedFor": "{{duration}}で働いていました",
       "workingFor": "{{duration}}作業中"
@@ -5808,6 +5767,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "デバイスを追加",
+    "description": "デバイスの接続時に使うネットワークを保存します。",
+    "discard": "変更を破棄",
+    "discardHelp": "未保存の認証情報と変更が消去されます。",
+    "discardTitle": "この設定を破棄しますか？",
+    "done": "完了",
+    "getCredentials": "認証情報を取得",
+    "hideGuide": "ガイドを閉じる",
+    "notTested": "デバイスの接続はまだテストされていません。",
+    "oauthCredentials": "OAuth 認証情報",
+    "pasteHelp": "2 つの CF-Access ヘッダーをどちらかの欄にまとめて貼り付けられます。",
+    "saved": "ネットワークを保存しました",
+    "savedHelp": "デバイスの追加時にこのネットワークを使用できます。"
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "置き換えをキャンセル",
+    "discard": "変更を破棄",
+    "discardDescription": "変更は保存されていません。",
+    "discardTitle": "変更を破棄しますか？",
+    "noConnections": "接続はまだありません",
+    "replace": "置き換える",
+    "saveChanges": "変更を保存"
+  },
   "projects": {
     "archiveProject": "アーカイブ",
     "back": "Back",
@@ -6006,7 +5989,6 @@
     "deleteConnection": "接続を削除",
     "deleteNetwork": "ネットワークを削除",
     "deviceAddress": "デバイスアドレス",
-    "deviceHeading": "デバイス",
     "direct": "直接接続",
     "directDescription": "デバイスのアドレスとログイン情報を入力します。",
     "directHelp": "サーバー提供元または管理者から案内されたインターネット接続用アドレスを使用します。",
@@ -6093,6 +6075,7 @@
     "usedBy": "この認証情報を使用している接続"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "変更はこのデバイスのすべての接続にすぐ適用されます。",
     "add": "デバイスを追加",
     "addConnection": "接続を追加",
     "addConnectionTo": "{{device}} に接続を追加",
@@ -6105,6 +6088,8 @@
     "authorizedCount": "{{value}} 台を許可済み",
     "cancel": "キャンセル",
     "choosePaired": "ペアリング済みの接続を選択",
+    "connectionAddedAccessNudge": "{{connection}} を保存しました。Okou でこのデバイスを使うには上でアクセス権限を変更してください。",
+    "connectionAddedBadge": "追加済み",
     "connectionCount_one": "{{count}} 件の接続",
     "connectionCount_other": "{{count}} 件の接続",
     "connections": "接続",
@@ -6128,8 +6113,10 @@
     "moveToDevice": "別のデバイスに移動",
     "name": "デバイス名",
     "noConnections": "接続なし",
+    "noConnectionsHelp": "このデバイスに接続するには接続を追加してください。",
     "noMatches": "一致するデバイスがありません",
     "noMatchingConnections": "一致する接続がありません",
+    "noPairedMacTitle": "ペアリング済みの Mac がまだありません",
     "off": "オフ",
     "pairDesktopHelp": "Mac で Okou Desktop にサインインしてください。このデバイスに追加できるコンピューター操作の接続がここに表示されます。",
     "policy": "{{device}} へのアクセス、{{status}}",
@@ -6593,6 +6580,18 @@
       "imageModel": {
         "description": "組み込みの画像生成は、あなたのタスクでこのモデルを使用します。",
         "label": "モデル",
+        "modelDescriptions": {
+          "flux31Image": "リアルな 4K の商品画像",
+          "gptImage2": "文字と画像のレイアウト",
+          "gptImage25Flare": "普段使いの画像をすばやく作成",
+          "gptImage25Sunburst": "画像の一部を正確に編集",
+          "gptImage26Sunburst": "複雑な構図も細部まで描写",
+          "nanoBanana21": "シーンが変わっても被写体を維持",
+          "nanoBanana2Lite": "少ないクレジットで下書き作成",
+          "qwenImage3": "中国語と多言語の文字表現",
+          "recraft41Vector": "編集できるベクター画像",
+          "seedream55": "背景が透明な画像を生成"
+        },
         "saveError": "画像モデルを保存できませんでした。"
       },
       "loadError": "ツールの設定を読み込めませんでした。",
@@ -7860,10 +7859,6 @@
       "settings": "設定",
       "workflow": "ワークフロー",
       "workflows": "ワークフロー"
-    },
-    "composer": {
-      "nextMessage": "次のメッセージを入力してください…",
-      "placeholder": "ワークフローの自動化、タスクの管理を依頼してください..."
     },
     "createDialog": {
       "addAutomation": "オートメーションを追加する",

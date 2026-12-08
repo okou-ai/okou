@@ -126,14 +126,25 @@ export const reconcileOptimisticChatEvents$ = command(
     if (events.length === 0) {
       return;
     }
-    const serverIds = new Set(
-      events.map((event) => {
-        return event.id;
-      }),
-    );
+    const serverIds = new Set<string>();
+    const completedRunIds = new Set<string>();
+    for (const event of events) {
+      serverIds.add(event.id);
+      if (event.eventType === "run.completed" && event.runId !== undefined) {
+        completedRunIds.add(event.runId);
+      }
+    }
     set(internalOptimisticChatEvents$, (prev) => {
       return prev.filter((entry) => {
-        return entry.threadId !== threadId || !serverIds.has(entry.event.id);
+        if (entry.threadId !== threadId) {
+          return true;
+        }
+        const { event } = entry;
+        const isCompletedRunPreview =
+          event.eventType === "output.message" &&
+          event.runId !== undefined &&
+          completedRunIds.has(event.runId);
+        return !serverIds.has(event.id) && !isCompletedRunPreview;
       });
     });
   },

@@ -4,6 +4,7 @@ import {
 } from "./unstarted-run-cleanup";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import { captureBillingRunTerminalSql } from "@okouai/db/operations/billing-run-lifecycle";
+import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   normalizeRunFailureReason,
@@ -192,6 +193,12 @@ function cancellationAccountCleanupCondition() {
     gte(
       query
         .select({ count: count() })
+        .from(sql`cancellation_last_thread_run_meta`),
+      0,
+    ),
+    gte(
+      query
+        .select({ count: count() })
         .from(sql`cancellation_removed_diagnostics`),
       0,
     ),
@@ -241,6 +248,12 @@ function cancellationSlotReleaseCondition() {
     ),
     gte(
       query.select({ count: count() }).from(sql`cancellation_run_billing`),
+      0,
+    ),
+    gte(
+      query
+        .select({ count: count() })
+        .from(sql`cancellation_last_thread_run_meta`),
       0,
     ),
     gte(
@@ -334,16 +347,23 @@ export const commitRunCancellation$ = command(
           .where(cancellationHardUpgradeCondition(args))
           .returning({ id: agentRuns.id }),
       );
+    const terminalIds = writeDb.select({ id: terminal.runId }).from(terminal);
+    const completedAt = new Date(apiStartTime);
     const billing = writeDb
       .$with("cancellation_run_billing", { runId: billingRunAttribution.runId })
       .as(
         captureBillingRunTerminalSql({
-          condition: inArray(
-            agentRuns.id,
-            writeDb.select({ id: terminal.runId }).from(terminal),
-          ),
+          condition: inArray(agentRuns.id, terminalIds),
           status: "cancelled",
-          completedAt: new Date(apiStartTime),
+          completedAt,
+        }),
+      );
+    const lastThreadMeta = writeDb
+      .$with("cancellation_last_thread_run_meta", {})
+      .as(
+        upsertLastThreadRunMetaSql({
+          condition: inArray(agentRuns.id, terminalIds),
+          completedAt,
         }),
       );
     const diagnostics = writeDb.$with("cancellation_removed_diagnostics").as(
@@ -389,6 +409,7 @@ export const commitRunCancellation$ = command(
         terminal,
         hardUpgrade,
         billing,
+        lastThreadMeta,
         diagnostics,
         accounts,
         providers,
@@ -528,6 +549,15 @@ export const failUnacceptedRun$ = command(
           db.select({ runId: cancelledBilling.runId }).from(cancelledBilling),
         ),
     );
+    const lastThreadMeta = db.$with("unaccepted_last_thread_run_meta", {}).as(
+      upsertLastThreadRunMetaSql({
+        condition: inArray(
+          agentRuns.id,
+          db.select({ id: terminal.id }).from(terminal),
+        ),
+        completedAt,
+      }),
+    );
     const diagnostics = db.$with("unaccepted_removed_diagnostics").as(
       db
         .delete(agentRunConnectorDiagnosticRegistrations)
@@ -566,6 +596,10 @@ export const failUnacceptedRun$ = command(
               db.select({ id: terminal.id }).from(terminal),
             ),
             gte(db.select({ count: count() }).from(billing), 0),
+            gte(
+              sql`(SELECT ${count()} FROM unaccepted_last_thread_run_meta)`,
+              0,
+            ),
             gte(db.select({ count: count() }).from(diagnostics), 0),
             gte(db.select({ count: count() }).from(providers), 0),
           ),
@@ -581,6 +615,7 @@ export const failUnacceptedRun$ = command(
         failedBilling,
         cancelledBilling,
         billing,
+        lastThreadMeta,
         diagnostics,
         accounts,
         providers,
@@ -675,6 +710,15 @@ export const commitClerkDeletedOwnerRuns$ = command(
         completedAt,
       }),
     );
+    const lastThreadMeta = db.$with("clerk_last_thread_run_meta", {}).as(
+      upsertLastThreadRunMetaSql({
+        condition: inArray(
+          agentRuns.id,
+          db.select({ runId: cancelled.runId }).from(cancelled),
+        ),
+        completedAt,
+      }),
+    );
     // These registrations are transient runtime attachments, not stored
     // credentials or history. Do not run disconnected account cleanup here.
     const removedDiagnostics = db.$with("clerk_removed_run_diagnostics").as(
@@ -703,7 +747,13 @@ export const commitClerkDeletedOwnerRuns$ = command(
         }),
     );
     const runs = await db
-      .with(cancelled, capturedBilling, removedDiagnostics, released)
+      .with(
+        cancelled,
+        capturedBilling,
+        lastThreadMeta,
+        removedDiagnostics,
+        released,
+      )
       .select({
         runId: cancelled.runId,
         orgId: cancelled.orgId,
@@ -751,6 +801,22 @@ function bannedUserProviderCleanupCondition() {
     )`;
 }
 
+const BANNED_RUN_CANCEL_RETURNING = {
+  runId: agentRuns.id,
+  orgId: agentRuns.orgId,
+  userId: agentRuns.userId,
+  runnerGroup: agentRuns.runnerGroup,
+  modelProviderId: agentRuns.modelProviderId,
+  startedAt: agentRuns.startedAt,
+} as const;
+
+function bannedUserCancellableRunsCondition(userId: string) {
+  return and(
+    eq(agentRuns.userId, userId),
+    inArray(agentRuns.status, ["pending", "running"]),
+  );
+}
+
 // Ban behavior is deliberately separate from account-deletion stop behavior.
 // The entry observes cancellation after scheduling committed releases and
 // notifying runners, preserving this finite write's existing abort boundary.
@@ -771,44 +837,38 @@ export const cancelClerkBannedUserRuns$ = command(
           failureReason: null,
           runnerCancellationMode: "hard",
         })
-        .where(
-          and(
-            eq(agentRuns.userId, userId),
-            inArray(agentRuns.status, ["pending", "running"]),
-          ),
-        )
-        .returning({
-          runId: agentRuns.id,
-          orgId: agentRuns.orgId,
-          userId: agentRuns.userId,
-          runnerGroup: agentRuns.runnerGroup,
-          modelProviderId: agentRuns.modelProviderId,
-          startedAt: agentRuns.startedAt,
-        }),
+        .where(bannedUserCancellableRunsCondition(userId))
+        .returning(BANNED_RUN_CANCEL_RETURNING),
     );
+    const cancelledIds = db.select({ runId: cancelled.runId }).from(cancelled);
     const capturedBilling = db
       .$with("banned_run_billing", { runId: billingRunAttribution.runId })
       .as(
         captureBillingRunTerminalSql({
-          condition: inArray(
-            agentRuns.id,
-            db.select({ runId: cancelled.runId }).from(cancelled),
-          ),
+          condition: inArray(agentRuns.id, cancelledIds),
           status: "cancelled",
           completedAt,
         }),
       );
-    const removedDiagnostics = db.$with("banned_removed_diagnostics").as(
-      db
-        .delete(agentRunConnectorDiagnosticRegistrations)
-        .where(
-          inArray(
-            agentRunConnectorDiagnosticRegistrations.runId,
-            db.select({ runId: cancelled.runId }).from(cancelled),
-          ),
-        )
-        .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+    const lastThreadMeta = db.$with("banned_last_thread_run_meta", {}).as(
+      upsertLastThreadRunMetaSql({
+        condition: inArray(agentRuns.id, cancelledIds),
+        completedAt,
+      }),
     );
+    const removedDiagnostics = db
+      .$with("banned_removed_diagnostics")
+      .as(
+        db
+          .delete(agentRunConnectorDiagnosticRegistrations)
+          .where(
+            inArray(
+              agentRunConnectorDiagnosticRegistrations.runId,
+              cancelledIds,
+            ),
+          )
+          .returning({ runId: agentRunConnectorDiagnosticRegistrations.runId }),
+      );
     const removedAccounts = db.$with("banned_removed_accounts").as(
       db
         .delete(modelProviderAccounts)
@@ -817,6 +877,7 @@ export const cancelClerkBannedUserRuns$ = command(
             isNotNull(modelProviderAccounts.disconnectedAt),
             bannedUserAccountCleanupCondition(),
             gte(db.select({ total: count() }).from(capturedBilling), 0),
+            gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
             gte(db.select({ total: count() }).from(removedDiagnostics), 0),
           ),
         )
@@ -833,9 +894,7 @@ export const cancelClerkBannedUserRuns$ = command(
           .where(bannedUserProviderCleanupCondition())
           .returning({ id: modelProviders.id }),
       );
-    // The statement snapshot still sees preceding Run/account rows. Cleanup
-    // explicitly subtracts the winning terminal/deleted rows instead of relying
-    // on a later statement seeing those writes. Slot release consumes all cleanup.
+    // Subtract winning terminal/deleted rows in-statement so slot release consumes all cleanup.
     const released = db.$with("banned_released_slots").as(
       db
         .delete(activeAgentRuns)
@@ -849,6 +908,7 @@ export const cancelClerkBannedUserRuns$ = command(
                 .where(isNull(cancelled.startedAt)),
             ),
             gte(db.select({ total: count() }).from(capturedBilling), 0),
+            gte(sql`(SELECT ${count()} FROM banned_last_thread_run_meta)`, 0),
             gte(db.select({ total: count() }).from(removedDiagnostics), 0),
             gte(db.select({ total: count() }).from(removedProviders), 0),
           ),
@@ -862,6 +922,7 @@ export const cancelClerkBannedUserRuns$ = command(
       .with(
         cancelled,
         capturedBilling,
+        lastThreadMeta,
         removedDiagnostics,
         removedAccounts,
         removedProviders,

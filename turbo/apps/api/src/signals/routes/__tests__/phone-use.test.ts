@@ -120,6 +120,17 @@ async function setPhoneUse(user: PhoneUser, enabled: boolean) {
   return response.body.effectiveSwitches;
 }
 
+async function setRemoteDevices(user: PhoneUser, enabled: boolean) {
+  webSession(user);
+  await accept(
+    featureSwitchesApi().update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.RemoteDevices]: enabled } },
+    }),
+    [200],
+  );
+}
+
 function registration(installationId: string) {
   return phoneUseApi().register({
     headers,
@@ -281,6 +292,8 @@ describe("Phone Use chat consent", () => {
     const { device } = await registeredPhone(owner);
     const other = phoneUser(owner.orgId);
     await setPhoneUse(other, true);
+    await setRemoteDevices(owner, false);
+    await setRemoteDevices(other, false);
     function grant(generation: number, allow: boolean) {
       return phoneUseApi().grant({
         headers,

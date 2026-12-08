@@ -63,6 +63,7 @@
     <string name="chat_project_name">Nome do projeto</string>
     <string name="chat_project_create">Novo projeto</string>
     <string name="chat_project_create_confirm">Criar</string>
+    <string name="chat_project_create_and_move">Criar e mover</string>
     <string name="chat_project_creating">Criando…</string>
     <string name="chat_project_checking">Verificando…</string>
     <string name="chat_project_create_checking_status">Verificando se o projeto foi criado</string>
@@ -72,8 +73,6 @@
     <string name="chat_project_rename_save">Salvar</string>
     <string name="chat_project_rename_pending">Renomeando projeto…</string>
     <string name="chat_move_project">Mover conversa</string>
-    <string name="chat_move_project_outside">Mover para fora dos projetos</string>
-    <string name="chat_move_project_named">Mover para %1$s</string>
     <string name="chat_project_outside">Fora dos projetos</string>
     <string name="chat_project_archive">Arquivar projeto</string>
     <string name="chat_project_restore">Restaurar projeto</string>

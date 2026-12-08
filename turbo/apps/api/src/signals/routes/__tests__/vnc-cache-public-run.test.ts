@@ -218,7 +218,11 @@ test(
     });
     for (const scene of [first, second]) {
       await expect(
-        runs.readRun(scene.actor, scene.run.runId),
+        runs.readThreadRunOutcome(
+          scene.actor,
+          scene.run.threadId,
+          scene.run.runId,
+        ),
       ).resolves.toMatchObject({ status: "running" });
     }
   },

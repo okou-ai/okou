@@ -5,11 +5,35 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.historyEventWire
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationTurnsTest {
+    @Test
+    fun consumedInputKeepsWaitingActivityUntilHistoryReplacesTheQueuedPrompt() {
+        val queued = row(1, "input.prompt", run = null)
+        val consumed =
+            ComposerMessagePreview(queued.id, CHAT_PERSONAL, "Prompt 1", TextDisposition.Consumed)
+        val stale = content(queued, previews = listOf(consumed))
+        assertTrue(stale.waitingToStart)
+        assertEquals(queued.id, stale.messages.single().key)
+        assertTrue(stale.queue.isEmpty())
+
+        val claimed = row(2, "input.prompt", revoke = queued.id)
+        val current = content(queued, claimed, previews = listOf(consumed))
+        assertFalse(current.waitingToStart)
+        assertEquals(queued.id, current.messages.single().key)
+        assertEquals(claimed.id, current.messages.single().message.id)
+
+        val completed = row(3, "run.completed")
+        val settled = content(queued, claimed, completed, previews = listOf(consumed))
+        assertFalse(settled.waitingToStart)
+        assertEquals(queued.id, settled.messages.single().key)
+        assertEquals(queued.id, settled.completion?.anchorKey)
+    }
+
     @Test
     fun feedbackWithoutReplyOwnsOneHeaderInItsDisplayTurn() {
         val input = row(1, "input.prompt")
@@ -57,6 +81,34 @@ class ConversationTurnsTest {
         assertEquals(legacy.id, after.last().key)
         assertEquals(ReplyPhase.Failed, after[1].summary?.phase)
         assertTrue(after.none { it.feedbackHeaderPhase != null })
+    }
+
+    @Test
+    fun confirmedCompletionShowsTheSavedReplyEvenWithAnOlderPreviewSnapshot() {
+        val input = row(1, "input.prompt")
+        val steer = row(2, "input.prompt")
+        val saved = row(3)
+        val completed = row(4, "run.completed")
+        val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val nextInput = row(5, "input.prompt", run = nextRun)
+        val abandoned =
+            HistoryMessage(
+                "abandoned",
+                HISTORY_RUN,
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, "I will check the")),
+                streaming = true,
+            )
+        val live = abandoned.copy(id = "next-preview", runId = nextRun)
+        val staleOutput =
+            RunOutputState(CHAT_PERSONAL, listOf(abandoned, live), RunOutputPhase.Live)
+
+        val result = content(input, steer, saved, completed, nextInput, output = staleOutput)
+        assertEquals(
+            listOf(input.id, steer.id, saved.id, nextInput.id, live.id),
+            result.messages.map { it.message.id },
+        )
+        assertEquals(ReplyPhase.Completed, result.messages[2].summary?.phase)
     }
 
     @Test

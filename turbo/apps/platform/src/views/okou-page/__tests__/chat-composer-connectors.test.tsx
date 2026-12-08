@@ -257,7 +257,7 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
 test("chat-composer-connector-focus-011 Filtering after inspecting an account closes its panel and restores the launcher on Escape", async () => {
   namedMenuAccounts(context, "Focus app", 21);
   const trigger = await openChatMenu(context);
-  const filter = await screen.findByRole("textbox", {
+  const filter = await screen.findByRole("searchbox", {
     name: "Find connectors...",
   });
   await fill(filter, "Focus app 20");
@@ -318,7 +318,7 @@ test("chat-composer-connector-focus-009 A closed menu keeps the launcher focused
   ).resolves.toBeVisible();
 });
 
-test("Opening the connector directory keeps Add connectors focused as accounts arrive and resets the search on reentry", async () => {
+test("Opening the connector directory keeps search focused as accounts arrive and resets the search on reentry", async () => {
   const rows = namedMenuAccounts(context, "Archive", 21);
   const inventory = context.mocks.deferred<void>();
   context.mocks.api(
@@ -329,15 +329,17 @@ test("Opening the connector directory keeps Add connectors focused as accounts a
     },
   );
   const trigger = await openChatMenu(context);
-  const add = await findFastControl("button", "Add connectors");
-  await waitFor(() => {
-    return expect(add).toHaveFocus();
-  });
-  inventory.resolve();
-  const filter = await screen.findByRole("textbox", {
+  const filter = await screen.findByRole("searchbox", {
     name: "Find connectors...",
   });
-  expect(add).toHaveFocus();
+  await waitFor(() => {
+    return expect(filter).toHaveFocus();
+  });
+  inventory.resolve();
+  await expect(
+    findFastControl("button", /Archive 20/),
+  ).resolves.toBeInTheDocument();
+  expect(filter).toHaveFocus();
   await fill(filter, "Archive 20");
   await expect(findFastControl("button", /Archive 20/)).resolves.toBeVisible();
   await userEvent.keyboard("{Escape}");
@@ -346,7 +348,7 @@ test("Opening the connector directory keeps Add connectors focused as accounts a
   });
   click(trigger);
   const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  const freshFilter = await within(menu).findByRole("textbox", {
+  const freshFilter = await within(menu).findByRole("searchbox", {
     name: "Find connectors...",
   });
   expect(freshFilter).toHaveValue("");

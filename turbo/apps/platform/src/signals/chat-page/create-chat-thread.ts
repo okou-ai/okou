@@ -2025,6 +2025,8 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
       set(registries.connectorCardSignals.subscribe$, signal);
+      set(registries.connectorAccountActionCardSignals.subscribe$, signal);
+      set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
       set(registries.desktopShellAuthorizationCardSignals.subscribe$, signal);
       set(registries.sshAuthorizationCardSignals.subscribe$, signal);
@@ -2151,8 +2153,14 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const connectorCardSignals = createConnectorCardSignalsRegistry();
+  const answeredEventIds$ = createElicitationAnsweredEventIds(
+    chatEvents.chatEvents$,
+  );
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(connector);
+    createConnectorAccountActionCardSignalsRegistry(
+      connector,
+      answeredEventIds$,
+    );
   const permissionCardSignals = createPermissionCardSignalsRegistry();
   const permissionBatchCardSignals = createPermissionBatchCardSignalsRegistry();
   const bankingCardSignals = createBankingCardSignalsRegistry();
@@ -2160,9 +2168,7 @@ function createPagedEventResources({
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry(
-      createElicitationAnsweredEventIds(chatEvents.chatEvents$),
-    );
+    createElicitationActionCardSignalsRegistry(answeredEventIds$);
   const computerUseAuthorizationCardSignals =
     createComputerUseAuthorizationCardSignalsRegistry(threadId);
   const browserAuthorizationCardSignals =

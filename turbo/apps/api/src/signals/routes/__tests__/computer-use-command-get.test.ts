@@ -379,6 +379,11 @@ describe("GET /api/computer-use/commands/:commandId", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
       const noOrg = bdd.user({ orgId: null });
       const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
       const outsider = bdd.user({ orgRole: "org:member" });
@@ -506,6 +511,11 @@ describe("Computer Use screenshot download URLs", () => {
       const api = createComputerUseBddApi(context);
       const owner = bdd.user({ orgRole: "org:admin" });
       const ownerOrgId = requireOrgId(owner);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: owner.userId, orgId: ownerOrgId, orgRole: owner.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
       const noOrg = bdd.user({ orgId: null });
       const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
       const outsider = bdd.user({ orgRole: "org:member" });

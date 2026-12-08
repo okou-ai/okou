@@ -1,8 +1,6 @@
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import {
   emailChannelMessages,
@@ -13,10 +11,7 @@ import { writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
-import {
-  emailChatCallbackPayloadSchema,
-  type EmailDeliveryTarget,
-} from "./email-chat-callback-payload";
+import type { EmailDeliveryTarget } from "./email-chat-callback-payload";
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   canonicalChatEventDeliveryContent,
@@ -164,63 +159,6 @@ export const deliverEmailChatAdmissionFailure$ = command(
       },
       signal,
     );
-    signal.throwIfAborted();
-  },
-);
-
-/** Replays deduplicate on the persisted outbound emailChannelMessages row. */
-export const dispatchEmailChatDeliveryOnce$ = command(
-  async (
-    { set },
-    callbackId: string,
-    _status: "completed" | "failed",
-    signal: AbortSignal,
-  ) => {
-    const db = set(writeDb$);
-    const [callback] = await db
-      .select({
-        payload: agentRunCallbacks.payload,
-        runId: agentRunCallbacks.runId,
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-        chatThreadId: agentRuns.chatThreadId,
-      })
-      .from(agentRunCallbacks)
-      .innerJoin(agentRuns, eq(agentRuns.id, agentRunCallbacks.runId))
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.internalKind, "email:chat"),
-          eq(agentRunCallbacks.status, "pending"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!callback?.chatThreadId) {
-      return;
-    }
-    const payload = emailChatCallbackPayloadSchema.parse(callback.payload);
-    await set(
-      deliverEmailChatAdmissionFailure$,
-      {
-        userId: callback.userId,
-        orgId: callback.orgId,
-        chatThreadId: callback.chatThreadId,
-        target: payload,
-        chatEventId: payload.chatEventId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await db
-      .update(agentRunCallbacks)
-      .set({ status: "delivered" })
-      .where(
-        and(
-          eq(agentRunCallbacks.id, callbackId),
-          eq(agentRunCallbacks.status, "pending"),
-        ),
-      );
     signal.throwIfAborted();
   },
 );

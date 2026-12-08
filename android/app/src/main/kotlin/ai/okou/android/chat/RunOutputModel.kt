@@ -48,10 +48,14 @@ class RunOutputModel(
             epoch++
             mutable.value = RunOutputState(threadId = current.thread?.id)
         }
-        val persisted = current.transcript?.persistedIds.orEmpty()
-        val removed = buffers.keys.filter { it in persisted }
-        for (id in removed) buffers.remove(id)
-        if (removed.isNotEmpty()) {
+        val transcript = current.transcript
+        val removed =
+            transcript != null &&
+                buffers.entries.removeAll { (id, buffer) ->
+                    buffer.threadId == current.thread?.id &&
+                        transcript.settlesOutput(id, buffer.runId)
+                }
+        if (removed) {
             mutable.value = mutable.value.copy(phase = RunOutputPhase.Waiting)
         }
         val run = activeRun(current)
@@ -152,17 +156,23 @@ class RunOutputModel(
 fun HistoryTranscript.liveRunsIncluding(retained: Iterable<String>): List<String> =
     (liveRunIds + retained.filterNot { it in terminatedRunIds }).distinct()
 
-/** Persisted IDs win even when Compose observes the two StateFlows in different frames. */
+private fun HistoryTranscript.settlesOutput(eventId: String, runId: String?): Boolean =
+    eventId in persistedIds ||
+        (runId != null &&
+            runId in terminatedRunIds &&
+            messages.any { it.runId == runId && it.status == "run.completed" })
+
+/** Confirmed history wins even when Compose observes the two StateFlows in different frames. */
 fun HistoryTranscript.withOutput(output: RunOutputState, threadId: String): List<HistoryMessage> {
     if (output.threadId != threadId) return messages
-    val extra = output.messages.filter { it.id !in persistedIds }.groupBy { it.runId }
+    val extra = output.messages.filterNot { settlesOutput(it.id, it.runId) }.groupBy { it.runId }
     if (extra.isEmpty()) return messages
     val positions = mutableMapOf<String, Int>()
     for (index in messages.indices.reversed()) {
         val message = messages[index]
         val runId = message.runId ?: continue
         if (runId !in extra) continue
-        // A confirmed terminal belongs below any retained text from the same run.
+        // A failure or stop belongs below retained text from the same run.
         if (message.isTerminalStatus()) positions[runId] = index
         else positions.putIfAbsent(runId, index + 1)
     }

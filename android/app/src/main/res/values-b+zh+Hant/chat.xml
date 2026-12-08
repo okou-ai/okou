@@ -63,6 +63,7 @@
     <string name="chat_project_name">專案名稱</string>
     <string name="chat_project_create">新增專案</string>
     <string name="chat_project_create_confirm">建立</string>
+    <string name="chat_project_create_and_move">建立並移動</string>
     <string name="chat_project_creating">正在建立…</string>
     <string name="chat_project_checking">正在核對…</string>
     <string name="chat_project_create_checking_status">正在核對建立結果</string>
@@ -72,8 +73,6 @@
     <string name="chat_project_rename_save">儲存</string>
     <string name="chat_project_rename_pending">正在重新命名專案…</string>
     <string name="chat_move_project">移動聊天</string>
-    <string name="chat_move_project_outside">移到專案外</string>
-    <string name="chat_move_project_named">移到 %1$s</string>
     <string name="chat_project_outside">專案外</string>
     <string name="chat_project_archive">封存專案</string>
     <string name="chat_project_restore">還原專案</string>

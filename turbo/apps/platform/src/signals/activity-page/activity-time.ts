@@ -101,3 +101,25 @@ export function formatActivityEventTime(
     clockSecondsFormat,
   )})`;
 }
+
+export function formatLogTime(
+  createdAt: string,
+  clockTimeFormat: Intl.DateTimeFormat,
+): string {
+  return formatActivityClockTime(createdAt, clockTimeFormat);
+}
+
+export function formatDuration(
+  startedAt: string | null,
+  completedAt: string | null,
+  formats: ActivityDurationFormats,
+): string | undefined {
+  if (!startedAt || !completedAt) {
+    return undefined;
+  }
+  const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) {
+    return undefined;
+  }
+  return formatActivityDurationMs(ms, formats);
+}

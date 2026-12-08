@@ -140,4 +140,19 @@
     <string name="push_channel_chat_runs_description">Completed and failed agent replies</string>
     <string name="conversation_action_unavailable_title">Action unavailable</string>
     <string name="conversation_action_unavailable_description">This action does not belong to this chat or is no longer valid.</string>
+    <string name="chat_remote_access">Remote device access</string>
+    <string name="chat_remote_allow">Allow for 1 hour</string>
+    <string name="chat_remote_checking">Checking request…</string>
+    <string name="chat_remote_check_failed">Couldn’t check this request.</string>
+    <string name="chat_remote_approving">Allowing access…</string>
+    <string name="chat_remote_approval_failed">Couldn’t reach Okou.</string>
+    <string name="chat_remote_approval_unconfirmed">Couldn’t confirm access. Ask for a new request.</string>
+    <string name="chat_remote_allowed">Access allowed</string>
+    <string name="chat_remote_sending_followup">Access allowed. Sending follow-up…</string>
+    <string name="chat_remote_followup_unconfirmed">Access allowed. Couldn’t confirm the follow-up.</string>
+    <string name="chat_remote_retry_followup">Retry follow-up</string>
+    <string name="chat_remote_followup_sent">Follow-up sent</string>
+    <string name="chat_remote_cancelled">Request canceled</string>
+    <string name="chat_remote_browser_handoff">Authorize %1$s in your browser.</string>
+    <string name="chat_continue_authorization">Continue authorization</string>
 </resources>

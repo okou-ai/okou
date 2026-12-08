@@ -2,21 +2,22 @@
 
 ## Settings layout
 
-Open from More in Home. Lead with the active workspace and Credits, then
+Open from Settings in the Home toolbar, or from More when Update is visible.
+Lead with the active workspace and Credits, then
 the grouped settings in the order below. Use a switch for direct toggles
 and a matching child page or panel for multi-value settings. Back restores
 the previous scroll and originating focus. Closing Settings preserves the
 workspace page, draft or conversation.
 
-| Group       | Contents                                                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.             |
-| Model       | Default Model and Model Accounts for the current member and workspace.                                                                           |
-| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                                      |
-| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                                          |
-| Appearance  | Display mode and palette.                                                                                                                        |
-| Region      | Language and time zone.                                                                                                                          |
-| Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                                  |
+| Group       | Contents                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
+| Model       | Default Model and Model Accounts for the current member and workspace.                                                                      |
+| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                                 |
+| My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                                     |
+| Appearance  | Display mode and palette.                                                                                                                   |
+| Region      | Language and time zone.                                                                                                                     |
+| Account     | Account and Security, Email Updates. Show signed-in email, Web security entry and native sign-out confirmation.                             |
 | This device | Notifications, App Update, and (when `_debug` is enabled) Developer options. App Update shares state with the Home entry and update detail. |
 
 Use 720dp maximum content, 24dp side insets, scrollable body and shared
@@ -34,11 +35,21 @@ Use 20dp Material Symbols Outlined. Use `memory` for default and image
 models, `account_circle` for model accounts, `verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
 for Morning Brief, `lightbulb` for suggestions, `notifications` for device
-notifications, and `code` for Developer options and Build commit. Build commit
-also has a trailing `open_in_new` icon. The title identifies each setting.
+notifications, and `code` for the Developer options entry. Build commit has no
+leading icon and retains its trailing `open_in_new` icon. Account and Security's
+Web management row uses the same external-link marker. The title identifies each setting.
 Palette swatches are 24dp with 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
+
+Read-only detail groups use 16dp inner padding, 8dp between fields and
+`bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
+using tabular digits for numbers and times. When the card is narrower than
+312dp or font scale exceeds 1.3, put each value below its label, aligned at
+the start. Share this rule across device checks, provider credits, reset-credit
+counts and credit breakdowns. App Update follows the same setting-row rule
+instead of a separate threshold. Preserve meaningful identity icons and
+interactive controls; individual technical details do not repeat decorative icons.
 
 ## Preference defaults and scope
 
@@ -130,13 +141,13 @@ choice content on refresh and apply shared failure rules. In Settings,
 hide the entry after the Auto preference is confirmed. Keep an open
 picker available until the user dismisses it.
 
-| Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, 16dp horizontal and 12dp vertical padding, 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
-| Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                       |
-| Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                            |
-| Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                               |
-| Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, 16dp side and 12dp vertical padding, 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle.                                                                                                                                                                                                                                                       |
+| Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                                     |
+| Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                                                          |
+| Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                                             |
+| Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, 16dp side and 12dp vertical padding, 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle.                                                                                                                                                                                                                                                                                     |
 
 Expose Fast Mode only for a specific eligible subscription-backed
 model and a valid server multiplier greater than zero. Use localized
@@ -198,13 +209,15 @@ when missing and reserve 0% for a confirmed zero. If available,
 display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. For an eligible connected account that
 confirms reset support, does not require reconnection, and has at least one
-remaining reset credit, show `Resets available · <N>`, any future expiration
+remaining reset credit, show `Resets available` with its aligned count, any future expiration
 time using tabular digits in `bodyMedium` (`OnSurfaceVariant`), and a default
 Material 3 `TextButton` (`Reset usage`, at least `48dp` touch height with `2dp`
 keyboard focus outline) inside the details region, separate from the selectable
 account row. Hide the reset block for unsupported providers, reconnect-required
-accounts, and missing or zero counts. Stack the metadata and button vertically
-at narrow widths or large text sizes. Both active and standby accounts can
+accounts, and missing or zero counts. Keep the count above the expiration and
+independent action. Stack the expiration and button vertically at narrow widths
+or large text sizes. Provider credits use the same label/value layout.
+Both active and standby accounts can
 reset without switching the active account.
 
 Tapping `Reset usage` opens the shared confirmation dialog naming the target
@@ -238,7 +251,9 @@ separate personal usage-pack and authorized administrator workspace
 cards with distinct scope names. Show confirmed purchase, reward,
 and service-provided breakdown where applicable. Use the Settings
 card surface and shape, 24/32sp tabular main value, and 14/20sp
-details. Show zero only when confirmed.
+details. Detail values stack using the shared read-only layout at narrow widths
+or large text sizes. Allow the main balance and its unit to wrap when needed.
+Show zero only when confirmed.
 
 Restore confirmed scoped caches and refresh on open, foreground and
 return from Web. Revalidate administrator scope and remove the card
@@ -343,6 +358,10 @@ On Android 13+, request `POST_NOTIFICATIONS` at most once after the user's
 first accepted message send on push-capable devices (never on cold launch,
 rejected sends, or devices where push is unavailable).
 
+Run notifications use the monochrome Okou mark as the small icon and brand
+orange (`#FFA500`) as the system notification accent. Android controls the
+final tint on each notification surface.
+
 Tapping a run completion or failure notification routes into the matching
 authenticated account, automatically switching to the target workspace if
 needed (including during fast-path startup before remaining memberships finish
@@ -371,20 +390,32 @@ title, scroll state, system Back, and return-focus restoration. If a refresh or
 workspace switch confirms `_debug` is disabled while viewing `Developer
 options`, exit cleanly to Settings Overview and drop pending row focus
 restoration. Display a `SettingsGroup` containing a clickable `Build commit`
-row with leading `code` icon, the APK's 40-character lowercase build commit SHA
+row without a leading icon or reserved icon slot, the APK's 40-character lowercase build commit SHA
 in monospace `bodyMedium` (`OnSurfaceVariant`) supporting text wrapping without
 truncation at `320dp` and `200%` font scale, and trailing `open_in_new` icon.
-Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` in the
-browser, showing the standard browser-unavailable Toast when no browser can
-handle the link.
+Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` using the
+same [Custom Tabs behavior as conversation reference links](conversation.md#links-and-cards).
+Show the standard browser-unavailable Toast if Android cannot open the link.
 
-Below Build commit, show a read-only Push diagnostics group. Show Google Play
-services, app notification permission, and the chat-run notification channel as
-separate device states. Refresh the local device checks on entry and foreground
-return. Show the latest completed registration sync and latest observed FCM
-receipt with their time and outcome for the current session. Recent events are
-kept in process memory and cleared when the session changes. Opening the page
-does not start a registration sync or send a notification.
+Below Build commit, show peer `Push diagnostics` and `Recent push records`
+Settings sections with the standard outside heading, 8dp heading gap and 24dp
+between groups. The first card uses the shared read-only detail layout for
+Google Play services, app notification permission and the chat-run notification
+channel. Keep all three labels visible while checking. Refresh local checks on
+entry and foreground return without changing existing event records.
+
+The second card shows `Registration result` and `Push handling`, separated by a
+standard divider. Use a 16/24sp title, separate 14/20sp localized time and
+14/20sp outcome; put the time below the title under the shared stacking rule.
+Do not repeat a leading icon. Absent records display `No record` without a
+fabricated time. Preserve every recorded outcome, including foreground skips,
+and retain ordinary supporting colors for closed notification settings,
+unavailable capabilities and historical temporary failures. These results do
+not establish current end-to-end delivery or whether the user saw a notification.
+
+End the page after the recent push records card without an explanatory footer.
+Records remain process-local and clear when the login session changes. Opening
+the page does not start a registration sync or send a notification.
 
 ## Acceptance scenarios
 

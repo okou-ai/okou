@@ -301,6 +301,9 @@ pub struct SubscribeConfig {
     pub heartbeat_interval: Option<Duration>,
     /// Override timing parameters. `None` uses [`TimingConfig::default()`].
     pub timing: Option<TimingConfig>,
+    /// When `true`, attach with `MODE_PRESENCE` and enter channel presence after
+    /// each attach (including reconnects). Defaults to `false`.
+    pub enter_presence: bool,
 }
 
 impl SubscribeConfig {
@@ -319,6 +322,7 @@ impl SubscribeConfig {
             rest_host: None,
             heartbeat_interval: None,
             timing: None,
+            enter_presence: false,
         }
     }
 }

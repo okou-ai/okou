@@ -9,7 +9,6 @@ import {
   chatThreadModelSelectionContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR } from "@okouai/api-contracts/contracts/paid-tools";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
@@ -32,7 +31,6 @@ import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { runModelsRoutes } from "../run-models";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -73,9 +71,8 @@ const runsQueueApi = app(runsQueueContract);
 
 const extraApp = setupApp({
   context,
-  routes: [...logsRoutes, ...runsCancelRoutes, ...webhooksAgentCompleteRoutes],
+  routes: [...runsCancelRoutes, ...webhooksAgentCompleteRoutes],
 });
-const logsByIdApi = extraApp(logsByIdContract);
 const runsCancelApi = extraApp(runsCancelContract);
 const webhookCompleteApi = extraApp(webhookCompleteContract);
 
@@ -264,23 +261,14 @@ describe("RUN-02: model provider selection and built-in admission", () => {
       const execution = await owner.executionInput(created.runId);
       const dispatch = runs.dispatchedRun(created.runId);
       const authHeaders = signIn(actor);
-      const [eventRows, logDetail] = await Promise.all([
-        accept(
-          threadEventsApi.rows({
-            headers: authHeaders,
-            params: { threadId: created.threadId },
-            query: { sinceSeqId: 0, limit: 50 },
-          }),
-          [200],
-        ),
-        accept(
-          logsByIdApi.getById({
-            headers: authHeaders,
-            params: { id: created.runId },
-          }),
-          [200],
-        ),
-      ]);
+      const eventRows = await accept(
+        threadEventsApi.rows({
+          headers: authHeaders,
+          params: { threadId: created.threadId },
+          query: { sinceSeqId: 0, limit: 50 },
+        }),
+        [200],
+      );
       const events = projectChatEventRows(eventRows.body.rows);
 
       expect(execution.firewalls).toContainEqual(
@@ -289,14 +277,16 @@ describe("RUN-02: model provider selection and built-in admission", () => {
           name: "model-provider:openrouter-codex",
         }),
       );
+      expect(execution.billableFirewalls).toContain(
+        "model-provider:openrouter-codex",
+      );
       expect(
         execution.platformEnvironment[
           ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
         ],
       ).toBeUndefined();
-      expect(logDetail.body.modelProvider).toBe("built-in");
 
-      for (const surface of [dispatch, execution, events, logDetail.body]) {
+      for (const surface of [dispatch, execution, events]) {
         expect(JSON.stringify(surface)).not.toContain(
           DEV_SEED_SENTINEL_MANAGED_MODEL_KEY,
         );
@@ -376,7 +366,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
     "run-lifecycle-admission.bdd-003 (1/2) accepts browser session cancellation for a running chat Run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, owner } = await setupProRunActor({
+      const { actor, owner, runs } = await setupProRunActor({
         withClaudeSubscription: false,
       });
       const firstRun = await owner.run(() => {
@@ -395,14 +385,13 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
         [200],
       );
       expect(cancelResponse.body.status).toBe("cancelled");
-      const afterCancel = await accept(
-        logsByIdApi.getById({
-          headers: authHeaders,
-          params: { id: firstRun.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const afterCancel = await runs.readThreadRunOutcome(
+        actor,
+        firstRun.threadId,
+        firstRun.runId,
       );
-      expect(afterCancel.body.status).toBe("cancelled");
+      expect(afterCancel.status).toBe("cancelled");
     },
   );
 
@@ -448,14 +437,12 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
       ]);
       expect(sandboxAttempt.status).toBe(403);
       expect(okouAttempt.status).toBe(403);
-      const stillRunning = await accept(
-        logsByIdApi.getById({
-          headers: signIn(actor),
-          params: { id: targetRun.runId },
-        }),
-        [200],
+      const stillRunning = await runs.readThreadRunOutcome(
+        actor,
+        targetRun.threadId,
+        targetRun.runId,
       );
-      expect(stillRunning.body.status).toBe("running");
+      expect(stillRunning.status).toBe("running");
 
       const patCancel = await accept(
         runsCancelApi.cancel({
@@ -465,14 +452,13 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
         [200],
       );
       expect(patCancel.body.status).toBe("cancelled");
-      const afterPatCancel = await accept(
-        logsByIdApi.getById({
-          headers: signIn(actor),
-          params: { id: targetRun.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const afterPatCancel = await runs.readThreadRunOutcome(
+        actor,
+        targetRun.threadId,
+        targetRun.runId,
       );
-      expect(afterPatCancel.body.status).toBe("cancelled");
+      expect(afterPatCancel.status).toBe("cancelled");
     },
   );
 

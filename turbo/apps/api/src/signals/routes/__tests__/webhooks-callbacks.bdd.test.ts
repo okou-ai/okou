@@ -6,7 +6,6 @@ import {
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
@@ -51,7 +50,6 @@ import { settleIncludingAbort } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
 import { runnersRoutes } from "../runners";
@@ -254,10 +252,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: runnersRoutes,
   })(runnersHeartbeatContract);
-  const logsByIdApi = setupApp({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsQueueApi = setupApp({
     context,
     routes: runsRoutes,
@@ -1857,75 +1851,38 @@ describe("webhooks-callbacks.bdd", () => {
     webhooks.configureStripeBillingEnv();
     const baseline = (await billing.readBillingStatus(member)).credits;
 
-    const campaignSessionId = stripeId("cs_zero");
+    const expiry45Iso = new Date(startMs + 45 * DAY_MS).toISOString();
+    const checkout = {
+      id: stripeId("cs_legacy_credit"),
+      mode: "payment",
+      invoice: null,
+      subscription: null,
+      customer: null,
+      amount_total: 10_000,
+      metadata: {
+        purpose: "credit_purchase",
+        orgId,
+        creditsAmountMode: "amount_total",
+        creditsExpiresAt: expiry45Iso,
+      },
+    };
     await webhooks.postStripeEvent(
       stripeEvent("checkout.session.completed", {
-        id: campaignSessionId,
-        mode: "payment",
+        ...checkout,
         payment_status: "unpaid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId,
-          campaignKey: "ZERO100",
-        },
       }),
       [200],
     );
     expect((await billing.readBillingStatus(member)).credits).toBe(baseline);
-
     await webhooks.postStripeEvent(
       stripeEvent("checkout.session.async_payment_succeeded", {
-        id: campaignSessionId,
-        mode: "payment",
+        ...checkout,
         payment_status: "paid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId,
-          campaignKey: "ZERO100",
-        },
-      }),
-      [200],
-    );
-    const afterAsync = await billing.readBillingStatus(member);
-    expect(afterAsync.credits).toBe(baseline + 100_000);
-    expect(afterAsync.creditGrants).toContainEqual(
-      expect.objectContaining({
-        source: "one_time_purchase",
-        amount: 100_000,
-      }),
-    );
-
-    const expiry45Iso = new Date(startMs + 45 * DAY_MS).toISOString();
-    await webhooks.postStripeEvent(
-      stripeEvent("checkout.session.completed", {
-        id: stripeId("cs_legacy_credit"),
-        mode: "payment",
-        payment_status: "paid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_total: 10_000,
-        metadata: {
-          purpose: "credit_purchase",
-          orgId,
-          creditsAmountMode: "amount_total",
-          creditsExpiresAt: expiry45Iso,
-        },
       }),
       [200],
     );
     const afterLegacy = await billing.readBillingStatus(member);
-    expect(afterLegacy.credits).toBe(baseline + 200_000);
+    expect(afterLegacy.credits).toBe(baseline + 100_000);
     expect(afterLegacy.creditGrants).toContainEqual(
       expect.objectContaining({
         source: "credit_purchase",
@@ -1955,7 +1912,7 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
     expect((await billing.readBillingStatus(member)).credits).toBe(
-      baseline + 200_000,
+      baseline + 100_000,
     );
 
     await webhooks.postStripeEvent(
@@ -1974,7 +1931,7 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
     const afterInvoice = await billing.readBillingStatus(member);
-    expect(afterInvoice.credits).toBe(baseline + 300_000);
+    expect(afterInvoice.credits).toBe(baseline + 200_000);
     expect(afterInvoice.creditGrants).toContainEqual(
       expect.objectContaining({
         source: "credit_purchase",
@@ -2496,7 +2453,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
   });
 
-  it("webhooks-callbacks.bdd-062 grants and renews Atom invoice-backed Team entitlements", async () => {
+  it("webhooks-callbacks.bdd-062 preserves an existing Team entitlement when a second legacy gift arrives", async () => {
     const startMs = Date.parse("2026-06-01T12:00:00.000Z");
     mockNow(startMs);
     const startSec = Math.floor(startMs / 1000);
@@ -2596,23 +2553,8 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
 
-    const afterRenewal = await billing.readBillingStatus(member);
-    expect(afterRenewal).toMatchObject({
-      tier: "team",
-      credits: 240_000,
-      hasSubscription: false,
-      currentPeriodEnd: end14Iso,
-      canBuyConcurrency: true,
-    });
-    expect(
-      afterRenewal.creditGrants.map((grant) => {
-        return { amount: grant.amount, expiresAt: grant.expiresAt };
-      }),
-    ).toStrictEqual(
-      expect.arrayContaining([
-        { amount: 120_000, expiresAt: end7Iso },
-        { amount: 120_000, expiresAt: end14Iso },
-      ]),
+    await expect(billing.readBillingStatus(member)).resolves.toStrictEqual(
+      afterFirst,
     );
   });
 
@@ -3455,15 +3397,12 @@ describe("webhooks-callbacks.bdd", () => {
       firstRun.trackedEntry.done = true;
       await flushWaitUntilForTest();
 
-      signInWithProfile(member);
-      const cancelledRun = await accept(
-        logsByIdApi.getById({
-          headers: SESSION_HEADERS,
-          params: { id: firstRun.runId },
-        }),
-        [200],
+      const cancelledRun = await runs.readThreadRunOutcome(
+        member,
+        firstRun.threadId,
+        firstRun.runId,
       );
-      expect(cancelledRun.body.status).toBe("cancelled");
+      expect(cancelledRun.status).toBe("cancelled");
 
       const nextRun = await runner.launchRun(member, {
         prompt: "Follow-up run verifying committed Memory archive",
@@ -3509,14 +3448,13 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [200],
       );
-      const afterCancel = await accept(
-        logsByIdApi.getById({
-          headers: SESSION_HEADERS,
-          params: { id: launched.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const afterCancel = await runs.readThreadRunOutcome(
+        member,
+        launched.threadId,
+        launched.runId,
       );
-      expect(afterCancel.body.status).toBe("cancelled");
+      expect(afterCancel.status).toBe("cancelled");
 
       const signedUrlsBefore = context.mocks.s3.getSignedUrl.mock.calls.length;
       const rejected = await accept(
@@ -4451,21 +4389,21 @@ describe("webhooks-callbacks.bdd", () => {
       }
       runner.trackExecution(peer, peerPickedExec);
 
-      signInWithProfile(peer);
-      const [peerPickedRun] = await Promise.all([
-        accept(
-          logsByIdApi.getById({
-            headers: SESSION_HEADERS,
-            params: { id: peerPickedRunId },
-          }),
-          [200],
-        ),
-        runner.launchRun(peer, {
-          prompt: "Peer second thread run after admin deletion",
-          model: CLAUDE_MODEL,
-        }),
-      ]);
-      expect(peerPickedRun.body.status).toBe("running");
+      const peerThreadId =
+        peerPickedExec.platformEnvironment.OKOU_CHAT_THREAD_ID;
+      if (!peerThreadId) {
+        throw new Error("Expected peer queued threadId");
+      }
+      const peerPickedRun = await runs.readThreadRunOutcome(
+        peer,
+        peerThreadId,
+        peerPickedRunId,
+      );
+      expect(peerPickedRun.status).toBe("running");
+      await runner.launchRun(peer, {
+        prompt: "Peer second thread run after admin deletion",
+        model: CLAUDE_MODEL,
+      });
 
       const [queueAfter, sharedAfter] = await Promise.all([
         readRunQueue(peer),

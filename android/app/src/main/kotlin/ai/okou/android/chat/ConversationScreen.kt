@@ -11,6 +11,8 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.state.ConversationSharePosition
+import ai.okou.android.state.rememberConversationSharePosition
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -152,10 +154,12 @@ internal fun ConversationRoute(
     modelOptions: DefaultModelOptions? = null,
     actionOrgId: String? = null,
     actionUserId: String? = null,
+    shareVisit: ConversationShareVisit? = null,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val state = model.uiState.collectAsStateWithLifecycle().value
+    val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
     val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
     val input = if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
     val localMessages by
@@ -229,7 +233,7 @@ internal fun ConversationRoute(
     val summarizeRun = activeRun.takeIf {
         execution == HistoryExecution.Running && !missing
     }
-    SideEffect { visit?.showRunActivity(summarizeRun) }
+    LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
     val activityText =
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
@@ -247,8 +251,8 @@ internal fun ConversationRoute(
     }
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
-    val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
-    SideEffect { visit?.showFollowup(followupKey) }
+    val followupKey = completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
+    LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
     // A cached transcript can be laid out before the foreground read visit attaches.
     val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
@@ -388,7 +392,31 @@ internal fun ConversationRoute(
                             } == true)
                 }
             }
-        val timeline = if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
+        val shareRows = sharing?.rows
+        val shareReady = sharing != null && sharing.progress != ConversationShareProgress.Preparing
+        val timeline =
+            if (shareReady) shareRows.orEmpty().asReversed()
+            else if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
+        var originalSharePosition by rememberConversationSharePosition()
+        val restoringSharePosition = shareVisit == null && originalSharePosition != null
+        SideEffect {
+            if (shareVisit != null) {
+                val original =
+                    originalSharePosition
+                        ?: position.captureSharePosition().also {
+                            originalSharePosition = it
+                        }
+                if (shareReady && !original.selectionPresented) {
+                    position.restoreSharePosition(timeline, original, incomingTimeline)
+                    originalSharePosition = original.copy(selectionPresented = true)
+                }
+            } else if (
+                originalSharePosition != null && (incomingTimeline.isNotEmpty() || missing)
+            ) {
+                position.restoreSharePosition(incomingTimeline, checkNotNull(originalSharePosition))
+                originalSharePosition = null
+            }
+        }
         val runningRows =
             if (execution == HistoryExecution.Running) setOf(TimelineActivity) else emptySet()
         val runningFrame = rememberRunningWaveFrame(position, runningRows)
@@ -606,7 +634,9 @@ internal fun ConversationRoute(
         LaunchedEffect(positioned, previewId) {
             // A newly submitted local preview is an action in this chat. A restored preview
             // belongs to the original attempt and should leave the restored reading position.
-            if (positioned && previewId != null && previewId != lastPreviewId) {
+            if (
+                shareVisit == null && positioned && previewId != null && previewId != lastPreviewId
+            ) {
                 pendingFind?.finishPositioning()
                 position.scrollToItem(0)
             }
@@ -643,6 +673,7 @@ internal fun ConversationRoute(
             }
         val displayedConfirmation =
             when {
+                shareVisit != null -> null
                 !readingReady || latestConfirmed == null || !latestAtReadingEdge -> null
                 state.confirmation != null -> state.confirmation
                 else ->
@@ -657,7 +688,7 @@ internal fun ConversationRoute(
         SideEffect {
             val lateFollowup =
                 followupResult?.followup != null && waitingFollowupKey == followupResult.key
-            if (readingReady) {
+            if (readingReady && shareVisit == null && !restoringSharePosition) {
                 // At the end, the reverse list stays anchored as the completion row grows.
                 if (!atEnd) {
                     position.keepMessageWhenStatusMoves(
@@ -682,8 +713,9 @@ internal fun ConversationRoute(
             waitingFollowupKey = followupKey.takeIf { followupResult?.followup == null }
             lastReply = newestReply
         }
-        LaunchedEffect(model, thread?.id, position, readingReady, visible, density) {
-            if (!readingReady || !visible || thread == null) return@LaunchedEffect
+        LaunchedEffect(model, thread?.id, position, readingReady, visible, density, shareVisit) {
+            if (!readingReady || !visible || thread == null || shareVisit != null)
+                return@LaunchedEffect
             snapshotFlow {
                 when {
                     position.isScrollInProgress -> null
@@ -702,6 +734,7 @@ internal fun ConversationRoute(
         val jump =
             when {
                 stopPlacement?.workflowBounds != null -> null
+                shareVisit != null -> null
                 missing || !readingReady -> null
                 newReplyUnseen && (position.canScrollBackward || revealHiddenReply) ->
                     R.string.conversation_new_reply
@@ -936,6 +969,21 @@ internal fun ConversationRoute(
                                     }
                                 }
                             is ConversationMessage -> {
+                                if (sharing != null && shareReady) {
+                                    val message = entry.message
+                                    ConversationShareChoice(
+                                        message,
+                                        selected = message.id in sharing.selected,
+                                        onClick = { shareVisit.toggle(message.id) },
+                                        modifier =
+                                            Modifier.padding(
+                                                top =
+                                                    if (index == timeline.lastIndex) 0.dp
+                                                    else 20.dp,
+                                            ),
+                                    )
+                                    return@itemsIndexed
+                                }
                                 val highlight =
                                     readingTarget
                                         ?.takeIf { positioned && entry.includes(targetMessageId) }
@@ -1036,7 +1084,7 @@ internal fun ConversationRoute(
                             }
                         }
                     }
-                    if (visibleTimeline.isEmpty()) {
+                    if (visibleTimeline.isEmpty() && !shareReady) {
                         item(key = TimelineInitial) {
                             when {
                                 missing -> ContentReadFeedback(R.string.history_missing)
@@ -1157,6 +1205,40 @@ private fun List<ConversationTimelineRow>.activeModelNotice(): String? =
     (firstOrNull { it.key == TimelineActivity } as? ConversationActivityRow)?.modelNotice
 
 private data class ReadingPosition(val anchor: ConversationAnchor?)
+
+private fun LazyListState.captureSharePosition(): ConversationSharePosition {
+    val index = firstVisibleItemIndex
+    return ConversationSharePosition(
+        layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String,
+        index,
+        firstVisibleItemScrollOffset,
+    )
+}
+
+private fun LazyListState.restoreSharePosition(
+    rows: List<ConversationTimelineRow>,
+    position: ConversationSharePosition,
+    source: List<ConversationTimelineRow>? = null,
+) {
+    val index = rows.indexOfFirst { it.key == position.key }
+    if (index >= 0) {
+        requestScrollToItem(index + 1, position.offset)
+        return
+    }
+    if (position.index > 0 && source != null) {
+        val rowIndices = rows.withIndex().associate { it.value.key to it.index }
+        val sourceIndex = (position.index - 1).coerceAtMost(source.size)
+        val next = source.asSequence().drop(sourceIndex).firstNotNullOfOrNull { rowIndices[it.key] }
+        val previous =
+            next
+                ?: source.subList(0, sourceIndex).asReversed().firstNotNullOfOrNull {
+                    rowIndices[it.key]
+                }
+        requestScrollToItem(previous?.plus(1) ?: 0)
+        return
+    }
+    requestScrollToItem(position.index.coerceAtMost(rows.size), position.offset)
+}
 
 private fun LazyListState.keepReplyTop(key: String) {
     val reply = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return

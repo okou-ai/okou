@@ -49,7 +49,7 @@ class DeveloperOptionsSettingsModelTest {
         )
         assertEquals(
             "https://github.com/okou-ai/okou/commit/${BuildConfig.GIT_COMMIT_SHA}",
-            githubCommitUrl(BuildConfig.GIT_COMMIT_SHA),
+            githubCommitUrl(BuildConfig.GIT_COMMIT_SHA).toString(),
         )
     }
 

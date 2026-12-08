@@ -95,12 +95,14 @@ function replay(receipt: Receipt, body: NotifyMailBody, payloadHash: string) {
 
 function notificationTemplate(
   body: NotifyMailBody,
-  runId: string,
+  chatThreadId: string | null,
 ): EmailTemplate {
   const props = {
     subject: body.subject,
     text: body.text,
-    runUrl: `${env("APP_URL")}/activities/${runId}`,
+    runUrl: chatThreadId
+      ? `${env("APP_URL")}/chats/${chatThreadId}`
+      : `${env("APP_URL")}/`,
   };
   return body.kind === "morning-brief"
     ? {
@@ -117,12 +119,13 @@ function buildNotificationOutboundEmail(
   owner: Owner & { readonly runId: string },
   body: NotifyMailBody,
   email: string,
+  chatThreadId: string | null,
 ): OutboundEmail {
   return {
     to: [email],
     subject: body.subject,
     headers: buildUnsubscribeHeaders(buildOneClickUnsubscribeUrl(owner.userId)),
-    template: notificationTemplate(body, owner.runId),
+    template: notificationTemplate(body, chatThreadId),
   };
 }
 
@@ -130,6 +133,7 @@ interface NotificationDelivery {
   readonly idempotencyKey: string;
   readonly payloadHash: string;
   readonly email: string | null;
+  readonly chatThreadId: string | null;
 }
 
 const MORNING_BRIEF_SOURCE_REQUIRED =
@@ -266,7 +270,12 @@ const commitMailNotification$ = command(
         },
         outbound:
           result.receipt.status === "sent" && delivery.email
-            ? buildNotificationOutboundEmail(owner, body, delivery.email)
+            ? buildNotificationOutboundEmail(
+                owner,
+                body,
+                delivery.email,
+                delivery.chatThreadId,
+              )
             : null,
       };
     }
@@ -311,6 +320,7 @@ export const prepareMailNotification$ = command(
       .select({
         triggerSource: agentRuns.triggerSource,
         status: agentRuns.status,
+        chatThreadId: agentRuns.chatThreadId,
       })
       .from(agentRuns)
       .where(
@@ -386,6 +396,7 @@ export const prepareMailNotification$ = command(
         idempotencyKey,
         payloadHash,
         email: subscription.email,
+        chatThreadId: run.chatThreadId,
       },
       signal,
     );

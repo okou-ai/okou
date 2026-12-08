@@ -14,7 +14,6 @@ import {
   type CreateCustomConnectorBody,
   type SaveCustomConnectorProposalBody,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import {
@@ -50,7 +49,6 @@ import { customConnectorsGetRoutes } from "../custom-connectors-get";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import { customConnectorsUpdateRoutes } from "../custom-connectors-update";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
-import { logsRoutes } from "../logs";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -4039,7 +4037,6 @@ const runApp = setupApp({
     ...customConnectorsValuesSetRoutes,
     ...customConnectorOAuth2Routes,
     ...runnersRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -4053,7 +4050,6 @@ const runConnectorAccountsApi = runApp(connectorAccountsContract);
 const runCustomConnectorsApi = runApp(customConnectorsContract);
 const runCustomConnectorByIdApi = runApp(customConnectorByIdContract);
 const runRunnerSyncApi = runApp(runnersConnectorRuntimeSyncContract);
-const runByIdApi = runApp(logsByIdContract);
 const runCancelApi = runApp(runsCancelContract);
 const runAgentCompleteApi = runApp(webhookCompleteContract);
 const runFirewallAuthApi = runApp(runWebhookContract);
@@ -4264,29 +4260,14 @@ describe("connectors BDD Run flows", () => {
             mockNow(issuedAtMs);
             await Promise.all(
               group.map(async (tracked) => {
-                const current = await accept(
-                  runByIdApi.getById({
+                const cancelled = await accept(
+                  runCancelApi.cancel({
                     headers: ownerHeaders,
                     params: { id: tracked.runId },
                   }),
-                  [200],
+                  [200, 400, 404],
                 );
-                if (
-                  ["queued", "pending", "running"].includes(current.body.status)
-                ) {
-                  await accept(
-                    runCancelApi.cancel({
-                      headers: ownerHeaders,
-                      params: { id: tracked.runId },
-                    }),
-                    [200],
-                  );
-                }
-                if (
-                  !["completed", "failed", "timeout"].includes(
-                    current.body.status,
-                  )
-                ) {
+                if (cancelled.status === 200) {
                   await accept(
                     runAgentCompleteApi.complete({
                       headers: runBearerHeaders(tracked.sandboxToken),

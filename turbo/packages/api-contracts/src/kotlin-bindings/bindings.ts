@@ -41,6 +41,7 @@ import {
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
+import { remoteDevicesContract } from "../contracts/remote-devices";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
@@ -64,12 +65,16 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { artifactAccessContract } from "../contracts/artifact-access";
+import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
-import { personalModelProviderAccountsByIdContract } from "../contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalSubscriptionsContract,
+} from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   workflowAutomationsContract,
@@ -81,6 +86,8 @@ import {
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
+import { connectorPermissionsContract } from "../contracts/connector-permissions";
+import { browserAuthorizationRequestsContract } from "../contracts/browser";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -211,6 +218,23 @@ const connectorBindings = [
     route: chatConnectorAccessContract.updateAccountPolicy,
   },
   {
+    name: "approveConnectorAccount",
+    response: "ConnectorAccountPolicy",
+    request: "ApproveConnectorAccountRequest",
+    route: chatConnectorAccessContract.approveAccount,
+  },
+  {
+    name: "connectorPermissionGrants",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.get,
+  },
+  {
+    name: "patchConnectorPermissionGrants",
+    request: "ConnectorPermissionPatch",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.apply,
+  },
+  {
     name: "connectorAccounts",
     response: "ConnectorAccounts",
     route: connectorAccountsContract.connections,
@@ -306,6 +330,17 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "browserAuthorizationRequest",
+    response: "BrowserAuthorizationRequest",
+    route: browserAuthorizationRequestsContract.get,
+  },
+  {
+    name: "applyBrowserAuthorizationRequest",
+    request: "ApplyBrowserAuthorizationRequest",
+    response: "BrowserAuthorizationResult",
+    route: browserAuthorizationRequestsContract.apply,
+  },
   ...connectorBindings,
   {
     name: "artifactCatalog",
@@ -342,6 +377,23 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "ArtifactVisibility",
     request: "ArtifactVisibilityUpdate",
     route: artifactAccessContract.updateVisibility,
+  },
+  {
+    name: "createConversationShare",
+    response: "ConversationShareCreated",
+    request: "CreateConversationShareRequest",
+    route: sharedThreadVisibilityContract.create,
+  },
+  {
+    name: "conversationShareVisibility",
+    response: "ConversationShareVisibility",
+    route: sharedThreadVisibilityContract.get,
+  },
+  {
+    name: "updateConversationShareVisibility",
+    response: "ConversationShareVisibility",
+    request: "UpdateConversationShareVisibilityRequest",
+    route: sharedThreadVisibilityContract.update,
   },
   {
     name: "artifactSiteUrl",
@@ -555,6 +607,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: thirdPartySubscriptionsMainContract.list,
   },
   {
+    name: "personalSubscription",
+    response: "RecoverySubscriptionsSubscriptionsItem",
+    route: personalSubscriptionsContract.get,
+  },
+  {
     name: "recoveryBilling",
     response: "RecoveryBilling",
     route: billingStatusContract.get,
@@ -628,6 +685,17 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "inputStatus",
     response: "InputStatus",
     route: chatInputStatusContract.get,
+  },
+  {
+    name: "remoteDeviceDirectory",
+    response: "RemoteDeviceDirectory",
+    route: remoteDevicesContract.list,
+  },
+  {
+    name: "approveRemoteDevice",
+    request: "ApproveRemoteDeviceRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.approve,
   },
   {
     name: "onboardingStatus",
@@ -865,6 +933,21 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApplyBrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.apply.body,
+    direction: "input",
+  },
+  {
+    name: "BrowserAuthorizationResult",
+    schema: browserAuthorizationRequestsContract.apply.responses[200],
+    direction: "output",
+  },
   ...new Map(
     connectorTypeBindings.map((binding) => {
       return [binding.name, binding] as const;
@@ -903,6 +986,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "ArtifactVisibilityUpdate",
     schema: artifactAccessContract.updateVisibility.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareCreated",
+    schema: sharedThreadVisibilityContract.create.responses[201],
+    direction: "output",
+  },
+  {
+    name: "CreateConversationShareRequest",
+    schema: sharedThreadVisibilityContract.create.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareVisibility",
+    schema: sharedThreadVisibilityContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateConversationShareVisibilityRequest",
+    schema: sharedThreadVisibilityContract.update.body,
     direction: "input",
   },
   {
@@ -1297,10 +1400,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RecoverySubscriptionsSubscriptionsItem",
+    schema: personalSubscriptionsContract.get.responses[200],
+    direction: "output",
+    preserveOptionalNullable: ["subscriptionCredits"],
+    reusableOutput: true,
+  },
+  {
     name: "RecoverySubscriptions",
     schema: thirdPartySubscriptionsMainContract.list.responses[200],
     direction: "output",
-    preserveOptionalNullable: ["subscriptionCredits"],
   },
   {
     name: "RecoveryBilling",
@@ -1424,6 +1533,21 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RemoteDeviceDirectory",
+    schema: remoteDevicesContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApproveRemoteDeviceRequest",
+    schema: remoteDevicesContract.approve.body,
+    direction: "input",
+  },
+  {
+    name: "RemoteDevice",
+    schema: remoteDevicesContract.approve.responses[200],
     direction: "output",
   },
   {

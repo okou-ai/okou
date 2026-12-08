@@ -28,6 +28,7 @@ pub(super) struct ReconnectContext<'a> {
     pub(super) realtime_host: &'a str,
     pub(super) rest_host: &'a str,
     pub(super) heartbeat_interval: Option<Duration>,
+    pub(super) enter_presence: bool,
     pub(super) http: &'a reqwest::Client,
     pub(super) get_token: &'a (dyn Fn() -> TokenFuture + Send + Sync),
     pub(super) timing: &'a TimingConfig,
@@ -179,6 +180,7 @@ pub(super) async fn attempt_reconnect(
             p.channel_params,
             p.session.channel_serial(),
             p.session.attach_mode(),
+            p.enter_presence,
         )
         .await?;
 
@@ -207,6 +209,7 @@ pub(super) async fn attempt_reconnect(
                         p.channel_params,
                         p.session.channel_serial(),
                         p.session.attach_mode(),
+                        p.enter_presence,
                     )
                     .await?;
                 }

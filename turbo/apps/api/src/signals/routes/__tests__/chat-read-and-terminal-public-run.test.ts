@@ -213,7 +213,7 @@ async function failedInConversation(
 ) {
   const owner = await publicChatActor(context);
   const { actor } = owner;
-  const { runId, threadId, sandboxHeaders } = await active(
+  const { runId, threadId, sandboxHeaders, execution } = await active(
     owner,
     "Summarize the latest status",
   );
@@ -253,7 +253,12 @@ async function failedInConversation(
       return event.eventType === "run.failed" && event.runId === runId;
     }),
   ).toStrictEqual([expect.objectContaining(terminal)]);
-  return await runs.readRun(actor, runId);
+  const outcome = await runs.readThreadRunOutcome(actor, threadId, runId);
+  return {
+    ...outcome,
+    modelProvider: execution.secretConnectorMap?.CLAUDE_CODE_OAUTH_TOKEN,
+    selectedModel: execution.environment?.ANTHROPIC_MODEL,
+  };
 }
 
 function failedRun(failureReason: KnownRunFailureReason) {
@@ -351,8 +356,10 @@ test(
       status: "cancelled",
       message: "Run cancelled successfully",
     });
-    await expect(runs.readRun(actor, run.runId)).resolves.toMatchObject({
-      id: run.runId,
+    await flushWaitUntilForTest();
+    await expect(
+      runs.readThreadRunOutcome(actor, run.threadId, run.runId),
+    ).resolves.toMatchObject({
       status: "cancelled",
     });
     const duplicate = await runs.requestCancelRun(
@@ -381,8 +388,9 @@ test(
       [404],
     );
     expect(denied.body).toMatchObject({ error: { code: "NOT_FOUND" } });
-    await expect(runs.readRun(owner.actor, run.runId)).resolves.toMatchObject({
-      id: run.runId,
+    await expect(
+      runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
+    ).resolves.toMatchObject({
       status: "completed",
     });
   },

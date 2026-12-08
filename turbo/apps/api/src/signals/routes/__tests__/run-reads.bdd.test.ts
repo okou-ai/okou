@@ -16,15 +16,9 @@ import {
   type ApiTestUser,
 } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import {
-  createWebhookCallbackApi,
-  deliverOrganizationCreated,
-} from "./helpers/api-bdd-webhooks";
-import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import {
@@ -38,10 +32,8 @@ describe("run-reads.bdd", () => {
   const context = testContext();
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
-  const reads = createRunReadsApi(context);
   const chat = createChatFilesBddApi(context);
   const webhooks = createWebhookCallbackApi(context);
-  const workflows = createWorkflowsBddApi(context);
   const fixture = createChatEventsFixture(context);
 
   async function onboardWorkspaceMember(orgId: string) {
@@ -52,20 +44,19 @@ describe("run-reads.bdd", () => {
     return { member, memberOwner, model };
   }
 
-  async function findRunIdByPrompt(
+  async function findLaunchedRunId(
     actor: ApiTestUser,
-    prompt: string,
+    threadId: string,
+    clientEventId: string,
   ): Promise<string> {
-    const queue = await runs.readRunQueue(actor);
-    for (const task of queue.body.runningTasks) {
-      if (task.runId) {
-        const run = await runs.readRun(actor, task.runId);
-        if (run.prompt === prompt) {
-          return run.id;
-        }
-      }
+    const { events } = await chat.listThreadEvents(actor, threadId);
+    const runId = events.find((event) => {
+      return event.revokesEventId === clientEventId;
+    })?.runId;
+    if (!runId) {
+      throw new Error(`Expected launched run for event "${clientEventId}"`);
     }
-    throw new Error(`Expected running run with prompt "${prompt}"`);
+    return runId;
   }
 
   it(
@@ -85,35 +76,42 @@ describe("run-reads.bdd", () => {
       await bdd.readMe(owner.actor);
       await bdd.readMe(member);
 
-      await owner.requestSendEvent(
+      const ownerEventId = randomUUID();
+      const memberEventId = randomUUID();
+      const ownerSent = await owner.requestSendEvent(
         owner.actor,
         {
           prompt: "owner concurrency run",
           model: owner.model,
-          clientEventId: randomUUID(),
+          clientEventId: ownerEventId,
         },
         [201],
       );
-      await memberOwner.run(() => {
+      const memberSent = await memberOwner.run(() => {
         return chat.requestSendEvent(
           member,
           {
             prompt: "member concurrency run",
             model: memberModel,
-            clientEventId: randomUUID(),
+            clientEventId: memberEventId,
           },
           [201],
         );
       });
+      if (ownerSent.status !== 201 || memberSent.status !== 201) {
+        throw new Error("Expected both concurrency chat sends to succeed");
+      }
       await flushWaitUntilForTest();
 
-      const ownerRunId = await findRunIdByPrompt(
+      const ownerRunId = await findLaunchedRunId(
         owner.actor,
-        "owner concurrency run",
+        ownerSent.body.threadId,
+        ownerEventId,
       );
-      const memberRunId = await findRunIdByPrompt(
+      const memberRunId = await findLaunchedRunId(
         member,
-        "member concurrency run",
+        memberSent.body.threadId,
+        memberEventId,
       );
       owner.rememberExecution(
         ownerRunId,
@@ -165,58 +163,6 @@ describe("run-reads.bdd", () => {
   });
 
   it(
-    "run-reads.bdd-004 reads the signed event automation trigger source from logs",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const actor = bdd.user();
-      const orgId = actor.orgId;
-      if (!orgId) {
-        throw new Error("Expected a team workspace owner");
-      }
-      const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-run-reads-auto-key");
-      fixture.chatCallbacks.disableVapid();
-      const periodEnd = nowDate();
-      periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
-      await Promise.all([
-        runs.configureRunnerGroup(),
-        deliverOrganizationCreated(context, actor),
-        postSubscriptionInvoicePaid(context.signal, {
-          orgId,
-          userId: actor.userId,
-          tier: "team",
-          customerId: apiTestStripeCustomerId(orgId),
-          subscriptionId: generatedStripeSubscriptionId(),
-          currentPeriodEnd: periodEnd,
-        }),
-      ]);
-
-      const started = await owner.run(() => {
-        return workflows.startEventAutomationRun(actor);
-      });
-      owner.rememberExecution(
-        started.runId,
-        runs.dispatchedRun(started.runId).executionContext.sandboxToken,
-      );
-
-      await runs.requestCancelRun(actor, started.runId, [200]);
-
-      const detail = await reads.requestReadLogById(
-        actor,
-        started.runId,
-        [200],
-      );
-      expect(detail.body).toMatchObject({
-        id: started.runId,
-        triggerSource: "automation-event",
-      });
-    },
-  );
-
-  it(
     "run-reads.bdd-005 (2/2) enforces cap=2 queue visibility, holds cancelled slots until runner completion, then launches queued work",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -235,30 +181,43 @@ describe("run-reads.bdd", () => {
       // while the uncached member's task reports userEmail: "unknown".
       await bdd.readMe(owner.actor);
 
-      await owner.requestSendEvent(
+      const ownerEventId = randomUUID();
+      const memberEventId = randomUUID();
+      const ownerSent = await owner.requestSendEvent(
         owner.actor,
         {
           prompt: "target run a",
           model: owner.model,
-          clientEventId: randomUUID(),
+          clientEventId: ownerEventId,
         },
         [201],
       );
-      await memberOwner.run(() => {
+      const memberSent = await memberOwner.run(() => {
         return chat.requestSendEvent(
           member,
           {
             prompt: "member active run",
             model: memberModel,
-            clientEventId: randomUUID(),
+            clientEventId: memberEventId,
           },
           [201],
         );
       });
+      if (ownerSent.status !== 201 || memberSent.status !== 201) {
+        throw new Error("Expected both cap=2 chat sends to succeed");
+      }
       await flushWaitUntilForTest();
 
-      const runAId = await findRunIdByPrompt(owner.actor, "target run a");
-      const memberRunId = await findRunIdByPrompt(member, "member active run");
+      const runAId = await findLaunchedRunId(
+        owner.actor,
+        ownerSent.body.threadId,
+        ownerEventId,
+      );
+      const memberRunId = await findLaunchedRunId(
+        member,
+        memberSent.body.threadId,
+        memberEventId,
+      );
       const runAToken =
         runs.dispatchedRun(runAId).executionContext.sandboxToken;
       const memberToken =
@@ -495,137 +454,12 @@ describe("run-reads.bdd", () => {
         fourthRun.runId,
         runs.dispatchedRun(fourthRun.runId).executionContext.sandboxToken,
       );
-      const readFourth = await runs.readRun(owner.actor, fourthRun.runId);
+      const readFourth = await runs.readThreadRunOutcome(
+        owner.actor,
+        fourth.threadId,
+        fourthRun.runId,
+      );
       expect(["pending", "running"]).toContain(readFourth.status);
-    },
-  );
-
-  it(
-    "run-reads.bdd-028 (1/2) returns pending run-log detail while download signing is held",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const actor = bdd.user();
-      const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-run-reads-pending-key");
-      fixture.chatCallbacks.disableVapid();
-      context.mocks.ably.publish.mockResolvedValue(undefined);
-
-      await Promise.all([
-        runs.configureRunnerGroup(),
-        deliverOrganizationCreated(context, actor),
-        bdd.updatePersonalInstructions(
-          actor,
-          `Keep replies brief ${randomUUID()}`,
-        ),
-      ]);
-
-      const hold = holdDownloadSigning(context);
-      const clientEventId = randomUUID();
-      const sent = await owner.run(() => {
-        return chat.requestSendEvent(
-          actor,
-          {
-            prompt: "pending download signing run",
-            model: null,
-            clientEventId,
-          },
-          [201],
-        );
-      });
-      if (sent.status !== 201) {
-        throw new Error("Expected the pending run send to be accepted");
-      }
-      await hold.waitForPending();
-
-      const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
-      const pendingRunId = events.find((event) => {
-        return event.revokesEventId === clientEventId;
-      })?.runId;
-      if (!pendingRunId) {
-        throw new Error("Expected the send to launch a pending run");
-      }
-
-      const pendingDetail = await reads.requestReadLogById(
-        actor,
-        pendingRunId,
-        [200],
-      );
-
-      hold.release();
-      await flushWaitUntilForTest();
-
-      const pendingToken =
-        runs.dispatchedRun(pendingRunId).executionContext.sandboxToken;
-      owner.rememberExecution(pendingRunId, pendingToken);
-      await runs.requestCancelRun(actor, pendingRunId, [200]);
-      await webhooks.requestAgentComplete(
-        { runId: pendingRunId, exitCode: 1, error: "Run cancelled" },
-        { authorization: `Bearer ${pendingToken}` },
-        [200],
-      );
-      await flushWaitUntilForTest();
-
-      expect(pendingDetail.body).toMatchObject({
-        id: pendingRunId,
-        status: "pending",
-        sessionId: null,
-        completedAt: null,
-      });
-    },
-  );
-
-  it(
-    "run-reads.bdd-028 (2/2) returns failed run-log detail with unknown failure reason",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const actor = bdd.user();
-      const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-run-reads-failed-key");
-      fixture.chatCallbacks.disableVapid();
-      context.mocks.ably.publish.mockResolvedValue(undefined);
-
-      const [runnerGroup] = await Promise.all([
-        runs.configureRunnerGroup(),
-        deliverOrganizationCreated(context, actor),
-      ]);
-
-      await owner.run(() => {
-        return chat.requestSendEvent(
-          actor,
-          {
-            prompt: "failing run for log detail",
-            model: null,
-            clientEventId: randomUUID(),
-          },
-          [201],
-        );
-      });
-      const execution = await runs.nextReceivedExecution(runnerGroup);
-      owner.rememberExecution(execution.runId, execution.sandboxToken);
-
-      await webhooks.requestAgentComplete(
-        { runId: execution.runId, exitCode: 1, error: "bdd failure" },
-        { authorization: `Bearer ${execution.sandboxToken}` },
-        [200],
-      );
-      await flushWaitUntilForTest();
-
-      const failedDetail = await reads.requestReadLogById(
-        actor,
-        execution.runId,
-        [200],
-      );
-      expect(failedDetail.body).toMatchObject({
-        id: execution.runId,
-        status: "failed",
-        failureReason: "unknown",
-      });
     },
   );
 });

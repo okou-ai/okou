@@ -1,8 +1,24 @@
-import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnection,
+  RemoteDeviceConnectionKind,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
+import { moveRemoteDeviceConnection$ } from "./remote-devices.ts";
 import { onRef, resetSignal } from "./utils.ts";
-import { closeSshDialog$, openSshDialog$ } from "./ssh.ts";
-import { closeVncDialog$, openVncDialog$ } from "./vnc.ts";
+import {
+  closeSshDialog$,
+  openSshDialog$,
+  saveSsh$,
+  sshConnections$,
+  sshDialog$,
+} from "./ssh.ts";
+import {
+  closeVncDialog$,
+  openVncDialog$,
+  saveVnc$,
+  vncConnections$,
+  vncDialog$,
+} from "./vnc.ts";
 import type { SshConnectionResponse } from "@okouai/api-contracts/contracts/ssh-connections";
 import type { VncConnectionResponse } from "@okouai/api-contracts/contracts/vnc-connections";
 import { command, computed, state } from "ccstate";
@@ -204,6 +220,7 @@ export const remoteResource$ = computed((get) => {
 });
 export const closeRemoteResource$ = command(({ get, set }) => {
   set(pendingDeviceConnectionAction$, null);
+  set(directConnectionEditorRequest$, null);
   set(closeSshDialog$);
   set(closeVncDialog$);
   set(closeTailscaleDialog$);
@@ -225,6 +242,31 @@ export const closeRemoteResource$ = command(({ get, set }) => {
   }
   set(updateSearchParams$, params);
 });
+export const moveRemoteResourceConnection$ = command(
+  async (
+    { get, set },
+    connection: Pick<RemoteDeviceConnection, "id" | "kind">,
+    sourceId: string,
+    deviceId: string,
+    signal: AbortSignal,
+  ) => {
+    const before = get(searchParams$);
+    await set(
+      moveRemoteDeviceConnection$,
+      connection,
+      sourceId,
+      deviceId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (get(searchParams$) !== before && !get(remoteResource$)) {
+      set(pendingDeviceConnectionAction$, null);
+      set(directConnectionEditorRequest$, null);
+      set(closeSshDialog$);
+      set(closeVncDialog$);
+    }
+  },
+);
 export const remoteNetworkPage$ = computed((get) => {
   const location = get(remoteNetworkLocation$);
   return location?.provider === "add"
@@ -253,6 +295,120 @@ export const backRemoteNetworkPage$ = command(({ get, set }) => {
   }
   set(closeRemoteNetworkPage$);
 });
+
+const openDirectSshEditor$ = command(
+  async ({ get, set }, id: string, sessionKey: string, signal: AbortSignal) => {
+    const current = await get(sshDialog$);
+    signal.throwIfAborted();
+    if (current?.sessionKey === sessionKey && current.connection?.id === id) {
+      return;
+    }
+    const hosts = await get(sshConnections$);
+    signal.throwIfAborted();
+    const host = hosts?.find((item) => {
+      return item.id === id;
+    });
+    if (host) {
+      await set(openSshDialog$, "edit", host, signal);
+    }
+  },
+);
+
+const openDirectVncEditor$ = command(
+  async ({ get, set }, id: string, sessionKey: string, signal: AbortSignal) => {
+    const current = await get(vncDialog$);
+    signal.throwIfAborted();
+    if (current?.sessionKey === sessionKey && current.connection?.id === id) {
+      return;
+    }
+    const hosts = await get(vncConnections$);
+    signal.throwIfAborted();
+    const host = hosts?.find((item) => {
+      return item.id === id;
+    });
+    if (host) {
+      await set(openVncDialog$, "edit", host, signal);
+    }
+  },
+);
+
+const directConnectionEditorRequest$ = state<Promise<void> | null>(null);
+export const directConnectionEditorStatus$ = computed((get) => {
+  return get(directConnectionEditorRequest$);
+});
+
+export const mountDirectConnectionEditor$ = onRef(
+  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(resetRemoteEditorOpen$);
+      },
+      { once: true },
+    );
+    const resource = get(remoteResource$);
+    if (!resource || (resource.kind !== "ssh" && resource.kind !== "vnc")) {
+      return;
+    }
+    const sessionKey = get(authenticatedSessionKey$);
+    if (!sessionKey) {
+      return;
+    }
+    const pending = get(pendingDeviceConnectionAction$);
+    if (
+      pending &&
+      pending.location === get(searchParams$) &&
+      pending.sessionKey === sessionKey
+    ) {
+      return;
+    }
+    const task =
+      resource.kind === "ssh"
+        ? set(openDirectSshEditor$, resource.id, sessionKey, signal)
+        : set(openDirectVncEditor$, resource.id, sessionKey, signal);
+    set(directConnectionEditorRequest$, task);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(directConnectionEditorRequest$) === task) {
+          set(directConnectionEditorRequest$, null);
+        }
+      },
+      { once: true },
+    );
+    await task;
+    signal.throwIfAborted();
+  }),
+);
+
+export const saveRemoteSshConnection$ = command(
+  async ({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
+    const before = await get(sshDialog$);
+    signal.throwIfAborted();
+    const kind = before?.kind;
+    const savedId = await set(saveSsh$, form, signal);
+    signal.throwIfAborted();
+    const remaining = await get(sshDialog$);
+    signal.throwIfAborted();
+    if (!remaining && kind !== "reset") {
+      set(closeRemoteResource$);
+    }
+    return savedId;
+  },
+);
+
+export const saveRemoteVncConnection$ = command(
+  async ({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {
+    const savedId = await set(saveVnc$, form, signal);
+    signal.throwIfAborted();
+    const remaining = await get(vncDialog$);
+    signal.throwIfAborted();
+    if (!remaining) {
+      set(closeRemoteResource$);
+    }
+    return savedId;
+  },
+);
 
 export const saveRemoteTailscale$ = command(
   async ({ get, set }, form: HTMLFormElement, signal: AbortSignal) => {

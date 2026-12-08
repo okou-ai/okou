@@ -153,14 +153,17 @@ describe("Runner built-in and personal dispatch", () => {
       ]);
       expect(validResolution.body.expiresAt).toStrictEqual(expect.any(Number));
 
-      const readback = await fixture.api.readRun(actor, run.runId);
-      expect(readback).toMatchObject({
+      const [outcome, thread] = await Promise.all([
+        fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
+        fixture.chat.readThreadMetadata(actor, run.threadId),
+      ]);
+      expect(outcome).toMatchObject({
         status: "running",
-        modelProvider: "built-in",
-        modelRuntimeProvider: "openrouter-codex",
+      });
+      expect(thread).toMatchObject({
         selectedModel: AUTO_SELECTED_MODEL,
       });
-      expect(JSON.stringify(readback)).not.toContain(execution.firewallToken);
+      expect(JSON.stringify(thread)).not.toContain(execution.firewallToken);
 
       const cancelled = await owner.run(() => {
         return fixture.api.requestCancelRun(actor, run.runId, [200]);
@@ -225,11 +228,13 @@ describe("Runner built-in and personal dispatch", () => {
       expect(execution.modelUsageLongContextMinTotalInputTokens).toBe(0);
 
       await expect(
-        fixture.api.readRun(actor, run.runId),
+        fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
       ).resolves.toMatchObject({
         status: "running",
-        modelProvider: "codex-oauth-token",
-        modelRuntimeProvider: "codex-oauth-token",
+      });
+      await expect(
+        fixture.chat.readThreadMetadata(actor, run.threadId),
+      ).resolves.toMatchObject({
         selectedModel: "gpt-6-luna",
       });
 

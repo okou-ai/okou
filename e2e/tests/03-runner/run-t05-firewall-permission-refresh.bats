@@ -111,10 +111,7 @@ EOF
     echo "$output"
     assert_success
 
-    run runner_api_curl "/api/logs/${RUN_ID}"
-    echo "$output"
-    assert_success
-    run jq -e '.status == "running"' <<<"$output"
+    run runner_e2e_run_is_running "$RUN_ID"
     echo "$output"
     assert_success
 

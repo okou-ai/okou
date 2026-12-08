@@ -6,7 +6,8 @@ import rehypeRaw from "rehype-raw";
 import { unified } from "unified";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import type { MarkdownMath } from "../../lib/markdown/math.ts";
+import { splitQuotedMath, type MarkdownMath } from "../../lib/markdown/math.ts";
+import { registerQuotedMath } from "../../lib/markdown/quote-selection.ts";
 import {
   katexBrowserRuntime$,
   type KatexBrowserRuntime,
@@ -76,7 +77,13 @@ function MathFrame({
     ? "my-[14px] max-w-full overflow-x-auto overflow-y-hidden py-0.5 text-center whitespace-pre-wrap"
     : "whitespace-pre-wrap";
   return (
-    <Tag className={className} data-math-status={status}>
+    <Tag
+      className={className}
+      data-math-status={status}
+      ref={(element) => {
+        registerQuotedMath(element, formula);
+      }}
+    >
       {rendered ?? formula.raw}
     </Tag>
   );
@@ -113,4 +120,14 @@ export function MathFormulaView({
   ) : (
     <RenderableMath formula={formula} source={formula.source} />
   );
+}
+
+export function QuotedMathText({ text }: { readonly text: string }) {
+  return splitQuotedMath(text).map((part) => {
+    return typeof part === "string" ? (
+      part
+    ) : (
+      <MathFormulaView key={part.offset} formula={part} />
+    );
+  });
 }

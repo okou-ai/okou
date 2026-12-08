@@ -138,4 +138,19 @@
     <string name="push_channel_chat_runs_description">완료되거나 실패한 응답</string>
     <string name="conversation_action_unavailable_title">작업을 사용할 수 없음</string>
     <string name="conversation_action_unavailable_description">이 작업은 이 채팅에 속하지 않거나 더 이상 유효하지 않습니다.</string>
+    <string name="chat_remote_access">원격 기기 접근</string>
+    <string name="chat_remote_allow">1시간 동안 허용</string>
+    <string name="chat_remote_checking">요청 확인 중…</string>
+    <string name="chat_remote_check_failed">이 요청을 확인할 수 없습니다.</string>
+    <string name="chat_remote_approving">접근 허용 중…</string>
+    <string name="chat_remote_approval_failed">Okou에 연결할 수 없습니다.</string>
+    <string name="chat_remote_approval_unconfirmed">접근을 확인할 수 없습니다. 새 요청을 보내 달라고 하세요.</string>
+    <string name="chat_remote_allowed">접근 허용됨</string>
+    <string name="chat_remote_sending_followup">접근이 허용되었습니다. 후속 메시지 전송 중…</string>
+    <string name="chat_remote_followup_unconfirmed">접근이 허용되었습니다. 후속 메시지를 확인할 수 없습니다.</string>
+    <string name="chat_remote_retry_followup">후속 메시지 다시 보내기</string>
+    <string name="chat_remote_followup_sent">후속 메시지가 전송되었습니다</string>
+    <string name="chat_remote_cancelled">요청이 취소되었습니다</string>
+    <string name="chat_remote_browser_handoff">브라우저에서 %1$s 권한을 승인하세요.</string>
+    <string name="chat_continue_authorization">권한 승인 계속하기</string>
 </resources>

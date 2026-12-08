@@ -1,0 +1,336 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.jsonResponse
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+class WorkspaceConversationActionCardTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val threadId = "10000000-0000-7000-8000-000000000001"
+    private val otherThreadId = "10000000-0000-7000-8000-000000000002"
+    private val authorizationId = "11111111-1111-4111-8111-111111111111"
+    private val browserToken = "vm0_browser_authorization_request_${"A".repeat(43)}"
+    private val otherToken = "vm0_browser_authorization_request_${"B".repeat(43)}"
+    private val accountId = "22222222-2222-4222-8222-222222222222"
+    private val resetKey = "33333333-3333-4333-8333-333333333333"
+    private val identity = "codex-team-account@example.test"
+    private val resetLink = "/subscriptions/$accountId/reset?idempotencyKey=$resetKey"
+
+    @Test
+    fun browserReadsBackAmbiguousApprovalAndRetriesOnlyTheOriginalContinuation() {
+        ChatListApiFixture().use { fixture ->
+            val approvals = AtomicInteger()
+            val approved = AtomicBoolean()
+            val recorded = AtomicBoolean()
+            val sends = CopyOnWriteArrayList<SendRequestVariant1>()
+            fixture.commandResponse = { request ->
+                when {
+                    request.path == "/api/browser/authorization-requests/$browserToken" ->
+                        browserRequest(threadId, approved.get())
+                    request.path == "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        assertEquals("POST", request.method)
+                        assertEquals("{}", request.body.readUtf8())
+                        approvals.incrementAndGet()
+                        approved.set(true)
+                        MockResponse().setResponseCode(503)
+                    }
+                    else -> null
+                }
+            }
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(
+                            threadId,
+                            eventId,
+                            if (recorded.get()) TextDisposition.Consumed else null,
+                        )
+
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                        sends += request
+                        if (sends.size == 2) recorded.set(true)
+                        throw ApiFailure.Http(503, null, null, null)
+                    }
+                }
+            val link =
+                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
+            render(fixture, "[Enable browser]($link)", composer)
+            tap("Allow Cloud Browser")
+            waitFor("Retry follow-up")
+            assertEquals(1, approvals.get())
+            tap("Retry follow-up")
+            waitFor("Follow-up sent")
+
+            assertEquals(1, approvals.get())
+            assertEquals(listOf(authorizationId, authorizationId), sends.map { it.clientEventId })
+            assertEquals(
+                listOf(authorizationId, authorizationId),
+                sends.map { it.chatThreadSortEventId },
+            )
+            assertTrue(sends.all { it.threadId == threadId && it.prompt == "Continue the task" })
+            compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun browserChecksTheAuthoritativeChatAndCancellationDoesNotSubmit() {
+        ChatListApiFixture().use { fixture ->
+            val writes = AtomicInteger()
+            fixture.commandResponse = { request ->
+                when {
+                    request.method == "POST" &&
+                        request.path?.startsWith("/api/browser/") == true -> {
+                        writes.incrementAndGet()
+                        MockResponse().setResponseCode(500)
+                    }
+                    request.path == "/api/browser/authorization-requests/$browserToken" ->
+                        browserRequest(threadId, false)
+                    request.path == "/api/browser/authorization-requests/$otherToken" ->
+                        browserRequest(otherThreadId, false)
+                    else -> null
+                }
+            }
+            render(fixture, "/browser/authorize/$browserToken\n\n/browser/authorize/$otherToken")
+            waitFor("Action unavailable")
+            tap("Cancel")
+            waitFor("Request canceled")
+            compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+            assertEquals(0, writes.get())
+        }
+    }
+
+    @Test
+    fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey() {
+        ChatListApiFixture().use { fixture ->
+            val writes = CopyOnWriteArrayList<Pair<String, String>>()
+            val credits = AtomicInteger(1)
+            fixture.commandResponse = { request ->
+                when (val path = request.path) {
+                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(credits.get())
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                        assertEquals("POST", request.method)
+                        val key =
+                            Json.parseToJsonElement(request.body.readUtf8())
+                                .jsonObject
+                                .getValue("idempotencyKey")
+                                .jsonPrimitive
+                                .content
+                        writes += path to key
+                        credits.set(0)
+                        if (writes.size == 1) MockResponse().setResponseCode(503)
+                        else jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                    }
+                    else -> null
+                }
+            }
+            render(fixture, "[Reset usage]($resetLink)", fontScale = 2f)
+            waitFor(identity)
+            compose.onNodeWithText("Weekly quota").performScrollTo().assertIsDisplayed()
+            val reset = hasText("Reset usage") and hasClickAction()
+            compose.onNode(reset).performScrollTo().assertIsDisplayed()
+            val bounds = compose.onNode(reset).getUnclippedBoundsInRoot()
+            assertTrue(bounds.right <= 320.dp && bounds.bottom - bounds.top >= 48.dp)
+            tap("Reset usage")
+            waitFor("This uses one reset credit for $identity.")
+            tap("Cancel", fromDialog = true)
+            assertTrue(writes.isEmpty())
+            tap("Reset usage")
+            tap("Reset usage", fromDialog = true)
+            waitFor("The original reset is still unconfirmed.")
+            tap("Check original reset")
+            waitFor("This reset request has already been redeemed.")
+            assertEquals(
+                List(2) {
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" to resetKey
+                },
+                writes,
+            )
+        }
+    }
+
+    @Test
+    fun resetKeepsAccountVisibleDuringRefreshAndOffersRetryOnReadFailure() {
+        ChatListApiFixture().use { fixture ->
+            val reads = AtomicInteger()
+            val releaseRefresh = CountDownLatch(1)
+            val replacement = "updated@example.test"
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/me/subscriptions/$accountId") null
+                else {
+                    when (reads.incrementAndGet()) {
+                        1 -> subscriptionResponse(1)
+                        2 -> {
+                            check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
+                        }
+                        else -> subscriptionResponse(1, replacement)
+                    }
+                }
+            }
+            try {
+                render(fixture, "[Reset usage]($resetLink)")
+                waitFor(identity)
+                val account = compose.onNodeWithText(identity)
+                val reset = compose.onNode(hasText("Reset usage") and hasClickAction())
+                reset.assertIsEnabled()
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntil(5_000) { reads.get() == 2 }
+                account.assertIsDisplayed()
+                reset.assertIsNotEnabled()
+
+                releaseRefresh.countDown()
+                waitFor("Recovery options are unavailable.")
+                account.assertIsDisplayed()
+                reset.assertDoesNotExist()
+                tap("Try again")
+                waitFor(replacement)
+                account.assertDoesNotExist()
+                reset.assertIsEnabled()
+            } finally {
+                releaseRefresh.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() {
+        ChatListApiFixture().use { fixture ->
+            val email = AtomicReference(identity)
+            val writes = AtomicInteger()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(1, email.get())
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                        writes.incrementAndGet()
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                    else -> null
+                }
+            }
+            render(fixture, "[Reset usage]($resetLink)")
+            tap("Reset usage")
+            waitFor("This uses one reset credit for $identity.")
+            val replacement = "updated@example.test"
+            email.set(replacement)
+            tap("Reset usage", fromDialog = true)
+            waitFor(replacement)
+            assertEquals(0, writes.get())
+
+            tap("Reset usage")
+            waitFor("This uses one reset credit for $replacement.")
+            tap("Reset usage", fromDialog = true)
+            waitFor("Codex usage reset")
+            assertEquals(1, writes.get())
+        }
+    }
+
+    private fun render(
+        fixture: ChatListApiFixture,
+        markdown: String,
+        composer: ChatComposerService = TestChatComposerService(),
+        fontScale: Float = 1f,
+    ) {
+        compose.setContent {
+            val model = viewModel {
+                WorkspaceConversationActionModel(
+                    fixture.service.conversationActions,
+                    composer,
+                    {},
+                    {},
+                )
+            }
+            CompositionLocalProvider(
+                LocalWorkspaceConversationActions provides model,
+                LocalDensity provides Density(1f, fontScale),
+            ) {
+                OkouTheme(dark = false) {
+                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
+                        HistoryMarkdown(
+                            source = markdown,
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "assistant-message",
+                            artifactTurnKey = "assistant-message",
+                            actionContext = ConversationActionContext(threadId),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun waitFor(value: String) = compose.waitUntilAtLeastOneExists(hasText(value), 10_000)
+
+    private fun tap(value: String, fromDialog: Boolean = false) {
+        val button =
+            hasText(value) and
+                hasClickAction() and
+                if (fromDialog) hasAnyAncestor(isDialog()) else !hasAnyAncestor(isDialog())
+        compose.waitUntilAtLeastOneExists(button, 10_000)
+        compose.onNode(button).performClick()
+    }
+
+    private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
+        val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
+        return jsonResponse(
+            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
+        )
+    }
+
+    private fun subscriptionResponse(credits: Int, email: String = identity): MockResponse =
+        jsonResponse(
+            """{"id":"$accountId","type":"codex-oauth-token","framework":"codex","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":62,"usedPercent":38,"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
+        )
+}

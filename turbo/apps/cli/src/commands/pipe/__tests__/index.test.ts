@@ -13,6 +13,7 @@ const API_BASE = "http://localhost:3000/api/computer-use";
 const DESKTOP_CONNECTION_ID = "00000000-0000-4000-8000-000000000123";
 const SHELL_SESSION_ID = "00000000-0000-4000-8000-000000000456";
 const SHELL_COMMAND_ID = "00000000-0000-4000-8000-000000000789";
+const TEST_PIPE_SUB = "org_test:user_test";
 const TEST_PIPE_SIG = "A".repeat(43);
 const TEST_PIPE_EXP = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
 
@@ -38,6 +39,7 @@ function startLocalRelay(): Promise<{
     connections += 1;
     const url = new URL(request.url ?? "/", "http://relay");
     if (
+      url.searchParams.get("sub") !== TEST_PIPE_SUB ||
       url.searchParams.get("exp") !== String(TEST_PIPE_EXP) ||
       url.searchParams.get("sig") !== TEST_PIPE_SIG
     ) {
@@ -139,6 +141,7 @@ beforeEach(async () => {
     http.post(`${API_BASE}/shell/pipes`, () => {
       return HttpResponse.json({
         pipeId: randomBytes(32).toString("base64url"),
+        sub: TEST_PIPE_SUB,
         exp: TEST_PIPE_EXP,
         sig: TEST_PIPE_SIG,
       });
@@ -312,6 +315,7 @@ describe("okou pipe command", () => {
 
     expect(hostState.pipeUrl).toBeDefined();
     const terminatorUrl = new URL(hostState.pipeUrl!);
+    expect(terminatorUrl.searchParams.get("sub")).toBe(TEST_PIPE_SUB);
     expect(terminatorUrl.searchParams.get("exp")).toBe(String(TEST_PIPE_EXP));
     expect(terminatorUrl.searchParams.get("sig")).toBe(TEST_PIPE_SIG);
     terminatorUrl.searchParams.set("role", "host");

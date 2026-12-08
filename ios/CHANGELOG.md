@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.89.1](https://github.com/okou-ai/okou/compare/ios-v0.89.0...ios-v0.89.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
+## [0.89.0](https://github.com/okou-ai/okou/compare/ios-v0.88.3...ios-v0.89.0) (2026-12-08)
+
+
+### Features
+
+* **mail:** send confirmed mail batches with rolling concurrency of 3 ([#55050](https://github.com/okou-ai/okou/issues/55050)) ([309bc0d](https://github.com/okou-ai/okou/commit/309bc0dccf185110bf69ff0a991ef4d09145cc70))
+
+## [0.88.3](https://github.com/okou-ai/okou/compare/ios-v0.88.2...ios-v0.88.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep ios sends working in chats bound to a direct host ([#54997](https://github.com/okou-ai/okou/issues/54997)) ([6266ace](https://github.com/okou-ai/okou/commit/6266ace96d311f23311d587740d6f95e56f43b04))
+
+## [0.88.2](https://github.com/okou-ai/okou/compare/ios-v0.88.1...ios-v0.88.2) (2026-12-08)
+
+
+### Documentation
+
+* **ios:** refresh production release marker ([#54974](https://github.com/okou-ai/okou/issues/54974)) ([9262750](https://github.com/okou-ai/okou/commit/9262750debd69090b9823c619f00aee72420c677))
+
+## [0.88.1](https://github.com/okou-ai/okou/compare/ios-v0.88.0...ios-v0.88.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ios:** expand inline code chips when quoting or forking messages ([#54963](https://github.com/okou-ai/okou/issues/54963)) ([c5a8b03](https://github.com/okou-ai/okou/commit/c5a8b033c8394780b893d0736983ebe8793471ab))
+
 ## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
 
 

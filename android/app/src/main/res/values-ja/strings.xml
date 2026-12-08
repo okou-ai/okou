@@ -138,4 +138,19 @@
     <string name="push_channel_chat_runs_description">完了または失敗した返信</string>
     <string name="conversation_action_unavailable_title">アクションを利用できません</string>
     <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
+    <string name="chat_remote_access">リモートデバイスへのアクセス</string>
+    <string name="chat_remote_allow">1 時間許可する</string>
+    <string name="chat_remote_checking">リクエストを確認中…</string>
+    <string name="chat_remote_check_failed">リクエストを確認できませんでした。</string>
+    <string name="chat_remote_approving">アクセスを許可しています…</string>
+    <string name="chat_remote_approval_failed">Okou に接続できませんでした。</string>
+    <string name="chat_remote_approval_unconfirmed">アクセスを確認できませんでした。新しいリクエストを依頼してください。</string>
+    <string name="chat_remote_allowed">アクセスを許可しました</string>
+    <string name="chat_remote_sending_followup">アクセスを許可しました。フォローアップを送信中…</string>
+    <string name="chat_remote_followup_unconfirmed">アクセスを許可しました。フォローアップの送信を確認できませんでした。</string>
+    <string name="chat_remote_retry_followup">フォローアップを再送</string>
+    <string name="chat_remote_followup_sent">フォローアップを送信しました</string>
+    <string name="chat_remote_cancelled">リクエストをキャンセルしました</string>
+    <string name="chat_remote_browser_handoff">ブラウザで %1$s を承認してください。</string>
+    <string name="chat_continue_authorization">承認を続ける</string>
 </resources>

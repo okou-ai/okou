@@ -13,7 +13,6 @@ import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { orgOpenrouterPresetRoutes } from "../org-openrouter-preset";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
@@ -24,7 +23,6 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const chat = createChatFilesBddApi(context);
-const reads = createRunReadsApi(context);
 const runs = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
 
@@ -90,15 +88,14 @@ test(
         }),
       }),
     );
-    const original = await reads.requestReadLogById(
-      actor,
-      launched.runId,
-      [200],
-    );
-    expect(original.body).toMatchObject({
-      selectedModel: model,
-      modelRuntimeProvider: "claude-code-oauth-token",
-      modelRuntimeModel: expect.stringMatching(/\S/u),
+    expect(execution).toMatchObject({
+      cliAgentType: "claude-code",
+      environment: expect.objectContaining({
+        ANTHROPIC_MODEL: expect.stringMatching(/\S/u),
+      }),
+      secretConnectorMap: expect.objectContaining({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      }),
     });
     await finish(execution, thread.id);
   },
@@ -117,15 +114,14 @@ test(
       prompt: "Keep the model selected for the admitted Run",
     });
     const execution = await owner.executionInput(launched.runId);
-    const original = await reads.requestReadLogById(
-      actor,
-      launched.runId,
-      [200],
-    );
-    expect(original.body).toMatchObject({
-      selectedModel: model,
-      modelRuntimeProvider: "claude-code-oauth-token",
-      modelRuntimeModel: expect.stringMatching(/\S/u),
+    expect(execution).toMatchObject({
+      cliAgentType: "claude-code",
+      environment: expect.objectContaining({
+        ANTHROPIC_MODEL: expect.stringMatching(/\S/u),
+      }),
+      secretConnectorMap: expect.objectContaining({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      }),
     });
     await chat.updateThreadModelSelection(actor, thread.id, null);
     await runs.requestCancelRun(actor, launched.runId, [200]);
@@ -134,12 +130,25 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    const final = await reads.requestReadLogById(actor, launched.runId, [200]);
-    expect(final.body).toMatchObject({
-      selectedModel: original.body.selectedModel,
-      modelRuntimeProvider: original.body.modelRuntimeProvider,
-      modelRuntimeModel: original.body.modelRuntimeModel,
-    });
+    await flushWaitUntilForTest();
+    await expect(
+      chat.readThreadMetadata(actor, thread.id),
+    ).resolves.toMatchObject({ selectedModel: "auto" });
+    await expect(
+      runs.readThreadRunOutcome(actor, thread.id, launched.runId),
+    ).resolves.toMatchObject({ status: "cancelled" });
+    const history = await chat.listThreadEvents(actor, thread.id);
+    expect(history.events).toContainEqual(
+      expect.objectContaining({
+        eventType: "input.prompt",
+        runId: launched.runId,
+        userMessage: expect.objectContaining({
+          parts: expect.arrayContaining([
+            expect.objectContaining({ type: "model", selectedModel: model }),
+          ]),
+        }),
+      }),
+    );
   },
 );
 
@@ -251,19 +260,20 @@ test(
       threadId: thread.id,
       prompt: "Review the current rollout plan",
     });
-    await owner.executionInput(sent.runId);
+    const execution = await owner.executionInput(sent.runId);
+    expect(execution).toMatchObject({
+      cliAgentType: "claude-code",
+      environment: expect.objectContaining({
+        ANTHROPIC_MODEL: "claude-fable-5-1",
+      }),
+      secretConnectorMap: expect.objectContaining({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      }),
+    });
     await Promise.all([
       expectMcpSelection(),
       expect(chat.readThreadMetadata(actor, thread.id)).resolves.toMatchObject({
         selectedModel: "claude-fable-5-1",
-      }),
-      expect(
-        reads.requestReadLogById(actor, sent.runId, [200]),
-      ).resolves.toMatchObject({
-        body: {
-          selectedModel: "claude-fable-5-1",
-          modelProvider: "claude-code-oauth-token",
-        },
       }),
     ]);
   },

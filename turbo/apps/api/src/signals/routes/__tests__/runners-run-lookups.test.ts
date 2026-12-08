@@ -94,6 +94,9 @@ describe("Runner run lookup ownership", () => {
         );
       });
       expect(sent.status).toBe(201);
+      if (sent.status !== 201) {
+        throw new Error("Expected 201 for thread send");
+      }
 
       const runId = await dispatchArrived.promise;
 
@@ -155,7 +158,9 @@ describe("Runner run lookup ownership", () => {
           cliAgentType: "claude-code",
         });
       });
-      await expect(fixture.api.readRun(owner, runId)).resolves.toMatchObject({
+      await expect(
+        fixture.api.readThreadRunOutcome(owner, sent.body.threadId, runId),
+      ).resolves.toMatchObject({
         status: "completed",
       });
 

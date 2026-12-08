@@ -108,7 +108,7 @@ async function verifyActiveRunAtBalance(balance: 0 | -1) {
       credits: balance,
     });
     await expect(
-      fixture.api.readRun(actor, primary.runId),
+      fixture.api.readThreadRunOutcome(actor, primary.threadId, primary.runId),
     ).resolves.toMatchObject({ status: "running" });
     const blocked = await authorize(true);
     expect(blocked).toMatchObject({

@@ -1023,14 +1023,21 @@ describe("workflows execution", () => {
   function registerRunCleanup(actor: ApiTestUser, runnerGroup: () => string) {
     onTestFinished(async () => {
       await flushWaitUntilForTest();
+      const cleanedRunIds = new Set<string>();
       for (let round = 0; round < 5; round++) {
         const dispatches = runsApi.receivedDispatches(runnerGroup());
         let cleanedAny = false;
         for (const envelope of dispatches) {
           const { runId, sandboxToken } = envelope.executionContext;
-          const current = await runsApi.readRun(actor, runId);
-          if (current.status === "pending" || current.status === "running") {
-            await runsApi.requestCancelRun(actor, runId, [200]);
+          if (cleanedRunIds.has(runId)) {
+            continue;
+          }
+          const cancelled = await runsApi.requestCancelRun(
+            actor,
+            runId,
+            [200, 400, 404],
+          );
+          if (cancelled.status === 200) {
             await webhooksApi.requestAgentComplete(
               { runId, exitCode: 1, error: "Cancelled by test cleanup" },
               { authorization: `Bearer ${sandboxToken}` },
@@ -1039,6 +1046,7 @@ describe("workflows execution", () => {
             await flushWaitUntilForTest();
             cleanedAny = true;
           }
+          cleanedRunIds.add(runId);
         }
         if (!cleanedAny) {
           break;
@@ -1200,9 +1208,12 @@ describe("workflows execution", () => {
       await publicAutomationRun.complete(actor, copiedRun.runId, runnerGroup, {
         output: "Copied schedule run finished",
       });
-      const completedCopiedRun = await runsApi.readRun(actor, copiedRun.runId);
+      const completedCopiedRun = await runsApi.readThreadRunOutcome(
+        actor,
+        copiedRun.threadId,
+        copiedRun.runId,
+      );
       expect(completedCopiedRun.status).toBe("completed");
-      expect(completedCopiedRun.sessionId).toStrictEqual(expect.any(String));
     },
   );
 
@@ -1303,8 +1314,8 @@ describe("workflows execution", () => {
       await flushWaitUntilForTest();
 
       const [firstRun, secondRun] = await Promise.all([
-        runsApi.readRun(actor, firstRunId),
-        runsApi.readRun(actor, secondRunId),
+        runsApi.readThreadRunOutcome(actor, threadId, firstRunId),
+        runsApi.readThreadRunOutcome(actor, threadId, secondRunId),
       ]);
       expect(firstRun.status).toBe("failed");
       expect(secondRun.status).toBe("completed");

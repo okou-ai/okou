@@ -619,12 +619,16 @@ finally:
                 with self.assertRaises(ValueError):
                     getattr(owner, operation)("window")
 
-    def test_other_threads_cannot_reset_or_clean_up_owned_windows(self):
+    def test_other_threads_cannot_prepare_child_reset_or_clean_up(self):
         owner = self.owner()
         failures = []
 
         def foreign():
-            for operation in (lambda: owner.begin("window"), owner.cleanup):
+            for operation in (
+                lambda: owner.command_for_new_child([sys.executable]),
+                lambda: owner.begin("window"),
+                owner.cleanup,
+            ):
                 try:
                     operation()
                 except ValueError as error:
@@ -634,7 +638,14 @@ finally:
         thread.start()
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
-        self.assertEqual(len(failures), 2)
+        self.assertEqual(
+            failures,
+            [
+                "inactive or foreign charge-window owner",
+                "inactive or foreign charge-window owner",
+                "foreign charge-window cleanup owner",
+            ],
+        )
         self.assertFalse(owner.closed)
 
     def test_changed_directory_is_refused_before_resetting_original_file(self):

@@ -105,18 +105,23 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Review an editable task from a private Marketing prefill link.",
     enabled: true,
   },
-  [FeatureSwitchKey.RemoteDevices]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Manage remote connections and access at the device level.",
+  [FeatureSwitchKey.PrivateNetworkSettings]: {
+    maintainer: "ming@okou.ai",
+    description: "Open private network settings as a single editable form.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ThreadWorkspace]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.PrivateNetworkDialog]: {
+    maintainer: "ming@okou.ai",
     description:
-      "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
+      "Configure a private network in one dialog with optional setup help.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.RemoteDevices]: {
+    maintainer: "liangyou@okou.ai",
+    description: "Manage remote connections and access at the device level.",
+    enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -229,12 +234,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.FollowupPlaceholder]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the first follow-up in the empty composer and press Tab to accept it.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",

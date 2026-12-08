@@ -9,8 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -360,13 +358,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 downloadStarted.count == 0L
             }
-            compose
-                .onNode(
-                    hasContentDescription("More actions") and
-                        !hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-                )
-                .performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.openChatListSettings()
             compose.onNodeWithText("Settings").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText(fixture.preview)

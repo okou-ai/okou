@@ -17,6 +17,10 @@ fail() {
 mkdir -p "$TESTS_DIR"
 cat > "${TESTS_DIR}/alpha-test.sh" <<'SCRIPT'
 #!/usr/bin/env bash
+if [[ -n "${EXPECTED_FIXTURE_TOOLCHAIN:-}" && "${RUSTUP_TOOLCHAIN:-}" != "$EXPECTED_FIXTURE_TOOLCHAIN" ]]; then
+  echo 'shard did not export the installed default toolchain' >&2
+  exit 1
+fi
 printf 'alpha\n' >> "$EXECUTION_LOG"
 SCRIPT
 cat > "${TESTS_DIR}/beta-test.sh" <<'SCRIPT'
@@ -50,8 +54,25 @@ cat > "$MANIFEST" <<'MANIFEST'
 MANIFEST
 run_runner --validate-only >/dev/null
 
+# A checkout-local Rustup lookup processes the override before listing installed
+# toolchains. The shard must avoid that lookup and still export the local default.
+mkdir -p "$TEST_ROOT/checkout" "$TEST_ROOT/bin"
+printf '[toolchain]\nchannel = "fixture-unavailable"\n' > "$TEST_ROOT/checkout/rust-toolchain.toml"
+cat > "$TEST_ROOT/bin/rustup" <<'SCRIPT'
+#!/usr/bin/env bash
+[[ "$*" == 'toolchain list' && ! -f rust-toolchain.toml ]] || exit 1
+printf '%s\n' 'fixture-fallback' 'fixture-stable (active, default)'
+SCRIPT
+chmod +x "$TEST_ROOT/bin/rustup"
+
 : > "$EXECUTION_LOG"
-run_runner 1 >/dev/null
+(
+  cd "$TEST_ROOT/checkout"
+  unset RUSTUP_TOOLCHAIN
+  export PATH="$TEST_ROOT/bin:$PATH"
+  export EXPECTED_FIXTURE_TOOLCHAIN=fixture-stable
+  run_runner 1
+) >/dev/null
 run_runner 2 >/dev/null
 if [[ "$(LC_ALL=C sort "$EXECUTION_LOG")" != $'alpha\nbeta' ]]; then
   fail "valid shards must execute every test exactly once"
@@ -107,11 +128,12 @@ fi
 repo="$TEST_ROOT/repository"
 ci="$repo/.github/scripts"
 native="crates/runner/tests/behavior/tests/owned-test.sh"
-mkdir -p "$ci/tests" "$repo/crates/runner/tests/behavior/tests" \
+mkdir -p "$ci/tests/fixtures" "$repo/crates/runner/tests/behavior/tests" \
   "$repo/crates/sandbox-firecracker/tests/native/tests" \
   "$repo/crates/nbd-cow/tests/infrastructure" \
   "$repo/crates/kerberos-worker/tests/infrastructure"
 cp "$RUNNER" "$ci/run-workflow-script-test-shard.sh"
+cp "$SCRIPT_DIR/tests/fixtures/use-installed-rust-toolchain.sh" "$ci/tests/fixtures/"
 cp "$TESTS_DIR/alpha-test.sh" "$ci/tests/alpha-test.sh"
 cat > "$repo/$native" <<'SCRIPT'
 #!/usr/bin/env bash

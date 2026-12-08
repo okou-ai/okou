@@ -57,14 +57,18 @@ test(
       owner.orgId,
       owner.orgRole,
     );
-    const [record, events] = await Promise.all([
-      createRunsApi(context).readRun(owner, run.runId),
+    const [outcome, events] = await Promise.all([
+      createRunsApi(context).readThreadRunOutcome(
+        owner,
+        run.threadId,
+        run.runId,
+      ),
       readProjectedChatEvents(context, {
         threadId: run.threadId,
         headers: { authorization: "Bearer clerk-session" },
       }),
     ]);
-    expect(record).toMatchObject({
+    expect(outcome).toMatchObject({
       status: "failed",
       failureReason: "finalization_failed",
     });

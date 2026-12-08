@@ -135,7 +135,8 @@ export function snapshotCandidateSelection() {
     previousTerminalSeqId: snapshotCandidatePrevious.terminalSeqId,
     previousTerminalEventId: snapshotCandidatePrevious.terminalEventId,
     previousObjectKey: snapshotCandidatePrevious.objectKey,
-    previousArchiveSchemaVersion: snapshotCandidatePrevious.archiveSchemaVersion,
+    previousArchiveSchemaVersion:
+      snapshotCandidatePrevious.archiveSchemaVersion,
   };
 }
 

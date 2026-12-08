@@ -51,6 +51,7 @@ final class ChatComposerWorkflowTests: XCTestCase {
       workflows.matches.contains { $0.id == "release" }
         && input.keyCommands?.contains { $0.input == UIKeyCommand.inputDownArrow } == true
     }
+    let releaseWorkflow = try XCTUnwrap(workflows.matches.first { $0.id == "release" })
     let down = try XCTUnwrap(input.keyCommands?.first { $0.input == UIKeyCommand.inputDownArrow })
     _ = input.perform(down.action, with: down)
     let confirm = try XCTUnwrap(input.keyCommands?.first { $0.input == "\r" })
@@ -90,7 +91,14 @@ final class ChatComposerWorkflowTests: XCTestCase {
         $0["type"]?.string
       }, ["chat_thread", "chat_thread"])
     XCTAssertTrue(input.text.contains("/release after"))
-    XCTAssertNil(workflowTable(in: host.view))
+    let documentAfterMention = workspace.newComposer.document
+    let selectionAfterMention = input.selectedRange
+    XCTAssertFalse(workflows.handleKey(UIKeyCommand.inputDownArrow, in: input))
+    XCTAssertFalse(workflows.handleKey("\r", in: input))
+    // A late tap on the previously displayed workflow must also leave the draft and caret intact.
+    workflows.insert(releaseWorkflow)
+    XCTAssertEqual(workspace.newComposer.document, documentAfterMention)
+    XCTAssertEqual(input.selectedRange, selectionAfterMention)
     XCTAssertTrue(input.isFirstResponder)
   }
 

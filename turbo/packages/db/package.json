@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "2.85.5",
+  "version": "2.87.4",
   "private": true,
   "type": "module",
   "exports": {
@@ -47,6 +47,10 @@
     "./operations/billing-run-lifecycle": {
       "import": "./src/operations/billing-run-lifecycle.ts",
       "types": "./src/operations/billing-run-lifecycle.ts"
+    },
+    "./operations/last-thread-run-meta": {
+      "import": "./src/operations/last-thread-run-meta.ts",
+      "types": "./src/operations/last-thread-run-meta.ts"
     }
   },
   "scripts": {

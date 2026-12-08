@@ -1,5 +1,6 @@
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -66,6 +67,7 @@ test("Remote host names follow the active Chinese locale", async () => {
     context,
     path: "/connectors?scope=remote-control",
     locale: "zh-Hans",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
 
   await expect(
@@ -105,7 +107,11 @@ test("A chat keeps remote choices in natural name order across access states wit
       }),
     });
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 
   click(await findFastControl("button", "Connectors"));
 
@@ -196,6 +202,7 @@ test("ssh credentials and their associated hosts use natural order", async () =>
   await setupPage({
     context,
     path: "/connectors?scope=remote-control&remoteView=credentials",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
 
   const group = await screen.findByRole("region", { name: "SSH" });
@@ -223,7 +230,11 @@ test("the SSH picker sorts credentials by name and lists their hosts in natural 
       sshLogin(0, "Shared", ["dev-11", "android"]),
     ],
   });
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await waitFor(() => {
     expect(getConnectorAction("button", "Add connection")).toBeEnabled();
   });
@@ -305,7 +316,11 @@ test("Private networks are sorted within their scope", async () => {
     ],
   });
 
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 
   const personal = await screen.findByRole("region", {
     name: "Personal networks",
@@ -342,7 +357,11 @@ test("A tailscale network shows linked hosts in natural order", async () => {
       }),
     ],
   });
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await waitFor(() => {
     expect(getConnectorAction("link", "Home tailnet")).toBeInTheDocument();
   });

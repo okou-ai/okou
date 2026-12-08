@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
@@ -57,6 +60,8 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.withSign
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 private val swipeResistanceStart = 40.dp
 private val swipeRevealLimit = 112.dp
@@ -66,8 +71,53 @@ private val swipeActionGap = 6.dp
 private const val SwipeHorizontalRatio = 1.5f
 private val swipeReturn = tween<Float>(200, easing = ChatListMotionEasing)
 private val swipeFeedback = tween<Float>(150, easing = ChatListMotionEasing)
+private val swipeExit = tween<Float>(150, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))
 
-private data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
+internal class ChatArchiveSwipe(
+    val thread: ConfirmedChat,
+    val action: ChatRowAction,
+    val leavesFilter: Boolean,
+    initialOffset: Float,
+    private val width: Int,
+) {
+    var offset by mutableFloatStateOf(initialOffset)
+        private set
+
+    private var slotFraction by mutableFloatStateOf(1f)
+    private var opacity by mutableFloatStateOf(1f)
+
+    fun slotHeight(height: Int): Int = (height * slotFraction).roundToInt()
+
+    fun alpha(): Float = opacity
+
+    suspend fun settle(exit: Boolean) = coroutineScope {
+        launch {
+            animate(
+                offset,
+                if (exit) -width.toFloat() else 0f,
+                animationSpec = if (exit) swipeExit else swipeReturn,
+            ) { value, _ ->
+                offset = value
+            }
+        }
+        launch {
+            animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _ ->
+                slotFraction = value
+            }
+        }
+        launch {
+            animate(
+                opacity,
+                if (exit) 0f else 1f,
+                animationSpec = if (exit) swipeExit else swipeReturn,
+            ) { value, _ ->
+                opacity = value
+            }
+        }
+    }
+}
+
+internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
     val layoutOffset = offset.roundToInt()
 
     val fromStart: Boolean
@@ -89,9 +139,44 @@ internal fun ChatRowSwipe(
     readAction: ChatRowAction?,
     archiveAction: ChatRowAction?,
     performAction: (ChatRowAction) -> Unit,
+    archiveSwipe: ChatArchiveSwipe? = null,
+    commitArchive: ((ChatRowAction, Float, Int) -> Unit)? = null,
+    content: @Composable (Modifier) -> Unit,
+) =
+    ListRowSwipe(
+        startAction = readAction,
+        endAction = archiveAction,
+        performAction = performAction,
+        label = { it.label(short = true) },
+        icon = ChatRowAction::icon,
+        committedAction = archiveSwipe?.action,
+        committedReveal = archiveSwipe?.let { SwipeReveal(it.offset, ready = true) },
+        onCommit = { action, offset, width ->
+            if (
+                commitArchive != null &&
+                    (action == ChatRowAction.Archive || action == ChatRowAction.Unarchive)
+            ) {
+                commitArchive(action, offset, width)
+            } else performAction(action)
+        },
+        content = content,
+    )
+
+@Composable
+internal fun <T : Any> ListRowSwipe(
+    startAction: T?,
+    endAction: T?,
+    performAction: (T) -> Unit,
+    label: (T) -> Int,
+    icon: (T) -> Int,
+    modifier: Modifier = Modifier,
+    committedAction: T? = null,
+    committedReveal: SwipeReveal? = null,
+    onCommit: ((T, Float, Int) -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val action by rememberUpdatedState(performAction)
+    val commit by rememberUpdatedState(onCommit)
     val hapticFeedback by rememberUpdatedState(LocalHapticFeedback.current)
     var reveal by remember { mutableStateOf(SwipeReveal()) }
     var returning by remember { mutableStateOf(false) }
@@ -111,15 +196,14 @@ internal fun ChatRowSwipe(
         }
     }
     val input =
-        if (readAction == null && archiveAction == null) Modifier
+        if (startAction == null && endAction == null) Modifier
         else
-            Modifier.pointerInput(readAction, archiveAction, direction, leftEdge, rightEdge) {
+            Modifier.pointerInput(startAction, endAction, direction, leftEdge, rightEdge) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
                 val threshold = 72.dp.toPx()
                 val resistanceStart = swipeResistanceStart.toPx()
                 val limit = swipeRevealLimit.toPx()
-                fun actionOnSide(fromStart: Boolean): ChatRowAction? =
-                    if (fromStart) readAction else archiveAction
+                fun actionOnSide(fromStart: Boolean): T? = if (fromStart) startAction else endAction
 
                 fun updateReveal(delta: Offset) {
                     val logicalX = delta.x * directionSign
@@ -151,8 +235,8 @@ internal fun ChatRowSwipe(
                         awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                             if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
                             val delta = change.position - down.position
-                            val available = actionOnSide(delta.x * directionSign > 0f) != null
-                            if (available && abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
+                            // Cancel the row click even on a side without a swipe action.
+                            if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
                                 change.consume()
                             }
                         } ?: return@awaitEachGesture
@@ -171,8 +255,11 @@ internal fun ChatRowSwipe(
                                         sameSide &&
                                         delta.reachesSwipeThreshold(threshold)
                                 ) {
+                                    val offset = reveal.offset
                                     reveal = SwipeReveal()
-                                    action(releasedAction)
+                                    val onRelease = commit
+                                    if (onRelease == null) action(releasedAction)
+                                    else onRelease(releasedAction, offset, size.width)
                                 }
                                 break
                             }
@@ -186,20 +273,26 @@ internal fun ChatRowSwipe(
                     }
                 }
             }
-    val currentReveal = reveal
+    val currentReveal = committedReveal ?: reveal
     val displaced = currentReveal.layoutOffset != 0
     Box(
-        Modifier.graphicsLayer {
+        modifier
+            .graphicsLayer {
                 shape = CircleShape
                 clip = displaced
             }
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
-        val revealed = if (currentReveal.fromStart) readAction else archiveAction
+        val revealed = committedAction ?: if (currentReveal.fromStart) startAction else endAction
         if (displaced && revealed != null) {
             key(currentReveal.fromStart) {
-                ChatSwipeAction(revealed, currentReveal, Modifier.matchParentSize())
+                SwipeActionReveal(
+                    label(revealed),
+                    icon(revealed),
+                    currentReveal,
+                    Modifier.matchParentSize(),
+                )
             }
         }
         content(
@@ -210,8 +303,9 @@ internal fun ChatRowSwipe(
 }
 
 @Composable
-private fun ChatSwipeAction(
-    action: ChatRowAction,
+private fun SwipeActionReveal(
+    @StringRes labelId: Int,
+    @DrawableRes iconId: Int,
     reveal: SwipeReveal,
     modifier: Modifier,
 ) {
@@ -223,11 +317,11 @@ private fun ChatSwipeAction(
         if (feedback.value != target) feedback.animateTo(target, swipeFeedback)
     }
     val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
-    val label = stringResource(action.label(short = true))
+    val label = stringResource(labelId)
     val style = MaterialTheme.typography.labelMedium
     val icon: @Composable () -> Unit = {
         Icon(
-            painterResource(action.icon()),
+            painterResource(iconId),
             contentDescription = null,
             tint = foreground,
             modifier =

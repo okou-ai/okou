@@ -17,7 +17,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Download } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FormEvent } from "react";
 import { now } from "../../lib/time.ts";
@@ -30,6 +30,7 @@ import { permissionGrantExpiryText } from "../../signals/permission-allow/permis
 import {
   attachPairedConnection$,
   choosePairedConnectionKind$,
+  leaveRemoteSetup$,
   type PairedConnectionKind,
 } from "../../signals/remote-control-setup.ts";
 import {
@@ -46,7 +47,10 @@ import {
   connectionKindLabel,
 } from "./remote-device-directory.tsx";
 import { RemoteEditorFrame } from "./remote-editor-frame.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 
 interface PairedConnectionChoice {
   readonly value: string;
@@ -96,36 +100,49 @@ function PairedConnectionChoices({
   const time = now();
   return (
     <>
-      <p className="text-muted-foreground">
-        {t(($) => {
-          return kind === "desktop"
-            ? $.remoteDevices.pairDesktopHelp
-            : $.chat.phoneUse.openAppDescription;
-        })}
-      </p>
-      {kind === "desktop" && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            return install("install");
-          }}
-        >
-          <Download size={14} aria-hidden />
-          {t(($) => {
-            return $.chat.computerUse.setupSteps.installTitle;
-          })}
-        </Button>
-      )}
-      {choices.length > 0 && (
-        <div className="grid gap-2">
-          <label htmlFor="paired-device-connection" className="font-medium">
+      {choices.length === 0 ? (
+        <div className="grid gap-1.5 rounded-xl border border-dashed border-divider bg-gray-50 p-4">
+          {kind === "desktop" && (
+            <p className="font-medium text-foreground">
+              {t(($) => {
+                return $.remoteDevices.noPairedMacTitle;
+              })}
+            </p>
+          )}
+          <p className="text-muted-foreground">
             {t(($) => {
-              return $.remoteDevices.choosePaired;
+              return kind === "desktop"
+                ? $.remoteDevices.pairDesktopHelp
+                : $.chat.phoneUse.openAppDescription;
             })}
-          </label>
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="paired-device-connection" className="font-medium">
+              {t(($) => {
+                return $.remoteDevices.choosePaired;
+              })}
+            </label>
+            {kind === "desktop" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                className="h-auto px-0 text-sm"
+                disabled={busy}
+                onClick={() => {
+                  return install("install");
+                }}
+              >
+                {t(($) => {
+                  return $.chat.computerUse.setupSteps.installTitle;
+                })}
+                <ChevronRight size={14} aria-hidden />
+              </Button>
+            )}
+          </div>
           <Select items={choices} name="connection" required disabled={busy}>
             <SelectTrigger id="paired-device-connection">
               <SelectValue
@@ -194,6 +211,8 @@ export function RemotePairedConnectionSetup({
     return item.id === deviceId;
   });
   const select = useSet(choosePairedConnectionKind$);
+  const leave = useSet(leaveRemoteSetup$);
+  const install = useSet(setComputerUseSetupStep$);
   const inGuide = useGet(searchParams$).has("computerUseStep");
   const phoneEnabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.PhoneUse];
@@ -201,9 +220,6 @@ export function RemotePairedConnectionSetup({
   const signal = useGet(pageSignal$);
   const busy = saving.state === "loading";
   const choices = pairedConnections(devices, deviceId, kind);
-  const back = () => {
-    return select(null);
-  };
   if (kind === "desktop" && inGuide) {
     const backToPairing = () => {
       return select("desktop");
@@ -231,7 +247,7 @@ export function RemotePairedConnectionSetup({
       title={connectionKindLabel(kind)}
       formLayout
       busy={busy}
-      onClose={back}
+      onClose={leave}
     >
       <form
         className="flex min-h-0 flex-1 flex-col gap-4"
@@ -280,11 +296,24 @@ export function RemotePairedConnectionSetup({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={back} disabled={busy} />
+          <RemoteCancelButton onClick={leave} disabled={busy} />
           {device && enabled && choices.length > 0 && (
             <Button type="submit" pending={busy}>
               {t(($) => {
                 return $.remoteDevices.addConnection;
+              })}
+            </Button>
+          )}
+          {device && enabled && kind === "desktop" && choices.length === 0 && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                return install("install");
+              }}
+            >
+              {t(($) => {
+                return $.chat.computerUse.setupSteps.installTitle;
               })}
             </Button>
           )}

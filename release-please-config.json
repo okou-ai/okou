@@ -11,7 +11,7 @@
     { "type": "perf", "section": "Performance Improvements" },
     { "type": "test", "hidden": true },
     { "type": "build", "hidden": true },
-    { "type": "revert", "hidden": true }
+    { "type": "revert", "section": "Reverts" }
   ],
   "commit-batch-size": 100,
   "packages": {
@@ -226,6 +226,9 @@
       "release-type": "rust"
     },
     "crates/guest-control-tests": {
+      "release-type": "rust"
+    },
+    "crates/okou-gateway": {
       "release-type": "rust"
     }
   },

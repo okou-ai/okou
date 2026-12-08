@@ -63,6 +63,7 @@
     <string name="chat_project_name">プロジェクト名</string>
     <string name="chat_project_create">新しいプロジェクト</string>
     <string name="chat_project_create_confirm">作成</string>
+    <string name="chat_project_create_and_move">作成して移動</string>
     <string name="chat_project_creating">作成中…</string>
     <string name="chat_project_checking">確認中…</string>
     <string name="chat_project_create_checking_status">プロジェクトの作成結果を確認中</string>
@@ -72,8 +73,6 @@
     <string name="chat_project_rename_save">保存</string>
     <string name="chat_project_rename_pending">プロジェクト名を変更中…</string>
     <string name="chat_move_project">チャットを移動</string>
-    <string name="chat_move_project_outside">プロジェクト外に移動</string>
-    <string name="chat_move_project_named">%1$s に移動</string>
     <string name="chat_project_outside">プロジェクト外</string>
     <string name="chat_project_archive">プロジェクトをアーカイブ</string>
     <string name="chat_project_restore">プロジェクトを復元</string>

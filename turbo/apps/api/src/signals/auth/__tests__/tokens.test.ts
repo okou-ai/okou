@@ -6,7 +6,6 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -43,7 +42,6 @@ import { browserRoutes } from "../../routes/browser";
 import { chatEventsRoutes } from "../../routes/chat-events";
 import { computerUseRoutes } from "../../routes/computer-use";
 import { featureSwitchesRoutes } from "../../routes/feature-switches";
-import { logsRoutes } from "../../routes/logs";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
 import { runnersRoutes } from "../../routes/runners";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
@@ -143,10 +141,6 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const logsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -298,25 +292,14 @@ function createRunTracker() {
         const cleaned = await settleIncludingAbort(async () => {
           mockNow(entry.issuedAtMs);
           signIn(entry.actor);
-          const current = await accept(
-            logsByIdApi.getById({
+          const cancelled = await accept(
+            runsCancelApi.cancel({
               headers: SESSION_HEADERS,
               params: { id: entry.runId },
             }),
-            [200],
+            [200, 400, 404],
           );
-          if (["queued", "pending", "running"].includes(current.body.status)) {
-            await accept(
-              runsCancelApi.cancel({
-                headers: SESSION_HEADERS,
-                params: { id: entry.runId },
-              }),
-              [200],
-            );
-          }
-          if (
-            !["completed", "failed", "timeout"].includes(current.body.status)
-          ) {
+          if (cancelled.status === 200) {
             const bucket = toCompleteByIssuedAt.get(entry.issuedAtMs) ?? [];
             bucket.push(entry);
             toCompleteByIssuedAt.set(entry.issuedAtMs, bucket);
@@ -596,6 +579,14 @@ describe("auth tokens issued through real Run dispatch", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
+      signIn(setup.actor);
+      await accept(
+        featureSwitchesApi.update({
+          headers: SESSION_HEADERS,
+          body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
+        }),
+        [200],
+      );
       const desktop = await computerUse.startComputerUseHost(setup.actor);
 
       const defaultRun = await setup.launchChatRun({

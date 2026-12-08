@@ -1,3 +1,4 @@
+import { PrivateNetworkCredentials } from "./private-network-settings.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
 import type { ReactNode } from "react";
 import { RemoteNetworkCredentialHelp } from "./remote-network-help.tsx";
@@ -12,7 +13,10 @@ import {
   tailscaleReplaceCredentials$,
 } from "../../signals/tailscale.ts";
 
-function TailscaleCredentials() {
+export function TailscaleCredentials({
+  compact = false,
+  disabled = false,
+}: { readonly compact?: boolean; readonly disabled?: boolean } = {}) {
   const { t } = useTranslation();
   const mount = useSet(mountTailscaleSecrets$);
   return (
@@ -27,12 +31,13 @@ function TailscaleCredentials() {
               return $.remoteNetworkGuide.clientId;
             })}
           </label>
-          <RemoteNetworkCredentialHelp provider="tailscale" />
+          {!compact && <RemoteNetworkCredentialHelp provider="tailscale" />}
         </div>
         <RemoteSecretInput
           id="tailscale-tailscaleClientId"
           aria-describedby="tailscale-tailscaleClientId-help"
           name="tailscaleClientId"
+          disabled={disabled}
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
           pattern="[!-~]+"
@@ -41,7 +46,7 @@ function TailscaleCredentials() {
         />
         <p
           id="tailscale-tailscaleClientId-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {
@@ -64,6 +69,7 @@ function TailscaleCredentials() {
           id="tailscale-tailscaleClientSecret"
           aria-describedby="tailscale-tailscaleClientSecret-help"
           name="tailscaleClientSecret"
+          disabled={disabled}
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
           pattern="[!-~]+"
@@ -72,7 +78,7 @@ function TailscaleCredentials() {
         />
         <p
           id="tailscale-tailscaleClientSecret-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {
@@ -86,22 +92,31 @@ function TailscaleCredentials() {
   );
 }
 
-function TailscaleTags({
+export function TailscaleTags({
   config,
+  disabled = false,
+  hideLabel = false,
 }: {
   readonly config: TailscaleConfig | null;
+  readonly disabled?: boolean;
+  readonly hideLabel?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div className="grid gap-2">
       <label className="grid gap-2">
-        <span className="text-sm font-medium text-foreground">
+        <span
+          className={
+            hideLabel ? "sr-only" : "text-sm font-medium text-foreground"
+          }
+        >
           {t(($) => {
             return $.remoteControlSetup.allowedTags;
           })}
         </span>
         <Input
           name="tailscaleTags"
+          disabled={disabled}
           required
           maxLength={1200}
           defaultValue={config?.tags.join(", ") ?? "tag:okou"}
@@ -121,16 +136,18 @@ export function TailscaleFields({
   config,
   disabled,
   scopeField,
+  standard = false,
 }: {
   readonly config: TailscaleConfig | null;
   readonly disabled: boolean;
   readonly scopeField: ReactNode;
+  readonly standard?: boolean;
 }) {
   const { t } = useTranslation();
   const replace = useGet(tailscaleReplaceCredentials$);
   const setReplace = useSet(replaceTailscaleCredentials$);
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className={standard ? "grid min-w-0 gap-6" : "grid min-w-0 gap-4"}>
       <div className="contents">
         <div className="grid gap-2">
           <label className="grid gap-2">
@@ -144,21 +161,31 @@ export function TailscaleFields({
               placeholder={t(($) => {
                 return $.remoteNetworkScope.networkNamePlaceholder;
               })}
-              aria-describedby="tailscale-name-help"
+              aria-describedby={standard ? undefined : "tailscale-name-help"}
               required
               pattern=".*\S.*"
               maxLength={128}
               defaultValue={config?.name}
             />
           </label>
-          <p id="tailscale-name-help" className="text-xs text-muted-foreground">
-            {t(($) => {
-              return $.remoteNetworkScope.networkNameHelp;
-            })}
-          </p>
+          {!standard && (
+            <p
+              id="tailscale-name-help"
+              className="text-xs text-muted-foreground"
+            >
+              {t(($) => {
+                return $.remoteNetworkScope.networkNameHelp;
+              })}
+            </p>
+          )}
         </div>
         {scopeField}
-        {config && (
+        {config && standard && (
+          <PrivateNetworkCredentials replacing={replace} onReplace={setReplace}>
+            <TailscaleCredentials />
+          </PrivateNetworkCredentials>
+        )}
+        {config && !standard && (
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={replace}
@@ -172,7 +199,7 @@ export function TailscaleFields({
             })}
           </label>
         )}
-        {(!config || replace) && <TailscaleCredentials />}
+        {(!config || (!standard && replace)) && <TailscaleCredentials />}
         {config && <TailscaleTags config={config} />}
         {!config && (
           <details>

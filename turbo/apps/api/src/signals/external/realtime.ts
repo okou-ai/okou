@@ -723,6 +723,17 @@ export async function publishConnectorPermissionUpdatedSafely(
 }
 
 /**
+ * Notify the user's open surfaces that a member-wide connector account access
+ * policy changed (approved or updated in any client). Payload is intentionally
+ * empty so subscribers reload their authoritative policies.
+ */
+export async function publishConnectorAccountAccessChangedSafely(
+  userId: string,
+): Promise<void> {
+  await publishUserSignal([userId], "connectorAccountAccessChanged");
+}
+
+/**
  * Notify a chat thread that a Browser user-action request changed. The card
  * re-fetches the persisted request state after this best-effort signal.
  */
@@ -1013,4 +1024,16 @@ export function publishPhoneUseDevicesChanged(target: {
   userId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, phoneUseDevicesChangedEvent);
+}
+
+/** Invalidate the task read model after Stripe commits an offer, withdrawal or payment. */
+export async function notifyInvoiceRewardChanged(
+  orgId: string,
+  userId: string | null,
+): Promise<void> {
+  if (userId) {
+    await publishUserSignal([userId], GET_STARTED_REWARDS_CHANGED_EVENT);
+  } else {
+    await publishOrgSignal(orgId, GET_STARTED_REWARDS_CHANGED_EVENT);
+  }
 }

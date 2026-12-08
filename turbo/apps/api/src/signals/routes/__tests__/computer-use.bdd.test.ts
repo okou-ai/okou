@@ -53,6 +53,21 @@ function requireOrgId(actor: ApiTestUser): string {
   return actor.orgId;
 }
 
+async function disableRemoteDevices(
+  testCtx: TestContext,
+  actor: ApiTestUser,
+): Promise<void> {
+  await updateFeatureSwitchesForUser(
+    testCtx,
+    {
+      userId: actor.userId,
+      orgId: requireOrgId(actor),
+      orgRole: actor.orgRole,
+    },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
+}
+
 function extractAuthorizationToken(
   authorizationUrl: string,
   expectedOrigin?: string,
@@ -457,6 +472,7 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
+      await disableRemoteDevices(context, member);
 
       const host = await api.startComputerUseHost(member, {
         hostName: "Studio Mac",
@@ -585,6 +601,8 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
+      await disableRemoteDevices(context, member);
+      await disableRemoteDevices(context, peer);
 
       const host = await api.startComputerUseHost(member, {
         hostName: "Owner Desktop",
@@ -656,6 +674,8 @@ describe("desktop computer-use runtime", () => {
         userId: member.userId,
         orgRole: "org:member",
       });
+      await disableRemoteDevices(context, member);
+      await disableRemoteDevices(context, sameUserOtherOrg);
 
       const host = await api.startComputerUseHost(member, {
         hostName: "Owner Org Desktop",
@@ -725,6 +745,7 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
+      await disableRemoteDevices(context, member);
 
       const peerHost = await api.startComputerUseHost(peer, {
         hostName: "Peer Online Desktop",
@@ -787,6 +808,7 @@ describe("desktop computer-use runtime", () => {
       const chat = createChatFilesBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
+      await disableRemoteDevices(context, member);
 
       const host = await api.startComputerUseHost(member, {
         hostName: "Expiry Desktop",
@@ -860,6 +882,7 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
+      await disableRemoteDevices(context, member);
 
       const staleHost = await api.startComputerUseHost(member, {
         hostName: "Stale Desktop",
@@ -958,6 +981,7 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
+      await disableRemoteDevices(context, member);
 
       await api.startComputerUseHost(member, {
         hostName: "Other Desktop",
@@ -1029,6 +1053,7 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
+      await disableRemoteDevices(context, member);
 
       const noHost = await api.requestCreateComputerUseReadCommand(
         member,

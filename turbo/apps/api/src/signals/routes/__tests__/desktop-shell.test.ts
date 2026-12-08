@@ -343,6 +343,11 @@ describe("Desktop Shell command pipeline", () => {
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const sessionId = randomUUID();
@@ -426,6 +431,14 @@ describe("Desktop Shell command pipeline", () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
       const otherMember = fixture.bdd.user({ orgId: member.orgId });
+      await fixture.run(async () => {
+        await updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+        await updateFeatureSwitchesForUser(context, orgActor(otherMember), {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId = randomUUID();
 
       const host = await fixture.computerUse.startComputerUseHost(
@@ -510,6 +523,11 @@ describe("Desktop Shell command pipeline", () => {
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const sessionId = randomUUID();
@@ -635,6 +653,11 @@ describe("Desktop Shell command pipeline", () => {
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId1 = randomUUID();
       const permissionId2 = randomUUID();
 
@@ -719,6 +742,11 @@ describe("Desktop Shell command pipeline", () => {
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId1 = randomUUID();
       const permissionId2 = randomUUID();
 
@@ -817,6 +845,11 @@ describe("Desktop Shell command pipeline", () => {
 
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, fixture.memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const hostOptions = shellHostOptions(permissionId, {
@@ -925,6 +958,11 @@ describe("Desktop Shell command pipeline", () => {
     async () => {
       const fixture = createDesktopShellFixture(context, suiteApis);
       const { member, memberIdentity } = fixture;
+      await fixture.run(() => {
+        return updateFeatureSwitchesForUser(context, memberIdentity, {
+          [FeatureSwitchKey.RemoteDevices]: false,
+        });
+      });
       const permissionId = randomUUID();
       const capabilities = shellCapabilities(permissionId);
       const sessionId = randomUUID();

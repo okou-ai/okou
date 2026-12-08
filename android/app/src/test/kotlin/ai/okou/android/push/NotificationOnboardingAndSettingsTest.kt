@@ -296,12 +296,11 @@ class NotificationOnboardingAndSettingsTest {
         try {
             waitUntilIdle {
                 compose
-                    .onAllNodes(hasContentDescription("More actions"))
+                    .onAllNodes(hasContentDescription("Settings"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Off").assertIsDisplayed()
 
@@ -366,12 +365,11 @@ class NotificationOnboardingAndSettingsTest {
         try {
             waitUntilIdle {
                 compose
-                    .onAllNodes(hasContentDescription("More actions"))
+                    .onAllNodes(hasContentDescription("Settings"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Notifications").performScrollTo().performClick()
             waitUntilIdle {
                 var openedSettings = false
@@ -492,12 +490,11 @@ class NotificationOnboardingAndSettingsTest {
         try {
             waitUntilIdle {
                 compose
-                    .onAllNodes(hasContentDescription("More actions"))
+                    .onAllNodes(hasContentDescription("Settings"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Off").assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithText(explanation).assertDoesNotExist()

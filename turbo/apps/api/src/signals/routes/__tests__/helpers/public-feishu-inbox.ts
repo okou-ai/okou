@@ -318,17 +318,25 @@ export async function createFeishuPublicInbox(
         headers: feishuSession(context, actor),
       });
     },
-    /** Runs dispatched to this inbox's Runner, filtered by Activity source. */
+    /** Runs dispatched to this inbox's Runner, filtered by integration platform. */
     async listed(source: FeishuPlatform = platform) {
       await flushWaitUntilForTest();
-      const dispatched = await Promise.all(
-        runs.receivedDispatches(owner.runnerGroup).map((dispatch) => {
-          return runs.readRun(admin, dispatch.executionContext.runId);
-        }),
-      );
-      return dispatched.filter((run) => {
-        return run.triggerSource === source;
-      });
+      const integration = source === "lark" ? "Lark" : "Feishu";
+      return runs
+        .receivedDispatches(owner.runnerGroup)
+        .filter((dispatch) => {
+          return (
+            dispatch.executionContext.appendSystemPrompt?.includes(
+              `You are currently running inside: ${integration}`,
+            ) ?? false
+          );
+        })
+        .map((dispatch) => {
+          return {
+            id: dispatch.executionContext.runId,
+            triggerSource: source,
+          };
+        });
     },
     download(
       execution: RunnerExecutionInput,

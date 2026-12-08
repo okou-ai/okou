@@ -1,19 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.CoalescedWriteAttempt
-import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.continuousRetryDelays
-import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
@@ -97,7 +88,7 @@ internal constructor(
 enum class ChatRowAction(
     internal val updatesChat: Boolean = true,
     internal val updatesIndicators: Boolean = true,
-    internal val changesPinOrder: Boolean = false,
+    internal val requiresPinGroup: Boolean = false,
 ) {
     MarkRead(updatesChat = false),
     MarkUnread(updatesChat = false),
@@ -108,13 +99,11 @@ enum class ChatRowAction(
     Delete,
     Rename(updatesIndicators = false),
     MoveProject(updatesIndicators = false),
-    Pin(updatesIndicators = false, changesPinOrder = true),
-    Unpin(updatesIndicators = false, changesPinOrder = true),
-    MovePinUp(updatesIndicators = false, changesPinOrder = true),
-    MovePinDown(updatesIndicators = false, changesPinOrder = true),
+    Pin(updatesIndicators = false, requiresPinGroup = true),
+    Unpin(updatesIndicators = false),
+    MovePinUp(updatesIndicators = false, requiresPinGroup = true),
+    MovePinDown(updatesIndicators = false, requiresPinGroup = true),
 }
-
-internal data class ChatProjectDestination(val id: String?, val name: String?)
 
 @ConsistentCopyVisibility
 data class ChatPinOrderLock
@@ -221,7 +210,7 @@ data class ChatListUiState(
         get() = projectList.renameRejection
 }
 
-private fun ChatListUiState.withRowFailure(failure: ChatRowActionFailure): ChatListUiState =
+internal fun ChatListUiState.withRowFailure(failure: ChatRowActionFailure): ChatListUiState =
     copy(rowActionFailures = rowActionFailures + failure)
 
 private fun ChatListUiState.withoutListDeleteFailures(inSearch: Boolean): ChatListUiState {
@@ -234,42 +223,15 @@ private fun ChatListUiState.withoutListDeleteFailures(inSearch: Boolean): ChatLi
     else copy(rowActionFailures = remaining)
 }
 
-private fun ChatListUiState.activeUndo(fromConversation: Boolean): ChatRowUndo? =
-    if (fromConversation) conversationUndo else rowUndo
-
-private fun ChatListUiState.withUndo(
-    fromConversation: Boolean,
-    undo: ChatRowUndo?,
-): ChatListUiState = if (fromConversation) copy(conversationUndo = undo) else copy(rowUndo = undo)
-
-private fun ChatListUiState.discardReadIntent(
-    threadId: String,
-    intent: ChatReadIntent,
-    previous: ChatReadIntent?,
-): ChatListUiState {
-    if (readIntents[threadId] !== intent) return this
-    return copy(
-        readIntents =
-            if (previous == null) readIntents - threadId else readIntents + (threadId to previous),
-    )
-}
-
-internal val ChatListUiState.canRenameProject: Boolean
-    get() = projectList.canRename
+internal fun ChatListUiState.canRenameProject(projectId: String): Boolean =
+    projectList.canRename(projectId)
 
 internal fun ChatListUiState.canDeleteProject(projectId: String): Boolean =
-    projectList.canRename && inFlightProjectMoves.values.none { projectId in it }
+    projectList.canDelete(projectId) && inFlightProjectMoves.values.none { projectId in it }
 
-internal fun ChatListUiState.projectDestinations(
+internal fun ChatListUiState.projectMoveDestinations(
     thread: ConfirmedChat,
-): List<ChatProjectDestination> = buildList {
-    if (thread.projectId != null) add(ChatProjectDestination(null, null))
-    projects.forEach { project ->
-        if (project.id != thread.projectId) {
-            add(ChatProjectDestination(project.id, project.name))
-        }
-    }
-}
+): List<ConfirmedProject> = projects.filter { it.id != thread.projectId && it.archived != true }
 
 internal val ChatListUiState.displayUnreadAt: Map<String, String>?
     get() = indicators?.unreadAt ?: cachedUnread?.unreadAt
@@ -404,11 +366,7 @@ internal fun ChatListUiState.rowActions(
     }
     if (source != null) {
         add(ChatRowAction.Rename)
-        if (
-            projectsSource != null &&
-                projectList.deletingId == null &&
-                (thread.projectId != null || projects.isNotEmpty())
-        )
+        if (projectsSource != null && projectList.pendingDeletes.isEmpty())
             add(ChatRowAction.MoveProject)
         add(if (thread.muted == true) ChatRowAction.Unmute else ChatRowAction.Mute)
         add(if (thread.archived) ChatRowAction.Unarchive else ChatRowAction.Archive)
@@ -454,6 +412,7 @@ class ChatListModel(
     private val remoteAccessVerified: () -> Boolean = { true },
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
+    private val shareService: ConversationShareService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -463,7 +422,26 @@ class ChatListModel(
     internal val artifactCatalogChanges = artifactChanges.asSharedFlow()
     private val feedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val forYouChanges = feedChanges.asSharedFlow()
-    private val readWrites = mutableMapOf<String, Job>()
+    private val deviceChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val remoteDeviceChanges = deviceChanges.asSharedFlow()
+    private val readMutations =
+        ChatReadMutationOwner(
+            service,
+            mutable,
+            viewModelScope,
+            ::current,
+            ::requireCurrent,
+            remoteAccessVerified,
+            onFailure,
+            onNotificationsMayBeRead,
+            ::invalidateIndicators,
+            restartIndicatorsAfterBulkRead = {
+                indicatorsRetry?.stopRetrying()
+                invalidateIndicators()
+            },
+            indicatorsReading = { indicatorsJob?.isActive == true },
+            readIndicatorsAfterWrite = ::readIndicatorsAfterWrite,
+        )
     val history =
         ConversationHistoryModel(
             service,
@@ -473,17 +451,73 @@ class ChatListModel(
             onFailure,
             { invalidateIndicators() },
             dispatcher,
-            precedingReadWrite = { readWrites[it] },
+            precedingReadWrite = readMutations::precedingWrite,
             wallMillis = wallMillis,
-            markRead = ::acknowledgeDisplayedRead,
-            projectRead = ::projectAutomaticRead,
+            markRead = readMutations::acknowledgeDisplayedRead,
+            projectRead = readMutations::projectAutomaticRead,
             canConfirmCachedRead = { id, confirmation ->
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
         )
+    private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
+    internal val shareVisit = mutableShareVisit.asStateFlow()
+
+    private fun shareHistory(threadId: String): HistoryTranscript? =
+        history.uiState.value
+            .takeIf {
+                it.thread?.id == threadId && it.phase != HistoryPhase.Missing
+            }
+            ?.transcript
+
+    internal fun canShareConversation(threadId: String): Boolean {
+        if (shareService == null || !current() || !remoteAccessVerified()) return false
+        val transcript = shareHistory(threadId) ?: return false
+        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
+    }
+
+    internal fun shareConversation(threadId: String) {
+        val service = shareService ?: return
+        if (!canShareConversation(threadId)) return
+        mutableShareVisit.value?.close()
+        val visit =
+            ConversationShareVisit(
+                threadId,
+                service,
+                viewModelScope,
+                history = { shareHistory(threadId) },
+                authorized = { current() && remoteAccessVerified() },
+                onSessionFailure = onFailure,
+                onCreated = {
+                    viewModelScope.launch {
+                        artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))
+                    }
+                },
+            )
+        mutableShareVisit.value = visit
+        visit.prepare()
+    }
+
+    internal fun closeConversationShare(visit: ConversationShareVisit) {
+        if (mutableShareVisit.value !== visit) return
+        visit.close()
+        mutableShareVisit.value = null
+    }
+
     private val sync = ChatListSync(service, dispatcher)
     private var confirmed: CachedChats? = null
     private val projection = ChatListProjection()
+    private val modelEdits =
+        ChatModelEditOwner(
+            service,
+            projection,
+            mutable,
+            viewModelScope,
+            ::current,
+            ::requireCurrent,
+            remoteAccessVerified,
+            onFailure,
+            ::publishRows,
+        )
     private val pendingRenameIds = mutableMapOf<String, String>()
     private val rowMutations =
         ChatRowMutationOwner(
@@ -509,6 +543,7 @@ class ChatListModel(
                 onNotificationsMayBeRead?.invoke(0L)
                 awaitListRead { true }
             },
+            onChatMembershipChanged = { requestListRead() },
             hasConfirmedProjectChildren = { id ->
                 mutable.value.source != ChatListSource.Network ||
                     projection.confirmedRows.byRecency.any {
@@ -531,8 +566,7 @@ class ChatListModel(
     private var indicatorsRetry: ChatDependencyRetry? = null
     private var indicatorFailures = 0
     private var indicatorRetryAt: Long? = null
-    private val indicatorReadReceipts = mutableMapOf<String, ChatTimestamp>()
-    private val readConfirmations = mutableMapOf<String, ReadConfirmation>()
+
     private val writes = Mutex()
 
     private class DraftIndexRead {
@@ -553,20 +587,6 @@ class ChatListModel(
         val verifyPendingRead: ((String) -> Boolean)?,
         val done: CompletableDeferred<Unit>,
     )
-
-    private class ReadConfirmation(
-        val intent: ChatReadIntent,
-        val receiptCoversIntent: Boolean,
-        val projectedIntent: ChatReadIntent? = null,
-        val rejected: Boolean = false,
-        val alreadySatisfied: Boolean = false,
-        var unconfirmedInverse: ChatReadIntent? = null,
-    ) {
-        var confirmedByReadback = false
-
-        val confirmed: Boolean
-            get() = receiptCoversIntent || confirmedByReadback
-    }
 
     private class PreparedListRebase(
         val baseline: ChatCheckpoint,
@@ -647,6 +667,7 @@ class ChatListModel(
         ) { changes ->
             if (current()) {
                 if (changes.resync || changes.forYou) feedChanges.tryEmit(Unit)
+                if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()
@@ -797,208 +818,25 @@ class ChatListModel(
             }
     }
 
-    internal fun markAllRead() {
-        if (!current() || !remoteAccessVerified()) return
-        val state = mutable.value
-        if (!state.canMarkAllRead()) return
-        mutable.value = state.copy(markingAllRead = true)
-        viewModelScope.launch {
-            try {
-                requireCurrent()
-                service.markAllRead()
-                onNotificationsMayBeRead?.invoke(0L)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                fail(error) { latest ->
-                    latest.copy(
-                        markAllReadFailures = latest.markAllReadFailures + ChatMarkAllReadFailure(),
-                    )
-                }
-            } finally {
-                if (current()) {
-                    // The workspace command returns no per-chat receipts, even after a lost
-                    // response.
-                    indicatorsRetry?.stopRetrying()
-                    invalidateIndicators()
-                    mutable.value = mutable.value.copy(markingAllRead = false)
-                }
-            }
-        }
-    }
+    internal fun markAllRead() = readMutations.markAllRead()
 
-    internal fun dismissMarkAllReadFailure(failure: ChatMarkAllReadFailure) {
-        val state = mutable.value
-        if (current() && state.markAllReadFailures.any { it === failure })
-            mutable.value =
-                state.copy(
-                    markAllReadFailures = state.markAllReadFailures.filterNot { it === failure },
-                )
-    }
+    internal fun dismissMarkAllReadFailure(failure: ChatMarkAllReadFailure) =
+        readMutations.dismissMarkAllReadFailure(failure)
 
-    private suspend fun writeReadIntent(
-        threadId: String,
-        intent: ChatReadIntent,
-        conversationId: String? = null,
-        priorProjection: ChatReadIntent? = null,
-    ): ReadConfirmation {
-        val reportFailure = intent.undoRequest == null
-        var alreadySatisfied = false
-        suspend fun writeRead(): Boolean {
-            requireCurrent()
-            val receipt =
-                if (intent.action == ChatRowAction.MarkUnread) service.markUnread(threadId)
-                else service.markRead(threadId)
-            return intent.matchesReadCursor(receipt.lastReadAt)
-        }
-        val received =
-            try {
-                ChatWriteRetries().run { retrying ->
-                    // The server can still show the old value while an inverse is unconfirmed.
-                    if (
-                        retrying && readConfirmations[threadId].unconfirmedInverseOf(intent) == null
-                    ) {
-                        requireCurrent()
-                        alreadySatisfied =
-                            readThreadForConfirmation(threadId)?.let {
-                                intent.matchesReadCursor(it.lastReadAt)
-                            } == true
-                    }
-                    // Preflight can stop the retry. The subsequent indicator read owns the display.
-                    alreadySatisfied || writeRead()
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent()
-                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
-                requireCurrent()
-                val connectionFailed = error is ApiFailure.Network && error.connectionFailed
-                if (
-                    connectionFailed ||
-                        error is ApiFailure.Http && error.status in 400..499 && error.status != 408
-                ) {
-                    val state = mutable.value
-                    val earlier =
-                        readConfirmations[threadId]?.projectedIntent?.takeIf {
-                            it === priorProjection
-                        }
-                    val rolledBack = state.discardReadIntent(threadId, intent, earlier)
-                    mutable.value =
-                        if (reportFailure)
-                            rolledBack.withRowFailure(
-                                ChatRowActionFailure(
-                                    intent.action,
-                                    connectionFailed = connectionFailed,
-                                    conversationId = conversationId,
-                                ),
-                            )
-                        else rolledBack
-                    return ReadConfirmation(
-                        intent,
-                        receiptCoversIntent = false,
-                        rejected = true,
-                    )
-                }
-                false
-            }
-        requireCurrent()
-        if (received && intent.action == ChatRowAction.MarkRead) {
-            onNotificationsMayBeRead?.invoke(0L)
-        }
-        // A write awaiting confirmation can leave an earlier projection visible until readback.
-        val projectedIntent = mutable.value.readIntents[threadId]
-        val unconfirmedInverse =
-            if (!received) readConfirmations[threadId].unconfirmedInverseOf(intent) else null
-        return ReadConfirmation(
-                intent,
-                received,
-                projectedIntent,
-                alreadySatisfied = alreadySatisfied,
-                unconfirmedInverse = unconfirmedInverse,
+    internal fun undoRowAction(undo: ChatRowUndo): Boolean =
+        readMutations.undoRowAction(undo) {
+            performRowAction(
+                it.threadId,
+                it.inverse,
+                value = null,
+                undoRequest = it,
+                fromConversation = it.fromConversation,
             )
-            .also { readConfirmations[threadId] = it }
-    }
-
-    private fun ReadConfirmation?.unconfirmedInverseOf(intent: ChatReadIntent): ChatReadIntent? =
-        this?.takeUnless { it.receiptCoversIntent || it.intent.action == intent.action }?.intent
-
-    private fun ChatReadIntent.matchesReadCursor(lastReadAt: String?): Boolean =
-        if (action == ChatRowAction.MarkUnread) lastReadAt == null
-        else lastReadAt?.let { covers(chatTimestamp(it)) } == true
-
-    private fun ChatReadIntent.covers(watermark: ChatTimestamp): Boolean =
-        through?.let { watermark >= chatTimestamp(it) } ?: true
-
-    private suspend fun readThreadForConfirmation(threadId: String): ThreadDetail? =
-        try {
-            service.threadDetail(threadId).also { requireCurrent() }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            requireCurrent()
-            if (error is ApiFailure.Unauthenticated || error is ApiFailure.UpdateRequired)
-                onFailure(error)
-            requireCurrent()
-            null
         }
 
-    private var undoSequence = 0L
-    private var latestOfferedListUndo = 0L
-    private var latestOfferedConversationUndo = 0L
-    private var listUndoClearedThrough = 0L
+    internal fun dismissRowUndo(undo: ChatRowUndo) = readMutations.dismissRowUndo(undo)
 
-    internal fun undoRowAction(undo: ChatRowUndo): Boolean {
-        val state = mutable.value
-        if (
-            !current() ||
-                state.activeUndo(undo.fromConversation) !== undo ||
-                undo.phase != ChatUndoPhase.Offered ||
-                undo.threadId in state.pendingRowActions
-        )
-            return false
-        if (
-            state.undoTarget(undo) == null ||
-                !performRowAction(
-                    undo.threadId,
-                    undo.inverse,
-                    value = null,
-                    undoRequest = undo,
-                    fromConversation = undo.fromConversation,
-                )
-        )
-            failRowUndo(undo)
-        return true
-    }
-
-    internal fun dismissRowUndo(undo: ChatRowUndo) {
-        val state = mutable.value
-        if (current() && state.activeUndo(undo.fromConversation)?.sequence == undo.sequence)
-            mutable.value = state.withUndo(undo.fromConversation, null)
-    }
-
-    private fun failRowUndo(undo: ChatRowUndo) {
-        if (!current()) return
-        val state = mutable.value
-        val remainingUndo =
-            state.activeUndo(undo.fromConversation)?.takeUnless { it.sequence == undo.sequence }
-        val failure =
-            ChatRowActionFailure(
-                undo.inverse,
-                conversationId = undo.threadId.takeIf { undo.fromConversation },
-                fromUndo = true,
-            )
-        mutable.value =
-            state
-                .withUndo(undo.fromConversation, remainingUndo)
-                .copy(rowActionFailures = state.rowActionFailures + failure)
-    }
-
-    internal fun clearListRowUndo() {
-        // Commands from the previous list visit may still finish.
-        listUndoClearedThrough = undoSequence
-        mutable.value.rowUndo?.let(::dismissRowUndo)
-    }
+    internal fun clearListRowUndo() = readMutations.clearListRowUndo()
 
     private fun deleteFeedbackVisit(inSearch: Boolean): Long =
         if (inSearch) searchDeleteFeedbackVisit else inboxDeleteFeedbackVisit
@@ -1006,55 +844,6 @@ class ChatListModel(
     internal fun retireSearchDeleteFeedback() {
         searchDeleteFeedbackVisit++
         if (current()) mutable.value = mutable.value.withoutListDeleteFailures(inSearch = true)
-    }
-
-    private fun ChatListUiState.undoTarget(undo: ChatRowUndo): ConfirmedChat? =
-        threads
-            .firstOrNull { it.id == undo.threadId && it.hidden != true }
-            ?.takeIf { thread ->
-                when (undo.action) {
-                    ChatRowAction.Archive -> thread.archived
-                    ChatRowAction.Unarchive -> !thread.archived
-                    ChatRowAction.MarkRead -> !isUnread(thread.id) && thread.muted != true
-                    else -> error("Chat action cannot be undone")
-                }
-            }
-
-    private fun ChatListUiState.hasConfirmedUnread(threadId: String): Boolean =
-        displayUnreadAt?.containsKey(threadId) == true &&
-            isUnread(threadId) &&
-            threads.any { it.id == threadId && it.hidden != true && it.muted != true }
-
-    private inline fun ChatListUiState.pruneInvalidUndo(
-        shouldValidate: (ChatRowUndo) -> Boolean,
-    ): ChatListUiState {
-        val list = rowUndo?.takeUnless {
-            it.phase == ChatUndoPhase.Offered && shouldValidate(it) && undoTarget(it) == null
-        }
-        val conversation = conversationUndo?.takeUnless {
-            it.phase == ChatUndoPhase.Offered && shouldValidate(it) && undoTarget(it) == null
-        }
-        return if (list === rowUndo && conversation === conversationUndo) this
-        else copy(rowUndo = list, conversationUndo = conversation)
-    }
-
-    private fun recordConfirmedUndo(threadId: String, candidate: ChatRowUndo?) {
-        if (!current()) return
-        val previous = mutable.value
-        val state = previous.pruneInvalidUndo { it.threadId == threadId }
-        val latestOfferedUndo =
-            if (candidate?.fromConversation == true) latestOfferedConversationUndo
-            else latestOfferedListUndo
-        if (
-            candidate != null &&
-                candidate.sequence > latestOfferedUndo &&
-                (candidate.fromConversation || candidate.sequence > listUndoClearedThrough) &&
-                state.undoTarget(candidate) != null
-        ) {
-            if (candidate.fromConversation) latestOfferedConversationUndo = candidate.sequence
-            else latestOfferedListUndo = candidate.sequence
-            mutable.value = state.withUndo(candidate.fromConversation, candidate)
-        } else if (state !== previous) mutable.value = state
     }
 
     internal fun performRowAction(
@@ -1125,11 +914,20 @@ class ChatListModel(
             return false
         val movingProject = action == ChatRowAction.MoveProject
         val pinGroup =
-            if (action.changesPinOrder) chatListGroups(state).firstOrNull { thread in it.threads }
+            if (action.requiresPinGroup) chatListGroups(state).firstOrNull { thread in it.threads }
             else null
         val index = pinGroup?.threads?.indexOf(thread) ?: -1
         if (action !in state.rowActions(thread, pinGroup, index)) return false
-        if (movingProject && state.projectDestinations(thread).none { it.id == value }) return false
+        if (!action.updatesChat) {
+            readMutations.submit(threadId, action, undoRequest, fromConversation, history)
+            return true
+        }
+        if (movingProject) {
+            val validDestination =
+                if (value == null) thread.projectId != null
+                else state.projectMoveDestinations(thread).any { it.id == value }
+            if (!validDestination) return false
+        }
         val conversationId = threadId.takeIf { fromConversation }
         val deleteVisit =
             if (action == ChatRowAction.Delete && feedbackWorkflowId == null)
@@ -1139,25 +937,11 @@ class ChatListModel(
             deleteVisit == null || deleteVisit == deleteFeedbackVisit(feedbackInSearch)
         val archiveAction = action == ChatRowAction.Archive || action == ChatRowAction.Unarchive
         val undo =
-            if (
-                undoRequest == null &&
-                    (archiveAction ||
-                        action == ChatRowAction.MarkRead && state.filter == ChatListFilter.Unread)
-            )
-                ChatRowUndo(threadId, action, ++undoSequence, fromConversation = fromConversation)
+            if (undoRequest == null && archiveAction)
+                readMutations.nextUndo(threadId, action, fromConversation)
             else null
-        val acknowledgement =
-            if (action == ChatRowAction.MarkUnread) history.automaticReadSubmission(threadId)
-            else null
-        val intent =
-            if (!action.updatesChat) {
-                ChatReadIntent(action, state.displayUnreadAt?.get(threadId), undoRequest)
-            } else null
-        val priorReadProjection = state.readIntents[threadId]
         val write =
-            if (!action.updatesChat || action == ChatRowAction.Unmute) {
-                CompletableDeferred<Unit>().also { readWrites[threadId] = it }
-            } else null
+            if (action == ChatRowAction.Unmute) readMutations.beginReadBarrier(threadId) else null
         val pinOrderLock =
             when (action) {
                 ChatRowAction.Pin ->
@@ -1183,9 +967,6 @@ class ChatListModel(
                     if (action == ChatRowAction.Rename)
                         state.rowActionFailures.filterNot { it.renameThreadId == threadId }
                     else state.rowActionFailures,
-                readIntents =
-                    if (intent == null) state.readIntents
-                    else state.readIntents + (threadId to intent),
             )
         if (renameEventId != null) pendingRenameIds[threadId] = renameEventId
         mutable.value =
@@ -1203,17 +984,15 @@ class ChatListModel(
             try {
                 val edits =
                     try {
-                        if (action.updatesChat)
-                            rowMutations.prepareEdits(
-                                threadId,
-                                action,
-                                value,
-                                pinGroup,
-                                index,
-                                state,
-                                renameEventId,
-                            )
-                        else emptyList()
+                        rowMutations.prepareEdits(
+                            threadId,
+                            action,
+                            value,
+                            pinGroup,
+                            index,
+                            state,
+                            renameEventId,
+                        )
                     } catch (_: IllegalArgumentException) {
                         requireCurrent()
                         if (!mayPublishFailure()) return@launch
@@ -1230,85 +1009,47 @@ class ChatListModel(
                             )
                         return@launch
                     }
-                val confirmation: ReadConfirmation?
-                val submission: ChatRowMutationOwner.Submission?
-                try {
-                    acknowledgement?.join()
-                    requireCurrent()
-                    if (undoRequest != null) {
-                        val latest = mutable.value
-                        // Validate against the latest state without this attempt's own projection.
-                        val earlier =
-                            readConfirmations[threadId]?.projectedIntent?.takeIf {
-                                it === priorReadProjection
-                            }
-                        val beforeInverse =
-                            if (intent == null) latest
-                            else latest.discardReadIntent(threadId, intent, earlier)
-                        if (beforeInverse.undoTarget(undoRequest) == null) {
-                            if (beforeInverse !== latest) mutable.value = beforeInverse
-                            if (intent != null && beforeInverse.hasConfirmedUnread(threadId)) {
-                                dismissRowUndo(undoRequest)
-                            } else failRowUndo(undoRequest)
+                val submission =
+                    try {
+                        requireCurrent()
+                        if (
+                            undoRequest != null && !readMutations.undoStillApplicable(undoRequest)
+                        ) {
+                            readMutations.failRowUndo(undoRequest)
                             return@launch
                         }
+                        rowMutations.submit(
+                            action,
+                            edits,
+                            optimistic = action != ChatRowAction.Rename,
+                            publishOptimistic = {
+                                if (action == ChatRowAction.Pin) {
+                                    val currentState = mutable.value
+                                    publishRows(
+                                        currentState.copy(
+                                            activePinOrderLocks =
+                                                currentState.activePinOrderLocks - threadId,
+                                        ),
+                                    )
+                                } else publishRows()
+                            },
+                        ) {
+                            // Acknowledge replies that arrived while this chat was muted.
+                            readMutations.markReadWithReceipt(threadId)
+                        }
+                    } finally {
+                        if (write != null) readMutations.finishReadBarrier(threadId, write)
                     }
-                    // New acknowledgements wait behind this write. Stop the original visit only
-                    // once the inverse is going to be sent.
-                    if (action == ChatRowAction.MarkUnread) history.stopAutomaticRead(threadId)
-                    if (intent != null) {
-                        confirmation =
-                            writeReadIntent(
-                                threadId,
-                                intent,
-                                conversationId = conversationId,
-                                priorProjection = priorReadProjection,
-                            )
-                        submission = null
-                    } else {
-                        confirmation = null
-                        submission =
-                            rowMutations.submit(
-                                action,
-                                edits,
-                                optimistic = action != ChatRowAction.Rename,
-                                publishOptimistic = {
-                                    if (action == ChatRowAction.Pin) {
-                                        val currentState = mutable.value
-                                        publishRows(
-                                            currentState.copy(
-                                                activePinOrderLocks =
-                                                    currentState.activePinOrderLocks - threadId,
-                                            ),
-                                        )
-                                    } else publishRows()
-                                },
-                            ) {
-                                // Acknowledge replies that arrived while this chat was muted.
-                                markReadWithReceipt(threadId)
-                            }
-                    }
-                } finally {
-                    if (write != null) {
-                        readWrites.remove(threadId)
-                        write.complete(Unit)
-                    }
-                    if (intent != null && undoRequest == null && current()) {
-                        val state = mutable.value
-                        mutable.value =
-                            state.copy(pendingRowActions = state.pendingRowActions - threadId)
-                    }
-                }
                 requireCurrent()
-                if (submission?.renameAcknowledged == true) {
+                if (submission.renameAcknowledged) {
                     if (projection.hasUnsettledEdits(submission.edits)) refreshList()
                     return@launch
                 }
                 if (renameEventId != null && pendingRenameIds[threadId] != renameEventId)
                     return@launch
-                val rollback = submission?.let(rowMutations::discardRejected)
+                val rollback = rowMutations.discardRejected(submission)
                 val rolledBack = rollback != null
-                val releaseLocksNow = submission?.uncertainEdit == null
+                val releaseLocksNow = submission.uncertainEdit == null
                 if (rolledBack) {
                     val state = mutable.value
                     val next =
@@ -1342,35 +1083,24 @@ class ChatListModel(
                     val released = currentState.releaseWriteLocks()
                     if (released !== currentState) mutable.value = released
                 }
-                val confirmedRead = confirmation?.receiptCoversIntent
-                val settledRead = confirmation?.rejected == true || confirmedRead == true
-                if (undoRequest != null && (settledRead || rolledBack)) {
+                if (undoRequest != null && rolledBack) {
                     if (rollback == ChatRowMutationOwner.Rollback.Rejected) refreshList()
-                    if (
-                        confirmedRead == true ||
-                            (intent != null && mutable.value.hasConfirmedUnread(threadId))
-                    ) {
-                        dismissRowUndo(undoRequest)
-                    } else failRowUndo(undoRequest)
+                    readMutations.failRowUndo(undoRequest)
                     invalidateIndicators()
                     return@launch
                 }
-                if (
-                    undoRequest == null &&
-                        confirmation?.alreadySatisfied == false &&
-                        confirmedRead == true
-                )
-                    recordConfirmedUndo(threadId, undo)
                 val confirmedEdits = coroutineScope {
                     if (archiveAction || rolledBack && action.updatesIndicators)
                         invalidateIndicators()
-                    else if (action.updatesIndicators)
-                        launch {
-                            readIndicatorsAfterWrite {
-                                it == threadId && confirmation?.receiptCoversIntent == false
-                            }
-                        }
-                    if (submission == null) return@coroutineScope false
+                    else if (action.updatesIndicators) {
+                        // Mute changes settle through the chat feed. Read intents still await
+                        // indicator reconciliation before this action completes.
+                        val indicatorScope =
+                            if (action == ChatRowAction.Mute || action == ChatRowAction.Unmute)
+                                viewModelScope
+                            else this
+                        indicatorScope.launch { readIndicatorsAfterWrite() }
+                    }
                     val confirmation =
                         rowMutations.confirm(
                             submission,
@@ -1388,7 +1118,8 @@ class ChatListModel(
                                 else mutable.value = state
                             }
                         } else if (!rolledBack) {
-                            if (confirmation.ownWriteConfirmed) recordConfirmedUndo(threadId, undo)
+                            if (confirmation.ownWriteConfirmed)
+                                readMutations.recordConfirmedUndo(threadId, undo)
                             if (movingProject && !confirmation.ownWriteConfirmed) {
                                 // Project metadata can arrive before the chat event readback.
                                 reconcileProjectMoves(mutable.value, rowsChanged = true)
@@ -1407,36 +1138,14 @@ class ChatListModel(
                     failure == null
                 }
                 requireCurrent()
-                val unconfirmedRead =
-                    confirmation?.confirmed == false &&
-                        !confirmation.rejected &&
-                        readConfirmations[threadId] === confirmation &&
-                        mutable.value.readIntents[threadId] === confirmation.intent
-                if (unconfirmedRead) {
-                    mutable.value =
-                        mutable.value.discardReadIntent(threadId, confirmation.intent, null)
-                }
-                when {
-                    undoRequest != null -> {
-                        if (confirmedEdits || confirmation?.confirmed == true) {
-                            dismissRowUndo(undoRequest)
-                        } else failRowUndo(undoRequest)
-                    }
-                    unconfirmedRead ->
-                        mutable.value =
-                            mutable.value.withRowFailure(
-                                ChatRowActionFailure(
-                                    action,
-                                    conversationId = conversationId,
-                                ),
-                            )
+                if (undoRequest != null) {
+                    if (confirmedEdits) dismissRowUndo(undoRequest)
+                    else readMutations.failRowUndo(undoRequest)
                 }
             } finally {
                 if (current()) {
                     val releasePending =
-                        (intent == null || undoRequest != null) &&
-                            (renameEventId == null ||
-                                pendingRenameIds.remove(threadId, renameEventId))
+                        renameEventId == null || pendingRenameIds.remove(threadId, renameEventId)
                     val currentState = mutable.value
                     val released =
                         if (releasePending) {
@@ -1573,92 +1282,6 @@ class ChatListModel(
             mutable.value = state.copy(rowActionFailures = state.rowActionFailures - failure)
     }
 
-    private fun projectAutomaticRead(
-        threadId: String,
-        confirmation: HistoryConfirmation,
-    ): (() -> Unit)? {
-        val through = confirmation.readBoundary?.watermark ?: return null
-        val state = mutable.value
-        val intent = ChatReadIntent(ChatRowAction.MarkRead, through)
-        mutable.value =
-            state.copy(automaticReadIntents = state.automaticReadIntents + (threadId to intent))
-        return {
-            val latest = mutable.value
-            if (latest.automaticReadIntents[threadId] === intent) {
-                mutable.value =
-                    latest.copy(automaticReadIntents = latest.automaticReadIntents - threadId)
-            }
-        }
-    }
-
-    private suspend fun acknowledgeDisplayedRead(
-        threadId: String,
-        displayed: HistoryConfirmation,
-    ): Boolean {
-        val boundary = displayed.readBoundary ?: return false
-        val unreadAt = mutable.value.displayUnreadAt?.get(threadId)
-        // Wait for the newer history to be displayed when indicators are already ahead of it.
-        if (unreadAt != null && unreadAt > boundary.watermark) return false
-        return markReadWithReceipt(threadId, boundary.eventId)
-    }
-
-    private suspend fun markReadWithReceipt(
-        threadId: String,
-        throughEventId: String? = null,
-    ): Boolean {
-        requireCurrent()
-        val previous = readConfirmations[threadId]
-        val lastReadAt = service.markRead(threadId, throughEventId).lastReadAt
-        requireCurrent()
-        val watermark = lastReadAt?.let(::chatTimestamp) ?: return false
-        var state = mutable.value
-        val undo = previous?.intent?.undoRequest
-        if (previous != null && undo != null && readConfirmations[threadId] === previous) {
-            // A newly confirmed read supersedes the earlier unread Undo for this chat.
-            readConfirmations.remove(threadId)
-            state = state.discardReadIntent(threadId, previous.intent, null)
-            if (state.activeUndo(undo.fromConversation)?.sequence == undo.sequence) {
-                state = state.withUndo(undo.fromConversation, null)
-            }
-        }
-        // The current indicator request can still return unread evidence from before this receipt.
-        if (indicatorsJob?.isActive == true) {
-            val previousWatermark = indicatorReadReceipts[threadId]
-            if (previousWatermark == null || watermark > previousWatermark)
-                indicatorReadReceipts[threadId] = watermark
-        }
-        val indicators = state.indicators
-        val saved = state.cachedUnread
-        mutable.value =
-            if (indicators != null) {
-                state.copy(indicators = indicators.acknowledgeUnread(threadId, watermark))
-            } else if (saved != null) {
-                val unreadAt = saved.unreadAt.acknowledgeUnread(threadId, watermark)
-                state.copy(cachedUnread = saved.copy(unreadAt = unreadAt))
-            } else state
-        onNotificationsMayBeRead?.invoke(0L)
-        return true
-    }
-
-    private fun Indicators.acknowledgeUnread(
-        threadId: String,
-        watermark: ChatTimestamp,
-    ): Indicators {
-        val remainingUnread = unreadAt.acknowledgeUnread(threadId, watermark)
-        if (remainingUnread === unreadAt) return this
-        val remainingThreads =
-            if (threads[threadId] == IndicatorsThreadsValue.UNREAD) threads - threadId else threads
-        return copy(threads = remainingThreads, unreadAt = remainingUnread)
-    }
-
-    private fun Map<String, String>.acknowledgeUnread(
-        threadId: String,
-        watermark: ChatTimestamp,
-    ): Map<String, String> {
-        val unread = this[threadId] ?: return this
-        return if (chatTimestamp(unread) <= watermark) this - threadId else this
-    }
-
     internal fun showOutgoingActivity(pending: PendingText) {
         if (!current() || pending.create != null) return
         val id = pending.send.chatThreadSortEventId ?: return
@@ -1677,161 +1300,10 @@ class ChatListModel(
         effort: ModelEffort?,
         fast: Boolean?,
         selectingModel: Boolean = false,
-    ) {
-        if (!current() || !remoteAccessVerified()) return
-        val state = mutable.value
-        val chat =
-            state.confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true } ?: return
-        val edits = state.conversationModelEdits[threadId] ?: ConversationModelEdits()
-        val expected =
-            if (selectingModel) null else chat.withModelEdits(edits).selectedModel ?: return
-        val request =
-            SetThreadModelRequest(
-                model = model,
-                reasoningEffort =
-                    effort?.let { SetThreadModelRequestReasoningEffort.valueOf(it.name) },
-                codexServiceTier =
-                    if (fast == null) CanonicalOptional.Absent
-                    else
-                        CanonicalOptional.Present(
-                            SetThreadModelRequestCodexServiceTier.FAST.takeIf { fast },
-                        ),
-                eventId = UUID.randomUUID().toString(),
-                serviceTierEventId = UUID.randomUUID().toString(),
-            )
-        val edit = ConversationModelEdit(request, expected)
-        mutable.value =
-            state.withModelEdits(threadId, edits.copy(pending = edits.pending.enqueue(edit)))
-        if (edits.pending.isEmpty()) viewModelScope.launch { saveConversationModelEdits(threadId) }
-    }
+    ) = modelEdits.save(threadId, model, effort, fast, selectingModel)
 
-    private class StaleConversationModelEdit : Exception()
-
-    private suspend fun saveConversationModelEdits(threadId: String) {
-        var hasUnresolvedWrite = false
-        while (true) {
-            requireCurrent()
-            val edit =
-                mutable.value.conversationModelEdits[threadId]?.pending?.firstOrNull() ?: return
-            val confirmed =
-                mutable.value.confirmedThreads.firstOrNull {
-                    it.id == threadId && it.hidden != true
-                }
-            if (
-                confirmed != null &&
-                    !hasUnresolvedWrite &&
-                    edit.appliesTo(confirmed) &&
-                    edit.matchesConfirmed(confirmed)
-            ) {
-                if (!dropSupersededConversationModelEdit(threadId, edit, coalesceTail = false))
-                    return
-                continue
-            }
-            when (val outcome = sendConversationModelEdit(threadId, edit)) {
-                is CoalescedWriteAttempt.Confirmed -> {
-                    hasUnresolvedWrite = false
-                    if (!finishConversationModelWrite(threadId, edit, accepted = true)) return
-                }
-                CoalescedWriteAttempt.Superseded -> {
-                    if (!dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true))
-                        return
-                }
-                is CoalescedWriteAttempt.Rejected,
-                is CoalescedWriteAttempt.Unresolved -> {
-                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
-                    if (!finishConversationModelWrite(threadId, edit, accepted = false)) return
-                }
-                null -> return
-            }
-        }
-    }
-
-    private suspend fun sendConversationModelEdit(
-        threadId: String,
-        edit: ConversationModelEdit,
-    ): CoalescedWriteAttempt<Unit>? {
-        fun isSupersededIn(state: ChatListUiState): Boolean {
-            val pending = state.conversationModelEdits[threadId]?.pending ?: return true
-            return pending.firstOrNull() !== edit || edit.isSupersededBy(pending.drop(1))
-        }
-        return attemptCoalescedWrite(
-            canWrite = ::current,
-            isSuperseded = { isSupersededIn(mutable.value) },
-            awaitSuperseded = { mutable.first(::isSupersededIn) },
-            onError = { error -> if (error !is StaleConversationModelEdit) onFailure(error) },
-            isDefinitivelyRejected = {
-                it is StaleConversationModelEdit || it.definitivelyRejectedWrite()
-            },
-        ) {
-            if (
-                !remoteAccessVerified() ||
-                    mutable.value.confirmedThreads.none {
-                        it.id == threadId && it.hidden != true && edit.appliesTo(it)
-                    }
-            ) {
-                throw StaleConversationModelEdit()
-            }
-            service.setThreadModel(threadId, edit.request)
-        }
-    }
-
-    private fun dropSupersededConversationModelEdit(
-        threadId: String,
-        edit: ConversationModelEdit,
-        coalesceTail: Boolean,
-    ): Boolean {
-        val state = mutable.value
-        val edits = state.conversationModelEdits[threadId] ?: return false
-        if (edits.pending.firstOrNull() !== edit) return edits.pending.isNotEmpty()
-        val chat =
-            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
-        val nextPending =
-            if (coalesceTail) edits.pending.coalesceSupersededInFlight(edit)
-            else edits.pending.drop(1)
-        val remaining = chat?.let { nextPending.rebaseOn(it) }.orEmpty()
-        mutable.value = state.withModelEdits(threadId, edits.copy(pending = remaining))
-        return remaining.isNotEmpty()
-    }
-
-    internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) {
-        if (!current()) return
-        val state = mutable.value
-        val edits = state.conversationModelEdits[threadId] ?: return
-        if (receipt in edits.failures) {
-            mutable.value =
-                state.withModelEdits(threadId, edits.copy(failures = edits.failures - receipt))
-        }
-    }
-
-    private fun finishConversationModelWrite(
-        threadId: String,
-        edit: ConversationModelEdit,
-        accepted: Boolean,
-    ): Boolean {
-        val state = mutable.value
-        val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit)
-        val chat =
-            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
-        val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
-        val failures =
-            if (accepted || edits.failures.isNotEmpty()) edits.failures
-            else edits.failures + FeedbackReceipt(R.string.chat_model_save_failed)
-        val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
-        if (rowsChanged) publishRows(settled) else mutable.value = settled
-        return remaining.isNotEmpty()
-    }
-
-    private fun ChatListUiState.withModelEdits(
-        threadId: String,
-        edits: ConversationModelEdits,
-    ): ChatListUiState {
-        val updates =
-            if (edits.pending.isEmpty() && edits.failures.isEmpty())
-                conversationModelEdits - threadId
-            else conversationModelEdits + (threadId to edits)
-        return copy(conversationModelEdits = updates)
-    }
+    internal fun dismissConversationModelFailure(threadId: String, receipt: FeedbackReceipt<Int>) =
+        modelEdits.dismissFailure(threadId, receipt)
 
     internal fun refreshAfterSendFailure(pending: PendingText, rejected: Boolean) {
         if (!current()) return
@@ -2337,15 +1809,36 @@ class ChatListModel(
             mutable.value.filter == ChatListFilter.Inbox &&
             projectOwner.move(id, up)
 
-    internal fun createProject(name: String) = projectOwner.createProject(name)
+    internal fun createProject(name: String, fromThreadId: String? = null) =
+        projectOwner.createProject(name, fromThreadId)
 
     internal fun dismissProjectCreation() = projectOwner.dismissProjectCreation()
+
+    internal fun settleProjectCreation(
+        creation: ProjectCreation,
+        expand: Boolean,
+        expansion: ProjectExpansionModel?,
+    ): Boolean {
+        val state = mutable.value
+        if (
+            !current() ||
+                creation.phase != ProjectCreatePhase.Confirmed ||
+                state.projectList.creation != creation
+        )
+            return false
+        if (expand && state.projects.any { it.id == creation.id }) {
+            if (creation.fromThreadId == null) selectFilter(ChatListFilter.Inbox)
+            expansion?.setExpanded(creation.id, true)
+        }
+        projectOwner.dismissProjectCreation()
+        return true
+    }
 
     internal fun dismissProjectRenameRejection(rejection: ProjectRenameRejection) =
         projectOwner.dismissProjectRenameRejection(rejection)
 
-    internal fun deleteProject(id: String) {
-        if (mutable.value.canDeleteProject(id)) projectOwner.deleteProject(id)
+    internal fun deleteProject(id: String, onDeleting: () -> Unit = {}) {
+        if (mutable.value.canDeleteProject(id)) projectOwner.deleteProject(id, onDeleting)
     }
 
     internal fun dismissProjectDeleteFeedback(feedback: ProjectDeleteFeedback) =
@@ -2467,7 +1960,8 @@ class ChatListModel(
             var writeReads = emptyList<IndicatorWriteRead>()
             var verifyRead = verifyPendingRead
             try {
-                suspend fun fetch(): Pair<Map<String, ReadConfirmation>, Indicators> {
+                suspend fun fetch():
+                    Pair<Map<String, ChatReadMutationOwner.ReadConfirmation>, Indicators> {
                     if (afterWrite) {
                         // Freeze at transport start so writes queued behind an older read share
                         // this request. Writes finishing during it belong to the next request.
@@ -2486,9 +1980,7 @@ class ChatListModel(
                         immediateIndicators = false
                     }
                     indicatorsStartedAt = monotonicMillis()
-                    indicatorReadReceipts.clear()
-                    // Responses can only settle writes that finished before this request.
-                    val eligible = readConfirmations.toMap()
+                    val eligible = readMutations.beginIndicatorRead()
                     return eligible to service.indicators()
                 }
                 val (eligible, result) =
@@ -2507,79 +1999,17 @@ class ChatListModel(
                         fetch = ::fetch,
                     ) ?: fetch()
                 requireCurrent()
-                var checkedCursors: MutableMap<String, ThreadDetail>? = null
-                if (verifyInvalidatedCursors || verifyRead != null) {
-                    for ((id, confirmation) in eligible) {
-                        if (
-                            confirmation.receiptCoversIntent ||
-                                (!verifyInvalidatedCursors && verifyRead?.invoke(id) != true) ||
-                                readConfirmations[id] !== confirmation
-                        )
-                            continue
-                        if (
-                            confirmation.intent.action == ChatRowAction.MarkUnread &&
-                                confirmation.unconfirmedInverse == null &&
-                                id in result.unreadAt
-                        )
-                            continue
-                        val detail = readThreadForConfirmation(id) ?: continue
-                        val cursors =
-                            checkedCursors
-                                ?: mutableMapOf<String, ThreadDetail>().also {
-                                    checkedCursors = it
-                                }
-                        cursors[id] = detail
-                    }
-                }
+                val checkedCursors =
+                    readMutations.verifyCursors(
+                        eligible,
+                        result,
+                        verifyInvalidatedCursors,
+                        verifyRead,
+                    )
                 val unreadConfirmedAt = wallMillis()
-                var reconciled =
-                    indicatorReadReceipts.entries.fold(result) { status, (id, watermark) ->
-                        status.acknowledgeUnread(id, watermark)
-                    }
                 val state = mutable.value
-                val settledVisible = mutableSetOf<String>()
-                for ((id, confirmation) in eligible) {
-                    if (readConfirmations[id] !== confirmation) continue
-                    val inverse = confirmation.unconfirmedInverse
-                    val observedUnread =
-                        confirmation.intent.action == ChatRowAction.MarkUnread &&
-                            inverse == null &&
-                            id in result.unreadAt
-                    // A bounded indicator result can miss a chat. Read the cursor itself when
-                    // needed, but wait for different evidence if an inverse may still be
-                    // pending.
-                    val cursorConfirmed =
-                        checkedCursors?.get(id)?.let { detail ->
-                            val cursor = detail.lastReadAt
-                            if (inverse == null) {
-                                val matches = confirmation.intent.matchesReadCursor(cursor)
-                                if (matches && cursor != null)
-                                    reconciled =
-                                        reconciled.acknowledgeUnread(id, chatTimestamp(cursor))
-                                matches
-                            } else {
-                                if (inverse.matchesReadCursor(cursor))
-                                    confirmation.unconfirmedInverse = null
-                                false
-                            }
-                        } == true
-                    val confirmed =
-                        confirmation.receiptCoversIntent ||
-                            observedUnread ||
-                            cursorConfirmed ||
-                            (confirmation.intent.action == ChatRowAction.MarkRead &&
-                                indicatorReadReceipts[id]?.let {
-                                    confirmation.intent.covers(it)
-                                } == true)
-                    confirmation.confirmedByReadback =
-                        confirmed && !confirmation.receiptCoversIntent
-                    if (!confirmed) continue
-                    val projectedIntent = confirmation.projectedIntent
-                    if (projectedIntent != null && state.readIntents[id] === projectedIntent) {
-                        settledVisible.add(id)
-                    }
-                    readConfirmations.remove(id)
-                }
+                val (reconciled, settledVisible) =
+                    readMutations.reconcileIndicators(eligible, result, checkedCursors, state)
                 resetIndicatorReadFailures()
                 mutable.value =
                     state
@@ -2637,7 +2067,7 @@ class ChatListModel(
                 if (indicatorRetryAt != null) requestIndicators(immediate = true)
             } finally {
                 indicatorsRetry = null
-                indicatorReadReceipts.clear()
+                readMutations.finishIndicatorRead()
                 writeReads.forEach { it.done.complete(Unit) }
             }
         }

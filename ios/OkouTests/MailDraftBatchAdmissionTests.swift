@@ -3,6 +3,7 @@ import ChatData
 import ChatDataTestSupport
 import ChatDomain
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import Okou
@@ -96,5 +97,186 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertFalse(try graph.get(registry.mailBatchEnabled))
     XCTAssertEqual(fixture.readCount(MailDraftBatchHTTPFixture.ids[0]), 1)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
+  }
+
+  func testRateLimited429StopsFurtherDispatchesAndKeepsDraftsReadyForExplicitRetry() async throws {
+    typealias Fixture = MailDraftBatchHTTPFixture
+    let firstPosted = expectation(description: "First send is in flight")
+    let secondFailed = expectation(description: "Second send hit 429")
+    let thirdReading = expectation(description: "Third draft is still in readFresh")
+    let firstGate = ModelResponseGate()
+    let thirdReadGate = ModelResponseGate()
+    let armed = Mutex(false)
+    let fixture = Fixture { request, _ in
+      guard armed.withLock({ $0 }) else { return }
+      if request.httpMethod == "POST", request.url?.path == Fixture.path(Fixture.ids[0]) + "/send" {
+        firstPosted.fulfill()
+        await firstGate.wait()
+      } else if request.httpMethod == "POST",
+        request.url?.path == Fixture.path(Fixture.ids[1]) + "/send"
+      {
+        secondFailed.fulfill()
+      } else if request.httpMethod == "GET", request.url?.path == Fixture.path(Fixture.ids[2]) {
+        thirdReading.fulfill()
+        await thirdReadGate.wait()
+      }
+    }
+    fixture.state.withLock {
+      $0.drafts[Fixture.ids[1]]?.sendErrorOnce = 400
+      $0.drafts[Fixture.ids[1]]?.sendErrorCodeOnce = MailDraftCardStore.rateLimitedCode
+    }
+    let graph = makeTestWorkspaceGraph()
+    let switches = CCState.State(
+      WorkspaceFeatureSwitches.Confirmed(
+        switches: SidebarFeatureSwitches(enabled: ["mailBatchSend"]),
+        revision: 1))
+    let featureSwitches = Computed { try $0(switches) }
+    let sync = ChatSync(client: fixture.http.client)
+    let commands = ChatCommands(client: fixture.http.client, sync: sync)
+    let registry = ApprovalCardRegistry(
+      thread: ChatThread(
+        id: Fixture.threadID, title: "Batch mail review",
+        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
+      commands: commands, sync: sync, graph: graph, featureSwitches: featureSwitches,
+      didFail: { _ in }, didContinue: {})
+    addTeardownBlock { @MainActor in
+      registry.close()
+      firstGate.open()
+      thirdReadGate.open()
+      fixture.http.session.invalidateAndCancel()
+    }
+    registry.activate()
+    let action = try XCTUnwrap(
+      ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
+    let batch = registry.mailDraftBatch(action)
+    await batch.load()
+    armed.withLock { $0 = true }
+    let operation = Task { await batch.send(ids: Fixture.ids) }
+    addTeardownBlock { @MainActor in
+      operation.cancel()
+      firstGate.open()
+      thirdReadGate.open()
+      await operation.value
+    }
+    await fulfillment(of: [firstPosted, secondFailed, thirdReading], timeout: 3)
+    try await eventually {
+      batch.isStopped
+        && registry.mailDraft(Fixture.ids[1]).failureCode == MailDraftCardStore.rateLimitedCode
+        && !registry.mailDraft(Fixture.ids[1]).isWorking
+    }
+    armed.withLock { $0 = false }
+    thirdReadGate.open()
+    firstGate.open()
+    await operation.value
+    XCTAssertFalse(batch.isWorking)
+    XCTAssertEqual(Set(fixture.postedIDs), Set([Fixture.ids[0], Fixture.ids[1]]))
+    XCTAssertEqual(fixture.postedIDs.count, 2)
+    XCTAssertEqual(
+      fixture.readCount(Fixture.ids[1]), 2, "Rate-limited send must not trigger readback")
+    XCTAssertEqual(fixture.readCount(Fixture.ids[3]), 1, "Unstarted draft must not be read")
+    let rateLimitedCard = registry.mailDraft(Fixture.ids[1])
+    XCTAssertFalse(rateLimitedCard.requiresReadback)
+    let items = try graph.get(batch.items)
+    XCTAssertEqual(items[0].draft?.status, .sent)
+    XCTAssertTrue(items[1].isReady)
+    XCTAssertTrue(items[2].isReady)
+    XCTAssertTrue(items[3].isReady)
+
+    // Explicit re-confirmation sends the remaining 3 drafts cleanly.
+    await batch.send(ids: [Fixture.ids[1], Fixture.ids[2], Fixture.ids[3]])
+    let retried = try graph.get(batch.items)
+    XCTAssertTrue(retried.allSatisfy { $0.draft?.status == .sent })
+  }
+
+  func testConfirmedSelectionSendsWithRollingConcurrencyOfThreeAndSkipsSentAndUnselectedDrafts()
+    async throws
+  {
+    typealias Fixture = MailDraftBatchHTTPFixture
+    let allIDs = Fixture.ids + Fixture.extraIDs
+    let selectedIDs = [allIDs[0], allIDs[1], allIDs[2], allIDs[3], allIDs[5]]
+    let expectedSendIDs = [allIDs[0], allIDs[1], allIDs[3], allIDs[5]]
+    let began = Dictionary(
+      uniqueKeysWithValues: expectedSendIDs.map { id in
+        (id, expectation(description: "Send \(id) started"))
+      })
+    let gates = Dictionary(
+      uniqueKeysWithValues: expectedSendIDs.map { id in (id, ModelResponseGate()) })
+    let concurrency = Mutex((inFlight: 0, peak: 0))
+    let fixture = Fixture { request, _ in
+      guard request.httpMethod == "POST",
+        let id = request.url?.deletingLastPathComponent().lastPathComponent,
+        let gate = gates[id]
+      else { return }
+      concurrency.withLock { value in
+        value.inFlight += 1
+        value.peak = max(value.peak, value.inFlight)
+      }
+      began[id]?.fulfill()
+      await gate.wait()
+      concurrency.withLock { $0.inFlight -= 1 }
+    }
+    let graph = makeTestWorkspaceGraph()
+    let switches = CCState.State(
+      WorkspaceFeatureSwitches.Confirmed(
+        switches: SidebarFeatureSwitches(enabled: ["mailBatchSend"]),
+        revision: 1))
+    let featureSwitches = Computed { try $0(switches) }
+    let sync = ChatSync(client: fixture.http.client)
+    let commands = ChatCommands(client: fixture.http.client, sync: sync)
+    let registry = ApprovalCardRegistry(
+      thread: ChatThread(
+        id: Fixture.threadID, title: "Batch mail review",
+        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
+      commands: commands, sync: sync, graph: graph, featureSwitches: featureSwitches,
+      didFail: { _ in }, didContinue: {})
+    addTeardownBlock { @MainActor in
+      registry.close()
+      for gate in gates.values { gate.open() }
+      fixture.http.session.invalidateAndCancel()
+    }
+    registry.activate()
+    let action = try XCTUnwrap(
+      ChatMailDraftBatchAction(value: Fixture.link(ids: allIDs), webURL: fixture.http.baseURL))
+    let batch = registry.mailDraftBatch(action)
+    await batch.load()
+    let reviewedCount = fixture.state.withLock { $0.requests.count }
+    fixture.state.withLock { $0.drafts[allIDs[2]]?.status = "sent" }
+    let operation = Task {
+      await batch.send(ids: selectedIDs + [Fixture.outsideID])
+    }
+    addTeardownBlock { @MainActor in
+      operation.cancel()
+      for gate in gates.values { gate.open() }
+      await operation.value
+    }
+    await fulfillment(
+      of: [began[allIDs[0]]!, began[allIDs[1]]!, began[allIDs[3]]!], timeout: 3)
+    XCTAssertTrue(batch.isWorking)
+    await batch.send(ids: selectedIDs)
+    XCTAssertEqual(concurrency.withLock { $0.peak }, 3)
+    XCTAssertEqual(Set(fixture.postedIDs), Set([allIDs[0], allIDs[1], allIDs[3]]))
+
+    // Releasing draft #2 while draft #1 is still blocked backfills draft #4 immediately.
+    gates[allIDs[1]]!.open()
+    await fulfillment(of: [began[allIDs[5]]!], timeout: 3)
+    XCTAssertEqual(concurrency.withLock { $0.peak }, 3)
+    gates[allIDs[0]]!.open()
+    gates[allIDs[3]]!.open()
+    gates[allIDs[5]]!.open()
+    await operation.value
+    XCTAssertFalse(batch.isWorking)
+    XCTAssertEqual(Set(fixture.postedIDs), Set(expectedSendIDs))
+    XCTAssertEqual(fixture.postedIDs.count, expectedSendIDs.count)
+    let items = try graph.get(batch.items)
+    XCTAssertEqual(items.map(\.id), allIDs)
+    XCTAssertEqual(items[2].draft?.status, .sent)
+    XCTAssertEqual(items[4].draft?.status, .draft)
+    XCTAssertEqual(items[3].draft?.provider, "outlook")
+    let requests = fixture.state.withLock { $0.requests }
+    let afterReview = Array(requests.dropFirst(reviewedCount))
+    XCTAssertEqual(
+      Set(afterReview.filter { $0.httpMethod == "GET" }.compactMap { $0.url?.path }),
+      Set(selectedIDs.map { Fixture.path($0) }))
+    XCTAssertFalse(requests.contains { $0.url?.path.contains(Fixture.outsideID) == true })
   }
 }

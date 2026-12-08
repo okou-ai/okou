@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.62.0](https://github.com/okou-ai/okou/compare/desktop-v0.61.0...desktop-v0.62.0) (2026-12-08)
+
+
+### Features
+
+* **desktop:** add floating live preview window for agent-desktop ([#54947](https://github.com/okou-ai/okou/issues/54947)) ([88c9cb8](https://github.com/okou-ai/okou/commit/88c9cb8df5efcdb222ee6cfde2c1e14248efc594))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#54937](https://github.com/okou-ai/okou/issues/54937)) ([3be1599](https://github.com/okou-ai/okou/commit/3be159977e9afe21ae14bfa4f937f8dc60a2401f))
+
 ## [0.61.0](https://github.com/okou-ai/okou/compare/desktop-v0.60.0...desktop-v0.61.0) (2026-12-07)
 
 

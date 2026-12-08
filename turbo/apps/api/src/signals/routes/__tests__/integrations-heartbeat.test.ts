@@ -93,7 +93,7 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         );
         expect(valid.body).toStrictEqual({ ok: true, active: false });
         await expect(
-          runs.readRun(owned.actor, run.runId),
+          runs.readThreadRunOutcome(owned.actor, run.threadId, run.runId),
         ).resolves.toMatchObject({ status: "running" });
       });
     },
@@ -239,7 +239,13 @@ describe("POST /api/integrations/:type/heartbeat and run webhook boundaries", ()
         expect(afterComplete.body).toStrictEqual({ ok: true, active: false });
         await flushWaitUntilForTest();
         expect(typingCalls).toStrictEqual([]);
-        await expect(runs.readRun(tg.actor, runId)).resolves.toMatchObject({
+        const threadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+        if (!threadId) {
+          throw new Error("Expected Telegram run to carry a chat thread id");
+        }
+        await expect(
+          runs.readThreadRunOutcome(tg.actor, threadId, runId),
+        ).resolves.toMatchObject({
           status: "completed",
         });
       });

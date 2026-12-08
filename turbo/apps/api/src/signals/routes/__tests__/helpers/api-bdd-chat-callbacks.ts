@@ -252,51 +252,8 @@ function deleteStoredS3Objects(
   }
 }
 
-/**
- * Latest run-context snapshot the API ingested into the (mocked) Axiom
- * boundary for a run. The run-context read route queries this dataset back,
- * so replaying the captured ingest keeps the read API working without
- * fabricating snapshot data in tests.
- */
-function capturedRunContextSnapshot(
-  context: TestContext,
-  runId: string,
-): readonly Record<string, unknown>[] {
-  const calls = context.mocks.axiom.ingest.mock.calls;
-  for (let index = calls.length - 1; index >= 0; index--) {
-    const call = calls[index];
-    if (!call || call[0] !== "run-context" || !Array.isArray(call[1])) {
-      continue;
-    }
-    const events: readonly unknown[] = call[1];
-    const snapshot = events.find((entry): entry is Record<string, unknown> => {
-      return isRecord(entry) && entry.runId === runId;
-    });
-    if (snapshot) {
-      return [snapshot];
-    }
-  }
-  return [];
-}
-
 export function createChatCallbacksApi(context: TestContext) {
   let stagedOutputEvents: AgentEvent[] = [];
-
-  function mockOutputEventQuery(
-    events: readonly Record<string, unknown>[],
-  ): void {
-    const snapshot = [...events];
-    context.mocks.axiom.query.mockImplementation((...args: unknown[]) => {
-      const apl = typeof args[0] === "string" ? args[0] : "";
-      if (apl.includes("['run-context']")) {
-        const runId = /runId == "([^"]+)"/.exec(apl)?.[1];
-        return Promise.resolve(
-          runId ? capturedRunContextSnapshot(context, runId) : [],
-        );
-      }
-      return Promise.resolve(snapshot);
-    });
-  }
 
   function pushSubscriptionsClient() {
     return setupAppWithRoutes({
@@ -380,13 +337,9 @@ export function createChatCallbacksApi(context: TestContext) {
       );
     },
 
-    /**
-     * Stages output for the canonical chat_events DB projection. Run-context
-     * queries replay the snapshot the API itself ingested at run creation.
-     */
+    /** Stages output for the canonical chat_events DB projection. */
     mockChatOutputEvents(events: readonly Record<string, unknown>[]): void {
       stagedOutputEvents = events.map(webhookEventFromAxiomFixture);
-      mockOutputEventQuery(events);
     },
 
     consumeMockChatOutputEvents(): AgentEvent[] {

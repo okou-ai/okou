@@ -1,12 +1,14 @@
 import {
+  BrandGoogleDrive,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuRadioItemIndicator,
+  DropdownMenuSeparator,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { FolderOpen, Plus } from "lucide-react";
+import { Plus, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { googleDrivePickerEnabled$ } from "../../signals/okou-page/google-drive-picker.ts";
@@ -29,7 +31,7 @@ export function useGoogleDrivePickerMenuItem(
   }
   const row = {
     id: "google-drive-picker",
-    Icon: FolderOpen,
+    Icon: BrandGoogleDrive,
     label: t(($) => {
       return $.chat.attachments.googleDrivePicker.action;
     }),
@@ -37,6 +39,15 @@ export function useGoogleDrivePickerMenuItem(
   const onSelect = () => {
     detach(choose(undefined, signal), Reason.DomCallback);
   };
+  const current =
+    choice.accounts?.find((account) => {
+      return account.connectionId === choice.selectedId;
+    })?.externalEmail ??
+    choice.temporaryAccounts.find((account) => {
+      return account.id === choice.selectedId;
+    })?.email;
+  const hasAccounts =
+    (choice.accounts?.length ?? 0) + choice.temporaryAccounts.length > 0;
   return {
     ...row,
     split: {
@@ -44,6 +55,7 @@ export function useGoogleDrivePickerMenuItem(
         return $.chat.attachments.googleDrivePicker.switchAccount;
       }),
       ...(choice.selectedId ? { onSelect } : {}),
+      ...(current ? { current } : {}),
     },
     submenu: (
       <DropdownMenuGroup>
@@ -63,6 +75,10 @@ export function useGoogleDrivePickerMenuItem(
                   );
                 }}
               >
+                <UserRound
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">
                     {account.externalEmail}
@@ -88,21 +104,30 @@ export function useGoogleDrivePickerMenuItem(
                   detach(choose(account.id, signal), Reason.DomCallback);
                 }}
               >
+                <UserRound
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
                 <span className="min-w-0 flex-1 truncate">{account.email}</span>
                 <DropdownMenuRadioItemIndicator />
               </DropdownMenuRadioItem>
             );
           })}
         </DropdownMenuRadioGroup>
+        {hasAccounts && <DropdownMenuSeparator />}
         <DropdownMenuItem
           onClick={() => {
             detach(choose(null, signal), Reason.DomCallback);
           }}
         >
           <Plus className="text-muted-foreground" aria-hidden="true" />
-          {t(($) => {
-            return $.chat.attachments.googleDrivePicker.otherAccount;
-          })}
+          {hasAccounts
+            ? t(($) => {
+                return $.chat.attachments.googleDrivePicker.otherAccount;
+              })
+            : t(($) => {
+                return $.chat.attachments.googleDrivePicker.chooseAccount;
+              })}
         </DropdownMenuItem>
       </DropdownMenuGroup>
     ),

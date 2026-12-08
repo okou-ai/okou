@@ -281,7 +281,7 @@ export function VncNetworkFields({
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid gap-2 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-h-7 items-center gap-1">
           <label
             htmlFor={`vnc-${role}-route`}
             className="text-sm font-medium text-foreground"

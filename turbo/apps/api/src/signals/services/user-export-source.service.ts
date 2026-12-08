@@ -318,10 +318,9 @@ const collectThread$ = command(
       .where(
         and(
           eq(chatEventSnapshots.chatThreadId, threadRoot.id),
-          inArray(
-            chatEventSnapshots.archiveSchemaVersion,
-            [...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS],
-          ),
+          inArray(chatEventSnapshots.archiveSchemaVersion, [
+            ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+          ]),
         ),
       )
       // Chat Event V9 transition (removed in Release 3): until a thread's V9
@@ -618,27 +617,22 @@ function buildExportMessageRootCtes(
     db
       .select({ id: chatThreads.id })
       .from(chatThreads)
-      .where(
-        and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)),
-      )
+      .where(and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)))
       .limit(1),
   );
-  const head = db
-    .$with("export_message_head")
-    .as(
-      db
-        .select(messageSnapshotFields)
-        .from(chatEventSnapshots)
-        .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
-        .where(
-          inArray(
-            chatEventSnapshots.archiveSchemaVersion,
-            [...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS],
-          ),
-        )
-        .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
-        .limit(1),
-    );
+  const head = db.$with("export_message_head").as(
+    db
+      .select(messageSnapshotFields)
+      .from(chatEventSnapshots)
+      .innerJoin(owned, eq(chatEventSnapshots.chatThreadId, owned.id))
+      .where(
+        inArray(chatEventSnapshots.archiveSchemaVersion, [
+          ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+        ]),
+      )
+      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
+      .limit(1),
+  );
   return { owned, head };
 }
 

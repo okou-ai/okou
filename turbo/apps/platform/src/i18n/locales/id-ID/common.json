@@ -49,8 +49,6 @@
       "featureFlags": "Flag Fitur",
       "filterSkills": "Filter skill berdasarkan nama atau jalur",
       "firewalls": "Firewall",
-      "modelProvider": "Penyedia Model",
-      "modelRoute": "Rute Model",
       "mountKind": {
         "instructions": "Instruksi",
         "memory": "Memori",
@@ -73,10 +71,7 @@
       "readOnly": "Hanya baca",
       "readWrite": "Baca/tulis",
       "runId": "ID Run",
-      "runtimeModel": "Model Runtime",
-      "runtimeProvider": "Penyedia Runtime",
       "secrets": "Rahasia",
-      "selectedModel": "Model Terpilih",
       "session": "Sesi",
       "skillsCount": "Skill ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Aktivitas",
-      "contextUnavailable": {
-        "description": "Konteks eksekusi tidak tersedia untuk run ini. Kemungkinan ini run lama yang dibuat sebelum snapshot konteks diaktifkan.",
-        "title": "Konteks tidak tersedia"
-      },
-      "downloadRawData": "Unduh data mentah",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Tunggu run saat ini selesai sebelum menjalankan run baru.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Waktu"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} disediakan oleh {{provider}}",
-      "networkEmpty": {
-        "description": "Tidak ada traffic jaringan yang direkam untuk run ini.",
-        "title": "Tidak ada log jaringan"
-      },
-      "notFound": {
-        "back": "Kembali ke chat",
-        "description": "Log ini tidak ada atau Anda tidak memiliki izin untuk melihatnya di ruang kerja saat ini.",
-        "title": "Log tidak ditemukan"
-      },
-      "runner": {
-        "environment": "Lingkungan",
-        "framework": "Framework",
-        "generation": "Generasi",
-        "hostname": "Nama host",
-        "provisioning": "Menyiapkan",
-        "runnerId": "ID runner",
-        "startup": "Startup",
-        "startupBlank": "Mulai dari sandbox kosong",
-        "startupBlankDescription": "Sandbox yang sudah disiapkan dimulai dengan direktori home baru.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "Sandbox dan workspace baru disiapkan.",
-        "startupHome": "Penggunaan ulang direktori home",
-        "startupHomeDescription": "Sandbox baru memulihkan direktori home yang di-cache.",
-        "startupSandbox": "Penggunaan ulang sandbox",
-        "startupSandboxDescription": "Sandbox dan workspace-nya digunakan kembali.",
-        "startupUnknown": "Tidak diketahui",
-        "startupUnknownDescription": "Detail penggunaan kembali saat startup tidak tersedia.",
-        "unavailable": "Tidak tersedia"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} cocok)",
         "noEvents": "Tidak ada event tersedia",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Konteks",
         "network": "Jaringan",
-        "runner": "Runner",
         "steps": "Langkah"
       }
     },
-    "documentTitle": "Aktivitas",
     "events": {
       "agents_one": "agen",
       "agents_other": "agen",
@@ -1472,7 +1430,9 @@
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
       "googleDrivePicker": {
         "action": "Unggah dari Google Drive",
-        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
+        "authorizationError": "Tidak dapat membuka Google Drive. Pastikan pop-up diizinkan, lalu coba lagi.",
+        "chooseAccount": "Pilih akun Google",
+        "downloadFailed": "Tidak dapat mengambil {{filename}} dari Google Drive.",
         "otherAccount": "Gunakan akun Google lain",
         "switchAccount": "Ganti akun"
       },
@@ -2549,9 +2509,6 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
-        "documentPlaceholder": "Apa yang ingin Anda sertakan dalam dokumen?",
-        "imagePlaceholder": "Jelaskan gambar yang ingin Anda buat…",
-        "presentationPlaceholder": "Apa topik presentasi Anda?",
         "reportPrompt": "Jelaskan topik, audiens, dan sumber untuk laporan Anda.",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
@@ -2563,7 +2520,6 @@
       "mentionHint": "Cari obrolan atau proyek…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormat": {
         "html": "Slide web",
         "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
@@ -2867,7 +2823,7 @@
           "unit": "per anggota"
         },
         "pendingState": "{{amount}} tertunda",
-        "rewardsNote": "Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
+        "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
           "description": "Tempat tim kamu sudah bekerja",
@@ -2918,18 +2874,20 @@
         "discard": "Buang",
         "discarded": "Dibuang",
         "discarding": "Membuang…",
-        "discardTitle": "Buang {{quantity}} draf?",
+        "discardTitle_other": "Buang {{count}} draf?",
         "draftCount_other": "{{count}} draf",
         "emailCount_other": "{{count}} email",
         "expandAll": "Perluas semua",
         "expandEmail": "Perluas {{subject}}",
         "failed": "Gagal",
         "fromSender": "Dari: {{sender}}",
+        "moreEmails_other": "+{{count}} lainnya",
         "noDrafts": "Tidak ada draf tersisa",
         "review": "Tinjau kumpulan email",
         "selectEmail": "Pilih {{subject}}",
         "selectReady": "Pilih semua email siap kirim",
         "sendEmails_other": "Kirim {{count}} email",
+        "sendProgress": "Mengirim {{done}} dari {{total}}…",
         "sendTitle_other": "Kirim {{count}} email?",
         "sentCount_other": "{{count}} terkirim",
         "separateEmails": "Setiap draf akan dikirim secara terpisah.",
@@ -2964,6 +2922,9 @@
         "openEmail": "Buka email: {{subject}}",
         "result": "{{succeeded}} selesai · {{failed}} gagal",
         "resultAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman",
+        "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
+        "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
+        "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -3212,8 +3173,6 @@
         "default": "Sedang berpikir..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Lihat log aktivitas",
-      "viewLogs": "Lihat log eksekusi",
       "waitingIn": "Menunggu di",
       "workedFor": "Dikerjakan selama {{duration}}",
       "workingFor": "Bekerja selama {{duration}}"
@@ -5808,6 +5767,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Tambahkan perangkat",
+    "description": "Simpan jaringan untuk digunakan saat menghubungkan perangkat Anda.",
+    "discard": "Buang perubahan",
+    "discardHelp": "Kredensial dan perubahan yang belum disimpan akan dihapus.",
+    "discardTitle": "Buang pengaturan ini?",
+    "done": "Selesai",
+    "getCredentials": "Dapatkan kredensial",
+    "hideGuide": "Sembunyikan panduan",
+    "notTested": "Koneksi perangkat belum diuji.",
+    "oauthCredentials": "Kredensial OAuth",
+    "pasteHelp": "Anda dapat menempelkan kedua header CF-Access ke salah satu kolom.",
+    "saved": "Jaringan disimpan",
+    "savedHelp": "Gunakan jaringan ini saat menambahkan perangkat."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Batalkan penggantian",
+    "discard": "Buang perubahan",
+    "discardDescription": "Perubahan Anda belum disimpan.",
+    "discardTitle": "Buang perubahan?",
+    "noConnections": "Belum ada koneksi",
+    "replace": "Ganti",
+    "saveChanges": "Simpan perubahan"
+  },
   "projects": {
     "archiveProject": "Arsipkan",
     "back": "Back",
@@ -6006,7 +5989,6 @@
     "deleteConnection": "Hapus koneksi",
     "deleteNetwork": "Hapus jaringan",
     "deviceAddress": "Alamat perangkat",
-    "deviceHeading": "Perangkat",
     "direct": "Koneksi langsung",
     "directDescription": "Masukkan alamat perangkat dan informasi login.",
     "directHelp": "Gunakan alamat internet dari penyedia server atau administrator.",
@@ -6093,6 +6075,7 @@
     "usedBy": "Koneksi yang menggunakan kredensial ini"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
     "add": "Tambahkan perangkat",
     "addConnection": "Tambahkan koneksi",
     "addConnectionTo": "Tambahkan koneksi ke {{device}}",
@@ -6105,6 +6088,8 @@
     "authorizedCount": "{{value}} diizinkan",
     "cancel": "Batal",
     "choosePaired": "Pilih koneksi yang telah dipasangkan",
+    "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
+    "connectionAddedBadge": "Ditambahkan",
     "connectionCount_one": "{{count}} koneksi",
     "connectionCount_other": "{{count}} koneksi",
     "connections": "Koneksi",
@@ -6128,8 +6113,10 @@
     "moveToDevice": "Pindahkan ke perangkat",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
+    "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
     "noMatchingConnections": "Tidak ada koneksi yang cocok",
+    "noPairedMacTitle": "Belum ada Mac yang dipasangkan",
     "off": "Nonaktif",
     "pairDesktopHelp": "Masuk ke Okou Desktop di Mac Anda. Koneksi Computer Use yang dapat ditambahkan ke perangkat ini akan muncul di sini.",
     "policy": "Akses untuk {{device}}, {{status}}",
@@ -6593,6 +6580,18 @@
       "imageModel": {
         "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
+        "modelDescriptions": {
+          "flux31Image": "Foto produk 4K yang realistis",
+          "gptImage2": "Tata letak teks dan gambar",
+          "gptImage25Flare": "Buat gambar sehari-hari dengan cepat",
+          "gptImage25Sunburst": "Edit bagian gambar dengan presisi",
+          "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
+          "nanoBanana21": "Subjek konsisten di berbagai adegan",
+          "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
+          "qwenImage3": "Teks Mandarin dan multibahasa",
+          "recraft41Vector": "Grafik vektor yang dapat diedit",
+          "seedream55": "Gambar dengan latar transparan"
+        },
         "saveError": "Model gambar Anda tidak tersimpan."
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",
@@ -7860,10 +7859,6 @@
       "settings": "Pengaturan",
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
-    },
-    "composer": {
-      "nextMessage": "Ketik pesan berikutnya…",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas..."
     },
     "createDialog": {
       "addAutomation": "Tambahkan otomatisasi",

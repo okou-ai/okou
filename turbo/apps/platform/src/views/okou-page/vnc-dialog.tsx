@@ -2,6 +2,8 @@ import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
+  RemoteVncStepCounter,
+  RemoteVncStepProgress,
 } from "./remote-setup-navigation.tsx";
 import type { ReactNode } from "react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -20,16 +22,23 @@ import { RemoteLoginConfirmation } from "./remote-login-controls.tsx";
 import { RemoteVncProtectionNotice } from "./remote-vnc-dependencies.tsx";
 import { ComputerNetworkSummary } from "./remote-computer-setup.tsx";
 import {
+  RemoteDisclosure,
   RemoteEditorFrame,
   type RemoteSetupEntry,
 } from "./remote-editor-frame.tsx";
 import { KerberosConnectionFields } from "./vnc-kerberos-fields.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  RemoteFormBackButton,
+  RemoteCancelButton,
   RemoteDialogFooter,
   RemoteFormFooter,
 } from "./remote-form-footer.tsx";
+import { RemoteConnectionFooterActions } from "./remote-device-connection-actions.tsx";
+import {
+  remoteDeviceDirectory$,
+  selectedRemoteDeviceId$,
+} from "../../signals/remote-devices.ts";
+import { VncHostEditNotices, VncHostEditSecurity } from "./vnc-management.tsx";
 import { useTranslation } from "react-i18next";
 import { Button, DialogBody } from "@okouai/ui";
 import {
@@ -269,6 +278,7 @@ interface VncFormProps {
   readonly inline?: boolean;
   readonly entry?: RemoteSetupEntry;
   readonly onCancel?: () => void;
+  readonly onDismiss: () => void;
 }
 
 const VNC_NEXT_STEP: Readonly<
@@ -514,27 +524,33 @@ function VncHostFields({
   const guided = inline && dialog.kind === "create" && vncSetup;
   if (dialog.kind === "edit") {
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-5">
+        {inline && dialog.connection && (
+          <VncHostEditNotices connection={dialog.connection} />
+        )}
         <VncDisplayNameField connection={dialog.connection} />
-        <details>
-          <summary className="cursor-default rounded-md text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {t(($) => {
-              return $.remoteControlSetup.connectionSettings;
-            })}
-          </summary>
-          <div className="mt-5 grid gap-5">
-            <VncSecurityProfileField disabled={disabled} compact />
-            <VncTransportFields disabled={disabled} />
-            <RemoteVncProtectionNotice />
-            <VncEndpointFields connection={dialog.connection} />
-            <KerberosConnectionFields
-              connection={dialog.connection}
-              disabled={disabled}
-            />
-            <VncTlsFields disabled={disabled} />
-          </div>
-        </details>
-        <VncHostCredentialSelection disabled={disabled} />
+        <RemoteDisclosure
+          summary={t(($) => {
+            return $.remoteControlSetup.connectionSettings;
+          })}
+          summaryClassName="text-foreground"
+        >
+          <VncSecurityProfileField disabled={disabled} compact />
+          <VncTransportFields disabled={disabled} />
+          <RemoteVncProtectionNotice />
+          <VncEndpointFields connection={dialog.connection} />
+          <KerberosConnectionFields
+            connection={dialog.connection}
+            disabled={disabled}
+          />
+          <VncTlsFields disabled={disabled} />
+        </RemoteDisclosure>
+        <div className="border-t border-divider pt-5">
+          <VncHostCredentialSelection disabled={disabled} />
+        </div>
+        {inline && dialog.connection && (
+          <VncHostEditSecurity connection={dialog.connection} />
+        )}
       </div>
     );
   }
@@ -683,6 +699,76 @@ function useVncFormSubmission(
   };
 }
 
+function VncFormFooter({
+  dialog,
+  inline,
+  inlineCreate,
+  saving,
+  conflict,
+  submitDisabled,
+  submitLabel,
+  dismiss,
+}: {
+  readonly dialog: VncDialogState;
+  readonly inline: boolean;
+  readonly inlineCreate: boolean;
+  readonly saving: boolean;
+  readonly conflict: boolean;
+  readonly submitDisabled: boolean;
+  readonly submitLabel: string;
+  readonly dismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  const setup = useGet(remoteSetup$);
+  const selectedDeviceId = useGet(selectedRemoteDeviceId$);
+  const destructive =
+    dialog.kind === "delete" || dialog.kind === "delete-credential";
+  const directFirstStep =
+    inlineCreate &&
+    setup?.vncStep === "profile" &&
+    selectedDeviceId !== undefined &&
+    !setup.fromComputer &&
+    !setup.sourceNetwork;
+  const showWizardBack = inlineCreate && !directFirstStep;
+  const back = showWizardBack ? (
+    <RemoteSetupNavigation saving={saving} />
+  ) : undefined;
+  if (inlineCreate && setup?.vncStep !== "trust") {
+    return (
+      <RemoteDialogFooter bordered>
+        {back ?? <RemoteCancelButton onClick={dismiss} disabled={saving} />}
+        <fieldset disabled={saving} className="min-w-0">
+          <VncGuidedNextAction />
+        </fieldset>
+      </RemoteDialogFooter>
+    );
+  }
+  const leading =
+    back ??
+    (inline && dialog.kind === "edit" && dialog.connection ? (
+      <RemoteConnectionFooterActions
+        resource={{ kind: "vnc", connection: dialog.connection }}
+        disabled={saving}
+      />
+    ) : undefined);
+  return (
+    <RemoteFormFooter
+      leading={leading}
+      onCancel={showWizardBack ? undefined : dismiss}
+      rememberDraftOnCancel={
+        inline && (dialog.kind === "edit" || dialog.kind === "edit-credential")
+      }
+      cancelLabel={t(($) => {
+        return conflict ? $.vnc.close : $.vnc.cancel;
+      })}
+      cancelDisabled={saving}
+      submitDisabled={submitDisabled}
+      destructive={destructive}
+      submitLabel={submitLabel}
+    />
+  );
+}
+
 function VncForm({
   enabledFields,
   disabledFields,
@@ -691,6 +777,7 @@ function VncForm({
   inline = false,
   entry,
   onCancel,
+  onDismiss,
 }: VncFormProps) {
   const { t } = useTranslation();
   const {
@@ -710,20 +797,14 @@ function VncForm({
   const clearSaveMessage = useSet(clearVncSaveMessage$);
   const { title, description } = useVncPresentation(dialog, inline);
   const update = useSet(updateRemoteSetup$);
-  const destructive =
-    dialog.kind === "delete" || dialog.kind === "delete-credential";
-  const back = inlineCreate ? (
-    <RemoteSetupNavigation saving={saving} />
-  ) : inline &&
-    (dialog.kind === "edit" || dialog.kind === "edit-credential") ? (
-    <RemoteFormBackButton onClick={dismiss} disabled={saving} />
-  ) : undefined;
   return (
     <RemoteEditorFrame
       wide={inline}
       formLayout
       entry={entry}
       title={title}
+      actions={inlineCreate ? <RemoteVncStepCounter /> : undefined}
+      progress={inlineCreate ? <RemoteVncStepProgress /> : undefined}
       description={
         inline && dialog.kind === "create" ? (
           <RemoteSetupCaption description={description} />
@@ -732,7 +813,7 @@ function VncForm({
         )
       }
       busy={saving}
-      onClose={dismiss}
+      onClose={onDismiss}
     >
       <form
         ref={mount}
@@ -780,26 +861,16 @@ function VncForm({
             </p>
           )}
         </DialogBody>
-        {inlineCreate && setup?.vncStep !== "trust" ? (
-          <RemoteDialogFooter>
-            {back}
-            <fieldset disabled={saving} className="min-w-0">
-              <VncGuidedNextAction />
-            </fieldset>
-          </RemoteDialogFooter>
-        ) : (
-          <RemoteFormFooter
-            leading={back}
-            onCancel={inline ? undefined : dismiss}
-            cancelLabel={t(($) => {
-              return conflict ? $.vnc.close : $.vnc.cancel;
-            })}
-            cancelDisabled={saving}
-            submitDisabled={submitDisabled}
-            destructive={destructive}
-            submitLabel={submitLabel}
-          />
-        )}
+        <VncFormFooter
+          dialog={dialog}
+          inline={inline}
+          inlineCreate={inlineCreate}
+          saving={saving}
+          conflict={conflict}
+          submitDisabled={submitDisabled}
+          submitLabel={submitLabel}
+          dismiss={dismiss}
+        />
         <RemoteLoginConfirmation protocol="vnc" />
       </form>
     </RemoteEditorFrame>
@@ -810,14 +881,21 @@ function useVncPresentation(dialog: VncDialogState | null, inline: boolean) {
   const { t } = useTranslation();
   const base = useDialogCopy(dialog?.kind);
   const setup = useGet(remoteSetup$);
-  if (inline && dialog?.kind === "edit") {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  if (inline && dialog?.kind === "edit" && dialog.connection) {
+    const owner = devices?.find((device) => {
+      return device.connections.some((connection) => {
+        return (
+          connection.kind === "vnc" && connection.id === dialog.connection?.id
+        );
+      });
+    });
+    const label = t(($) => {
+      return $.vnc.label;
+    });
     return {
-      title: t(($) => {
-        return $.remoteControlSetup.editConnection;
-      }),
-      description: `${dialog.connection?.displayName ?? ""} · ${t(($) => {
-        return $.vnc.label;
-      })}`,
+      title: dialog.connection.displayName,
+      description: owner ? `${label} · ${owner.displayName}` : label,
     };
   }
   if (!inline || dialog?.kind !== "create" || setup?.protocol !== "vnc") {
@@ -855,12 +933,15 @@ export function VncDialog({
   entry,
   saveAction = saveVnc$,
   onCancel,
+  onDismiss,
 }: {
   readonly inline?: boolean;
   readonly entry?: RemoteSetupEntry;
   readonly saveAction?: typeof saveVnc$;
   readonly onCancel?: () => void;
+  readonly onDismiss?: () => void;
 } = {}) {
+  const close = useSet(closeVncDialog$);
   const lastDialog = useLastResolved(vncDialog$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const dialog = lastDialog?.sessionKey === sessionKey ? lastDialog : null;
@@ -881,6 +962,7 @@ export function VncDialog({
       inline={inline}
       entry={entry}
       onCancel={onCancel}
+      onDismiss={onDismiss ?? onCancel ?? close}
     />
   );
 }

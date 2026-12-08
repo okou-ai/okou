@@ -4,7 +4,6 @@ import {
   integrationsTelegramContract,
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -23,7 +22,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
-import { logsRoutes } from "../logs";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -886,6 +884,134 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     },
   );
 
+  it.each([
+    {
+      name: "lost response",
+      respond: () => {
+        return HttpResponse.error();
+      },
+    },
+    {
+      name: "rate limit",
+      respond: () => {
+        return HttpResponse.json(
+          { ok: false, error_code: 429, description: "Too Many Requests" },
+          { status: 429 },
+        );
+      },
+    },
+    {
+      name: "missing message ID",
+      respond: (chatId: number) => {
+        return HttpResponse.json({
+          ok: true,
+          result: { chat: { id: chatId } },
+        });
+      },
+    },
+  ])(
+    "stops a multipart Telegram reply after a $name and does not replay on duplicate completion",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ respond }) => {
+      const actor = await setupLinkedTelegramRunActor();
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: actor.senderId,
+          messageId: 2201,
+          text: "Send the full report",
+        }),
+      );
+      const execution = await actor.nextExecution();
+      const first = "a".repeat(4096);
+      const second = "b".repeat(4096);
+      const requests: string[] = [];
+      context.mocks.signalTimers.delay.mockResolvedValue(undefined);
+      server.use(
+        http.post(
+          "https://api.telegram.org/:bot/sendMessage",
+          async ({ request }) => {
+            const message = sentMessageSchema.parse(await request.json());
+            requests.push(message.text);
+            if (requests.length === 1) {
+              return HttpResponse.json({
+                ok: true,
+                result: { message_id: 701, chat: { id: actor.senderId } },
+              });
+            }
+            return respond(actor.senderId);
+          },
+        ),
+      );
+
+      await actor.completeRun(execution, first + second + "last page");
+      await actor.completeRun(execution);
+      expect(requests).toStrictEqual([first, second]);
+      const run = await runsApi.readThreadRunOutcome(
+        actor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
+      expect(run.status).toBe("completed");
+    },
+  );
+
+  it(
+    "does not resend an accepted Telegram reply when unlinking prevents local persistence",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const actor = await setupLinkedTelegramRunActor();
+      await postOfficialTelegramWebhook(
+        privateTelegramMessage({
+          senderId: actor.senderId,
+          messageId: 2201,
+          text: "Finish the report",
+        }),
+      );
+      const execution = await actor.nextExecution();
+      const attempts: { text: string; accepted: boolean }[] = [];
+      server.use(
+        http.post(
+          "https://api.telegram.org/:bot/sendMessage",
+          async ({ request }) => {
+            const message = sentMessageSchema.parse(await request.json());
+            const attempt = { text: message.text, accepted: false };
+            attempts.push(attempt);
+            // Remove the local link while the Bot API request is in flight.
+            createRouteMocks(context).clerk.session(
+              actor.actor.userId,
+              actor.actor.orgId,
+              actor.actor.orgRole,
+            );
+            await accept(
+              linkClient().unlink({
+                headers: SESSION,
+                query: { botId: OFFICIAL_TELEGRAM_BOT_ID },
+              }),
+              [204],
+            );
+            attempt.accepted = true;
+            return HttpResponse.json({
+              ok: true,
+              result: { message_id: 702, chat: { id: actor.senderId } },
+            });
+          },
+        ),
+      );
+
+      await actor.completeRun(execution, "Report delivered");
+      await actor.completeRun(execution);
+      expect(attempts).toStrictEqual([
+        { text: "Report delivered", accepted: true },
+      ]);
+      const run = await runsApi.readThreadRunOutcome(
+        actor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
+      expect(run.status).toBe("completed");
+    },
+  );
+
   it(
     "integrations-telegram-post-015 does not deliver a completed Telegram reply after public unlink",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -928,7 +1054,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(officialBot?.isConnected).toBeFalsy();
 
       await envActor.completeRun(execution, "Completed after unlink");
-      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        envActor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
       expect(run.status).toBe("completed");
       expect(envActor.sent).toHaveLength(0);
     },
@@ -962,7 +1092,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const execution = await envActor.nextExecution();
       const threadId = threadIdFromExecution(execution);
-      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        envActor.actor,
+        threadId,
+        execution.runId,
+      );
       const events = await chatApi.listThreadEvents(envActor.actor, threadId);
       const promptEvent = events.events.find((event) => {
         return (
@@ -981,7 +1115,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       ].join("\n");
 
       expect(run.status).toBe("running");
-      expect(run.startedAt).toBeTruthy();
       expect(execution.prompt).toBe("@official_okou_bot");
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
@@ -1052,19 +1185,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(systemPrompt).toContain(`Telegram user ID: ${envActor.senderId}`);
       expect(systemPrompt).toContain("Telegram language: en");
 
-      createRouteMocks(context).clerk.session(
-        envActor.actor.userId,
-        envActor.actor.orgId,
-        envActor.actor.orgRole,
-      );
-      const logResponse = await accept(
-        setupApp({ context, routes: logsRoutes })(logsByIdContract).getById({
-          headers: SESSION,
-          params: { id: execution.runId },
-        }),
-        [200],
-      );
-      expect(logResponse.body.triggerSource).toBe("telegram");
+      await expect(
+        runsApi.readThreadRunOutcome(envActor.actor, threadId, execution.runId),
+      ).resolves.toMatchObject({ status: "running" });
     },
   );
 

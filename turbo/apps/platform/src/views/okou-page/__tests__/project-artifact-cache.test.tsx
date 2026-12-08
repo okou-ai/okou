@@ -98,12 +98,14 @@ function mockCatalogs(
   threads: readonly ChatThreadSnapshotProjection[],
   response: (request: CatalogRequest) => ArtifactMentionCandidatesResponse,
   unavailable?: () => boolean,
+  /** Holds a request's response until the returned promise settles. */
+  hold?: (request: CatalogRequest) => Promise<unknown> | undefined,
 ) {
   // Observe only the HTTP budget; menu assertions establish the page result.
   const requests: CatalogRequest[] = [];
   context.mocks.api(
     artifactMentionCandidatesContract.list,
-    ({ params, query, respond }) => {
+    async ({ params, query, respond }) => {
       const projectId = threads.find((thread) => {
         return thread.id === params.id;
       })?.projectId;
@@ -117,6 +119,7 @@ function mockCatalogs(
         limit: query.limit,
       };
       requests.push(request);
+      await hold?.(request);
       if (unavailable?.()) {
         return respond(503, {
           error: {
@@ -173,9 +176,9 @@ async function dismissMentions(text: string) {
   });
 }
 
-test("complete Project directories load on first mention and survive typing, Chat switches, and A to B to A", async () => {
-  const workspace = artifactWorkspace(950);
-  const { atlas, beacon, first, sibling, other } = workspace;
+async function openProjectArtifactPage(caseId: number) {
+  const workspace = artifactWorkspace(caseId);
+  const { atlas, first, sibling, other } = workspace;
   const atlasPlan = artifact("Atlas launch plan", sibling),
     atlasMetrics = artifact("Atlas metrics", first),
     beaconPlan = artifact("Beacon launch plan", other);
@@ -198,7 +201,13 @@ test("complete Project directories load on first mention and survive typing, Cha
     first.title!,
   );
   expect(requests).toHaveLength(0);
+  return { workspace, editor, atlasPlan, atlasMetrics, beaconPlan, requests };
+}
 
+test("loads a complete Project directory on first mention and reuses it while typing and switching Chats", async () => {
+  const { workspace, editor, atlasPlan, atlasMetrics, requests } =
+    await openProjectArtifactPage(950);
+  const { atlas, sibling } = workspace;
   await fill(editor, "Review @");
   let panel = await findArtifactMenu(atlasPlan.title);
   expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
@@ -220,13 +229,23 @@ test("complete Project directories load on first mention and survive typing, Cha
   await findArtifactMenu(atlasPlan.title);
   expect(requests).toHaveLength(1);
 
-  // The first chat restores its draft when we return to it.
-  await dismissMentions("Atlas draft");
   const siblingEditor = await openChat(sibling, atlas.name);
   await fill(siblingEditor, "@");
   panel = await findArtifactMenu(atlasPlan.title);
   expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
   expect(requests).toHaveLength(1);
+});
+
+test("reuses the first Project directory after switching to another Project and back", async () => {
+  const { workspace, editor, atlasPlan, atlasMetrics, beaconPlan, requests } =
+    await openProjectArtifactPage(955);
+  const { atlas, beacon, first, other } = workspace;
+  await fill(editor, "@");
+  let panel = await findArtifactMenu(atlasPlan.title);
+  expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
+  expect(requests).toHaveLength(1);
+  // Keep the restored draft from opening a mention on return.
+  await dismissMentions("Atlas draft");
 
   const otherEditor = await openChat(other, beacon.name);
   expect(requests).toHaveLength(1);
@@ -308,13 +327,21 @@ test("typing searches beyond the first lightweight page when the Project directo
     );
   });
   const beyondFirstPage = artifact("Zephyr revenue model", sibling);
-  const requests = mockCatalogs(workspace.threads, ({ projectId, keyword }) => {
-    return {
-      projectId,
-      artifacts: keyword ? [beyondFirstPage] : firstPage,
-      nextCursor: keyword ? null : "next-artifact-page",
-    };
-  });
+  const search = context.mocks.deferred<undefined>();
+  const requests = mockCatalogs(
+    workspace.threads,
+    ({ projectId, keyword }) => {
+      return {
+        projectId,
+        artifacts: keyword ? [beyondFirstPage] : firstPage,
+        nextCursor: keyword ? null : "next-artifact-page",
+      };
+    },
+    undefined,
+    ({ keyword }) => {
+      return keyword ? search.promise : undefined;
+    },
+  );
   await setupPage({
     context,
     path: "/chats/" + first.id,
@@ -329,7 +356,31 @@ test("typing searches beyond the first lightweight page when the Project directo
     { projectId: atlas.id, keyword: undefined, cursor: undefined, limit: 100 },
   ]);
 
+  // Until the debounced search answers, the menu holds a placeholder rather
+  // than claiming the loaded page's lack of matches is the result — including
+  // during the typing pause before the search is sent.
+  let claimedNoResults = false;
+  const observer = new MutationObserver(() => {
+    if (
+      document.querySelector(
+        '[data-testid="chat-thread-suggestion-menu"] [role="status"]',
+      )
+    ) {
+      claimedNoResults = true;
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
   await fill(editor, "@Zephyr");
+  await waitFor(() => {
+    expect(requests).toHaveLength(2);
+  });
+  const pending = screen.getByTestId("chat-thread-suggestion-menu");
+  expect(
+    within(pending).getByTestId("chat-thread-suggestion-loading"),
+  ).toBeInTheDocument();
+  observer.disconnect();
+  expect(claimedNoResults).toBeFalsy();
+  search.resolve(undefined);
   panel = await findArtifactMenu(beyondFirstPage.title);
   expect(within(panel).queryByText("Catalog item 001")).toBeNull();
   expect(requests).toStrictEqual([
@@ -350,17 +401,25 @@ test("an unchanged keyword query searches beyond page one when a catalog notice 
     );
   });
   let complete = true;
-  const requests = mockCatalogs(workspace.threads, ({ projectId, keyword }) => {
-    return {
-      projectId,
-      artifacts: keyword
-        ? [beyondFirstPage]
-        : complete
-          ? [originalPlan]
-          : firstPage,
-      nextCursor: keyword || complete ? null : "next-artifact-page",
-    };
-  });
+  const refresh = context.mocks.deferred<undefined>();
+  const requests = mockCatalogs(
+    workspace.threads,
+    ({ projectId, keyword }) => {
+      return {
+        projectId,
+        artifacts: keyword
+          ? [beyondFirstPage]
+          : complete
+            ? [originalPlan]
+            : firstPage,
+        nextCursor: keyword || complete ? null : "next-artifact-page",
+      };
+    },
+    undefined,
+    ({ keyword }) => {
+      return !keyword && !complete ? refresh.promise : undefined;
+    },
+  );
   await setupPage({
     context,
     path: "/chats/" + first.id,
@@ -376,6 +435,17 @@ test("an unchanged keyword query searches beyond page one when a catalog notice 
 
   complete = false;
   context.mocks.ably.trigger("chatArtifactCatalogChanged:" + first.id, {});
+  // While the same query refreshes, its rows (and the selection over them)
+  // hold still instead of collapsing to a placeholder.
+  await waitFor(() => {
+    expect(requests).toHaveLength(2);
+  });
+  const refreshing = screen.getByTestId("chat-thread-suggestion-menu");
+  expect(within(refreshing).getByText(originalPlan.title)).toBeInTheDocument();
+  expect(
+    within(refreshing).queryByTestId("chat-thread-suggestion-loading"),
+  ).toBeNull();
+  refresh.resolve(undefined);
   // No editor action follows the notice: the open query must reconcile itself.
   const panel = await findArtifactMenu(beyondFirstPage.title);
   expect(editor).toHaveTextContent("@plan");

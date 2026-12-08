@@ -146,7 +146,7 @@ function ResourceControls({ network }: { readonly network: boolean }) {
       ref={devices && !network ? mountCreation : undefined}
       className="flex min-w-0 flex-1 basis-72 items-center gap-2"
     >
-      <div className="min-w-0 flex-1">
+      <div className="ml-auto min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
           id="connector-directory-search"
           label={t(($) => {
@@ -161,9 +161,9 @@ function ResourceControls({ network }: { readonly network: boolean }) {
         />
       </div>
       {!network && flag.state === "loading" ? (
-        <Skeleton className="h-8 w-28" />
+        <Skeleton className="h-9 w-28 shrink-0" />
       ) : (
-        <div className="ml-auto">
+        <div className="shrink-0">
           <DirectoryAddButton
             primary
             id="remote-directory-add"
@@ -204,10 +204,9 @@ export function RemoteAccessDirectory({
 }
 
 /**
- * Devices, private networks and saved logins, styled like the Artifacts
- * library's plain tabs, alongside the search and add controls. Each tab is a
- * link because it changes the addressable scope; its look mirrors
- * `TabsTrigger` in the `plain` variant.
+ * Devices, private networks and saved logins use toolbar-height links because
+ * each scope has its own address. The selected fill matches the Artifacts
+ * catalog's kind filter.
  */
 function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
   const { t } = useTranslation();
@@ -240,7 +239,7 @@ function RemoteAccessTabs({ scope }: { readonly scope: RemoteAccessScope }) {
             }}
             aria-current={scope === value ? "page" : undefined}
             data-testid={`connectors-scope-${value}`}
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-aria-[current=page]:hover:bg-state-hover not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-state-selected aria-[current=page]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-aria-[current=page]:hover:bg-state-hover not-aria-[current=page]:hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {label}
             {count}

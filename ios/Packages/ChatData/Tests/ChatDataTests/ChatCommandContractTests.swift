@@ -281,7 +281,6 @@ final class ChatCommandContractTests: XCTestCase {
   func testSendPreservesConnectorSelectionsAndBrowserWithoutModelOverride() async throws {
     struct State: Sendable {
       var overridden = true
-      var browserEnabled = true
       var sends: [CapturedSend] = []
     }
     let state = Mutex(State())
@@ -302,11 +301,6 @@ final class ChatCommandContractTests: XCTestCase {
               : "{\"selections\":[],\"selectedConnections\":[]}"
           })
       }
-      if matchesChatRequest(
-        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
-      {
-        return ChatHTTPResponse(body: metadataJSON(browser: state.withLock { $0.browserEnabled }))
-      }
       if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))
         guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
@@ -325,39 +319,33 @@ final class ChatCommandContractTests: XCTestCase {
     let sent = try XCTUnwrap(state.withLock { $0.sends.first })
     XCTAssertEqual(sent.prompt, "Steer this task")
     XCTAssertFalse(sent.hasModelOverride)
-    XCTAssertTrue(sent.hostIsExplicitNull)
-    XCTAssertTrue(sent.cloudBrowserEnabled)
+    XCTAssertFalse(sent.hasComputerAccessOverride)
     XCTAssertTrue(state.withLock { $0.overridden })
   }
 
-  func testSendPreservesTheSelectedComputerUseHost() async throws {
-    struct Sent: Decodable, Sendable {
-      let threadId: String
-      let computerUseHostId: String
-      let cloudBrowserEnabled: Bool
-    }
-    let sent = Mutex<Sent?>(nil)
+  func testSendOverridesComputerAccessOnlyForAnExplicitChoice() async throws {
+    let bodies = Mutex<[Data]>([])
     let fixture = ChatHTTPFixture { request in
-      if matchesChatRequest(
-        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
-      {
-        return ChatHTTPResponse(
-          body: metadataJSON(browser: false).replacingOccurrences(
-            of: "\"computerUseHostId\":null", with: "\"computerUseHostId\":\"\(fixtureRun)\""))
-      }
       if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
-        let body = try JSONDecoder().decode(Sent.self, from: chatRequestBody(request))
-        guard body.threadId == fixtureThread else { throw URLError(.unsupportedURL) }
-        sent.withLock { $0 = body }
+        bodies.withLock { $0.append(chatRequestBody(request)) }
         return ChatHTTPResponse(status: 201, body: "{\"threadId\":\"\(fixtureThread)\"}")
       }
       throw URLError(.unsupportedURL)
     }
-    _ = try await ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
-      .send(thread: sampleThread(), text: "Use my computer")
-    let request = try XCTUnwrap(sent.withLock { $0 })
-    XCTAssertEqual(request.computerUseHostId, fixtureRun)
-    XCTAssertFalse(request.cloudBrowserEnabled)
+    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    // A chat bound to a direct host keeps it: an ordinary send neither reads nor restates it.
+    _ = try await commands.send(thread: sampleThread(), text: "Continue on my computer")
+    _ = try await commands.send(
+      thread: sampleThread(), text: "Use my computer",
+      computerAccess: ChatComputerAccess(computerUseHostId: fixtureRun))
+    let sent = try bodies.withLock { $0 }.map {
+      try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: Any])
+    }
+    XCTAssertEqual(sent.count, 2)
+    XCTAssertNil(sent.first?["computerUseHostId"])
+    XCTAssertNil(sent.first?["cloudBrowserEnabled"])
+    XCTAssertEqual(sent.last?["computerUseHostId"] as? String, fixtureRun)
+    XCTAssertEqual(sent.last?["cloudBrowserEnabled"] as? Bool, false)
   }
 
   func testAmbiguousSendIsNotResubmittedAndExplicitRetryReusesIdentity() async throws {
@@ -367,11 +355,6 @@ final class ChatCommandContractTests: XCTestCase {
         request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/connector-selections")
       {
         return ChatHTTPResponse(body: "{\"selections\":[],\"selectedConnections\":[]}")
-      }
-      if matchesChatRequest(
-        request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/metadata")
-      {
-        return ChatHTTPResponse(body: metadataJSON(browser: false))
       }
       if matchesChatRequest(request, method: "POST", path: "/api/chat/events") {
         let body = try JSONDecoder().decode(CapturedSend.self, from: chatRequestBody(request))

@@ -71,7 +71,7 @@ async function loadDriveFile(
         )
       : i18n.t(
           ($) => {
-            return $.chat.attachments.uploadFailed;
+            return $.chat.attachments.googleDrivePicker.downloadFailed;
           },
           { filename },
         ),

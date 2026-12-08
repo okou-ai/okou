@@ -40,6 +40,13 @@ public final class PermissionBatchHTTPFixture: Sendable {
     public var requests: [URLRequest] = []
     public var events: [String] = []
     public init() {}
+
+    fileprivate func historyID(at sequence: Int) throws -> String? {
+      if sequence == 1 { return PermissionHTTPFixture.messageID }
+      guard sequence >= 2, sequence - 2 < events.count else { return nil }
+      struct Identity: Decodable { let id: String }
+      return try JSONDecoder().decode(Identity.self, from: Data(events[sequence - 2].utf8)).id
+    }
   }
 
   public final class ServerState: Sendable {
@@ -89,14 +96,19 @@ public final class PermissionBatchHTTPFixture: Sendable {
     state = ServerState(initial)
     let state = state
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
+      let path = request.url?.path ?? ""
+      let threadPath = "/api/chat-threads/\(Self.threadID)"
+      let page =
+        path.hasSuffix("/event-rows")
+        ? try requireChatEventRowsRequest(request, threadID: Self.threadID) { sequence in
+          try state.withLock { try $0.historyID(at: sequence) }
+        } : nil
       await beforeRequest(request)
       try Task.checkCancellation()
       var request = request
       request.httpBody = chatRequestBody(request)
       return try state.withLock { value in
         value.requests.append(request)
-        let path = request.url!.path
-        let threadPath = "/api/chat-threads/\(Self.threadID)"
         if request.httpMethod == "GET", path == threadPath + "/metadata" {
           return Self.response([
             "id": value.metadataThreadID,
@@ -128,22 +140,17 @@ public final class PermissionBatchHTTPFixture: Sendable {
               {"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}
               """)
         }
-        if request.httpMethod == "GET", path == threadPath + "/event-rows" {
+        if let page {
           let initial = Self.row(
             id: PermissionHTTPFixture.messageID, sequence: 1, type: "output.message",
             payload: ["content": link])
           let rows = [initial] + value.events
-          let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-          let since = query?.first { $0.name == "sinceSeqId" }?.value.flatMap(Int.init) ?? 0
-          let latest =
-            value.events.last.flatMap { row -> String? in
-              let payload =
-                try? JSONSerialization.jsonObject(with: Data(row.utf8)) as? [String: Any]
-              return payload?["id"] as? String
-            } ?? PermissionHTTPFixture.messageID
+          let last = min(rows.count, page.after + page.limit)
+          guard page.after <= last, let latest = try value.historyID(at: last)
+          else { throw URLError(.unsupportedURL) }
           return ChatHTTPResponse(
             body: """
-              {"rows":[\(rows.dropFirst(since).joined(separator: ","))],"cursor":{"lastEventId":"\(latest)","lastSeqId":\(rows.count)},"hasMore":false}
+              {"rows":[\(rows[page.after..<last].joined(separator: ","))],"cursor":{"lastEventId":"\(latest)","lastSeqId":\(last)},"hasMore":\(last < rows.count)}
               """)
         }
         if request.httpMethod == "GET", path == threadPath {

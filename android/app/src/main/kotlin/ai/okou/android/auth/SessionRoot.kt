@@ -15,6 +15,10 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.ConnectorConversationAuthorizationHost
+import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalRemoteDeviceActions
+import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -69,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -268,7 +273,20 @@ internal fun SessionRoot(
                     )
                 }
                 if (!state.signingOut) {
-                    presentation.SaveableStateProvider("workspace", workspaceContent)
+                    val connectorConversation =
+                        ready?.connectorConversation ?: opened?.connectorConversation
+                    CompositionLocalProvider(
+                        LocalRemoteDeviceActions provides
+                            (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
+                        LocalConnectorConversation provides connectorConversation,
+                        LocalWorkspaceConversationActions provides
+                            (ready?.workspaceActions ?: opened?.workspaceActions),
+                    ) {
+                        presentation.SaveableStateProvider("workspace", workspaceContent)
+                        if (connectorConversation != null) {
+                            ConnectorConversationAuthorizationHost(connectorConversation)
+                        }
+                    }
                 }
             }
         }
@@ -728,6 +746,7 @@ private fun AccountSettings(account: NativeAccount?, signOutFailed: Boolean, sig
             SettingsRow(
                 stringResource(R.string.settings_account_web),
                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
+                trailingIcon = R.drawable.ic_open_in_new,
                 onClick = settingsWebClick("preference"),
             )
             HorizontalDivider()

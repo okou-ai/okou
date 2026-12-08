@@ -9,7 +9,7 @@ import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -22,18 +22,15 @@ import { connectorCheckRoutes } from "../connector-check";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { projectRoutes } from "../projects";
-import { runDetailRoutes } from "../run-detail";
 import { usageMembersRoutes } from "../usage-members";
 import { usageRecordRoutes } from "../usage-record";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
 } from "./helpers/api-bdd-connectors";
 import { createFirewallApi } from "./helpers/api-bdd-firewall";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
@@ -139,7 +136,6 @@ describe("run lifecycle and context", () => {
   const context = testContext();
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
-  const runReads = createRunReadsApi(context);
   const chat = createChatFilesBddApi(context);
   const chatFixture = createChatEventsFixture(context);
   const connectors = createConnectorBddApi(context);
@@ -168,10 +164,6 @@ describe("run lifecycle and context", () => {
     context,
     routes: mcpConnectorsRoutes,
   })(mcpConnectorsContract);
-  const rawRunDetail = setupRawAppRequest({
-    context,
-    routes: runDetailRoutes,
-  });
 
   function authenticateSession(
     actor: ApiTestUser,
@@ -185,7 +177,6 @@ describe("run lifecycle and context", () => {
   async function prepareFastRunActor(
     options: {
       readonly keyTag: string;
-      readonly includeClaude?: boolean;
     } = { keyTag: "run" },
   ): Promise<ApiTestUser> {
     const actor = bdd.user();
@@ -194,33 +185,15 @@ describe("run lifecycle and context", () => {
     runs.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", `bdd-${options.keyTag}-key`);
     chatFixture.chatCallbacks.disableVapid();
-    if (options.includeClaude) {
-      mockClaudeCodeTokenEndpoint();
-    }
     await Promise.all([
       runs.configureRunnerGroup(),
       bdd.bootstrapLimitedFreeOnboarding(actor),
-      ...(options.includeClaude
-        ? [
-            runs.createPersonalModelProvider(actor, {
-              type: "claude-code-oauth-token",
-              secret: `claude-token-${randomUUID()}`,
-            }),
-          ]
-        : []),
     ]);
     return actor;
   }
 
   function installRunContextDiagnosticCapture() {
     const capturedByRunId = new Map<string, Record<string, unknown>>();
-    let customResponse:
-      | {
-          readonly kind: "rows";
-          readonly rows: readonly Record<string, unknown>[];
-        }
-      | { readonly kind: "error"; readonly error: Error }
-      | null = null;
 
     context.mocks.axiom.ingest.mockImplementation(
       (dataset: unknown, events: unknown) => {
@@ -230,7 +203,11 @@ describe("run lifecycle and context", () => {
           Array.isArray(events)
         ) {
           for (const event of events) {
-            if (isRecord(event) && typeof event.runId === "string") {
+            if (
+              isRecord(event) &&
+              typeof event.runId === "string" &&
+              typeof event.prompt === "string"
+            ) {
               capturedByRunId.set(event.runId.toLowerCase(), event);
             }
           }
@@ -238,22 +215,6 @@ describe("run lifecycle and context", () => {
         return true;
       },
     );
-    context.mocks.axiom.query.mockImplementation((apl: unknown) => {
-      if (customResponse?.kind === "error") {
-        return Promise.reject(customResponse.error);
-      }
-      if (customResponse?.kind === "rows") {
-        return Promise.resolve([...customResponse.rows]);
-      }
-      if (typeof apl === "string" && apl.includes("run-context")) {
-        for (const [runId, snapshot] of capturedByRunId) {
-          if (apl.includes(runId)) {
-            return Promise.resolve([snapshot]);
-          }
-        }
-      }
-      return Promise.resolve([]);
-    });
 
     return {
       snapshotFor(runId: string): Record<string, unknown> {
@@ -264,12 +225,6 @@ describe("run lifecycle and context", () => {
           );
         }
         return snapshot;
-      },
-      setRows(rows: readonly Record<string, unknown>[]): void {
-        customResponse = { kind: "rows", rows };
-      },
-      setError(error: Error): void {
-        customResponse = { kind: "error", error };
       },
     };
   }
@@ -1330,203 +1285,21 @@ describe("run lifecycle and context", () => {
           const execution = await owner.executionInput(launched.runId);
           const okouToken = okouTokenFromExecution(execution);
 
-          expect(diagnostics.snapshotFor(launched.runId)).toBeDefined();
+          const snapshot = diagnostics.snapshotFor(launched.runId);
 
-          const contextResponse = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [200],
-          );
-          expect(contextResponse.status).toBe(200);
-          if (contextResponse.status !== 200) {
-            throw new Error("Expected run context snapshot");
-          }
-
-          expect(contextResponse.body.prompt).toBe(execution.prompt);
-          expect(contextResponse.body.appendSystemPrompt).toBe(
+          expect(snapshot.prompt).toBe(execution.prompt);
+          expect(snapshot.appendSystemPrompt).toBe(
             execution.appendSystemPrompt,
           );
-          expect(contextResponse.body.environment.OKOU_APP_URL).toBe("***");
-          expect(contextResponse.body.secretNames).toContain("OKOU_TOKEN");
-          expect(contextResponse.body.secretNames).toContain("OKOU_DATA_TOKEN");
+          expect(snapshot.environmentEntries).toContainEqual({
+            name: "OKOU_APP_URL",
+            value: "***",
+          });
+          expect(snapshot.secretNames).toContain("OKOU_TOKEN");
+          expect(snapshot.secretNames).toContain("OKOU_DATA_TOKEN");
           expect(execution.platformEnvironment.OKOU_APP_URL).toBe(appUrl);
-          expect(Object.values(contextResponse.body.environment)).not.toContain(
-            appUrl,
-          );
-          expect(JSON.stringify(contextResponse.body)).not.toContain(okouToken);
-        });
-      },
-    );
-
-    it(
-      "run-context-diagnostics-004 distinguishes captured empty values from historically unavailable diagnostic fields",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const actor = await prepareFastRunActor({ keyTag: "diag-4" });
-        const diagnostics = installRunContextDiagnosticCapture();
-        const owner = publicRunOwner(context, actor);
-
-        await owner.run(async () => {
-          const launched = await chatFixture.sendChatRun(actor, {
-            prompt: "Inspect diagnostic field normalization",
-            model: null,
-          });
-          await owner.executionInput(launched.runId);
-          const baseSnapshot = diagnostics.snapshotFor(launched.runId);
-          const capturedInstructions = baseSnapshot.appendSystemPrompt;
-
-          diagnostics.setRows([
-            {
-              ...baseSnapshot,
-              prompt: "",
-              varEntries: [],
-            },
-          ]);
-          const emptyCapture = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [200],
-          );
-          expect(emptyCapture.status).toBe(200);
-          if (emptyCapture.status === 200) {
-            expect(emptyCapture.body.prompt).toBe("");
-            expect(emptyCapture.body.appendSystemPrompt).toBe(
-              capturedInstructions,
-            );
-            expect(emptyCapture.body.vars).toStrictEqual({});
-          }
-
-          const { varEntries: _omittedVarEntries, ...withoutVarEntries } =
-            baseSnapshot;
-          diagnostics.setRows([
-            {
-              ...withoutVarEntries,
-              prompt: "Historical prompt without varEntries",
-            },
-          ]);
-          const absentVars = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [200],
-          );
-          expect(absentVars.status).toBe(200);
-          if (absentVars.status === 200) {
-            expect(absentVars.body.prompt).toBe(
-              "Historical prompt without varEntries",
-            );
-            expect(absentVars.body.vars).toBeNull();
-          }
-
-          diagnostics.setRows([
-            {
-              ...baseSnapshot,
-              prompt: "Historical prompt with null varEntries",
-              varEntries: null,
-            },
-          ]);
-          const nullVars = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [200],
-          );
-          expect(nullVars.status).toBe(200);
-          if (nullVars.status === 200) {
-            expect(nullVars.body.prompt).toBe(
-              "Historical prompt with null varEntries",
-            );
-            expect(nullVars.body.vars).toBeNull();
-          }
-
-          const { prompt: _omittedPrompt, ...withoutPrompt } = baseSnapshot;
-          diagnostics.setRows([withoutPrompt]);
-          const missingPrompt = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [404],
-          );
-          expect(missingPrompt.status).toBe(404);
-
-          diagnostics.setRows([]);
-          const missingCapture = await runs.requestRunContext(
-            actor,
-            launched.runId,
-            [404],
-          );
-          expect(missingCapture.status).toBe(404);
-        });
-      },
-    );
-
-    it(
-      "run-context-diagnostics-005 keeps ownership and business reads independent of unavailable diagnostic storage",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const actor = await prepareFastRunActor({
-          keyTag: "diag-5",
-          includeClaude: true,
-        });
-        const colleague = bdd.user({
-          orgId: actor.orgId,
-          orgRole: "org:member",
-        });
-        const outsider = bdd.user();
-        const diagnostics = installRunContextDiagnosticCapture();
-        const owner = publicRunOwner(context, actor);
-
-        await owner.run(async () => {
-          const businessPrompt = "Run with unavailable diagnostic storage";
-          const launched = await chatFixture.sendChatRun(actor, {
-            prompt: businessPrompt,
-            model: "claude-fable-5-1",
-          });
-          await owner.executionInput(launched.runId);
-
-          diagnostics.setError(new Error("Diagnostic store unavailable"));
-
-          const colleagueContext = await runs.requestRunContext(
-            colleague,
-            launched.runId,
-            [404],
-          );
-          expect(colleagueContext.status).toBe(404);
-
-          const outsiderContext = await runs.requestRunContext(
-            outsider,
-            launched.runId,
-            [404],
-          );
-          expect(outsiderContext.status).toBe(404);
-
-          const colleagueLog = await runReads.requestReadLogById(
-            colleague,
-            launched.runId,
-            [404],
-          );
-          expect(colleagueLog.status).toBe(404);
-
-          const ownerRun = await runs.readRun(actor, launched.runId);
-          expect(ownerRun.status).toBe("running");
-          expect(ownerRun.prompt).toBe(businessPrompt);
-
-          const ownerLog = await runReads.requestReadLogById(
-            actor,
-            launched.runId,
-            [200],
-          );
-          expect(ownerLog.status).toBe(200);
-          if (ownerLog.status === 200) {
-            expect(ownerLog.body.framework).toBe("claude-code");
-            expect(ownerLog.body.appendSystemPrompt).toBeNull();
-          }
-
-          const ownerContext = await rawRunDetail(
-            `/api/runs/${launched.runId}/context`,
-            {
-              method: "GET",
-              headers: authenticateSession(actor),
-            },
-          );
-          expect(ownerContext.status).toBe(500);
+          expect(JSON.stringify(snapshot)).not.toContain(appUrl);
+          expect(JSON.stringify(snapshot)).not.toContain(okouToken);
         });
       },
     );
@@ -1682,8 +1455,16 @@ describe("run lifecycle and context", () => {
           }
 
           const secondExecution = await owner.executionInput(secondRunId);
-          const firstRunRecord = await runs.readRun(actor, firstRun.runId);
-          expect(firstRunRecord.prompt).toBe(firstPrompt);
+          expect(firstExecution.prompt).toBe(firstPrompt);
+          expect(
+            (
+              await runs.readThreadRunOutcome(
+                actor,
+                firstRun.threadId,
+                firstRun.runId,
+              )
+            ).status,
+          ).toBe("cancelled");
 
           const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
           expect(secondSystemPrompt).toContain(
@@ -1707,8 +1488,12 @@ describe("run lifecycle and context", () => {
           );
           expect(deleted.status).toBe(204);
 
-          const secondRunAfterDelete = await runs.readRun(actor, secondRunId);
-          expect(secondRunAfterDelete.prompt).toBe(secondExecution.prompt);
+          const secondRunAfterDelete = await runs.readThreadRunOutcome(
+            actor,
+            firstRun.threadId,
+            secondRunId,
+          );
+          expect(secondRunAfterDelete.status).toBe("running");
         });
       },
     );

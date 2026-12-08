@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.AndroidUpgradeRequired
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.api.generated.ApproveRemoteDeviceRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
@@ -12,6 +13,7 @@ import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
@@ -50,6 +52,7 @@ import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
 import ai.okou.android.api.generated.UpdateInstructionsRequest
@@ -311,6 +314,12 @@ class ApiClient(
         inputStatus(it, threadId, eventId)
     }
 
+    suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
+
+    suspend fun approveRemoteDevice(threadId: String, deviceId: String) = write {
+        approveRemoteDevice(it, threadId, ApproveRemoteDeviceRequest(deviceId))
+    }
+
     suspend fun onboardingStatus() = read { onboardingStatus(it) }
 
     suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft = read {
@@ -395,6 +404,25 @@ class ApiClient(
         suggestFollowup(it, threadId, FollowupSuggestionRequest(userEventId))
     }
 
+    internal suspend fun createConversationShare(
+        threadId: String,
+        request: CreateConversationShareRequest,
+    ) =
+        write(201) {
+            createConversationShare(it, threadId, request)
+        }
+
+    internal suspend fun conversationShareVisibility(id: String) = read {
+        conversationShareVisibility(it, id)
+    }
+
+    internal suspend fun updateConversationShareVisibility(
+        id: String,
+        request: UpdateConversationShareVisibilityRequest,
+    ) = write {
+        updateConversationShareVisibility(it, id, request)
+    }
+
     internal suspend fun relatedCreatedChats(threadId: String) = read {
         relatedCreatedChats(it, threadId)
     }
@@ -452,11 +480,16 @@ class ApiClient(
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    internal suspend fun createProject(projectId: String, name: String) =
+    internal suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
         write(201) {
             createProject(
                 it,
-                CreateProjectRequest(id = projectId, eventId = projectId, name = name),
+                CreateProjectRequest(
+                    id = projectId,
+                    eventId = projectId,
+                    name = name,
+                    fromThreadId = fromThreadId,
+                ),
             )
         }
 

@@ -14,7 +14,6 @@ import {
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -49,7 +48,6 @@ import { chatThreadGetRoutes } from "../chat-threads-get";
 import { cliAuthRoutes } from "../cli-auth";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
@@ -227,10 +225,6 @@ describe("chat-events-bootstrap-prefetch", () => {
     context,
     routes: chatThreadRoutes,
   })(chatThreadEventsContract);
-  const logsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -388,32 +382,13 @@ describe("chat-events-bootstrap-prefetch", () => {
         if (completedRuns.has(runId)) {
           continue;
         }
-        const current = await settleIncludingAbort(() => {
+        const cancelled = await settleIncludingAbort(() => {
           return accept(
-            logsByIdClient.getById({ headers, params: { id: runId } }),
-            [200, 404],
+            runsCancelClient.cancel({ headers, params: { id: runId } }),
+            [200, 400, 404],
           );
         });
-        const currentStatus =
-          current.ok && current.value.status === 200
-            ? current.value.body.status
-            : undefined;
-        if (
-          currentStatus !== undefined &&
-          ["queued", "pending", "running"].includes(currentStatus)
-        ) {
-          await settleIncludingAbort(() => {
-            return accept(
-              runsCancelClient.cancel({ headers, params: { id: runId } }),
-              [200],
-            );
-          });
-        }
-        if (
-          sandboxToken &&
-          (currentStatus === undefined ||
-            !["completed", "failed", "timeout"].includes(currentStatus))
-        ) {
+        if (sandboxToken && cancelled.ok && cancelled.value.status === 200) {
           await settleIncludingAbort(() => {
             return accept(
               webhookCompleteClient.complete({
@@ -917,21 +892,13 @@ describe("chat-events-bootstrap-prefetch", () => {
       }
       chatActor.trackRun(runId);
 
-      const storedRun = await accept(
-        logsByIdClient.getById({
-          headers,
-          params: { id: runId },
-        }),
-        [200],
-      );
-
       if (!releaseDispatch.settled()) {
         releaseDispatch.resolve();
       }
       await flushWaitUntilForTest();
       const execution = await chatActor.runExecution(runId);
 
-      expect(storedRun.body.prompt).toBe(prompt);
+      expect(execution.execution.prompt).toBe(prompt);
       expect(metadata.body.id).toBe(threadId);
       expect(okouTokenFromExecution(execution.execution)).toMatch(
         /^vm0_sandbox_/,
@@ -1035,21 +1002,13 @@ describe("chat-events-bootstrap-prefetch", () => {
       }
       chatActor.trackRun(runId);
 
-      const storedRun = await accept(
-        logsByIdClient.getById({
-          headers: cliHeaders,
-          params: { id: runId },
-        }),
-        [200],
-      );
-
       if (!releaseDispatch.settled()) {
         releaseDispatch.resolve();
       }
       await flushWaitUntilForTest();
       const execution = await chatActor.runExecution(runId);
 
-      expect(storedRun.body.prompt).toBe(prompt);
+      expect(execution.execution.prompt).toBe(prompt);
       expect(metadata.body.id).toBe(threadId);
       expect(okouTokenFromExecution(execution.execution)).toMatch(
         /^vm0_sandbox_/,

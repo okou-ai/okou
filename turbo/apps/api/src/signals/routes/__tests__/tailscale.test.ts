@@ -4,6 +4,7 @@ import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { tailscaleContract } from "@okouai/api-contracts/contracts/tailscale";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -23,6 +24,7 @@ import { tailscaleRoutes } from "../tailscale";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -55,6 +57,18 @@ function signIn(actor: Actor) {
     actor.userId,
     actor.orgId,
     actor.role === "admin" ? "org:admin" : "org:member",
+  );
+}
+
+async function disableRemoteDevices(actor: Actor) {
+  await updateFeatureSwitchesForUser(
+    context,
+    {
+      userId: actor.userId,
+      orgId: actor.orgId,
+      orgRole: actor.role === "admin" ? "org:admin" : "org:member",
+    },
+    { [FeatureSwitchKey.RemoteDevices]: false },
   );
 }
 
@@ -908,6 +922,7 @@ describe("Tailscale configuration and saved-host authority", () => {
     async () => {
       useSecretKmsProbe();
       const actor = await member();
+      await disableRemoteDevices(actor);
       signIn(actor);
       const credentials = oauthClient();
       const config = (
@@ -1071,6 +1086,7 @@ describe("Tailscale configuration and saved-host authority", () => {
     async () => {
       const kms = useSecretKmsProbe();
       const actor = await member();
+      await disableRemoteDevices(actor);
       signIn(actor);
       const credentials = oauthClient();
       const config = (
@@ -1444,6 +1460,7 @@ describe("Tailscale configuration and saved-host authority", () => {
     });
 
     const actor = await member();
+    await disableRemoteDevices(actor);
     signIn(actor);
     const credentials = oauthClient();
     const config = (

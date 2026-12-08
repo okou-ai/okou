@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.275](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.274...guest-telemetry-v0.3.275) (2026-12-08)
+
+
+### Refactoring
+
+* **guest-telemetry:** borrow sandbox operation fields ([#55059](https://github.com/okou-ai/okou/issues/55059)) ([02ec469](https://github.com/okou-ai/okou/commit/02ec46942401f1a42b1eb91bdc2364bc356f4e2a)) [#55058](https://github.com/okou-ai/okou/issues/55058)
+
 ## [0.3.274](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.273...guest-telemetry-v0.3.274) (2026-12-07)
 
 ## [0.3.273](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.272...guest-telemetry-v0.3.273) (2026-12-07)

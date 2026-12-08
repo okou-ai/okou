@@ -571,6 +571,31 @@ private fun HistoryMarkdownContent(
                     when (insert.block) {
                         is ConversationActionBlock.Unavailable ->
                             ConversationUnavailableActionCard(Modifier.conversationFrame())
+                        is ConversationActionBlock.RemoteDevice ->
+                            RemoteDeviceApprovalCard(
+                                insert.block.request,
+                                Modifier.conversationFrame(),
+                            )
+                        is ConversationActionBlock.RemoteAuthorization ->
+                            RemoteAuthorizationCard(
+                                insert.block,
+                                links,
+                                "$focusPrefix/${insert.start}",
+                                Modifier.conversationFrame(),
+                            )
+                        is ConversationActionBlock.Connector ->
+                            ConnectorConversationCard(
+                                insert.block,
+                                imageScope.messageBlock,
+                                "$focusPrefix/${insert.start}",
+                                links,
+                                Modifier.conversationFrame(),
+                            )
+                        is ConversationActionBlock.WorkspaceAction ->
+                            WorkspaceConversationActionCard(
+                                insert.block.request,
+                                Modifier.conversationFrame(),
+                            )
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
@@ -1777,6 +1802,11 @@ private fun renderHistoryMarkdownNode(
             private var copiedImages = 0
             private var linkDepth = 0
 
+            private fun actionFor(destination: String): ConversationActionBlock? =
+                classifyConversationActionUrl(destination, actionContext)?.takeIf {
+                    !inTable || it is ConversationActionBlock.Unavailable
+                }
+
             private fun visitBareLink(node: BareConversationLink) {
                 val destination = node.destination
                 val pending =
@@ -1791,7 +1821,7 @@ private fun renderHistoryMarkdownNode(
                     return
                 }
                 val start = length
-                val action = classifyConversationActionUrl(destination, actionContext)
+                val action = actionFor(destination)
                 if (action != null) {
                     append(destination)
                     actions?.add(MarkdownAction(start, length, action))
@@ -1916,7 +1946,7 @@ private fun renderHistoryMarkdownNode(
                     node.firstChild != null &&
                         node.firstChild === node.lastChild &&
                         (node.firstChild as? MarkdownText)?.literal == node.destination
-                val action = classifyConversationActionUrl(node.destination, actionContext)
+                val action = actionFor(node.destination)
                 val artifact =
                     if (action == null && seenArtifacts != null) {
                         parseMessageArtifact(node.destination)?.takeIf {

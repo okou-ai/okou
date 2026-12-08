@@ -3,6 +3,7 @@ import {
   type RemoteHostDefault,
 } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -92,7 +93,11 @@ test("Reopening the composer refreshes a renamed SSH host while preserving defau
     ],
   };
   mockSshDefaults(hosts);
-  await setupPage({ context, path: `/chats/${SCOUT_THREAD_ID}` });
+  await setupPage({
+    context,
+    path: `/chats/${SCOUT_THREAD_ID}`,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(await findFastControl("button", "Connectors"));
   await expect(
     findFastControl("button", "Remote access1 enabled"),
@@ -184,7 +189,11 @@ function onlyMe(): HTMLElement {
 }
 
 async function openPrivateNetworks(): Promise<void> {
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await waitFor(() => {
     expect(getConnectorAction("button", "Add network")).toBeEnabled();
   });
@@ -310,7 +319,11 @@ test("Access load failure does not expose provider details", async () => {
     });
   });
 
-  await setupPage({ context, path: "/connectors?scope=private-network" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 
   await expect(
     screen.findByText("Could not load Cloudflare Access."),

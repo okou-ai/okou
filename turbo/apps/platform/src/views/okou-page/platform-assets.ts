@@ -52,9 +52,6 @@ export const computerUsePermissionsIllustrationImg = pageAssetUrl(
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );
-export const noPermissionIllustration = pageAssetUrl(
-  "assets/empty-permission-scene-3fb4a34a3e81.webp",
-);
 export const planProImg = r2ImageTransformUrl(
   pageAssetUrl("components/org-manage/assets/plan-pro.webp"),
   { width: 168, height: 168 },

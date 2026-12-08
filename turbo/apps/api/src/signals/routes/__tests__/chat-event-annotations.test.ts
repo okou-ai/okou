@@ -3,6 +3,7 @@ import type {
   ChatEvent,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -16,6 +17,7 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 import { createBddApi } from "./helpers/api-bdd";
@@ -191,7 +193,7 @@ describe("chat event source annotations", () => {
       );
       await flushWaitUntilForTest();
       await expect(
-        runs.readRun(member, execution.runId),
+        runs.readThreadRunOutcome(member, threadId, execution.runId),
       ).resolves.toMatchObject({ status: "completed" });
     },
   );
@@ -215,6 +217,14 @@ test(
       },
     });
     const actor = owner.actor;
+    if (!actor.orgId) {
+      throw new Error("Expected an organization member");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     slack.configureSlackAppMocks();
     context.mocks.slack.chat.postMessage.mockResolvedValue({
       ok: true,
@@ -276,14 +286,14 @@ test(
       computerUseHostId: host.hostId,
     });
 
-    const [after, events, run, metadata] = await Promise.all([
+    const [after, events, runOutcome, metadata] = await Promise.all([
       chat.requestThreadEvents(
         actor,
         cursor === undefined ? {} : { sinceSeqId: cursor },
         [200],
       ),
       chat.listThreadEvents(actor, threadId),
-      runs.readRun(actor, execution.runId),
+      runs.readThreadRunOutcome(actor, threadId, execution.runId),
       chat.readThreadMetadata(actor, threadId),
     ]);
     if (after.status !== 200) {
@@ -302,10 +312,7 @@ test(
     expect(sourcesOf(inputs)).toMatchObject([
       { type: "source", kind: "slack" },
     ]);
-    expect(run).toMatchObject({
-      id: execution.runId,
-      triggerSource: "slack",
-    });
+    expect(runOutcome).toMatchObject({ status: "running" });
     expect(metadata.computerUseHostId).toBe(host.hostId);
     await callbacks.requestAgentComplete(
       {

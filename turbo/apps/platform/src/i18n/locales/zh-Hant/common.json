@@ -49,8 +49,6 @@
       "featureFlags": "功能開關",
       "filterSkills": "依名稱或路徑篩選技能",
       "firewalls": "防火牆",
-      "modelProvider": "模型提供方",
-      "modelRoute": "模型路由",
       "mountKind": {
         "instructions": "指令",
         "memory": "記憶",
@@ -73,10 +71,7 @@
       "readOnly": "唯讀",
       "readWrite": "讀寫",
       "runId": "執行 ID",
-      "runtimeModel": "執行時模型",
-      "runtimeProvider": "執行時提供方",
       "secrets": "金鑰",
-      "selectedModel": "所選模型",
       "session": "會話",
       "skillsCount": "技能（{{total}}）",
       "status": "狀態",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "活動",
-      "contextUnavailable": {
-        "description": "本次執行沒有執行上下文。它可能是在啟用上下文快照之前建立的較早執行。",
-        "title": "無執行上下文"
-      },
-      "downloadRawData": "下載原始資料",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "請等當前執行結束後再發起新的執行。",
@@ -115,37 +105,7 @@
         "status": "狀態",
         "time": "時間"
       },
-      "log": "日誌",
       "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "networkEmpty": {
-        "description": "本次執行沒有記錄到網路流量。",
-        "title": "無網路日誌"
-      },
-      "notFound": {
-        "back": "返回聊天",
-        "description": "該日誌不存在，或者你在當前工作區沒有檢視權限。",
-        "title": "未找到日誌"
-      },
-      "runner": {
-        "environment": "環境",
-        "framework": "框架",
-        "generation": "代次",
-        "hostname": "主機名",
-        "provisioning": "置備",
-        "runnerId": "執行器 ID",
-        "startup": "啟動",
-        "startupBlank": "預備沙箱啟動",
-        "startupBlankDescription": "使用預備好的空白沙箱與全新的主目錄。",
-        "startupCold": "冷啟動",
-        "startupColdDescription": "已準備全新的沙箱和工作區。",
-        "startupHome": "主目錄複用",
-        "startupHomeDescription": "全新的沙箱恢復了快取的主目錄。",
-        "startupSandbox": "沙箱複用",
-        "startupSandboxDescription": "沙箱及其工作區都被複用。",
-        "startupUnknown": "未知",
-        "startupUnknownDescription": "暫無啟動複用詳情。",
-        "unavailable": "不可用"
-      },
       "steps": {
         "matched": "（匹配 {{matched}}/{{total}}）",
         "noEvents": "暫無事件",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "上下文",
         "network": "網路",
-        "runner": "執行器",
         "steps": "步驟"
       }
     },
-    "documentTitle": "活動",
     "events": {
       "agents_one": "個智能體",
       "agents_other": "個智能體",
@@ -1472,7 +1430,9 @@
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
       "googleDrivePicker": {
         "action": "從 Google Drive 上傳",
-        "authorizationError": "無法開啟 Google Drive。請檢查彈出式視窗權限和 Google Cloud 允許的來源設定，然後重試。",
+        "authorizationError": "無法開啟 Google Drive。請確認瀏覽器允許彈出式視窗，然後重試。",
+        "chooseAccount": "選擇 Google 帳戶",
+        "downloadFailed": "無法從 Google Drive 取得 {{filename}}。",
         "otherAccount": "使用其他 Google 帳戶",
         "switchAccount": "切換帳號"
       },
@@ -2549,9 +2509,6 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
-        "documentPlaceholder": "你希望文件包含哪些內容？",
-        "imagePlaceholder": "描述你想生成的圖片…",
-        "presentationPlaceholder": "你的簡報要講什麼？",
         "reportPrompt": "描述報告的主題、目標讀者和可用資料。",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
@@ -2563,7 +2520,6 @@
       "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
-      "placeholder": "讓我自動化工作流、管理任務…",
       "presentationFormat": {
         "html": "網頁簡報",
         "htmlDescription": "快速靈活地製作網頁投影片。",
@@ -2867,7 +2823,7 @@
           "unit": "每位成員"
         },
         "pendingState": "{{amount}} 待發放",
-        "rewardsNote": "任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
+        "rewardsNote": "完成符合獎勵條件的任務後，積分通常會在 10 分鐘內入帳。任務獎勵在發放後 7 天過期。簽到在 UTC 00:00 重置。Slack 獎勵歸入組織，其他獎勵進入你的個人餘額。",
         "slack": {
           "action": "新增",
           "description": "團隊日常辦公的地方",
@@ -2918,18 +2874,20 @@
         "discard": "捨棄",
         "discarded": "已捨棄",
         "discarding": "正在捨棄…",
-        "discardTitle": "捨棄 {{quantity}} 封草稿？",
+        "discardTitle_other": "捨棄 {{count}} 封草稿？",
         "draftCount_other": "{{count}} 封草稿",
         "emailCount_other": "{{count}} 封郵件",
         "expandAll": "全部展開",
         "expandEmail": "展開 {{subject}}",
         "failed": "失敗",
         "fromSender": "寄件人：{{sender}}",
+        "moreEmails_other": "還有 {{count}} 封",
         "noDrafts": "沒有剩餘草稿",
         "review": "檢視批次郵件",
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
         "sendEmails_other": "傳送 {{count}} 封郵件",
+        "sendProgress": "正在傳送 {{done}} / {{total}}…",
         "sendTitle_other": "傳送 {{count}} 封郵件？",
         "sentCount_other": "已傳送 {{count}} 封",
         "separateEmails": "每封草稿將個別傳送。",
@@ -2964,6 +2922,9 @@
         "openEmail": "開啟郵件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失敗",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認",
+        "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
         "search": "搜尋主旨或寄件者",
         "selectAll": "全選",
         "selected": "已選 {{quantity}} 封",
@@ -3068,8 +3029,8 @@
       "yourPhone": "你的手機"
     },
     "presentationActions": {
-      "animation": "增加動效",
-      "notes": "增加演講稿",
+      "animation": "新增動畫",
+      "notes": "新增演講者備忘稿",
       "video": "轉成影片"
     },
     "promptDocumentTitle": "提示詞",
@@ -3212,8 +3173,6 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "檢視活動日誌",
-      "viewLogs": "檢視執行日誌",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -5808,6 +5767,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "新增裝置",
+    "description": "儲存網路，以便連接裝置時使用。",
+    "discard": "放棄變更",
+    "discardHelp": "未儲存的憑證和變更將被清除。",
+    "discardTitle": "放棄此次設定？",
+    "done": "完成",
+    "getCredentials": "取得憑證",
+    "hideGuide": "收起指南",
+    "notTested": "尚未測試裝置連線。",
+    "oauthCredentials": "OAuth 憑證",
+    "pasteHelp": "可以將兩行 CF-Access 憑證貼到任一欄位。",
+    "saved": "網路已儲存",
+    "savedHelp": "新增裝置時可使用此網路。"
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消取代",
+    "discard": "捨棄變更",
+    "discardDescription": "你的變更尚未儲存。",
+    "discardTitle": "捨棄變更？",
+    "noConnections": "尚無連線",
+    "replace": "取代",
+    "saveChanges": "儲存變更"
+  },
   "projects": {
     "archiveProject": "封存",
     "back": "返回",
@@ -6006,7 +5989,6 @@
     "deleteConnection": "刪除連線",
     "deleteNetwork": "刪除網路",
     "deviceAddress": "裝置位址",
-    "deviceHeading": "裝置",
     "direct": "直接連線",
     "directDescription": "輸入裝置位址和登入資訊。",
     "directHelp": "填寫伺服器供應商或管理員提供的外網連線位址。",
@@ -6093,6 +6075,7 @@
     "usedBy": "使用此憑證的連線"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "變更後立即套用於此裝置上的所有連線。",
     "add": "新增裝置",
     "addConnection": "新增連線",
     "addConnectionTo": "為 {{device}} 新增連線",
@@ -6105,6 +6088,8 @@
     "authorizedCount": "{{value}} 台已授權",
     "cancel": "取消",
     "choosePaired": "選擇已配對的連線",
+    "connectionAddedAccessNudge": "已儲存 {{connection}}。需要讓 Okou 使用此裝置時，請在上方更改存取權限。",
+    "connectionAddedBadge": "已新增",
     "connectionCount_one": "{{count}} 個連線",
     "connectionCount_other": "{{count}} 個連線",
     "connections": "連線",
@@ -6128,8 +6113,10 @@
     "moveToDevice": "移至其他裝置",
     "name": "裝置名稱",
     "noConnections": "沒有連線",
+    "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
     "noMatchingConnections": "沒有符合的連線",
+    "noPairedMacTitle": "尚無已配對的 Mac",
     "off": "關閉",
     "pairDesktopHelp": "在 Mac 上登入 Okou Desktop。可加入此裝置的電腦操作連線會顯示在這裡。",
     "policy": "{{device}} 的存取權限，{{status}}",
@@ -6593,6 +6580,18 @@
       "imageModel": {
         "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 產品圖",
+          "gptImage2": "擅長圖文排版",
+          "gptImage25Flare": "快速製作配圖",
+          "gptImage25Sunburst": "精準局部修圖",
+          "gptImage26Sunburst": "擅長複雜構圖",
+          "nanoBanana21": "換場景，保持主體一致",
+          "nanoBanana2Lite": "省點數出草稿",
+          "qwenImage3": "中文和多語言排版",
+          "recraft41Vector": "可編輯的向量圖",
+          "seedream55": "直接生成透明底圖"
+        },
         "saveError": "圖片模型沒有儲存成功。"
       },
       "loadError": "無法載入你的工具設定。",
@@ -7860,10 +7859,6 @@
       "settings": "設定",
       "workflow": "工作流",
       "workflows": "工作流"
-    },
-    "composer": {
-      "nextMessage": "輸入下一條訊息…",
-      "placeholder": "讓我幫你自動化工作流、管理任務…"
     },
     "createDialog": {
       "addAutomation": "新增自動化",

@@ -55,6 +55,8 @@ import {
   artifactCatalogContent$,
   artifactCatalogContentCollection$,
   artifactCatalogContentIdentity$,
+  artifactCatalogFirstPage$,
+  artifactCatalogIsSearchQuery$,
   artifactCatalogPagingState$,
   artifactCatalogQueryIdentity$,
   artifactLibraryResults$,
@@ -550,11 +552,13 @@ function ArtifactLibraryRow({
 
 function ArtifactLibrarySearch() {
   const { t } = useTranslation();
-  const loading = useLoadableState(artifactCatalog$) === "loading";
+  const isSearchQuery = useGet(artifactCatalogIsSearchQuery$);
+  const loading = useLoadableState(artifactCatalogFirstPage$) === "loading";
+  const searching = isSearchQuery && loading;
   const search = useGet(artifactCatalogSearch$);
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
-  const SearchIcon = loading ? Loader2 : Search;
+  const SearchIcon = searching ? Loader2 : Search;
   const updateSearch = (value: string) => {
     detach(
       setSearch(value, signal),
@@ -563,8 +567,6 @@ function ArtifactLibrarySearch() {
     );
   };
   return (
-    // The workflow list's search field, with a spinner in the icon's place
-    // while the server query runs.
     <div
       data-artifact-search
       className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
@@ -574,7 +576,7 @@ function ArtifactLibrarySearch() {
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground",
-          loading && "animate-spin",
+          searching && "animate-spin",
         )}
       />
       <Input

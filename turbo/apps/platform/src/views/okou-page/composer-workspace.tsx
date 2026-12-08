@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Folder,
   FolderOpen,
+  FolderSymlink,
   Laptop,
   Loader2,
   Plus,
@@ -855,7 +856,7 @@ function WorkspaceTrigger({
                   />
                 }
               >
-                <Folder size={18} aria-hidden />
+                <FolderSymlink size={18} aria-hidden />
               </PopoverTrigger>
             }
           />
@@ -894,7 +895,7 @@ function WorkspaceTrigger({
                 />
               }
             >
-              <Folder
+              <FolderSymlink
                 size={15}
                 className="shrink-0 text-muted-foreground"
                 aria-hidden
@@ -1242,7 +1243,7 @@ function ComposerWorkspacePopover({
 }
 
 /**
- * Composer workspace entry point, gated by `FeatureSwitchKey.ThreadWorkspace`.
+ * Composer workspace entry point.
  * Records a Desktop computer and folder path on the thread without granting
  * device access authorization.
  */

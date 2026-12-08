@@ -358,7 +358,6 @@ jobs:
             .github/scripts/tests/verify-registry-publisher-cutover-test.sh \
             .github/scripts/checks/run-semgrep.sh \
             crates/nbd-cow/tests/run-nbd-cow-tests.sh \
-            .github/scripts/run-workflow-script-test-shard.sh \
             crates/runner/tests/behavior/runner-behavior-*.sh \
             crates/sandbox-firecracker/tests/native/runner-behavior-*.sh \
             .github/scripts/artifacts/smoke-okou-cli-artifact.sh \
@@ -372,7 +371,6 @@ jobs:
             .github/scripts/tests/wait-runner-image-cancellation-test.sh \
             .github/scripts/tests/check-release-please-component-releases-test.sh \
             .github/scripts/tests/check-release-please-workspace-coverage-test.sh \
-            .github/scripts/tests/pass-release-pr-ci-gates-test.sh \
             .github/scripts/tests/check-workflow-shell-compatibility-test.sh \
             .github/scripts/tests/check-pr-ci-capacity-test.sh \
             .github/scripts/tests/ci-source-revision-workflow-test.sh \
@@ -423,7 +421,13 @@ jobs:
             e2e/helpers/browser.bash \
             e2e/helpers/trace-cli.sh \
             e2e/tests/02-browser/brw-t01-platform-e2e.bats
-          shellcheck .github/scripts/tests/runner-binary-early-publication-test.sh .github/scripts/tests/runner-binary-test-inputs-test.sh
+          shellcheck .github/scripts/tests/runner-binary-early-publication-test.sh
+          shellcheck -x \
+            .github/scripts/run-workflow-script-test-shard.sh \
+            .github/scripts/tests/crate-changed-test.sh \
+            .github/scripts/tests/pass-release-pr-ci-gates-test.sh \
+            .github/scripts/tests/runner-binary-build-test.sh \
+            .github/scripts/tests/runner-binary-test-inputs-test.sh
           shellcheck crates/kerberos-worker/native/build.sh crates/kerberos-worker/native/build-dependencies.sh \
             crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
           shellcheck -x crates/runner-remote/tests/check-native-vnc-kerberos.sh

@@ -54,6 +54,8 @@ internal fun ConversationToolbarActions(
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
+    canShare: () -> Boolean = { false },
+    onShare: ((restoreFocus: Boolean) -> Unit)? = null,
     dismissToken: Int = 0,
 ) {
     val actions = thread?.let { state.rowActions(it) }.orEmpty()
@@ -110,19 +112,25 @@ internal fun ConversationToolbarActions(
                                 open(restoreFocus)
                             }
                         },
+                        onShare
+                            ?.takeIf { canShare() }
+                            ?.let { share ->
+                                WorkspaceMenuItem(
+                                    stringResource(R.string.conversation_share_title),
+                                    R.drawable.ic_share,
+                                ) {
+                                    menu = false
+                                    share(restoreFocus)
+                                    restoreFocus = false
+                                }
+                            },
                     )
                 WorkspaceMenu(
                     items =
                         readingActions +
                             actions.map { action ->
                                 WorkspaceMenuItem(
-                                    if (action == ChatRowAction.MoveProject)
-                                        projectMoveLabel(
-                                            state
-                                                .projectDestinations(checkNotNull(thread))
-                                                .singleOrNull(),
-                                        )
-                                    else stringResource(action.label()),
+                                    stringResource(action.label()),
                                     action.icon(),
                                     enabled = !busy,
                                     destructive = action == ChatRowAction.Delete,

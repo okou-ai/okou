@@ -49,8 +49,6 @@
       "featureFlags": "기능 플래그",
       "filterSkills": "이름 또는 경로로 스킬 필터링",
       "firewalls": "방화벽",
-      "modelProvider": "모델 공급자",
-      "modelRoute": "모델 경로",
       "mountKind": {
         "instructions": "지침",
         "memory": "메모리",
@@ -73,10 +71,7 @@
       "readOnly": "읽기 전용",
       "readWrite": "읽기/쓰기",
       "runId": "실행 ID",
-      "runtimeModel": "런타임 모델",
-      "runtimeProvider": "런타임 공급자",
       "secrets": "비밀",
-      "selectedModel": "선택한 모델",
       "session": "세션",
       "skillsCount": "스킬 ({{total}})",
       "status": "상태",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "활동",
-      "contextUnavailable": {
-        "description": "이 실행에 대한 실행 컨텍스트를 사용할 수 없습니다. 컨텍스트 스냅샷 기능이 활성화되기 이전에 생성된 오래된 실행일 수 있습니다.",
-        "title": "컨텍스트를 사용할 수 없음"
-      },
-      "downloadRawData": "원시 데이터 다운로드",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "현재 실행이 완료될 때까지 기다린 후 새 실행을 시작하세요.",
@@ -115,37 +105,7 @@
         "status": "상태",
         "time": "시간"
       },
-      "log": "로그",
       "modelProvidedBy": "{{provider}}에서 제공하는 {{model}}",
-      "networkEmpty": {
-        "description": "이 실행에 대한 네트워크 트래픽이 기록되지 않았습니다.",
-        "title": "네트워크 로그 없음"
-      },
-      "notFound": {
-        "back": "채팅으로 돌아가기",
-        "description": "이 로그가 존재하지 않거나 현재 워크스페이스에서 볼 권한이 없습니다.",
-        "title": "로그를 찾을 수 없음"
-      },
-      "runner": {
-        "environment": "환경",
-        "framework": "프레임워크",
-        "generation": "세대",
-        "hostname": "호스트 이름",
-        "provisioning": "프로비저닝 중",
-        "runnerId": "러너 ID",
-        "startup": "시작",
-        "startupBlank": "빈 샌드박스에서 시작",
-        "startupBlankDescription": "준비된 샌드박스가 새 홈 디렉터리로 시작되었습니다.",
-        "startupCold": "콜드 스타트",
-        "startupColdDescription": "새 샌드박스와 작업 공간이 준비되었습니다.",
-        "startupHome": "홈 디렉터리 재사용",
-        "startupHomeDescription": "새 샌드박스에서 캐시된 홈 디렉터리를 복원했습니다.",
-        "startupSandbox": "샌드박스 재사용",
-        "startupSandboxDescription": "샌드박스와 해당 작업 공간이 재사용되었습니다.",
-        "startupUnknown": "알 수 없음",
-        "startupUnknownDescription": "시작 시 재사용 세부 정보를 확인할 수 없습니다.",
-        "unavailable": "사용할 수 없음"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} 일치)",
         "noEvents": "사용 가능한 이벤트가 없습니다",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "컨텍스트",
         "network": "네트워크",
-        "runner": "러너",
         "steps": "단계"
       }
     },
-    "documentTitle": "활동",
     "events": {
       "agents_one": "에이전트",
       "agents_other": "에이전트",
@@ -1472,7 +1430,9 @@
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
       "googleDrivePicker": {
         "action": "Google Drive에서 업로드",
-        "authorizationError": "Google Drive를 열 수 없습니다. 팝업 권한과 Google Cloud의 허용된 출처 설정을 확인한 후 다시 시도해 주세요.",
+        "authorizationError": "Google Drive를 열 수 없습니다. 팝업이 허용되어 있는지 확인한 후 다시 시도해 주세요.",
+        "chooseAccount": "Google 계정 선택",
+        "downloadFailed": "Google Drive에서 {{filename}}을(를) 가져올 수 없습니다.",
         "otherAccount": "다른 Google 계정 사용",
         "switchAccount": "계정 전환"
       },
@@ -2549,9 +2509,6 @@
       "add": "추가",
       "configureModel": "모델 구성",
       "create": {
-        "documentPlaceholder": "문서에 어떤 내용을 포함하고 싶으신가요?",
-        "imagePlaceholder": "만들고 싶은 이미지를 설명하세요…",
-        "presentationPlaceholder": "프레젠테이션의 주제는 무엇인가요?",
         "reportPrompt": "보고서의 주제, 대상 독자, 참고 자료를 알려 주세요.",
         "slideCount": "슬라이드 수",
         "slideCountAuto": "자동",
@@ -2563,7 +2520,6 @@
       "mentionHint": "채팅 또는 프로젝트 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
-      "placeholder": "워크플로 자동화, 작업 관리 등을 요청하세요...",
       "presentationFormat": {
         "html": "웹 슬라이드",
         "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
@@ -2867,7 +2823,7 @@
           "unit": "멤버당"
         },
         "pendingState": "{{amount}}명 대기 중",
-        "rewardsNote": "작업 보상은 지급 후 7일이 지나면 만료돼요. 출석은 UTC 00:00에 초기화됩니다. Slack 보상은 조직에, 나머지는 개인 잔액에 지급돼요.",
+        "rewardsNote": "보상 대상 작업을 완료하면 보통 10분 안에 크레딧이 지급돼요. 작업 보상은 지급 후 7일이 지나면 만료돼요. 출석은 UTC 00:00에 초기화됩니다. Slack 보상은 조직에, 나머지는 개인 잔액에 지급돼요.",
         "slack": {
           "action": "추가",
           "description": "팀이 이미 일하고 있는 곳으로",
@@ -2918,18 +2874,20 @@
         "discard": "삭제",
         "discarded": "삭제됨",
         "discarding": "삭제 중…",
-        "discardTitle": "초안 {{quantity}}개를 삭제할까요?",
+        "discardTitle_other": "초안 {{count}}개를 삭제할까요?",
         "draftCount_other": "임시보관 {{count}}통",
         "emailCount_other": "이메일 {{count}}통",
         "expandAll": "모두 펼치기",
         "expandEmail": "{{subject}} 펼치기",
         "failed": "실패",
         "fromSender": "보낸 사람: {{sender}}",
+        "moreEmails_other": "외 {{count}}통",
         "noDrafts": "남은 임시보관 메일이 없습니다",
         "review": "일괄 이메일 검토",
         "selectEmail": "{{subject}} 선택",
         "selectReady": "발송 가능한 이메일 모두 선택",
         "sendEmails_other": "이메일 {{count}}통 보내기",
+        "sendProgress": "보내는 중 {{done}} / {{total}}…",
         "sendTitle_other": "이메일 {{count}}통 보낼까요?",
         "sentCount_other": "{{count}}통 전송됨",
         "separateEmails": "각 메일은 개별적으로 전송됩니다.",
@@ -2964,6 +2922,9 @@
         "openEmail": "이메일 열기: {{subject}}",
         "result": "{{succeeded}}개 완료 · {{failed}}개 실패",
         "resultAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중",
+        "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
+        "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
+        "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
         "search": "제목 또는 보낸 사람 검색",
         "selectAll": "모두 선택",
         "selected": "{{quantity}}개 선택됨",
@@ -3212,8 +3173,6 @@
         "default": "생각 중..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "활동 로그 보기",
-      "viewLogs": "실행 로그 보기",
       "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"
@@ -5808,6 +5767,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "기기 추가",
+    "description": "기기를 연결할 때 사용할 네트워크를 저장하세요.",
+    "discard": "변경 사항 취소",
+    "discardHelp": "저장하지 않은 인증 정보와 변경 사항이 삭제됩니다.",
+    "discardTitle": "이 설정을 취소할까요?",
+    "done": "완료",
+    "getCredentials": "인증 정보 가져오기",
+    "hideGuide": "가이드 닫기",
+    "notTested": "기기 연결은 아직 테스트하지 않았습니다.",
+    "oauthCredentials": "OAuth 인증 정보",
+    "pasteHelp": "두 CF-Access 헤더를 어느 필드에든 함께 붙여넣을 수 있습니다.",
+    "saved": "네트워크 저장됨",
+    "savedHelp": "기기를 추가할 때 이 네트워크를 사용하세요."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "교체 취소",
+    "discard": "변경 사항 삭제",
+    "discardDescription": "변경 사항이 저장되지 않았습니다.",
+    "discardTitle": "변경 사항을 삭제할까요?",
+    "noConnections": "아직 연결이 없습니다",
+    "replace": "교체",
+    "saveChanges": "변경 사항 저장"
+  },
   "projects": {
     "archiveProject": "보관",
     "back": "Back",
@@ -6006,7 +5989,6 @@
     "deleteConnection": "연결 삭제",
     "deleteNetwork": "네트워크 삭제",
     "deviceAddress": "기기 주소",
-    "deviceHeading": "기기",
     "direct": "직접 연결",
     "directDescription": "기기 주소와 로그인 정보를 입력하세요.",
     "directHelp": "서버 제공업체나 관리자가 제공한 인터넷 연결 주소를 사용하세요.",
@@ -6093,6 +6075,7 @@
     "usedBy": "이 자격 증명을 사용하는 연결"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "변경 사항은 이 기기의 모든 연결에 즉시 적용됩니다.",
     "add": "기기 추가",
     "addConnection": "연결 추가",
     "addConnectionTo": "{{device}}에 연결 추가",
@@ -6105,6 +6088,8 @@
     "authorizedCount": "{{value}}대 허용됨",
     "cancel": "취소",
     "choosePaired": "페어링된 연결 선택",
+    "connectionAddedAccessNudge": "{{connection}}이(가) 저장되었습니다. Okou가 이 기기를 사용하도록 하려면 위에서 액세스 권한을 변경하세요.",
+    "connectionAddedBadge": "추가됨",
     "connectionCount_one": "연결 {{count}}개",
     "connectionCount_other": "연결 {{count}}개",
     "connections": "연결",
@@ -6128,8 +6113,10 @@
     "moveToDevice": "다른 기기로 이동",
     "name": "기기 이름",
     "noConnections": "연결 없음",
+    "noConnectionsHelp": "이 기기에 연결하려면 연결을 추가하세요.",
     "noMatches": "일치하는 기기가 없습니다",
     "noMatchingConnections": "일치하는 연결이 없습니다",
+    "noPairedMacTitle": "아직 페어링된 Mac이 없습니다",
     "off": "꺼짐",
     "pairDesktopHelp": "Mac에서 Okou Desktop에 로그인하세요. 이 기기에 추가할 수 있는 컴퓨터 사용 연결이 여기에 표시됩니다.",
     "policy": "{{device}} 액세스, {{status}}",
@@ -6593,6 +6580,18 @@
       "imageModel": {
         "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
+        "modelDescriptions": {
+          "flux31Image": "사실적인 4K 제품 이미지",
+          "gptImage2": "텍스트와 이미지 배치",
+          "gptImage25Flare": "일상용 이미지 빠르게 제작",
+          "gptImage25Sunburst": "이미지 일부를 정밀하게 편집",
+          "gptImage26Sunburst": "복잡한 구도도 세밀하게 표현",
+          "nanoBanana21": "장면이 바뀌어도 피사체 유지",
+          "nanoBanana2Lite": "적은 크레딧으로 초안 제작",
+          "qwenImage3": "중국어와 다국어 텍스트",
+          "recraft41Vector": "편집 가능한 벡터 그래픽",
+          "seedream55": "투명한 배경의 이미지 생성"
+        },
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",
@@ -7860,10 +7859,6 @@
       "settings": "설정",
       "workflow": "워크플로",
       "workflows": "워크플로"
-    },
-    "composer": {
-      "nextMessage": "다음 메시지를 입력하세요…",
-      "placeholder": "워크플로 자동화, 작업 관리 등을 요청하세요..."
     },
     "createDialog": {
       "addAutomation": "자동화 추가",

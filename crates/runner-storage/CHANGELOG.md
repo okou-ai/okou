@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.11](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.10...runner-storage-v0.13.11) (2026-12-08)
+
+## [0.13.10](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.9...runner-storage-v0.13.10) (2026-12-08)
+
+
+### Bug Fixes
+
+* **runner:** retain warm archives after deferred preparation ([#54987](https://github.com/okou-ai/okou/issues/54987)) ([ab3efe7](https://github.com/okou-ai/okou/commit/ab3efe70bbbd56a16ec48a96dda97b224c9f11ea))
+
 ## [0.13.9](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.8...runner-storage-v0.13.9) (2026-12-07)
 
 ## [0.13.8](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.7...runner-storage-v0.13.8) (2026-12-07)

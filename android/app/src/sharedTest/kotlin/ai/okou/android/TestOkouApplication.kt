@@ -273,9 +273,11 @@ open class TestOkouApplication : OkouApplication() {
             ChatComposerService by composerService {
 
             override val artifacts = (fixture ?: canonical.value).artifacts
+            override val conversationSharing = fixture?.conversationSharing
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService
+            override val conversationActions = fixture?.conversationActions
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

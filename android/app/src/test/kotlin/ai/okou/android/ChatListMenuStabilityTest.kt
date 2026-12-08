@@ -43,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,7 +59,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -66,6 +71,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -88,6 +94,90 @@ private const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
 class ChatListMenuStabilityTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun archiveSwipeSubmitsOnReleaseAndClosesOnlyTheOutgoingSlot() {
+        val first = chat(MENU_CHAT_A, "Chat A")
+        val second = chat(MENU_CHAT_B, "Chat B")
+        val initial =
+            ChatListUiState(
+                threads = listOf(first, second),
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+            )
+        val uiState = mutableStateOf(initial)
+        val requests = mutableListOf<Pair<String, ChatRowAction>>()
+        setChatListContent(
+            uiState,
+            performRowAction = { id, action ->
+                requests += id to action
+                uiState.value = initial.copy(threads = listOf(first.copy(archived = true), second))
+                true
+            },
+        )
+        val outgoing = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val neighbor = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        val original = neighbor.getUnclippedBoundsInRoot().top
+        compose.mainClock.autoAdvance = false
+        try {
+            outgoing.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(listOf(MENU_CHAT_A to ChatRowAction.Archive), requests)
+            assertEquals(original, neighbor.getUnclippedBoundsInRoot().top)
+            compose.mainClock.advanceTimeBy(96)
+            val during = neighbor.getUnclippedBoundsInRoot().top
+            assertTrue(during < original)
+            compose.mainClock.advanceTimeBy(200)
+            assertTrue(neighbor.getUnclippedBoundsInRoot().top < during)
+            outgoing.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun archiveSwipeInMutedReturnsFromTheReleaseOffsetWithoutClosingTheSlot() {
+        val first = chat(MENU_CHAT_A, "Chat A").copy(muted = true)
+        val second = chat(MENU_CHAT_B, "Chat B").copy(muted = true)
+        val initial =
+            ChatListUiState(
+                threads = listOf(first, second),
+                filter = ChatListFilter.Muted,
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+            )
+        val uiState = mutableStateOf(initial)
+        setChatListContent(
+            uiState,
+            performRowAction = { _, _ ->
+                uiState.value = initial.copy(threads = listOf(first.copy(archived = true), second))
+                true
+            },
+        )
+        val row = compose.onNodeWithTag("chat_$MENU_CHAT_A")
+        val neighbor = compose.onNodeWithTag("chat_$MENU_CHAT_B")
+        val restingStart = row.getUnclippedBoundsInRoot().left
+        val neighborTop = neighbor.getUnclippedBoundsInRoot().top
+        compose.mainClock.autoAdvance = false
+        try {
+            row.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+            compose.mainClock.advanceTimeByFrame()
+            val releaseStart = row.getUnclippedBoundsInRoot().left
+            assertTrue(releaseStart < restingStart)
+            compose.mainClock.advanceTimeBy(144)
+            val returningStart = row.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "In-place return: release=$releaseStart, during=$returningStart, resting=$restingStart",
+                returningStart > releaseStart && returningStart < restingStart,
+            )
+            assertEquals(neighborTop, neighbor.getUnclippedBoundsInRoot().top)
+            compose.mainClock.advanceTimeBy(200)
+            assertEquals(restingStart, row.getUnclippedBoundsInRoot().left)
+            assertEquals(neighborTop, neighbor.getUnclippedBoundsInRoot().top)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
     @Test
     fun chatRowMenuShowsPinDuringSiblingReadbackAndStaysOpenWhenActionsUpdate() {
@@ -131,7 +221,7 @@ class ChatListMenuStabilityTest {
         }
         compose.onNodeWithText("Pin chat").assertIsDisplayed()
         compose.onNodeWithText("Mark as read").assertIsDisplayed()
-        compose.onNodeWithText("Move to Research").assertIsDisplayed()
+        compose.onNodeWithText("Move chat").assertIsDisplayed()
 
         // Same-group reorder finishing adds Pin into an already-open menu without closing it.
         compose.runOnIdle {
@@ -253,6 +343,7 @@ class ChatListMenuStabilityTest {
             )
         compose.setContent {
             OkouTheme {
+                val filterFocus = remember { FocusRequester() }
                 val settingsFocus = remember { FocusRequester() }
                 Row {
                     WorkspaceToolbarActions(
@@ -261,23 +352,34 @@ class ChatListMenuStabilityTest {
                         selectFilter = if (filterEnabled.value) ({}) else null,
                         markAllRead = {},
                         update = update.value,
+                        filterFocus = filterFocus,
                         settingsFocus = settingsFocus,
                         openSettings = {},
-                        openProjectCreation = {},
+                        openProjectCreation = if (filterEnabled.value) ({}) else null,
                     )
                 }
             }
         }
 
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").assertIsDisplayed()
+        val more = compose.onNodeWithContentDescription("More actions")
+        val settings = compose.onNodeWithContentDescription("Settings")
+        settings.assertIsDisplayed()
+        more.assertDoesNotExist()
 
-        // Background update discovery adds Filter to Overflow without dismissing Overflow.
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        settings.assertDoesNotExist()
+        more.performClick()
         compose.onNodeWithText("Settings").assertIsDisplayed()
         compose.onNodeWithText("Filter").assertIsDisplayed()
 
+        // Losing the update replaces Overflow with direct Settings and closes its popup.
+        compose.runOnIdle { update.value = null }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        settings.assertIsDisplayed()
+
         // Opening Filter inside Overflow stays open if update clears and returns.
+        compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
@@ -287,7 +389,7 @@ class ChatListMenuStabilityTest {
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
-        // Losing selectFilter closes Filter and does not reopen it when selectFilter returns.
+        // Losing both actions closes Filter without reopening when they return.
         compose.runOnIdle { filterEnabled.value = false }
         compose.onNodeWithText("Mark all as read").assertDoesNotExist()
 
@@ -720,6 +822,7 @@ class ChatListMenuStabilityTest {
         uiState: androidx.compose.runtime.State<ChatListUiState>,
         chatActionsEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
         newChatEnabled: androidx.compose.runtime.State<Boolean> = mutableStateOf(true),
+        performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
     ) {
         compose.setContent {
             OkouTheme {
@@ -731,7 +834,7 @@ class ChatListMenuStabilityTest {
                     open = {},
                     provisionalChats = emptyList(),
                     openProvisional = {},
-                    performRowAction = { _, _ -> },
+                    performRowAction = performRowAction,
                     requestMove = {},
                     moveFocus = null,
                     onMoveFocusFinished = {},

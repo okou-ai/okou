@@ -51,8 +51,6 @@
       "featureFlags": "Fonctionnalités expérimentales",
       "filterSkills": "Filtrer les skills par nom ou chemin",
       "firewalls": "Pare-feu",
-      "modelProvider": "Fournisseur du modèle",
-      "modelRoute": "Route du modèle",
       "mountKind": {
         "instructions": "Instructions",
         "memory": "Mémoire",
@@ -75,10 +73,7 @@
       "readOnly": "Lecture seule",
       "readWrite": "Lecture/écriture",
       "runId": "ID d'exécution",
-      "runtimeModel": "Modèle d’exécution",
-      "runtimeProvider": "Fournisseur d’exécution",
       "secrets": "Secrets",
-      "selectedModel": "Modèle sélectionné",
       "session": "Session",
       "skillsCount": "Skills ({{total}})",
       "status": "Statut",
@@ -92,11 +87,6 @@
     },
     "detail": {
       "activity": "Activité",
-      "contextUnavailable": {
-        "description": "Le contexte d'exécution n'est pas disponible pour cette exécution. Il peut s'agir d'une exécution plus ancienne créée avant que les instantanés de contexte soient activés.",
-        "title": "Contexte non disponible"
-      },
-      "downloadRawData": "Télécharger les données brutes",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Attendez la fin de votre exécution en cours avant d'en démarrer une nouvelle.",
@@ -117,37 +107,7 @@
         "status": "Statut",
         "time": "Temps"
       },
-      "log": "Journal",
       "modelProvidedBy": "{{model}} fourni par {{provider}}",
-      "networkEmpty": {
-        "description": "Aucun trafic réseau n'a été enregistré pour cette exécution.",
-        "title": "Aucun journal réseau"
-      },
-      "notFound": {
-        "back": "Retour aux discussions",
-        "description": "Ce journal n'existe pas ou vous n'avez pas la permission de le voir dans l'espace de travail actuel.",
-        "title": "Journal introuvable"
-      },
-      "runner": {
-        "environment": "Environnement",
-        "framework": "Framework",
-        "generation": "Génération",
-        "hostname": "Nom d’hôte",
-        "provisioning": "Provisionnement",
-        "runnerId": "ID du runner",
-        "startup": "Démarrage",
-        "startupBlank": "Démarrage avec un bac à sable vide",
-        "startupBlankDescription": "Un bac à sable préparé a démarré avec un nouveau répertoire personnel.",
-        "startupCold": "Démarrage à froid",
-        "startupColdDescription": "Un nouveau bac à sable et un nouvel espace de travail ont été préparés.",
-        "startupHome": "Réutilisation du répertoire personnel",
-        "startupHomeDescription": "Un nouveau bac à sable a restauré un répertoire personnel mis en cache.",
-        "startupSandbox": "Réutilisation du bac à sable",
-        "startupSandboxDescription": "Le bac à sable et son espace de travail ont été réutilisés.",
-        "startupUnknown": "Inconnu",
-        "startupUnknownDescription": "Les détails de réutilisation au démarrage ne sont pas disponibles.",
-        "unavailable": "Indisponible"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondants)",
         "noEvents": "Aucun événement disponible",
@@ -160,11 +120,9 @@
       "tabs": {
         "context": "Contexte",
         "network": "Réseau",
-        "runner": "Runner",
         "steps": "Étapes"
       }
     },
-    "documentTitle": "Activité",
     "events": {
       "agents_one": "agent",
       "agents_many": "agents",
@@ -1501,7 +1459,9 @@
       "fileTooLarge": "{{filename}} dépasse la limite de 5 Go",
       "googleDrivePicker": {
         "action": "Importer depuis Google Drive",
-        "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez les autorisations des fenêtres pop-up et les paramètres des origines autorisées dans Google Cloud, puis réessayez.",
+        "authorizationError": "Impossible d’ouvrir Google Drive. Vérifiez que les fenêtres pop-up sont autorisées, puis réessayez.",
+        "chooseAccount": "Choisir un compte Google",
+        "downloadFailed": "Impossible de récupérer {{filename}} depuis Google Drive.",
         "otherAccount": "Utiliser un autre compte Google",
         "switchAccount": "Changer de compte"
       },
@@ -2585,9 +2545,6 @@
       "add": "Ajouter",
       "configureModel": "Configurer le modèle",
       "create": {
-        "documentPlaceholder": "Que souhaitez-vous inclure dans votre document ?",
-        "imagePlaceholder": "Décrivez l’image à créer…",
-        "presentationPlaceholder": "Quel est le sujet de votre présentation ?",
         "reportPrompt": "Décrivez le sujet, le public et les sources de votre rapport.",
         "slideCount": "Nombre de diapositives",
         "slideCountAuto": "Automatique",
@@ -2599,7 +2556,6 @@
       "mentionHint": "Rechercher des chats ou des projets…",
       "message": "Message",
       "modelForThisChat": "Modèle pour cette discussion",
-      "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches...",
       "presentationFormat": {
         "html": "Diapositives web",
         "htmlDescription": "Création rapide et flexible de diapos.",
@@ -2912,7 +2868,7 @@
           "unit": "par membre"
         },
         "pendingState": "{{amount}} en attente",
-        "rewardsNote": "Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
+        "rewardsNote": "Les crédits sont généralement versés dans les 10 minutes qui suivent la réalisation d’une tâche éligible. Les récompenses de tâches expirent 7 jours après leur attribution. La présence quotidienne est réinitialisée à 00:00 UTC. Celles de Slack vont à l’organisation ; les autres à votre solde personnel.",
         "slack": {
           "action": "Ajouter",
           "description": "Là où votre équipe travaille déjà",
@@ -2963,7 +2919,9 @@
         "discard": "Supprimer",
         "discarded": "Supprimé",
         "discarding": "Suppression…",
-        "discardTitle": "Supprimer {{quantity}} brouillons ?",
+        "discardTitle_one": "Supprimer ce brouillon ?",
+        "discardTitle_many": "Supprimer {{count}} brouillons ?",
+        "discardTitle_other": "Supprimer {{count}} brouillons ?",
         "draftCount_one": "{{count}} brouillon",
         "draftCount_many": "{{count}} brouillons",
         "draftCount_other": "{{count}} brouillons",
@@ -2974,6 +2932,9 @@
         "expandEmail": "Développer {{subject}}",
         "failed": "Échec",
         "fromSender": "De : {{sender}}",
+        "moreEmails_one": "+{{count}} de plus",
+        "moreEmails_many": "+{{count}} de plus",
+        "moreEmails_other": "+{{count}} de plus",
         "noDrafts": "Il ne reste aucun brouillon",
         "review": "Vérifier le lot d’e-mails",
         "selectEmail": "Sélectionner {{subject}}",
@@ -2981,6 +2942,7 @@
         "sendEmails_one": "Envoyer {{count}} e-mail",
         "sendEmails_many": "Envoyer {{count}} e-mails",
         "sendEmails_other": "Envoyer {{count}} e-mails",
+        "sendProgress": "Envoi {{done}} sur {{total}}…",
         "sendTitle_one": "Envoyer {{count}} e-mail ?",
         "sendTitle_many": "Envoyer {{count}} e-mails ?",
         "sendTitle_other": "Envoyer {{count}} e-mails ?",
@@ -3019,6 +2981,9 @@
         "openEmail": "Ouvrir : {{subject}}",
         "result": "{{succeeded}} terminés · {{failed}} en échec",
         "resultAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi",
+        "resultStopped": "{{succeeded}} terminés · {{remaining}} non envoyés",
+        "resultStoppedAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi · {{remaining}} non envoyés",
+        "resultStoppedFailed": "{{succeeded}} terminés · {{failed}} en échec · {{remaining}} non envoyés",
         "search": "Rechercher par objet ou expéditeur",
         "selectAll": "Tout sélectionner",
         "selected": "{{quantity}} sélectionnés",
@@ -3277,8 +3242,6 @@
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Voir les journaux d'activité",
-      "viewLogs": "Voir les journaux d'exécution",
       "waitingIn": "En attente",
       "workedFor": "Fonctionné pendant {{duration}}",
       "workingFor": "En cours depuis {{duration}}"
@@ -5898,6 +5861,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Ajouter un appareil",
+    "description": "Enregistrez un réseau pour connecter vos appareils.",
+    "discard": "Abandonner les modifications",
+    "discardHelp": "Vos identifiants et modifications non enregistrés seront effacés.",
+    "discardTitle": "Abandonner cette configuration ?",
+    "done": "Terminé",
+    "getCredentials": "Obtenir les identifiants",
+    "hideGuide": "Masquer le guide",
+    "notTested": "La connexion de l’appareil n’a pas été testée.",
+    "oauthCredentials": "Identifiants OAuth",
+    "pasteHelp": "Vous pouvez coller les deux en-têtes CF-Access dans l’un des champs.",
+    "saved": "Réseau enregistré",
+    "savedHelp": "Utilisez ce réseau lors de l’ajout d’un appareil."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Annuler le remplacement",
+    "discard": "Abandonner les modifications",
+    "discardDescription": "Vos modifications n’ont pas été enregistrées.",
+    "discardTitle": "Abandonner les modifications ?",
+    "noConnections": "Aucune connexion pour le moment",
+    "replace": "Remplacer",
+    "saveChanges": "Enregistrer les modifications"
+  },
   "projects": {
     "archiveProject": "Archiver",
     "back": "Back",
@@ -6103,7 +6090,6 @@
     "deleteConnection": "Supprimer la connexion",
     "deleteNetwork": "Supprimer le réseau",
     "deviceAddress": "Adresse de l’appareil",
-    "deviceHeading": "Appareil",
     "direct": "Connexion directe",
     "directDescription": "Saisissez l’adresse de l’appareil et les informations de connexion.",
     "directHelp": "Utilisez l’adresse Internet fournie par votre hébergeur ou administrateur.",
@@ -6190,6 +6176,7 @@
     "usedBy": "Connexions utilisant ces identifiants"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "S’applique immédiatement à toutes les connexions sur cet appareil.",
     "add": "Ajouter un appareil",
     "addConnection": "Ajouter une connexion",
     "addConnectionTo": "Ajouter une connexion à {{device}}",
@@ -6202,6 +6189,8 @@
     "authorizedCount": "{{value}} avec accès",
     "cancel": "Annuler",
     "choosePaired": "Choisir une connexion associée",
+    "connectionAddedAccessNudge": "{{connection}} enregistré. Modifiez l’accès ci-dessus lorsque vous souhaitez qu’Okou utilise cet appareil.",
+    "connectionAddedBadge": "Ajouté",
     "connectionCount_one": "{{count}} connexion",
     "connectionCount_many": "{{count}} connexions",
     "connectionCount_other": "{{count}} connexions",
@@ -6226,8 +6215,10 @@
     "moveToDevice": "Déplacer vers un appareil",
     "name": "Nom de l’appareil",
     "noConnections": "Aucune connexion",
+    "noConnectionsHelp": "Ajoutez une connexion pour accéder à cet appareil.",
     "noMatches": "Aucun appareil correspondant",
     "noMatchingConnections": "Aucune connexion correspondante",
+    "noPairedMacTitle": "Aucun Mac associé pour le moment",
     "off": "Désactivé",
     "pairDesktopHelp": "Connectez-vous à Okou Desktop sur votre Mac. Les connexions de contrôle de l’ordinateur disponibles pour cet appareil apparaîtront ici.",
     "policy": "Accès à {{device}}, {{status}}",
@@ -6696,6 +6687,18 @@
       "imageModel": {
         "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
+        "modelDescriptions": {
+          "flux31Image": "Photos de produit réalistes en 4K",
+          "gptImage2": "Mises en page avec texte et images",
+          "gptImage25Flare": "Visuels rapides au quotidien",
+          "gptImage25Sunburst": "Retouches locales précises",
+          "gptImage26Sunburst": "Compositions complexes et détaillées",
+          "nanoBanana21": "Garder le même sujet d’une scène à l’autre",
+          "nanoBanana2Lite": "Brouillons à moindre coût en crédits",
+          "qwenImage3": "Texte en chinois et en plusieurs langues",
+          "recraft41Vector": "Graphismes vectoriels modifiables",
+          "seedream55": "Images à fond transparent"
+        },
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
       "loadError": "Impossible de charger vos paramètres.",
@@ -7976,10 +7979,6 @@
       "settings": "Paramètres",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Tapez votre prochain message…",
-      "placeholder": "Demandez-moi d’automatiser des workflows, de gérer des tâches..."
     },
     "createDialog": {
       "addAutomation": "Ajouter l'automatisation",

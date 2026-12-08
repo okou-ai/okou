@@ -121,12 +121,10 @@ def probe_top_level_string_field(
         key = key_result.value
         if key is None:
             return TopLevelStringFieldProbeResult("invalid")
-        i = _skip_json_whitespace(body, key_result.index)
-        if i >= len(body):
-            return TopLevelStringFieldProbeResult("incomplete")
-        if body[i] != ord(":"):
-            return TopLevelStringFieldProbeResult("invalid")
-        i = _skip_json_whitespace(body, i + 1)
+        value_start = _member_value_start(body, key_result.index)
+        if isinstance(value_start, str):
+            return TopLevelStringFieldProbeResult(value_start)
+        i = value_start
         if key == field_name:
             if i >= len(body):
                 return TopLevelStringFieldProbeResult("incomplete", field_seen=True)
@@ -171,6 +169,16 @@ def _skip_json_whitespace(body: bytes, i: int) -> int:
     while i < len(body) and body[i] in JSON_WHITESPACE:
         i += 1
     return i
+
+
+def _member_value_start(body: bytes, key_end: int) -> int | Literal["incomplete", "invalid"]:
+    """Consume the member colon. The value may start at the end of the prefix."""
+    i = _skip_json_whitespace(body, key_end)
+    if i >= len(body):
+        return "incomplete"
+    if body[i] != ord(":"):
+        return "invalid"
+    return _skip_json_whitespace(body, i + 1)
 
 
 def _finish_not_found_object(body: bytes, i: int) -> TopLevelStringFieldProbeResult:
@@ -317,12 +325,10 @@ def _skip_json_container(
             key_result = _skip_json_string(body, i, max_bytes=max_key_bytes)
             if key_result.status != "ok":
                 return key_result
-            i = _skip_json_whitespace(body, key_result.index)
-            if i >= len(body):
-                return _IndexResult("incomplete")
-            if body[i] != ord(":"):
-                return _IndexResult("invalid")
-            i = _skip_json_whitespace(body, i + 1)
+            value_start = _member_value_start(body, key_result.index)
+            if isinstance(value_start, str):
+                return _IndexResult(value_start)
+            i = value_start
             if i >= len(body):
                 return _IndexResult("incomplete")
         value_result = _skip_json_value(

@@ -8,8 +8,8 @@ conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
 subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
-More lists Find messages and Conversation resources before the divider and
-management actions.
+More lists Find messages, Chat resources, and eligible Share
+conversation before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
@@ -218,13 +218,14 @@ decelerating entry. Lift them 10dp into their final position. When an
 activity header hands off to the first reply, apply the entrance to the
 summary and content while keeping the Okou name and avatar fully visible.
 Fade only the new body for a later reply in the same turn. Apply the
-entrance to the first visible streaming chunk and let later chunks grow
-directly in place. A delayed suggestion for the same visible completion
+entrance to the first visible streaming chunk. Use direct list placement
+throughout streaming so the reply and adjacent rows use the same layout
+each time the text grows. A delayed suggestion for the same visible completion
 fades in over 150ms.
 
-When following the end, give existing rows 200ms with standard easing
-to make room for newly arriving rows. Use the final measured geometry
-throughout for the reading anchor and automatic read. Short transcripts
+When following the end outside streaming, give existing rows 200ms with
+standard easing to make room for newly arriving rows. Use the final measured
+geometry throughout for the reading anchor and automatic read. Short transcripts
 keep their top alignment and use the entrance even when no row moves.
 All durations and easing follow [shared motion](../shared/components.md#motion).
 
@@ -316,7 +317,10 @@ usable replies. Historical terminal turns keep their matching expression.
 ### Activity and Stop
 
 Use `Waiting to start` below an accepted manual message when it is
-waiting for a run. During an active run, show the running activity and
+waiting for a run. If the input status reports that a run claimed it before
+conversation history catches up, keep the same Okou header and waiting row
+until history can show the run's activity or outcome. When the run is active,
+switch the activity in place. During an active run, show the running activity and
 Stop below the latest steer while it awaits delivery. Keep the preceding
 reply and work summary above the steer. If the run stops before claiming
 it, keep the message in place and use `Waiting to start` until it is
@@ -369,6 +373,10 @@ govern confirmed and failed transitions.
 | Zero                      | No row or reserved space. Use the relevant activity, pending or failure feedback.                                                                           |
 | One                       | Static summary between header and reply. Use known duration, otherwise `Working` in progress or `Completed` after end.                                      |
 | Two or more               | Expandable summary in place with latest reply still visible. Count each earlier independent reply as a step. Start collapsed and restore expansion by turn. |
+
+When history confirms successful completion, discard unmatched streaming
+previews for that run. Show the latest saved reply as the main response.
+Continue to show partial text after a failure or stop.
 
 Use known execution duration, otherwise elapsed since turn start.
 Exclude pre-start queuing. At less than an hour round to seconds, otherwise round to minutes,
@@ -585,6 +593,70 @@ permitted link where the image occurred. A linked image copies the outer
 destination. Android 13 and later supply the system clipboard feedback.
 Earlier releases use `Reply copied` once in a Snackbar.
 
+## Share conversation
+
+Open selection from More in a confirmed chat with shareable content. Keep the
+chat in the same pane and start at its current reading position. Use the small
+app bar with Close, the default `titleLarge` for Share conversation, and a
+`TextButton` for Select all or Deselect all. Replace the composer with a bottom
+action row showing the number selected and a filled Preview button. Preview is
+disabled at zero.
+Preserve the composer draft and the original reading anchor on exit.
+
+Start with no selection. Users can independently select prompts and visible
+replies. Use the default Material 3 `Checkbox` and make the whole message the
+single accessible toggle target with a minimum height of 48dp. Apply
+`SecondaryContainer` and `OnSecondaryContainer` to a selected row, with the
+medium shape. Render selection content read-only so links and reply actions
+cannot take over the row gesture. Keep the native transcript width and insets.
+Select all covers the shareable history available when selection opens,
+including content outside the viewport. It never includes later arrivals.
+
+Eligible messages are persisted delivered prompts or automation inputs and
+the visible persisted output reply in a display turn. Leave draft, sending,
+queue, streaming, rejected, revoked, intermediate work and status events out.
+A legacy completion-only reply cannot be added through the current server
+contract. Preserve the remaining selection when an event becomes unavailable.
+
+Use the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+for Preview and the link result. Preview shows selected messages in their
+conversation order, with sender and readable attachment labels. Scope options
+use single-choice rows with native radios. Default to Only me and explain who
+can open each of the three scopes. Workspace members refers to the source
+workspace. Anyone with the link allows viewing without signing in. Create
+link publishes only the selected content. Future messages never join it.
+
+Show progress at Create link. If the outcome is uncertain, keep the original
+selection and audience fixed. Try again checks the original ID and reuses the
+same request if eligible under the [shared write rules](../shared/state-and-feedback.md).
+Keep the preview, selection, and audience on recoverable failures. If the
+selection is too large, let Back return to edit it. Present the confirmed link
+and its scope, with Copy link and Manage access. For a link that others can
+view, Share link opens the Android chooser with the confirmed address.
+Scope edits retain the same link and take effect in the UI after server
+confirmation. If the link becomes unavailable, clear its actions and keep the
+original chat accessible. Completed links also appear in Chat resources.
+Closing the preview before creation returns to selection. Closing an unconfirmed
+operation or the link result returns to the original chat.
+
+### Share acceptance
+
+- Open Share conversation from an existing chat while scrolled away from its
+  end. Select a prompt and reply independently and verify Select all reaches
+  older rows without including a live reply or queued content.
+- Review the actual selection, verify Only me and the audience descriptions,
+  and go Back to edit without losing the selection or draft. Cover the panel
+  in short and wide windows and at large font size.
+- Create one link, show its confirmed scope, copy it and open the native
+  chooser. Change access on the same link. Finish and recover the original
+  reading anchor and keyboard focus.
+- Open Manage access, remove the link from another client, and try to save.
+  Show that the link is unavailable and return to the original chat and draft.
+- Hold creation pending, then lose its response. Verify that the selection
+  and audience remain fixed and Try again checks the original share ID before
+  any safe resend. Verify a size rejection stays visible when changing the
+  audience, Back returns to the selection, and access loss retires the share visit.
+
 ## Links and cards
 
 Use underlined main-color `bodyLarge` (16/24sp) inline link text, a 2dp focus
@@ -632,9 +704,10 @@ source. Keep `/chats/<uuid>?remoteDeviceApproval=…` out of plain chat-jump
 routing so device approval URLs preserve their query parameters.
 
 Send external URLs and valid trusted platform action URLs that do not yet have
-an interactive native card to Android, preferring Custom Tabs. The browser owns
-loading and its errors. Show `Couldn’t open a browser.` in the origin Snackbar
-if Android cannot open it.
+an interactive native card to Android via Custom Tabs. Android can resolve an
+App Link to its native app or open a full browser when Custom Tabs are unavailable.
+The browser owns loading and its errors. Show `Couldn’t open a browser.` in the
+origin Snackbar if Android cannot open the URL.
 
 Outside tables, render malformed, retired (`/connectors/accounts/<id>/select`),
 cross-chat (`threadId` mismatch), or cross-member (`orgId`/`userId` mismatch)
@@ -653,6 +726,81 @@ when a previewable artifact link stays inline inside a table or after an
 earlier occurrence in the same reply. Use a type icon with missing art. Play
 media on user action. Recovery cards use their own controls and 8dp spacing.
 Keep cached details available within access scope.
+
+### Remote device access
+
+Show a trusted remote-device approval request for this chat in the shared
+conversation card. Use the device name from the current workspace directory and
+the request reason as wrapping text. Show `Allow for 1 hour` and `Cancel` in
+that order. Let actions wrap onto separate rows at narrow widths and large
+font scales. Keep a known device name visible during refresh. During the first
+read, use the shared skeleton delay. Offer `Try again` if the read fails.
+Use `Action unavailable` when the device is absent or the request is invalid.
+
+Disable actions while submitting. `Cancel` ends this request in the current
+workspace session. Show `Access allowed` after the server confirms the grant.
+Send the optional follow-up in the same chat. If delivery cannot be confirmed,
+retain the confirmed grant and offer `Retry follow-up`. On reopening, show
+`Follow-up sent` if the original input has a retained receipt. Keep the card's
+outcome when the app reauthorizes the same workspace and membership scope, and
+recheck a pending follow-up there. If the grant result itself is uncertain, show
+that it could not be confirmed and ask for a new request. Preserve valid action
+links as browser links inside tables.
+
+Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
+links. `Continue authorization` opens the existing authorization page via
+Custom Tabs with its original parameters. That page owns authorization and
+its status feedback.
+
+### Connector and permission requests
+
+Show native connect and reconnect cards for builtin connectors. A connect
+card can continue with the healthy default account shown on the card.
+Refresh the card when that default or its connection status changes before
+activation. When a default account needs attention, authorize that account in
+the existing connector panel. Use its verified receipt and check that the same
+account is still the default before continuing a connect request. Open custom
+connect and reconnect via Custom Tabs with the original URL and its parameters.
+Label the action `Continue authorization`.
+
+Show the account and workspace scope before allowing member-wide access.
+Read the current account policy and offer continuation when it already
+allows the account. Keep malformed and out-of-scope claims inert.
+
+Show single permissions with their connector, permission, and any method,
+path and reason. Group a batch review by connector in the adaptive sheet.
+Show existing explicit decisions. Let the user choose one hour, 24 hours,
+seven days or always for an allow request. Deny requests have no duration
+selector. Use the server's active permission snapshot and save only the
+reviewed rules. Use one review and confirmation for the batch and retain
+confirmed groups during retry.
+
+Refresh the policy before acting. If any permission shown as already
+satisfied now needs a write, show the updated review and wait for another
+Allow or Deny confirmation. Apply the same rule when an account that showed
+Continue now needs approval.
+
+After a confirmed connection or policy write, reconcile the follow-up using
+the original chat input ID. Offer a follow-up retry if delivery is uncertain.
+Keep ordinary links inside Markdown tables.
+
+### Cloud Browser authorization and usage resets
+
+Show Cloud Browser authorization in the source chat. Check the request
+against that chat before enabling Allow. Cancel keeps the request inert in
+the current workspace session. After authorization, use the request ID to
+send or reconcile the optional follow-up. Read back an uncertain
+authorization before offering another action.
+
+Show the linked Codex account's live usage windows, renewal and reset credits.
+Keep the last account details visible during refresh and on a retryable read
+failure. Disable reset during refresh and offer a read retry on failure.
+Use the shared reset confirmation with the account label and verify the
+account again before submitting. If the workspace reauthorizes while verifying
+the account, reload the card and require another confirmation. Once submission
+starts, an uncertain result can be checked with the link's original idempotency
+key, including when the account has since used its last credit. Show a distinct
+outcome when the request was already redeemed.
 
 ## Inline images and video
 
@@ -890,6 +1038,9 @@ are reached through Find.
   Queue. Search for the prompt before it is claimed and verify Find
   returns to the same bubble after claim. Repeat with Stop before claim
   and verify the bubble stays visible through waiting and the next run.
+- Steer a run while a reply is streaming so it abandons that preview.
+  Verify that successful completion removes the fragment and shows the
+  full saved reply without a refresh.
 - Verify the 24dp clearance before the composer at the end of a full
   transcript in all available activity and terminal states, at default
   and large text. Compare a short queued-only transcript with a short

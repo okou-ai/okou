@@ -12,6 +12,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -86,6 +87,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -131,6 +133,7 @@ class OkouAppTest {
         chatService: ChatListService = TestChatService(),
         inputModeManager: InputModeManager? = null,
         defaultModel: DefaultModelSettings? = null,
+        namePresentation: WorkspaceNamePresentation? = null,
     ): MemberPreferencesModel {
         val models = compose.runOnIdle {
             val provider =
@@ -262,6 +265,7 @@ class OkouAppTest {
                                 models.first.second,
                                 controls,
                                 projectExpansion = null,
+                                namePresentation = namePresentation,
                                 defaultModel = defaultModel,
                                 snackbar = snackbar,
                                 feedbackInOverlay = feedbackInOverlay,
@@ -448,24 +452,13 @@ class OkouAppTest {
     fun chatFilterSurvivesSettingsAndBack() {
         render()
         compose.onNodeWithContentDescription("Chats").assertExists()
-        compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
-        compose
-            .onNodeWithTag("workspace_popup")
-            .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(267.dp)
-        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
-        val bulkActionLabel = compose.onNodeWithText("Mark all as read", useUnmergedTree = true)
-        val labelStart = bulkActionLabel.getUnclippedBoundsInRoot().left
-        for (label in listOf("Inbox", "Unread", "Archived", "Muted")) {
-            val option = compose.onNodeWithText(label, useUnmergedTree = true)
-            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
-        }
+        assertProjectFilterMenu()
         compose.onNodeWithText("Archived").performClick()
-        compose.onNodeWithContentDescription("More actions").performClick()
-        assertNewProjectMenuAlignment(iconIndex = 0)
-        compose.onNodeWithText("Settings").performClick()
+        compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
@@ -488,17 +481,39 @@ class OkouAppTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateOverflowOpensTheSameFilterMenu() {
-        render(updateState = { availableUpdate })
-        compose.onNodeWithContentDescription("More actions").performClick()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            render(
+                updateState = { availableUpdate },
+                namePresentation = WorkspaceNamePresentation(),
+            )
+            assertUpdateOverflowFilterMenu()
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    private fun assertUpdateOverflowFilterMenu() {
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        more.performClick()
         compose
             .onNodeWithTag("workspace_popup")
             .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(160.dp)
+            .assertHeightIsEqualTo(112.dp)
         val filter = compose.onNodeWithText("Filter").getUnclippedBoundsInRoot()
-        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
-        assertTrue(filter.top < project.top && project.top < settings.top)
-        assertNewProjectMenuAlignment(iconIndex = 1)
+        assertTrue(filter.top < settings.top)
+        compose.onNodeWithText("New Project").assertDoesNotExist()
+        compose.onNodeWithText("Filter").performClick()
+        assertProjectFilterMenu()
+        compose.onNodeWithText("New Project").performClick()
+        compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        more.assertIsFocused()
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected()
         compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
@@ -514,16 +529,33 @@ class OkouAppTest {
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
     }
 
-    private fun assertNewProjectMenuAlignment(iconIndex: Int) {
-        val leadingIcons =
-            compose.onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)
+    private fun assertProjectFilterMenu() {
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(326.dp)
+        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
+        val bulk =
+            compose
+                .onNodeWithText("Mark all as read")
+                .assertIsNotEnabled()
+                .getUnclippedBoundsInRoot()
+        val inbox = compose.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, inbox.top - bulk.bottom)
+        val muted = compose.onNodeWithText("Muted").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, project.top - muted.bottom)
         val projectIcon =
-            leadingIcons[iconIndex].assertWidthIsEqualTo(18.dp).assertHeightIsEqualTo(18.dp)
+            compose
+                .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
+                .assertWidthIsEqualTo(24.dp)
+                .assertHeightIsEqualTo(24.dp)
         val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
-        val settingsText = compose.onNodeWithText("Settings", useUnmergedTree = true)
         val labelStart = projectText.getUnclippedBoundsInRoot().left
-        assertEquals(settingsText.getUnclippedBoundsInRoot().left, labelStart)
-        assertEquals(15.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
+        for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+        }
+        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
@@ -863,7 +895,7 @@ class OkouAppTest {
                 }
             }
         render(fontScale = 2f, chatService = chatService)
-        compose.openChatListSettings(more = "Weitere Aktionen", settings = "Einstellungen")
+        compose.openChatListSettings(settings = "Einstellungen")
         selectAppearance("Dunkel", row = "Anzeigemodus")
         compose.onNodeWithText("Dunkel").assertIsDisplayed()
         compose.onNodeWithText("Region").performScrollTo().assertIsDisplayed()

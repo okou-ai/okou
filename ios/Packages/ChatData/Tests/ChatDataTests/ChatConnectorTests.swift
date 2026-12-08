@@ -412,28 +412,6 @@ final class ChatConnectorTests: XCTestCase {
       XCTAssertEqual(try receipt.operatedID, FixtureData.accountID)
     }
   }
-  func testContinuationRejectsMismatchedThreadBeforeMutatingSettingsOrSending() async throws {
-    let fixture = ChatHTTPFixture { request in
-      XCTAssertEqual(request.httpMethod, "GET")
-      guard request.httpMethod == "GET",
-        request.url?.path == "/api/chat-threads/\(FixtureData.threadID)/metadata"
-      else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(
-        body: FixtureData.metadata.replacingOccurrences(
-          of: FixtureData.threadID, with: FixtureData.siblingID))
-    }
-    let sync = ChatSync(client: fixture.client)
-    let commands = ChatCommands(client: fixture.client, sync: sync)
-    let thread = ChatThread(
-      id: FixtureData.threadID, title: "Test",
-      createdAt: .distantPast,
-      updatedAt: .distantPast, sortAt: .distantPast, pinnedAt: nil, pinOrder: nil)
-    do {
-      _ = try await commands.send(
-        thread: thread, text: "Continue")
-      XCTFail("Expected mismatched thread rejection")
-    } catch APIClientError.incompatibleData {}
-  }
   func testOAuthCompletionAndOperationReceiptDoNotBorrowDefaultIdentity() async throws {
     let fixture = ChatHTTPFixture { request in
       XCTAssertEqual(

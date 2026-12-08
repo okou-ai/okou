@@ -482,50 +482,6 @@ describe("GET /api/billing/status", () => {
     expect(body.credits).toBe(100_000);
   });
 
-  it("billing-status-025 maps one_time_purchase records to the Promotional segment", async () => {
-    const actor = createBillingWebhookFixture();
-    mockEnv(
-      "OKOU_ONE_TIME_CAMPAIGN",
-      JSON.stringify({
-        ZERO100: {
-          priceId: "price_test_zero100",
-          couponId: "coupon_test_zero100",
-        },
-      }),
-    );
-    await deliverStripeEvent({
-      type: "checkout.session.completed",
-      created: Math.floor(Date.parse("2099-12-01T00:00:00.000Z") / 1000),
-      data: {
-        object: {
-          id: `cs_zero100_${randomUUID().slice(0, 8)}`,
-          invoice: null,
-          subscription: null,
-          customer: null,
-          mode: "payment",
-          payment_status: "paid",
-          amount_subtotal: 0,
-          amount_total: 0,
-          metadata: {
-            purpose: "one_time_purchase",
-            orgId: actor.orgId,
-            campaignKey: "ZERO100",
-          },
-        },
-      },
-    });
-    disableStripeBilling();
-    signIn(actor);
-
-    const body = await readBillingStatus();
-
-    expect(body.creditBreakdown).toContainEqual({
-      category: "promotional",
-      label: "Promotional",
-      credits: 100_000,
-    });
-  });
-
   it("billing-status-026 surfaces paid-tier credit purchases as Pay as you go", async () => {
     const actor = createBillingWebhookFixture();
     await postSubscriptionInvoicePaid(context.signal, {

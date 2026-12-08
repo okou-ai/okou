@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">重置用量？</string>
     <string name="settings_account_reset_action">重置用量</string>
     <string name="settings_account_resetting">正在重置…</string>
-    <string name="settings_account_reset_available">可用重置次数 · %1$s</string>
+    <string name="settings_account_reset_available">可用重置次数</string>
     <string name="settings_account_reset_expires_today">今天 %1$s 过期</string>
     <string name="settings_account_reset_expires">%1$s %2$s 过期</string>
     <string name="settings_account_reset_confirm">将使用 1 次重置资格重置 %1$s 的当前用量窗口（剩余 %2$s 次），操作不可撤销。</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">配额暂不可用</string>
     <string name="settings_quota_resets_today">今天 %1$s 重置</string>
     <string name="settings_quota_resets">%1$s %2$s 重置</string>
-    <string name="settings_provider_credit_balance">%1$s 积分 · %2$s</string>
+    <string name="settings_provider_credit_balance">%1$s 积分</string>
     <string name="settings_credits_unlimited">不限额</string>
     <string name="settings_credits_unavailable_value">暂不可用</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">开发者选项</string>
     <string name="settings_developer_build_commit">构建提交</string>
     <string name="settings_push_diagnostics">推送诊断</string>
-    <string name="settings_push_diagnostics_device">设备通知状态</string>
-    <string name="settings_push_diagnostics_registration">推送注册</string>
-    <string name="settings_push_diagnostics_receipt">最近收到的推送</string>
+    <string name="settings_push_diagnostics_registration">注册结果</string>
+    <string name="settings_push_diagnostics_receipt">推送处理</string>
     <string name="settings_push_diagnostics_checking">正在检查…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play 服务：%1$s</string>
-    <string name="settings_push_diagnostics_app_permission">应用通知：%1$s</string>
-    <string name="settings_push_diagnostics_channel">聊天运行通知渠道：%1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 服务</string>
+    <string name="settings_push_diagnostics_app_permission">应用通知</string>
+    <string name="settings_push_diagnostics_channel">聊天运行通知渠道</string>
     <string name="settings_push_diagnostics_not_applicable">不适用</string>
     <string name="settings_push_diagnostics_channel_missing">尚未创建</string>
-    <string name="settings_push_diagnostics_no_event">本次会话暂无记录</string>
+    <string name="settings_push_diagnostics_no_event">暂无记录</string>
     <string name="settings_push_diagnostics_registered">已注册</string>
     <string name="settings_push_diagnostics_not_registered">未注册</string>
     <string name="settings_push_diagnostics_sync_failed">注册同步失败</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">当前会话不符合接收条件</string>
     <string name="settings_push_diagnostics_foreground">工作区在前台，已跳过</string>
     <string name="settings_push_diagnostics_available">可用</string>
+    <string name="settings_push_diagnostics_recent">最近推送记录</string>
 </resources>

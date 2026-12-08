@@ -6,6 +6,7 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -36,6 +37,7 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { readThreadModelCredits } from "./helpers/public-thread-usage";
@@ -131,6 +133,17 @@ function findBudgetEvents(events: readonly ChatEvent[]) {
   return events.filter((event) => {
     return event.eventType === "input.budget";
   });
+}
+
+async function disableRemoteDevices(actor: ApiTestUser): Promise<void> {
+  if (!actor.orgId) {
+    throw new Error("Expected organization ID for the chat actor");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
 }
 
 type CodexSubscriptionModel = "gpt-6-luna" | "gpt-6.1-sol";
@@ -305,7 +318,7 @@ async function runNativeCodexSubscriptionScenario(args: {
   expect(firstCallback.status).toBe(200);
   expect(retryCallback.status).toBe(200);
   const [finalRun, creditsAfterFirst] = await Promise.all([
-    fixture.api.readRun(actor, run1.runId),
+    fixture.api.readThreadRunOutcome(actor, run1.threadId, run1.runId),
     readThreadModelCredits(context, actor, run1.threadId),
   ]);
   expect(finalRun.status).toBe(args.outcome);
@@ -432,17 +445,13 @@ describe("chat-events-identity", () => {
         throw new Error("Expected the queued child handoff to promote");
       }
       const secondChildRunId = secondLaunched.runId;
-      const [, firstRunRead, secondRunRead] = await Promise.all([
-        owner.executionInput(secondChildRunId),
-        fixture.api.readRun(actor, firstChildRunId),
-        fixture.api.readRun(actor, secondChildRunId),
-      ]);
-      expect(firstRunRead).toMatchObject({
-        id: firstChildRunId,
+      const secondChildExecution = await owner.executionInput(secondChildRunId);
+      expect(firstChildExecution).toMatchObject({
+        runId: firstChildRunId,
         prompt: firstPrompt,
       });
-      expect(secondRunRead).toMatchObject({
-        id: secondChildRunId,
+      expect(secondChildExecution).toMatchObject({
+        runId: secondChildRunId,
         prompt: secondPrompt,
       });
 
@@ -475,6 +484,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const hostName = "Owner Desk Mac";
       const startedHost = await hosts.start(actor, owner.run, { hostName });
 
@@ -587,6 +597,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const startedHost = await hosts.start(actor, owner.run, {
         hostName: "Clearable Desk Mac",
       });
@@ -636,6 +647,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const hostName = "Reconnecting Studio Mac";
       const startedHost = await hosts.start(actor, owner.run, { hostName });
 
@@ -671,6 +683,73 @@ describe("chat-events-identity", () => {
         );
       });
       expect(reconnectedWrite.status).toBe(200);
+    },
+  );
+
+  it(
+    "chat-events-identity-004 keeps an echoed thread host sticky after Remote Devices is enabled",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const hosts = createPublicComputerUseHosts(context);
+      const { actor, owner } = await prepareLimitedFreeActor({
+        openrouterKey: "bdd-openrouter-key",
+        afterRuns: () => {
+          return hosts.cleanup();
+        },
+      });
+      const actorOrgId = actor.orgId;
+      if (!actorOrgId) {
+        throw new Error("Expected organization ID for the chat actor");
+      }
+      await disableRemoteDevices(actor);
+      const startedHost = await hosts.start(actor, owner.run, {
+        hostName: "Direct Desk Mac",
+      });
+
+      const boundRun = await fixture.sendChatRun(actor, {
+        prompt: "Bind the thread to a direct computer-use host",
+        model: null,
+        computerUseHostId: startedHost.hostId,
+      });
+      const boundExecution = await owner.executionInput(boundRun.runId);
+      await fixture.completeChatRunOk(
+        boundRun.runId,
+        { authorization: `Bearer ${boundExecution.sandboxToken}` },
+        { cliAgentType: "pi", cliAgentSessionId: boundRun.threadId },
+      );
+
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actorOrgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: true },
+      );
+
+      // Choosing another direct host is a new selection and stays rejected.
+      const otherHost = await hosts.start(actor, owner.run, {
+        hostName: "Other Desk Mac",
+      });
+      const switched = await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId: boundRun.threadId,
+          prompt: "Switch this chat to another direct host",
+          computerUseHostId: otherHost.hostId,
+          clientEventId: randomUUID(),
+        },
+        [404],
+      );
+      expect(switched.body).toMatchObject({
+        error: { message: "Computer-use host not found" },
+      });
+
+      // Installed iOS builds resend the thread's stored host with every message.
+      const echoedRun = await fixture.sendChatRun(actor, {
+        threadId: boundRun.threadId,
+        prompt: "Continue from a client that echoes the stored host",
+        computerUseHostId: startedHost.hostId,
+        cloudBrowserEnabled: false,
+      });
+      expect(echoedRun.threadId).toBe(boundRun.threadId);
     },
   );
 });
@@ -884,8 +963,9 @@ describe("chat-events-budget-steer", () => {
       );
       expect(findBudgetEvents(activeThread.events)).toHaveLength(1);
 
-      const completedReadback = await fixture.api.readRun(
+      const completedReadback = await fixture.api.readThreadRunOutcome(
         completedActor,
+        completedRun.threadId,
         completedRun.runId,
       );
       expect(completedReadback.status).toBe("completed");
@@ -1317,7 +1397,12 @@ describe("chat-events-message-queue", () => {
       }
 
       await fixture.api.requestCancelRun(actor1, run1.runId, [200]);
-      const cancelledRun = await fixture.api.readRun(actor1, run1.runId);
+      await flushWaitUntilForTest();
+      const cancelledRun = await fixture.api.readThreadRunOutcome(
+        actor1,
+        run1.threadId,
+        run1.runId,
+      );
       expect(cancelledRun.status).toBe("cancelled");
     },
   );
@@ -1437,7 +1522,11 @@ describe("chat-events-message-queue", () => {
       );
       await flushWaitUntilForTest();
 
-      const finalRun = await fixture.api.readRun(actor, promotedSecond.runId);
+      const finalRun = await fixture.api.readThreadRunOutcome(
+        actor,
+        run1.threadId,
+        promotedSecond.runId,
+      );
       expect(finalRun.status).toBe("completed");
     },
   );

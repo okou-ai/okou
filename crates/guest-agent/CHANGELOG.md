@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.119.6](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.5...guest-agent-v0.119.6) (2026-12-08)
+
+
+### Refactoring
+
+* **guest-agent:** share the cli stdout failure transition ([#55099](https://github.com/okou-ai/okou/issues/55099)) ([4221481](https://github.com/okou-ai/okou/commit/42214812cc96a7ff67cfb0664ae33e23b18348c8)) [#55095](https://github.com/okou-ai/okou/issues/55095)
+
+## [0.119.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.4...guest-agent-v0.119.5) (2026-12-08)
+
+## [0.119.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.3...guest-agent-v0.119.4) (2026-12-08)
+
+
+### Refactoring
+
+* **guest-agent:** share archive root preparation ([#55025](https://github.com/okou-ai/okou/issues/55025)) ([6e0ff73](https://github.com/okou-ai/okou/commit/6e0ff7323f0d0a340a3520e713bf44a3dc3beea5)) [#55022](https://github.com/okou-ai/okou/issues/55022)
+
 ## [0.119.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.2...guest-agent-v0.119.3) (2026-12-07)
 
 ## [0.119.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.119.1...guest-agent-v0.119.2) (2026-12-07)

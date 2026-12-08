@@ -7,7 +7,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -24,50 +23,54 @@ private data class DestinationOption(
     val key: String,
     val label: String,
     @DrawableRes val icon: Int,
-    val selected: Boolean,
+    val selected: Boolean = false,
     val onSelect: () -> Unit,
 )
 
 @Composable
-internal fun projectMoveLabel(destination: ChatProjectDestination?): String =
-    when {
-        destination == null -> stringResource(R.string.chat_move_project)
-        destination.name == null -> stringResource(R.string.chat_move_project_outside)
-        else -> stringResource(R.string.chat_move_project_named, destination.name)
-    }
-
-@Composable
 internal fun ProjectMovePicker(
-    destinations: List<ChatProjectDestination>,
+    projects: List<ConfirmedProject>,
+    canMoveOutside: Boolean,
     dismiss: () -> Unit,
     move: (String?) -> Unit,
+    nameProject: () -> Unit,
 ) {
-    fun destinationKey(destination: ChatProjectDestination): String =
-        destination.id?.let { "project:$it" } ?: OUTSIDE_DESTINATION_KEY
-    val initialKey = destinations.firstOrNull()?.let(::destinationKey)
-    SettingsChoicePanel(
-        title = stringResource(R.string.chat_move_project),
-        dismiss = dismiss,
-        initialKey = initialKey,
-        isAvailable = { key -> destinations.any { destinationKey(it) == key } },
-    ) { position ->
-        LazyColumn(Modifier.fillMaxWidth()) {
-            items(destinations, key = ::destinationKey) { destination ->
-                val key = destinationKey(destination)
-                val icon =
-                    if (destination.id == null) R.drawable.ic_folder_open else R.drawable.ic_folder
-                SettingsChoiceRow(
-                    label = destination.name ?: stringResource(R.string.chat_project_outside),
-                    selected = false,
-                    enabled = true,
-                    onClick = { move(destination.id) },
-                    modifier = position(key),
-                    leading = { Icon(painterResource(icon), contentDescription = null) },
-                    selectable = false,
-                )
-            }
+    val outsideLabel = stringResource(R.string.chat_project_outside)
+    val createLabel = stringResource(R.string.chat_project_create)
+    val options = buildList {
+        if (canMoveOutside) {
+            add(
+                DestinationOption(
+                    OUTSIDE_DESTINATION_KEY,
+                    outsideLabel,
+                    R.drawable.ic_folder_open,
+                ) {
+                    move(null)
+                },
+            )
+        }
+        add(
+            DestinationOption(
+                CREATE_DESTINATION_KEY,
+                createLabel,
+                R.drawable.ic_create_new_folder,
+                onSelect = nameProject,
+            ),
+        )
+        for (project in projects) {
+            add(
+                DestinationOption("project:${project.id}", project.name, R.drawable.ic_folder) {
+                    move(project.id)
+                },
+            )
         }
     }
+    ProjectDestinationPanel(
+        stringResource(R.string.chat_move_project),
+        options,
+        dismiss,
+        selectable = false,
+    )
 }
 
 @Composable
@@ -90,6 +93,15 @@ internal fun FirstInputDestinationSheet(
                 onSelect = { select(DraftSendDestination()) },
             ),
         )
+        add(
+            DestinationOption(
+                key = CREATE_DESTINATION_KEY,
+                label = createLabel,
+                icon = R.drawable.ic_create_new_folder,
+                selected = selected.projectName != null,
+                onSelect = nameProject,
+            ),
+        )
         for (project in projects) {
             if (project.archived == true) continue
             add(
@@ -102,26 +114,31 @@ internal fun FirstInputDestinationSheet(
                 ),
             )
         }
-        add(
-            DestinationOption(
-                key = CREATE_DESTINATION_KEY,
-                label = createLabel,
-                icon = R.drawable.ic_create_new_folder,
-                selected = selected.projectName != null,
-                onSelect = nameProject,
-            ),
-        )
     }
-    val initialIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
-    val scroll = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    ProjectDestinationPanel(
+        stringResource(R.string.composer_send_to),
+        options,
+        dismiss,
+        selectable = true,
+    )
+}
+
+@Composable
+private fun ProjectDestinationPanel(
+    title: String,
+    options: List<DestinationOption>,
+    dismiss: () -> Unit,
+    selectable: Boolean,
+) {
     SettingsChoicePanel(
-        title = stringResource(R.string.composer_send_to),
+        title = title,
         dismiss = dismiss,
-        initialKey = options.getOrNull(initialIndex)?.key,
+        initialKey = options.firstOrNull()?.key,
         isAvailable = { key -> options.any { it.key == key } },
         fullScreenInShortWindow = true,
     ) { position ->
-        LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = scroll) {
+        val list = Modifier.fillMaxWidth()
+        LazyColumn(if (selectable) list.selectableGroup() else list) {
             items(options, key = { it.key }) { option ->
                 SettingsChoiceRow(
                     label = option.label,
@@ -130,6 +147,7 @@ internal fun FirstInputDestinationSheet(
                     onClick = option.onSelect,
                     modifier = position(option.key),
                     leading = { Icon(painterResource(option.icon), contentDescription = null) },
+                    selectable = selectable,
                 )
             }
         }

@@ -4,6 +4,7 @@ import {
   type ThreadRemoteHostAccess,
 } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -122,6 +123,7 @@ async function remote(
   await setupPage({
     context,
     path: options.newChat ? "/?compose=1" : "/chats/" + thread,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   click(await findFastControl("button", "Connectors"));
   click(await findFastControl("button", /Remote access/));

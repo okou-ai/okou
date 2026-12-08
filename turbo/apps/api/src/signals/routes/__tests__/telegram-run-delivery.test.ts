@@ -550,22 +550,36 @@ test(
     expect(continued.execution.prompt).toBe("continue");
     telegram.phone.session();
     const headers = { authorization: "Bearer clerk-session" };
-    const [thread, preference, firstRun, continuedRun] = await Promise.all([
-      chat.readThreadMetadata(telegram.phone.actor, first.threadId),
-      accept(
-        setupApp({ context, routes: userModelPreferenceRoutes })(
-          userModelPreferenceContract,
-        ).get({ headers }),
-        [200],
-      ),
-      runners.readRun(telegram.phone.actor, first.execution.runId),
-      runners.readRun(telegram.phone.actor, continued.execution.runId),
-    ]);
+    const [thread, preference, firstOutcome, continuedOutcome] =
+      await Promise.all([
+        chat.readThreadMetadata(telegram.phone.actor, first.threadId),
+        accept(
+          setupApp({ context, routes: userModelPreferenceRoutes })(
+            userModelPreferenceContract,
+          ).get({ headers }),
+          [200],
+        ),
+        runners.readThreadRunOutcome(
+          telegram.phone.actor,
+          first.threadId,
+          first.execution.runId,
+        ),
+        runners.readThreadRunOutcome(
+          telegram.phone.actor,
+          continued.threadId,
+          continued.execution.runId,
+        ),
+      ]);
     expect(thread).toMatchObject({ selectedModel: "auto" });
     expect(preference.body).toMatchObject({
       selectedModel: "claude-fable-5-1",
     });
-    expect(firstRun).toMatchObject({ triggerSource: "telegram" });
-    expect(continuedRun).toMatchObject({ triggerSource: "telegram" });
+    expect(firstOutcome).toMatchObject({
+      status: "failed",
+      failureReason: "account_verification_required",
+    });
+    expect(continuedOutcome).toMatchObject({ status: "running" });
+    expect(first.execution.appendSystemPrompt).toContain(String(chatId));
+    expect(continued.execution.appendSystemPrompt).toContain(String(chatId));
   },
 );

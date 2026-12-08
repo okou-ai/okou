@@ -431,7 +431,9 @@ test(
       target: reap,
       reason: "connector-unavailable",
     });
-    await expect(runs.readRun(actor, live.run.runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(actor, live.run.threadId, live.run.runId),
+    ).resolves.toMatchObject({
       status: "running",
     });
   },

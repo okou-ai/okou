@@ -15,7 +15,7 @@ const credentialPathPattern = [
   })
   .join("|");
 
-export const CREDENTIAL_PATH_URL = Object.freeze(
+const CREDENTIAL_PATH_URL = Object.freeze(
   new RegExp(`^(?:${credentialPathPattern})`, "iu"),
 );
 const EMBEDDED_CREDENTIAL_PATH_URL = Object.freeze(
@@ -24,7 +24,6 @@ const EMBEDDED_CREDENTIAL_PATH_URL = Object.freeze(
 // Serialized HTTP URLs can retain backslashes in the query and quotes in the fragment.
 const HTTP_URL = /\bhttps?:\/\/[^\s"<>]+/giu;
 const URL_USERINFO = /^(https?:\/\/)[^/?#]*@/iu;
-const VERCEL_FETCH_SCOPE = "@vercel/otel/fetch";
 
 export function isCredentialPathUrl(url: string): boolean {
   return CREDENTIAL_PATH_URL.test(url);
@@ -53,24 +52,9 @@ export function redactHttpUrls(text: string): string {
   });
 }
 
-export const outboundSpanRedaction = {
-  onStart() {
-    // The SDK can add exception details after the request starts.
-  },
+export const spanErrorUrlRedaction = {
+  onStart() {},
   onEnding(span) {
-    if (span.instrumentationScope.name === VERCEL_FETCH_SCOPE) {
-      // The same Vercel instrumentation owns fetch and Node HTTP spans.
-      const url = span.attributes["http.url"];
-      if (typeof url === "string" && /[?#@]/u.test(url)) {
-        span.updateName(redactHttpUrls(span.name));
-        span.setAttribute("http.url", redactHttpUrls(url));
-        const resourceName = span.attributes["resource.name"];
-        if (typeof resourceName === "string") {
-          span.setAttribute("resource.name", redactHttpUrls(resourceName));
-        }
-      }
-    }
-
     const { code, message } = span.status;
     if (message?.includes("://")) {
       span.setStatus({ code, message: redactHttpUrls(message) });

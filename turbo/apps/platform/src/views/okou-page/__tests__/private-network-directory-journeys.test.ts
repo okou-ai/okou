@@ -7,6 +7,7 @@ import {
   type TailscaleConfig,
 } from "@okouai/api-contracts/contracts/tailscale";
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   click,
   fill,
@@ -65,7 +66,11 @@ function member() {
 }
 async function visit(options: Partial<RemoteInventory>, query = "") {
   mockRemoteInventory(context, options);
-  await setupPage({ context, path: privateNetworks + query });
+  await setupPage({
+    context,
+    path: privateNetworks + query,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
 }
 async function closeDialog(d: HTMLElement) {
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
@@ -163,7 +168,11 @@ test("remote-control-guided-setup-116 The network toolbar stays available while 
     await reply.promise;
     return respond(200, { configs: [] });
   });
-  const page = await startPage({ context, path: privateNetworks });
+  const page = await startPage({
+    context,
+    path: privateNetworks,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   try {
     await page.content;
     const directory = await screen.findByRole("region", {
@@ -282,10 +291,9 @@ test("network search preserves its query when following a linked host and return
   });
   click(await findFastControl("link", /Build login/, settings));
   const connection = await screen.findByRole("dialog", {
-    name: "Connection details",
+    name: host.displayName,
   });
-  await within(connection).findByText(host.displayName);
-  click(await findFastControl("button", "Back", connection));
+  click(await findFastControl("button", "Close", connection));
   const returned = await screen.findByRole("dialog", {
     name: "Private network settings",
   });

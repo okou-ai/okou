@@ -467,7 +467,8 @@ private final class ActivityScenario: Sendable {
               {"rows":[\(values.dropFirst(after).joined(separator: ","))],"cursor":{"lastEventId":"\(Self.id(values.count))","lastSeqId":\(values.count)},"hasMore":false}
               """)
         }
-      case path: return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+      case path where request.httpMethod == "GET":
+        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       default: throw URLError(.unsupportedURL)
       }
     }

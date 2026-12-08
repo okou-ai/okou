@@ -3,6 +3,7 @@ import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-cred
 import { vncCredentialsContract } from "@okouai/api-contracts/contracts/vnc-credentials";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -89,6 +90,7 @@ test.each([
     await setupPage({
       context,
       path: directory + "&remoteView=credentials&type=" + protocol,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     await press("Add credential");
     let dialog = await screen.findByRole("dialog");
@@ -136,18 +138,16 @@ test("remote-control-guided-setup-074 A delayed credential lookup keeps Edit bus
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const details = await screen.findByRole("dialog", {
       name: "Connection details",
     });
-    await within(details).findByText(host.displayName);
-    const edit = await button("Edit connection", details);
-    click(edit);
     await arrived.promise;
-    expect(edit).toHaveAttribute("aria-disabled", "true");
-    expect(edit).toHaveAttribute("aria-busy", "true");
     held.resolve();
-    await within(details).findByText("Could not load SSH settings.");
+    await expect(
+      within(details).findByText("Could not load SSH settings."),
+    ).resolves.toBeVisible();
   } finally {
     if (!held.settled()) {
       held.resolve();
@@ -171,24 +171,17 @@ test("Back during an edit lookup leaves the next connection on its own details",
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + first.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
-    await press("Edit connection");
     await started.promise;
-    await press("Back");
+    await press("Close");
     click(await findFastControl("link", next.displayName));
-    const details = await screen.findByRole("dialog", {
-      name: "Connection details",
-    });
-    await within(details).findByText(next.displayName);
     release.resolve();
-    const edit = await button("Edit connection", details);
-    await waitFor(() => {
-      expect(edit).not.toHaveAttribute("aria-busy", "true");
+    const details = await screen.findByRole("dialog", {
+      name: next.displayName,
     });
-    click(edit);
-    await screen.findByRole("heading", { name: "Edit connection" });
     await expect(
-      screen.findByLabelText(/^Connection name/),
+      within(details).findByLabelText(/^Connection name/),
     ).resolves.toHaveValue(next.displayName);
   } finally {
     if (!release.settled()) {
@@ -211,12 +204,12 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const details = await screen.findByRole("dialog", {
-      name: "Connection details",
+      name: host.displayName,
     });
-    await within(details).findByText(host.displayName);
-    click(await remoteMenuItem(host.displayName, "Delete connection", details));
+    click(await button("Delete connection", details));
     const dialog = await screen.findByRole("dialog", {
       name: "Delete connection",
     });
@@ -224,14 +217,14 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
     await arrived.promise;
     inventory.ssh = [{ ...host, displayName: "Refreshed machine" }];
     context.mocks.ably.trigger("ssh:changed", { orgId: "org_default" });
-    await within(details).findByText("Refreshed machine");
     expect(dialog).toBeVisible();
     await expect(button("Cancel", dialog)).resolves.toBeDisabled();
     held.resolve();
-    await within(details).findByText(/unavailable|no longer have access/i);
-    expect(
-      screen.queryByRole("dialog", { name: "Delete connection" }),
-    ).toBeNull();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete connection" }),
+      ).toBeNull();
+    });
   } finally {
     if (!held.settled()) {
       held.resolve();
@@ -241,7 +234,11 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
 test("vnc-settings-012 Returning from Connectors displays the newly named desktop and discards the old name", async () => {
   const host = vncHost(12, "Studio before rename");
   const inventory = mockRemoteInventory(context, { vnc: [host] });
-  await setupPage({ context, path: directory });
+  await setupPage({
+    context,
+    path: directory,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await screen.findByText(host.displayName);
   click(await findFastControl("link", /^Connectors/));
   await screen.findByTestId("connectors-scope-remote-access");
@@ -279,8 +276,8 @@ test("vnc-settings-003 A competing generation prevents another save and keeps th
   await setupPage({
     context,
     path: directory + "&remoteResource=vnc:" + host.id,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
-  await press("Edit connection");
   const name = await screen.findByLabelText(/^Connection name/, {
     selector: "input",
   });

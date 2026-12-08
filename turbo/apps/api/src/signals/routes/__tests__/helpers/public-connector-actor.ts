@@ -55,7 +55,6 @@ export function captureConnectorExternalState(
   ).map((name) => {
     return [name, env(name)] as const;
   });
-  const campaign = env("OKOU_ONE_TIME_CAMPAIGN");
   const kms = getSecretKmsClient();
   const storage = captureSessionStorageMocks(context);
   const handlers = server.listHandlers();
@@ -67,7 +66,6 @@ export function captureConnectorExternalState(
     captureExternalMock(context.mocks.clerk.verifyWebhook),
     captureExternalMock(context.mocks.stripe.webhooks.constructEventAsync),
     captureExternalMock(context.mocks.axiom.ingest),
-    captureExternalMock(context.mocks.axiom.query),
   ];
   const restoreIdentity = [
     context.mocks.clerk.authenticateRequest,
@@ -98,7 +96,6 @@ export function captureConnectorExternalState(
     for (const [name, value] of priceValues) {
       mockEnv(name, value?.join(","));
     }
-    mockEnv("OKOU_ONE_TIME_CAMPAIGN", JSON.stringify(campaign));
     setSecretKmsClientForTests(kms);
     mockStripeClient(context.mocks.stripe);
     for (const restore of restoreProviders) {

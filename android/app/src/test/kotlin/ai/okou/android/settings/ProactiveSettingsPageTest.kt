@@ -126,7 +126,7 @@ class ProactiveSettingsPageTest {
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         } finally {
             release.countDown()
             instrumentation.setInTouchMode(true)
@@ -512,7 +512,7 @@ class ProactiveSettingsPageTest {
     }
 
     private fun openOverview() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText(title), 10_000)
         // Wait for Default model above Proactive services so its async catalog load settles first.

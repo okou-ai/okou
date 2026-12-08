@@ -408,8 +408,12 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(execution.prompt).toContain("Show me only my release notes");
       expect(runs.receivedDispatches(inbox.owner.runnerGroup)).toHaveLength(1);
       await expect(
-        runs.readRun(inbox.owner.actor, execution.runId),
-      ).resolves.toMatchObject({ triggerSource: "slack" });
+        runs.readThreadRunOutcome(
+          inbox.owner.actor,
+          threadOf(execution),
+          execution.runId,
+        ),
+      ).resolves.toMatchObject({ status: "running" });
       const peerThreads = await threadEvents(peer);
       expect(
         peerThreads.filter((event) => {
@@ -510,7 +514,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const execution = await inbox.receive(root);
       expect(execution.prompt).toContain("Use my connected Okou account");
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("running");
       expect(slackThreadStatuses()).toContainEqual(
         expect.objectContaining({
@@ -541,7 +551,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.stop(root.channel, root.ts, 2),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("cancelled");
       expect(slackThreadStatuses().at(-1)).toMatchObject({ status: "active" });
     },
@@ -734,9 +750,15 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.home.teamId,
         inbox.stop(root.channel, root.ts, 3),
       );
-      expect((await runs.readRun(inbox.owner.actor, first.runId)).status).toBe(
-        "cancelled",
-      );
+      expect(
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(first),
+            first.runId,
+          )
+        ).status,
+      ).toBe("cancelled");
       const events = await readProjectedChatEvents(context, {
         threadId: threadOf(first),
         headers: session(inbox.owner.actor),
@@ -769,11 +791,23 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.home.teamId,
         inbox.stop(root.channel, root.ts, 3),
       );
-      expect((await runs.readRun(inbox.owner.actor, first.runId)).status).toBe(
-        "cancelled",
-      );
       expect(
-        (await runs.readRun(inbox.owner.actor, independent.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(first),
+            first.runId,
+          )
+        ).status,
+      ).toBe("cancelled");
+      expect(
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(independent),
+            independent.runId,
+          )
+        ).status,
       ).toBe("running");
     },
   );
@@ -802,9 +836,15 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         ),
       );
       await slackDelivery(inbox.home.teamId, stop, deliveryId, 1);
-      expect((await runs.readRun(inbox.owner.actor, next.runId)).status).toBe(
-        "running",
-      );
+      expect(
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(next),
+            next.runId,
+          )
+        ).status,
+      ).toBe("running");
       expect(
         outboundSlack().filter((post) => {
           return JSON.stringify(post).includes("Run cancelled");
@@ -826,7 +866,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.stop(root.channel, root.ts, 2, other),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("running");
       expect(
         JSON.stringify(context.mocks.slack.chat.postEphemeral.mock.calls),
@@ -836,14 +882,26 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.stop(root.channel, root.ts, 3),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("running");
       await slackDelivery(
         inbox.home.teamId,
         inbox.stop(root.channel, root.ts, 4),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("cancelled");
       expect(
         outboundSlack().filter((post) => {
@@ -915,7 +973,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         inbox.mention("Title this canonical Slack thread"),
       );
       const threadId = threadOf(execution);
-      const state = await runs.readRun(inbox.owner.actor, execution.runId);
+      const state = await runs.readThreadRunOutcome(
+        inbox.owner.actor,
+        threadId,
+        execution.runId,
+      );
       expect(state.status).toBe("running");
       const feed = await threadEvents(inbox.owner.actor);
       expect(feed).toContainEqual(
@@ -1144,7 +1206,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         }),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("completed");
     },
   );
@@ -1174,7 +1242,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         }),
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("completed");
     },
   );
@@ -1199,7 +1273,13 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         "/?settings=billing",
       );
       expect(
-        (await runs.readRun(inbox.owner.actor, execution.runId)).status,
+        (
+          await runs.readThreadRunOutcome(
+            inbox.owner.actor,
+            threadOf(execution),
+            execution.runId,
+          )
+        ).status,
       ).toBe("failed");
     },
   );

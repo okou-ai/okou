@@ -18,7 +18,6 @@ import {
   type ChatEvent,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -43,7 +42,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -501,11 +499,6 @@ describe("private attachments through normal chat send", () => {
     routes: userModelPreferenceRoutes,
   })(userModelPreferenceContract);
 
-  const logsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
-
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -543,25 +536,13 @@ describe("private attachments through normal chat send", () => {
     runId: string,
   ): void {
     onTestFinished(async () => {
-      const current = await accept(
-        logsByIdClient.getById({
+      await accept(
+        runsCancelClient.cancel({
           headers: sessionHeaders(actor),
           params: { id: runId },
         }),
-        [200, 404],
+        [200, 400, 404],
       );
-      if (
-        current.status === 200 &&
-        ["queued", "pending", "running"].includes(current.body.status)
-      ) {
-        await accept(
-          runsCancelClient.cancel({
-            headers: sessionHeaders(actor),
-            params: { id: runId },
-          }),
-          [200],
-        );
-      }
     });
   }
 
@@ -753,17 +734,6 @@ describe("private attachments through normal chat send", () => {
       webFilesClient.fileUrl({
         headers: sessionHeaders(actor),
         query: { file_id: fileId },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readRun(actor: ApiTestUser, runId: string) {
-    const response = await accept(
-      logsByIdClient.getById({
-        headers: sessionHeaders(actor),
-        params: { id: runId },
       }),
       [200],
     );
@@ -1106,7 +1076,7 @@ describe("private attachments through normal chat send", () => {
       const headKeysDuringSend = storage.headKeys();
 
       const [run, fileUrl] = await Promise.all([
-        readRun(actor, sent.runId),
+        runs.executionInput(sent.runId),
         resolveWebFileUrl(actor, uploaded.id),
       ]);
 
@@ -1187,7 +1157,7 @@ describe("private attachments through normal chat send", () => {
       const headKeysDuringSend = storage.headKeys();
 
       const [run, firstUrl, secondUrl, thirdUrl] = await Promise.all([
-        readRun(actor, sent.runId),
+        runs.executionInput(sent.runId),
         resolveWebFileUrl(actor, first.id),
         resolveWebFileUrl(actor, second.id),
         resolveWebFileUrl(actor, third.id),
@@ -1264,7 +1234,7 @@ describe("private attachments through normal chat send", () => {
       const headKeysDuringSend = storage.headKeys();
 
       const [run, fileUrl] = await Promise.all([
-        readRun(actor, sent.runId),
+        runs.executionInput(sent.runId),
         resolveWebFileUrl(actor, uploaded.id),
       ]);
 
@@ -1345,7 +1315,7 @@ describe("private attachments through normal chat send", () => {
       const headKeysDuringSend = storage.headKeys();
 
       const [run, originalUrl, annotatedUrl] = await Promise.all([
-        readRun(actor, sent.runId),
+        runs.executionInput(sent.runId),
         resolveWebFileUrl(actor, original.id),
         resolveWebFileUrl(actor, annotated.id),
       ]);
@@ -1463,7 +1433,7 @@ describe("private attachments through normal chat send", () => {
       });
       registerIdempotentRunCleanup(actor, sent.runId);
 
-      const run = await readRun(actor, sent.runId);
+      const run = await runs.executionInput(sent.runId);
       expect(run.prompt).toContain(`[ID] ${prepared.body.id}`);
     },
   );

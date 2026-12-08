@@ -37,7 +37,12 @@ internal enum class ProjectCreatePhase {
         get() = this == Creating || this == Checking
 }
 
-internal data class ProjectCreation(val id: String, val name: String, val phase: ProjectCreatePhase)
+internal data class ProjectCreation(
+    val id: String,
+    val name: String,
+    val phase: ProjectCreatePhase,
+    val fromThreadId: String?,
+)
 
 data class ProjectRenameRejection internal constructor(val projectId: String, val eventId: String)
 
@@ -56,33 +61,39 @@ internal constructor(
     val cacheUnavailable: Boolean = false,
     internal val refreshFailureOrder: Long? = null,
     val renamingId: String? = null,
-    val deletingId: String? = null,
+    internal val pendingDeletes: Map<String, String> = emptyMap(),
     internal val confirmedDeleteIds: Set<String> = emptySet(),
     internal val confirmedRenameIds: Map<String, String> = emptyMap(),
     internal val renameRejection: ProjectRenameRejection? = null,
     internal val deleteFeedback: List<ProjectDeleteFeedback> = emptyList(),
     internal val creation: ProjectCreation? = null,
     internal val hasArchiveMetadata: Boolean = false,
-    internal val organizing: Boolean = false,
+    internal val organizingProjectIds: Set<String> = emptySet(),
     internal val archivingProjectId: String? = null,
     internal val organizationFailure: Long? = null,
 ) {
-    internal val canRename: Boolean
-        get() = source != null && renamingId == null && deletingId == null && !organizing
+    internal fun canRename(id: String): Boolean =
+        source != null && renamingId == null && !isDeleting(id) && id !in organizingProjectIds
 
-    internal val canOrganize: Boolean
-        get() = canRename && hasArchiveMetadata
+    internal fun canDelete(id: String): Boolean =
+        source != null && renamingId != id && !isDeleting(id) && id !in organizingProjectIds
+
+    internal fun canOrganize(id: String): Boolean =
+        source != null && hasArchiveMetadata && !organizing && renamingId != id && !isDeleting(id)
+
+    internal val organizing: Boolean
+        get() = organizingProjectIds.isNotEmpty()
 
     internal val deletingProjectIds: Set<String>
         get() =
             when {
-                deletingId == null -> confirmedDeleteIds
-                confirmedDeleteIds.isEmpty() -> setOf(deletingId)
-                else -> confirmedDeleteIds + deletingId
+                pendingDeletes.isEmpty() -> confirmedDeleteIds
+                confirmedDeleteIds.isEmpty() -> pendingDeletes.keys
+                else -> confirmedDeleteIds + pendingDeletes.keys
             }
 
     // Pending and acknowledged deletes stay hidden until both Project and chat feeds catch up.
-    internal fun isDeleting(id: String): Boolean = deletingId == id || id in confirmedDeleteIds
+    internal fun isDeleting(id: String): Boolean = id in pendingDeletes || id in confirmedDeleteIds
 }
 
 internal fun newProjectOperationId(wallMillis: Long): String {
@@ -114,6 +125,7 @@ internal class ProjectListOwner(
     private val dispatcher: CoroutineDispatcher,
     private val wallMillis: () -> Long,
     private val syncChatsAfterDelete: suspend () -> Unit,
+    private val onChatMembershipChanged: () -> Unit,
     private val hasConfirmedProjectChildren: (String) -> Boolean,
     private val isListPaneOpen: () -> Boolean,
     private val visibleListFeedbackScope: () -> Any?,
@@ -162,7 +174,7 @@ internal class ProjectListOwner(
         val hasArchiveMetadata: Boolean,
     )
 
-    private data class CreateRequest(val id: String, val name: String)
+    private data class CreateRequest(val id: String, val name: String, val fromThreadId: String?)
 
     private data class ProjectRename(val id: String, val name: String, val eventId: String) {
         val submission: RenameSubmission
@@ -208,11 +220,20 @@ internal class ProjectListOwner(
     }
 
     private fun organize(action: Organization): Boolean {
-        if (!current() || !state.canOrganize || state.isDeleting(action.id)) return false
+        val snapshot = state
+        val affectedIds =
+            when (action) {
+                is Organization.Archive -> setOf(action.id)
+                is Organization.Move -> setOf(action.id, action.target)
+            }
+        if (!current() || affectedIds.any { !snapshot.canOrganize(it) }) return false
         val feedbackScope = visibleListFeedbackScope()
         val pending = PendingOrganization(action, newProjectOperationId(wallMillis()))
         organization = pending
-        publishProjects(state.copy(organizing = true, organizationFailure = null))
+        // Keep operands gated even if the feed settles the projection before this request finishes.
+        publishProjects(
+            snapshot.copy(organizingProjectIds = affectedIds, organizationFailure = null),
+        )
         scope.launch {
             var failed = false
             try {
@@ -269,7 +290,7 @@ internal class ProjectListOwner(
                 if (current()) {
                     publishProjects(
                         state.copy(
-                            organizing = false,
+                            organizingProjectIds = emptySet(),
                             organizationFailure =
                                 if (
                                     failed &&
@@ -368,7 +389,7 @@ internal class ProjectListOwner(
             candidate
         }
 
-    fun createProject(input: String) {
+    fun createProject(input: String, fromThreadId: String?) {
         if (!current()) return
         val phase = state.creation?.phase
         val name = input.trim()
@@ -379,10 +400,12 @@ internal class ProjectListOwner(
         )
             return
         val retry = createRequest?.takeIf {
-            phase == ProjectCreatePhase.Unconfirmed && it.name == name
+            phase == ProjectCreatePhase.Unconfirmed &&
+                it.name == name &&
+                it.fromThreadId == fromThreadId
         }
         submitCreation(
-            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name),
+            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name, fromThreadId),
             checking = retry != null,
         )
     }
@@ -396,7 +419,10 @@ internal class ProjectListOwner(
     private fun submitCreation(request: CreateRequest, checking: Boolean) {
         createRequest = request
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
-        state = state.copy(creation = ProjectCreation(request.id, request.name, phase))
+        state =
+            state.copy(
+                creation = ProjectCreation(request.id, request.name, phase, request.fromThreadId),
+            )
         scope.launch {
             fun showPhase(phase: ProjectCreatePhase) {
                 val creation = checkNotNull(state.creation)
@@ -414,7 +440,11 @@ internal class ProjectListOwner(
                         observed
                             ?: try {
                                 showPhase(ProjectCreatePhase.Creating)
-                                service.createProject(request.id, request.name)
+                                service.createProject(
+                                    request.id,
+                                    request.name,
+                                    request.fromThreadId,
+                                )
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (
@@ -564,19 +594,14 @@ internal class ProjectListOwner(
         hasProjectReceipt(eventId) ||
             (state.source == ChatListSource.Network && confirmedRows().none { it.id == id })
 
-    fun deleteProject(id: String) {
+    fun deleteProject(id: String, onDeleting: () -> Unit) {
         val snapshot = state
-        if (
-            !current() ||
-                !snapshot.canRename ||
-                snapshot.isDeleting(id) ||
-                snapshot.rows.none { it.id == id }
-        )
-            return
+        if (!current() || !snapshot.canDelete(id) || snapshot.rows.none { it.id == id }) return
         val eventId = newProjectOperationId(wallMillis())
+        onDeleting()
         publishProjects(
             snapshot.copy(
-                deletingId = id,
+                pendingDeletes = snapshot.pendingDeletes + (id to eventId),
                 deleteFeedback = snapshot.deleteFeedback.filterNot { it.projectId == id },
             ),
         )
@@ -610,6 +635,7 @@ internal class ProjectListOwner(
                 }
                 val confirmed = failure == null || isDeletionConfirmedByFeed(id, eventId)
                 val latest = state
+                if (latest.pendingDeletes[id] != eventId) return@launch
                 if (confirmed) {
                     createReceipts.remove(id)
                     renameReceipts.remove(id)
@@ -619,7 +645,7 @@ internal class ProjectListOwner(
                             hasConfirmedProjectChildren(id)
                     publishProjects(
                         latest.copy(
-                            deletingId = latest.deletingId.takeUnless { it == id },
+                            pendingDeletes = latest.pendingDeletes - id,
                             confirmedDeleteIds =
                                 if (needsOverlay) latest.confirmedDeleteIds + id
                                 else latest.confirmedDeleteIds,
@@ -634,7 +660,7 @@ internal class ProjectListOwner(
                 } else {
                     publishProjects(
                         latest.copy(
-                            deletingId = latest.deletingId.takeUnless { it == id },
+                            pendingDeletes = latest.pendingDeletes - id,
                             deleteFeedback =
                                 if (isListPaneOpen())
                                     latest.deleteFeedback + ProjectDeleteFeedback(id, eventId)
@@ -643,8 +669,8 @@ internal class ProjectListOwner(
                     )
                 }
             } finally {
-                if (current() && state.deletingId == id) {
-                    publishProjects(state.copy(deletingId = null))
+                if (current() && state.pendingDeletes[id] == eventId) {
+                    publishProjects(state.copy(pendingDeletes = state.pendingDeletes - id))
                 }
             }
         }
@@ -709,8 +735,11 @@ internal class ProjectListOwner(
                 }
             else snapshot.confirmedDeleteIds
         val rows =
-            if (snapshot.deletingId == null && confirmedDeletes.isEmpty()) confirmed
-            else confirmed.filterNot { it.id == snapshot.deletingId || it.id in confirmedDeletes }
+            if (snapshot.pendingDeletes.isEmpty() && confirmedDeletes.isEmpty()) confirmed
+            else
+                confirmed.filterNot {
+                    it.id in snapshot.pendingDeletes || it.id in confirmedDeletes
+                }
         val pending = projectRename
         val creation = snapshot.creation
         // A create and subsequent delete can arrive in the same batch.
@@ -723,6 +752,10 @@ internal class ProjectListOwner(
                 createRequest = null
                 creation.copy(phase = ProjectCreatePhase.Confirmed)
             } else creation
+        val createdFromChat =
+            settledCreation?.fromThreadId != null &&
+                settledCreation.phase == ProjectCreatePhase.Confirmed &&
+                state.creation?.phase != ProjectCreatePhase.Confirmed
         state =
             snapshot.copy(
                 creation = settledCreation,
@@ -739,11 +772,12 @@ internal class ProjectListOwner(
                     (organization?.action as? Organization.Archive)?.takeIf { it.archived }?.id,
                 renamingId = pending?.id,
             )
+        if (createdFromChat) onChatMembershipChanged()
     }
 
     private fun submitProjectRename(rename: ProjectRename): Boolean {
         val snapshot = state
-        if (!current() || !snapshot.canRename || snapshot.isDeleting(rename.id)) return false
+        if (!current() || !snapshot.canRename(rename.id)) return false
         val baseline = confirmedRows().firstOrNull { it.id == rename.id } ?: return false
         val snapshotCursor = checkNotNull(confirmedProjects).checkpoint.snapshotCursor
         projectRename = rename

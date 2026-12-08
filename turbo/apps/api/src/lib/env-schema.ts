@@ -1,15 +1,5 @@
 import { createEnv } from "@t3-oss/env-core";
-import {
-  array,
-  coerce,
-  email,
-  object,
-  record,
-  string,
-  url,
-  uuid,
-  enum as zEnum,
-} from "zod";
+import { array, coerce, email, string, url, uuid, enum as zEnum } from "zod";
 
 import { singleton } from "./singleton";
 
@@ -191,6 +181,10 @@ function billingAndMessagingEnvSchema() {
     AXIOM_TOKEN_TELEMETRY: string().min(1),
     AXIOM_DATASET_SUFFIX: zEnum(["dev", "prod"]),
     STRIPE_SECRET_KEY: string().min(1),
+    OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum(["true", "false"]).optional(),
+    OKOU_PRICE_CREDIT_SINGLE: string().min(1).optional(),
+    OKOU_PRICE_PLAN_GRANT_PRO: string().min(1).optional(),
+    OKOU_PRICE_PLAN_GRANT_TEAM: string().min(1).optional(),
     ATOM_GRANT_PRICE: string().min(1).optional(),
     OKOU_PRICE_PRO: priceIdsSchema,
     OKOU_PRICE_TEAM: priceIdsSchema,
@@ -202,17 +196,6 @@ function billingAndMessagingEnvSchema() {
     OKOU_PRICE_USAGE_PACK_200: priceIdsSchema,
     OKOU_PRICE_CUSTOM_CREDIT_UNIT: string().min(1).optional(),
     OKOU_PRICE_CONCURRENCY: priceIdsSchema,
-    OKOU_ONE_TIME_CAMPAIGN: string()
-      .optional()
-      .transform((val) => {
-        if (!val) {
-          return undefined;
-        }
-        return record(
-          string(),
-          object({ priceId: string(), couponId: string() }),
-        ).parse(JSON.parse(val));
-      }),
     ABLY_API_KEY: string().min(1),
     GOOGLE_OAUTH_CLIENT_ID: string().min(1).optional(),
     GOOGLE_OAUTH_CLIENT_SECRET: string().min(1).optional(),

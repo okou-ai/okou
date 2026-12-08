@@ -17,6 +17,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       cache: directory.cache(scope: scope), draftStorage: storage)
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     store.newComposer.text = "A separate new chat draft"
     _ = await store.list.refresh()
@@ -44,7 +45,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     let restarted = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       cache: directory.cache(scope: scope), draftStorage: storage)
-    defer { restarted.close() }
+    defer { await restarted.close().value }
     await restarted.list.restoreCached()
     XCTAssertTrue(restarted.list.hasLoadedThreads)
     XCTAssertTrue(restarted.list.threads.isEmpty)
@@ -90,6 +91,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       cache: directory.cache(scope: scope), draftStorage: storage)
+    defer { await store.close().value }
     _ = await store.list.refresh()
     let chat = try XCTUnwrap(store.conversation(for: id))
     chat.composer.text = "Persisted before the other device deleted the chat"
@@ -118,7 +120,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     let restarted = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       cache: directory.cache(scope: scope), draftStorage: storage)
-    defer { restarted.close() }
+    defer { await restarted.close().value }
     _ = await restarted.list.refresh()
     XCTAssertTrue(restarted.list.threads.isEmpty)
     XCTAssertNil(restarted.threadFeedback)
@@ -141,7 +143,7 @@ final class ChatThreadDeleteTests: XCTestCase {
         cache: directory.cache(scope: scope), draftStorage: storage)
     }
     let store = workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     fixture.remote(kind: "renamed", extra: #","title":"Previous timeline""#)
     _ = await store.list.refresh()
     store.selectChat(id)
@@ -172,7 +174,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     await store.close().value
     try await prefetch.prefetchThreadList()
     let afterReset = workspace()
-    defer { afterReset.close() }
+    defer { await afterReset.close().value }
     _ = await afterReset.list.refresh()
     XCTAssertTrue(afterReset.list.threads.isEmpty)
     XCTAssertTrue(storage.hasThreadDraft(id))
@@ -181,7 +183,7 @@ final class ChatThreadDeleteTests: XCTestCase {
 
     fixture.state.value.withLock { $0.parentStatus = 404 }
     let retried = workspace()
-    defer { retried.close() }
+    defer { await retried.close().value }
     _ = await retried.list.refresh()
     XCTAssertFalse(storage.hasThreadDraft(id))
     let pending = await reopened.pendingThreadAbsences()
@@ -197,7 +199,7 @@ final class ChatThreadDeleteTests: XCTestCase {
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL,
       cache: directory.cache(scope: scope), draftStorage: storage)
-    defer { store.close() }
+    defer { await store.close().value }
     let id = ThreadActionsFixture.thread
     fixture.remote(kind: "renamed", extra: #","title":"Before reset""#)
     _ = await store.list.refresh()
@@ -241,7 +243,7 @@ final class ChatThreadDeleteTests: XCTestCase {
   func testDeleteRemovesTheChatAtOnceAndLeavesItsOpenDetail() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     store.selectChat(ThreadActionsFixture.thread)
@@ -275,7 +277,7 @@ final class ChatThreadDeleteTests: XCTestCase {
   func testUnconfirmedDeleteKeepsTheChatHiddenAndRetriesTheSameEvent() async throws {
     let fixture = ThreadActionsFixture()
     let store = fixture.workspace()
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.refresh()
     let chat = try XCTUnwrap(store.conversation(for: ThreadActionsFixture.thread))

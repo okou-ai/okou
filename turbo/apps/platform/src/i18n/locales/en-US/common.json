@@ -49,8 +49,6 @@
       "featureFlags": "Feature Flags",
       "filterSkills": "Filter skills by name or path",
       "firewalls": "Firewalls",
-      "modelProvider": "Model Provider",
-      "modelRoute": "Model Route",
       "mountKind": {
         "instructions": "Instructions",
         "memory": "Memory",
@@ -73,10 +71,7 @@
       "readOnly": "Read only",
       "readWrite": "Read/write",
       "runId": "Run ID",
-      "runtimeModel": "Runtime Model",
-      "runtimeProvider": "Runtime Provider",
       "secrets": "Secrets",
-      "selectedModel": "Selected Model",
       "session": "Session",
       "skillsCount": "Skills ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Activity",
-      "contextUnavailable": {
-        "description": "Execution context is not available for this run. It may be an older run created before context snapshots were enabled.",
-        "title": "Context not available"
-      },
-      "downloadRawData": "Download raw data",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Wait for your current run to complete before starting a new one.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Time"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} provided by {{provider}}",
-      "networkEmpty": {
-        "description": "No network traffic was recorded for this run.",
-        "title": "No network logs"
-      },
-      "notFound": {
-        "back": "Back to chats",
-        "description": "This log doesn't exist or you don't have permission to view it in the current workspace.",
-        "title": "Log not found"
-      },
-      "runner": {
-        "environment": "Environment",
-        "framework": "Framework",
-        "generation": "Generation",
-        "hostname": "Hostname",
-        "provisioning": "Provisioning",
-        "runnerId": "Runner ID",
-        "startup": "Startup",
-        "startupBlank": "Blank start",
-        "startupBlankDescription": "A prepared sandbox started with a fresh home directory.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "A fresh sandbox and workspace were prepared.",
-        "startupHome": "Home reuse",
-        "startupHomeDescription": "A fresh sandbox restored a cached home directory.",
-        "startupSandbox": "Sandbox reuse",
-        "startupSandboxDescription": "The sandbox and its workspace were reused.",
-        "startupUnknown": "Unknown",
-        "startupUnknownDescription": "Startup reuse details are unavailable.",
-        "unavailable": "Unavailable"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} matched)",
         "noEvents": "No events available",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Context",
         "network": "Network",
-        "runner": "Runner",
         "steps": "Steps"
       }
     },
-    "documentTitle": "Activity",
     "events": {
       "agents_one": "agent",
       "agents_other": "agents",
@@ -1476,7 +1434,9 @@
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
       "googleDrivePicker": {
         "action": "Upload from Google Drive",
-        "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
+        "authorizationError": "Couldn't open Google Drive. Check that pop-ups are allowed, then try again.",
+        "chooseAccount": "Choose a Google account",
+        "downloadFailed": "Couldn't get {{filename}} from Google Drive.",
         "otherAccount": "Use another Google account",
         "switchAccount": "Switch account"
       },
@@ -2555,9 +2515,6 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
-        "documentPlaceholder": "What would you like to include in your document?",
-        "imagePlaceholder": "Describe the image you want to create…",
-        "presentationPlaceholder": "What is your presentation about?",
         "reportPrompt": "Describe the topic, audience, and sources for your report.",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
@@ -2569,7 +2526,6 @@
       "mentionHint": "Search chats or projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
-      "placeholder": "Ask me to automate workflows, manage tasks...",
       "presentationFormat": {
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
@@ -2876,7 +2832,7 @@
           "unit": "per member"
         },
         "pendingState": "{{amount}} pending",
-        "rewardsNote": "Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
+        "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
           "description": "Where your team already works",
@@ -2927,7 +2883,8 @@
         "discard": "Discard",
         "discarded": "Discarded",
         "discarding": "Discarding…",
-        "discardTitle": "Discard {{quantity}} drafts?",
+        "discardTitle_one": "Discard this draft?",
+        "discardTitle_other": "Discard {{count}} drafts?",
         "draftCount_one": "{{count}} draft",
         "draftCount_other": "{{count}} drafts",
         "emailCount_one": "{{count}} email",
@@ -2936,12 +2893,15 @@
         "expandEmail": "Expand {{subject}}",
         "failed": "Failed",
         "fromSender": "From: {{sender}}",
+        "moreEmails_one": "+{{count}} more",
+        "moreEmails_other": "+{{count}} more",
         "noDrafts": "No drafts left",
         "review": "Review batch emails",
         "selectEmail": "Select {{subject}}",
         "selectReady": "Select all ready emails",
         "sendEmails_one": "Send {{count}} email",
         "sendEmails_other": "Send {{count}} emails",
+        "sendProgress": "Sending {{done}} of {{total}}…",
         "sendTitle_one": "Send {{count}} email?",
         "sendTitle_other": "Send {{count}} emails?",
         "sentCount_one": "{{count}} sent",
@@ -2978,6 +2938,9 @@
         "openEmail": "Open email: {{subject}}",
         "result": "{{succeeded}} completed · {{failed}} failed",
         "resultAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed",
+        "resultStopped": "{{succeeded}} completed · {{remaining}} not sent",
+        "resultStoppedAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed · {{remaining}} not sent",
+        "resultStoppedFailed": "{{succeeded}} completed · {{failed}} failed · {{remaining}} not sent",
         "search": "Search by subject or sender",
         "selectAll": "Select all",
         "selected": "{{quantity}} selected",
@@ -3227,8 +3190,6 @@
         "default": "Thinking..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "View activity logs",
-      "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
       "workingFor": "Working for {{duration}}"
@@ -5831,6 +5792,30 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Add a device",
+    "description": "Save a network to use when connecting your devices.",
+    "discard": "Discard changes",
+    "discardHelp": "Your unsaved credentials and changes will be cleared.",
+    "discardTitle": "Discard this setup?",
+    "done": "Done",
+    "getCredentials": "Get credentials",
+    "hideGuide": "Hide guide",
+    "notTested": "Device connectivity has not been tested.",
+    "oauthCredentials": "OAuth credentials",
+    "pasteHelp": "You can paste both CF-Access headers into either field.",
+    "saved": "Network saved",
+    "savedHelp": "Use this network when adding a device."
+  },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancel replacement",
+    "discard": "Discard changes",
+    "discardDescription": "Your changes have not been saved.",
+    "discardTitle": "Discard changes?",
+    "noConnections": "No connections yet",
+    "replace": "Replace",
+    "saveChanges": "Save changes"
+  },
   "projects": {
     "archiveProject": "Archive",
     "back": "Back",
@@ -6031,7 +6016,6 @@
     "deleteConnection": "Delete connection",
     "deleteNetwork": "Delete network",
     "deviceAddress": "Device address",
-    "deviceHeading": "Device",
     "direct": "Direct connection",
     "directDescription": "Enter the device address and login information.",
     "directHelp": "Use the internet connection address provided by your server provider or administrator.",
@@ -6118,6 +6102,7 @@
     "usedBy": "Connections using this credential"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Applies immediately to every connection on this device.",
     "add": "Add device",
     "addConnection": "Add connection",
     "addConnectionTo": "Add a connection to {{device}}",
@@ -6130,6 +6115,8 @@
     "authorizedCount": "{{value}} authorized",
     "cancel": "Cancel",
     "choosePaired": "Choose a paired connection",
+    "connectionAddedAccessNudge": "{{connection}} saved. Change access above when you want Okou to use this device.",
+    "connectionAddedBadge": "Added",
     "connectionCount_one": "{{count}} connection",
     "connectionCount_other": "{{count}} connections",
     "connections": "Connections",
@@ -6153,8 +6140,10 @@
     "moveToDevice": "Move to device",
     "name": "Device name",
     "noConnections": "No connections",
+    "noConnectionsHelp": "Add a connection to reach this device.",
     "noMatches": "No matching devices",
     "noMatchingConnections": "No matching connections",
+    "noPairedMacTitle": "No paired Mac available yet",
     "off": "Off",
     "pairDesktopHelp": "Sign in to Okou Desktop on your Mac. Its Computer Use connection will appear here when you can add it to this device.",
     "policy": "Access for {{device}}, {{status}}",
@@ -6619,6 +6608,18 @@
       "imageModel": {
         "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
+        "modelDescriptions": {
+          "flux31Image": "Realistic 4K product shots",
+          "gptImage2": "Text and image layouts",
+          "gptImage25Flare": "Quick everyday images",
+          "gptImage25Sunburst": "Precise edits to part of an image",
+          "gptImage26Sunburst": "Detailed, complex compositions",
+          "nanoBanana21": "Keep subjects consistent across scenes",
+          "nanoBanana2Lite": "Drafts for fewer credits",
+          "qwenImage3": "Chinese and multilingual text",
+          "recraft41Vector": "Editable vector graphics",
+          "seedream55": "Images with transparent backgrounds"
+        },
         "saveError": "Your image model was not saved."
       },
       "loadError": "Your tool settings could not be loaded.",
@@ -7889,10 +7890,6 @@
       "settings": "Settings",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Type your next message…",
-      "placeholder": "Ask me to automate workflows, manage tasks..."
     },
     "createDialog": {
       "addAutomation": "Add automation",

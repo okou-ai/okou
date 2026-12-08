@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   containsCredentialPathUrl,
   isCredentialPathUrl,
-  outboundSpanRedaction,
+  spanErrorUrlRedaction,
 } from "../outbound-telemetry";
 
 describe("outbound telemetry", () => {
@@ -32,12 +32,12 @@ describe("outbound telemetry", () => {
         "https://graph.facebook.com/v22.0/me?fields=id%2Cname%2Cemail&access_token=fixture-token",
     },
   ])(
-    "sanitizes $endpoint before every exporter",
+    "sanitizes $endpoint in span errors before every exporter",
     async ({ safeUrl, rawUrl: input }) => {
       const sinks = [new InMemorySpanExporter(), new InMemorySpanExporter()];
       const provider = new BasicTracerProvider({
         spanProcessors: [
-          outboundSpanRedaction,
+          spanErrorUrlRedaction,
           ...sinks.map((sink) => {
             return new SimpleSpanProcessor(sink);
           }),
@@ -48,14 +48,12 @@ describe("outbound telemetry", () => {
         await provider.shutdown();
       });
 
-      const tracer = provider.getTracer("@vercel/otel/fetch");
+      const route = "GET /api/example";
+      const tracer = provider.getTracer("@hono/otel");
       const rawUrl = new URL(input).href;
-      const span = tracer.startSpan(`http GET ${rawUrl}`, {
-        kind: SpanKind.CLIENT,
-        attributes: {
-          "http.url": rawUrl,
-          "resource.name": rawUrl.slice(0, rawUrl.indexOf("?")),
-        },
+      const span = tracer.startSpan(route, {
+        kind: SpanKind.SERVER,
+        attributes: { "http.route": "/api/example" },
       });
       span.recordException(new Error(`Failed to reach "${rawUrl}"`));
       span.setStatus({
@@ -64,10 +62,11 @@ describe("outbound telemetry", () => {
       });
       span.end();
 
-      tracer
-        .startSpan(`fetch GET ${safeUrl}`, {
+      provider
+        .getTracer("vm0-api/pg")
+        .startSpan("SELECT integrations", {
           kind: SpanKind.CLIENT,
-          attributes: { "http.url": safeUrl, "resource.name": safeUrl },
+          attributes: { "db.system": "postgresql" },
         })
         .end();
       await provider.forceFlush();
@@ -80,8 +79,8 @@ describe("outbound telemetry", () => {
           });
         expect(exported).toMatchObject([
           {
-            name: `http GET ${safeUrl}`,
-            attributes: { "http.url": safeUrl, "resource.name": safeUrl },
+            name: route,
+            attributes: { "http.route": "/api/example" },
             status: {
               code: SpanStatusCode.ERROR,
               message: `Failed to reach "${safeUrl}"`,
@@ -96,8 +95,8 @@ describe("outbound telemetry", () => {
             ],
           },
           {
-            name: `fetch GET ${safeUrl}`,
-            attributes: { "http.url": safeUrl, "resource.name": safeUrl },
+            name: "SELECT integrations",
+            attributes: { "db.system": "postgresql" },
           },
         ]);
         expect(JSON.stringify(exported)).not.toMatch(
