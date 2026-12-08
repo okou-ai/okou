@@ -54,22 +54,25 @@ final class RealtimeService {
 
   /// An SDK FAILED state, read on the SDK's queue.
   private struct Failure: Sendable {
-    let scope: String
+    /// The failed channel, or nil when the connection failed.
+    let channel: String?
     let code: Int
     let statusCode: Int
 
+    var scope: String { channel == nil ? "connection" : "channel" }
+
     init?(connection change: ARTConnectionStateChange) {
       guard change.current == .failed else { return nil }
-      self.init(scope: "connection", reason: change.reason)
+      self.init(channel: nil, reason: change.reason)
     }
 
-    init?(channel change: ARTChannelStateChange) {
+    init?(channel name: String, change: ARTChannelStateChange) {
       guard change.current == .failed else { return nil }
-      self.init(scope: "channel", reason: change.reason)
+      self.init(channel: name, reason: change.reason)
     }
 
-    private init(scope: String, reason: ARTErrorInfo?) {
-      self.scope = scope
+    private init(channel: String?, reason: ARTErrorInfo?) {
+      self.channel = channel
       code = reason?.code ?? 0
       statusCode = reason?.statusCode ?? 0
     }
@@ -151,7 +154,7 @@ final class RealtimeService {
       channel.on { [weak self] change in
         let state = change.current
         let continuityLost = state == .attached && !change.resumed
-        let failure = Failure(channel: change)
+        let failure = Failure(channel: name, change: change)
         Task { @MainActor [weak self] in
           guard let self, self.generation == generation else { return }
           switch state {
@@ -271,8 +274,15 @@ final class RealtimeService {
   }
 
   private func recover(from failure: Failure?) {
-    guard let failure else { return }
-    let automatic = isForeground && !failure.isAuthorization
+    guard let failure, let realtime else { return }
+    // A queued change can arrive after a foreground retry has already left FAILED.
+    let failed =
+      if let channel = failure.channel {
+        realtime.channels.get(channel).state == .failed
+      } else {
+        realtime.connection.state == .failed
+      }
+    let automatic = failed && isForeground && !failure.isAuthorization
     Logger(subsystem: "ai.okou.ios", category: "ChatSync")
       .warning(
         "event=chat.realtime.failed scope=\(failure.scope, privacy: .public) error_code=\(failure.code) status_code=\(failure.statusCode) automatic_retry=\(automatic)"

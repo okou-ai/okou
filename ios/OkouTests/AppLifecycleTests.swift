@@ -25,7 +25,13 @@ final class AppLifecycleTests: XCTestCase {
     await workspace.store.newModelSelection.open()
     await workspace.store.projects.activate()
     await workspace.store.newComposer.synchronize()
-    let reads = fixture.history.requests.values.withLock { $0.filter { $0.hasPrefix("GET ") } }
+    // Activation also reconnects realtime, which this fixture keeps offline.
+    func workspaceReads() -> [String] {
+      fixture.history.requests.values.withLock { $0 }.filter {
+        $0.hasPrefix("GET ") && $0 != "GET /api/realtime/token"
+      }
+    }
+    let reads = workspaceReads()
 
     lifecycle.setPhase(.inactive)
     await lifecycle.setPhase(.active)?.value
@@ -33,8 +39,7 @@ final class AppLifecycleTests: XCTestCase {
     XCTAssertEqual(workspace.store.newModelSelection.selection.model, "codex-model")
     XCTAssertTrue(workspace.store.newModelSelection.canSend)
     XCTAssertEqual(workspace.store.list.threads.map(\.id), [ConversationHistoryFixture.threadID])
-    XCTAssertEqual(
-      fixture.history.requests.values.withLock { $0.filter { $0.hasPrefix("GET ") } }, reads)
+    XCTAssertEqual(workspaceReads(), reads)
   }
 
   func testInactiveScenePreservesAnInFlightMessageRefresh() async throws {
