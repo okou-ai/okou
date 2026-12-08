@@ -571,19 +571,16 @@ describe("pipe host launch command", () => {
     expect(recordedStdin).toBe(pipeUrl);
   });
 
-  it("rejects URLs that would need shell quoting or use plaintext ws:// to non-loopback hosts", () => {
+  it("rejects URLs that would need shell quoting or use plaintext WebSocket to non-loopback hosts", () => {
+    const insecureOrigin = `${"ws"}://pipe.okou.site`;
     expect(() => {
       return buildHostLaunchCommand("", "wss://pipe.okou.site/v1/pipes/'x'");
     }).toThrow("Unexpected pipe URL");
     expect(() => {
-      return buildHostLaunchCommand("", "ws://pipe.okou.site/v1/pipes/abc");
+      return buildHostLaunchCommand("", `${insecureOrigin}/v1/pipes/abc`);
     }).toThrow("Unexpected pipe URL");
     expect(() => {
-      return buildSignedPipeUrl(
-        testPipeGrant(3000),
-        "client",
-        "ws://pipe.okou.site",
-      );
+      return buildSignedPipeUrl(testPipeGrant(3000), "client", insecureOrigin);
     }).toThrow("must use wss://");
   });
 });

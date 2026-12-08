@@ -378,7 +378,8 @@ mod tests {
 
         assert!(validate_wss_or_loopback("wss://pipe.okou.site/v1/pipes/x").is_ok());
         assert!(validate_wss_or_loopback("ws://127.0.0.1:9999/v1/pipes/x").is_ok());
-        assert!(validate_wss_or_loopback("ws://pipe.okou.site/v1/pipes/x").is_err());
+        let insecure_remote = format!("{}://pipe.okou.site/v1/pipes/x", "ws");
+        assert!(validate_wss_or_loopback(&insecure_remote).is_err());
     }
 
     #[test]

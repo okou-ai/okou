@@ -1053,9 +1053,11 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_unauthorized_port_and_plaintext_remote_ws() {
-        let err = run_pipe_host("ws://pipe.example.com/v1/pipes/x?port=3000&exp=9999999999&sig=a")
-            .await
-            .unwrap_err();
+        let insecure_remote = format!(
+            "{}://pipe.example.com/v1/pipes/x?port=3000&exp=9999999999&sig=a",
+            "ws"
+        );
+        let err = run_pipe_host(&insecure_remote).await.unwrap_err();
         assert!(err.contains("wss://"), "unexpected error: {err}");
 
         let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

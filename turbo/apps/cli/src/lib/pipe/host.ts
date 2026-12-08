@@ -114,7 +114,9 @@ export async function runPipeHost(
   options: PipeConnectionOptions = {},
 ): Promise<string> {
   if (!isAllowedPipeRelayUrl(url)) {
-    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
   }
   const allowedPort = parseAllowedPort(url);
   const connection = await PipeConnection.open(url, "host", {

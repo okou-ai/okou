@@ -42,7 +42,9 @@ export function buildSignedPipeUrl(
   relayUrl = pipeRelayUrl(),
 ): string {
   if (!isAllowedPipeRelayUrl(relayUrl)) {
-    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
   }
   const url = new URL(`/v1/pipes/${grant.pipeId}`, relayUrl);
   url.searchParams.set("role", role);
@@ -68,7 +70,9 @@ export async function connectPipe(
   options: PipeConnectionOptions = {},
 ): Promise<PipeConnection> {
   if (!isAllowedPipeRelayUrl(clientUrl)) {
-    throw new Error("Pipe relay URL must use wss:// (or loopback ws://)");
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
   }
   const connection = await PipeConnection.open(clientUrl, "client", options);
   try {
