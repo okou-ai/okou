@@ -261,6 +261,7 @@ runner_chat_send_parts() {
     run_id="$(_runner_chat_wait_for_input_run \
         "$resolved_thread_id" \
         "$client_event_id")" || return 1
+    _runner_record_run_thread "$run_id" "$resolved_thread_id"
     jq -c --arg runId "$run_id" '.runId = $runId' <<< "$send_response"
 }
 
@@ -368,14 +369,20 @@ _runner_run_threads_file() {
     printf '%s/runner-run-threads.tsv' "${BATS_TEST_TMPDIR:-/tmp}"
 }
 
+_runner_record_run_thread() {
+    local run_id="$1"
+    local thread_id="$2"
+    if [[ -n "$run_id" && -n "$thread_id" ]]; then
+        printf '%s\t%s\n' "$run_id" "$thread_id" >> "$(_runner_run_threads_file)"
+    fi
+}
+
 _runner_record_run_thread_from_response() {
     local response="$1"
     local run_id thread_id
     run_id="$(jq -r '.runId // empty' <<< "$response" 2>/dev/null || true)"
     thread_id="$(jq -r '.threadId // empty' <<< "$response" 2>/dev/null || true)"
-    if [[ -n "$run_id" && -n "$thread_id" ]]; then
-        printf '%s\t%s\n' "$run_id" "$thread_id" >> "$(_runner_run_threads_file)"
-    fi
+    _runner_record_run_thread "$run_id" "$thread_id"
 }
 
 _runner_thread_id_for_run() {
