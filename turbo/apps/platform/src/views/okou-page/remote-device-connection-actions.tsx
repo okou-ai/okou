@@ -372,7 +372,6 @@ function MoveConnectionButton({
         {t(($) => {
           return $.remoteDevices.moveToDevice;
         })}
-        …
       </DialogTrigger>
       <DialogContent
         maxWidth="md"
