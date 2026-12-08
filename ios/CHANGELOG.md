@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.3](https://github.com/okou-ai/okou/compare/ios-v0.88.2...ios-v0.88.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep ios sends working in chats bound to a direct host ([#54997](https://github.com/okou-ai/okou/issues/54997)) ([6266ace](https://github.com/okou-ai/okou/commit/6266ace96d311f23311d587740d6f95e56f43b04))
+
 ## [0.88.2](https://github.com/okou-ai/okou/compare/ios-v0.88.1...ios-v0.88.2) (2026-12-08)
 
 

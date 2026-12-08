@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.3](https://github.com/okou-ai/okou/compare/android-v0.99.2...android-v0.99.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** scope project mutation gates to affected projects ([#55016](https://github.com/okou-ai/okou/issues/55016)) ([0204c7b](https://github.com/okou-ai/okou/commit/0204c7bb13f395efc3f03f3d13f04e7430974582))
+
 ## [0.99.2](https://github.com/okou-ai/okou/compare/android-v0.99.1...android-v0.99.2) (2026-12-08)
 
 
