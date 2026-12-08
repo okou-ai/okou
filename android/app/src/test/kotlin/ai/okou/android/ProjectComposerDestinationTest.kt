@@ -127,7 +127,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         back.performClick()
         compose.waitUntilExactlyOneExists(hasText("Research"), 10_000)
         val projectRow = compose.onNodeWithText("Research")
+        val collapsed = SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)
+        projectRow.assert(collapsed)
         projectRow.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+        projectRow.assert(collapsed)
         input.assertDoesNotExist()
         projectRow.performTouchInput { swipe(center, center + Offset(96.dp.toPx(), 0f)) }
         assertDestination("Research")
