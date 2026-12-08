@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -123,7 +125,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val back = compose.onNodeWithContentDescription("Back")
 
         back.performClick()
-        openProjectDraft("Research")
+        compose.waitUntilExactlyOneExists(hasText("Research"), 10_000)
+        val projectRow = compose.onNodeWithText("Research")
+        projectRow.performTouchInput { swipe(center, center - Offset(96.dp.toPx(), 0f)) }
+        input.assertDoesNotExist()
+        projectRow.performTouchInput { swipe(center, center + Offset(96.dp.toPx(), 0f)) }
         assertDestination("Research")
         input.assertTextContains(draft)
         assertEquals(welcomeBounds, welcome.getUnclippedBoundsInRoot())

@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -90,6 +92,25 @@ internal fun ChatRowSwipe(
     archiveAction: ChatRowAction?,
     performAction: (ChatRowAction) -> Unit,
     content: @Composable (Modifier) -> Unit,
+) =
+    ListRowSwipe(
+        startAction = readAction,
+        endAction = archiveAction,
+        performAction = performAction,
+        label = { it.label(short = true) },
+        icon = ChatRowAction::icon,
+        content = content,
+    )
+
+@Composable
+internal fun <T : Any> ListRowSwipe(
+    startAction: T?,
+    endAction: T?,
+    performAction: (T) -> Unit,
+    label: (T) -> Int,
+    icon: (T) -> Int,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
 ) {
     val action by rememberUpdatedState(performAction)
     val hapticFeedback by rememberUpdatedState(LocalHapticFeedback.current)
@@ -111,15 +132,14 @@ internal fun ChatRowSwipe(
         }
     }
     val input =
-        if (readAction == null && archiveAction == null) Modifier
+        if (startAction == null && endAction == null) Modifier
         else
-            Modifier.pointerInput(readAction, archiveAction, direction, leftEdge, rightEdge) {
+            Modifier.pointerInput(startAction, endAction, direction, leftEdge, rightEdge) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
                 val threshold = 72.dp.toPx()
                 val resistanceStart = swipeResistanceStart.toPx()
                 val limit = swipeRevealLimit.toPx()
-                fun actionOnSide(fromStart: Boolean): ChatRowAction? =
-                    if (fromStart) readAction else archiveAction
+                fun actionOnSide(fromStart: Boolean): T? = if (fromStart) startAction else endAction
 
                 fun updateReveal(delta: Offset) {
                     val logicalX = delta.x * directionSign
@@ -189,17 +209,23 @@ internal fun ChatRowSwipe(
     val currentReveal = reveal
     val displaced = currentReveal.layoutOffset != 0
     Box(
-        Modifier.graphicsLayer {
+        modifier
+            .graphicsLayer {
                 shape = CircleShape
                 clip = displaced
             }
             .onGloballyPositioned { windowX = it.positionInWindow().x }
             .then(input),
     ) {
-        val revealed = if (currentReveal.fromStart) readAction else archiveAction
+        val revealed = if (currentReveal.fromStart) startAction else endAction
         if (displaced && revealed != null) {
             key(currentReveal.fromStart) {
-                ChatSwipeAction(revealed, currentReveal, Modifier.matchParentSize())
+                SwipeActionReveal(
+                    label(revealed),
+                    icon(revealed),
+                    currentReveal,
+                    Modifier.matchParentSize(),
+                )
             }
         }
         content(
@@ -210,8 +236,9 @@ internal fun ChatRowSwipe(
 }
 
 @Composable
-private fun ChatSwipeAction(
-    action: ChatRowAction,
+private fun SwipeActionReveal(
+    @StringRes labelId: Int,
+    @DrawableRes iconId: Int,
     reveal: SwipeReveal,
     modifier: Modifier,
 ) {
@@ -223,11 +250,11 @@ private fun ChatSwipeAction(
         if (feedback.value != target) feedback.animateTo(target, swipeFeedback)
     }
     val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
-    val label = stringResource(action.label(short = true))
+    val label = stringResource(labelId)
     val style = MaterialTheme.typography.labelMedium
     val icon: @Composable () -> Unit = {
         Icon(
-            painterResource(action.icon()),
+            painterResource(iconId),
             contentDescription = null,
             tint = foreground,
             modifier =

@@ -124,10 +124,16 @@ pin order, eligible read toggle, rename, move, mute, archive and delete.
 Project actions include new chat inside, rename, archive or restore, order
 and delete as availability allows.
 
-In a left-to-right list, swipe right for read/unread and left for
-archive/restore. Mirror the sides in a right-to-left list. Keep screen-edge
-gestures for Android and vertical drags for list scrolling. Clip the moving
-row and reveal to its full-pill outline.
+In a left-to-right list, swipe a chat right for read/unread and left for
+archive/restore. Swipe a Project header right for `New chat` with the
+edit-square icon. The gesture is available when the Project is not archived
+and the existing new-chat action is available. There is no left-swipe action
+on a Project. Only the header translates, including when the Project is
+expanded. On a qualifying release, open the existing Project new-chat editor
+with the swiped Project as the default destination and retain the shared
+[workspace draft](composer.md#draft-persistence). Mirror the sides in a
+right-to-left list. Keep screen-edge gestures for Android and vertical drags
+for list scrolling. Clip the moving row and reveal to its full-pill outline.
 
 The row follows the first 40dp of horizontal finger travel 1:1. Resistance
 then builds smoothly. Every additional 50dp of finger travel roughly halves
@@ -447,6 +453,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   Drag back along the same curve and release inside 72dp to cancel.
   Exercise each available direction and check clipping, focus, delayed action,
   confirmed Undo and rollback to a concurrently updated list.
+- Swipe an expanded and a collapsed Project header with an existing workspace
+  draft. Verify only the header moves, the editor opens once with that Project
+  as the default destination, and the draft and expansion survive Back.
+  Check RTL, a short swipe, and an archived Project.
 - Create, rename, reorder, archive and restore a Project with an empty
   or expanded child group and hidden neighbors. Confirming Project deletion
   closes the dialog immediately, removes the Project group with no inline
