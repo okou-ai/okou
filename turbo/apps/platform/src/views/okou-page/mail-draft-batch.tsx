@@ -853,7 +853,7 @@ function BatchUnavailableDetails({
   );
 }
 
-/** The confirmed queue's position: results arrive one draft at a time. */
+/** The confirmed queue's progress: results arrive as concurrent sends settle. */
 function batchSendProgress<Row extends MailDraftBatchRow>(
   pending: MailConfirmation<Row>,
   result: MailResult | null,
@@ -863,14 +863,69 @@ function batchSendProgress<Row extends MailDraftBatchRow>(
     ? result.succeeded +
       result.failed +
       result.awaitingConfirmation +
-      result.skipped
+      result.skipped +
+      result.notStarted
     : 0;
-  return { total, done, current: Math.min(done + 1, total) };
+  return { total, done };
 }
 
 function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
   const { t } = useTranslation();
-  const clean = result.failed === 0 && result.awaitingConfirmation === 0;
+  const clean =
+    result.failed === 0 &&
+    result.awaitingConfirmation === 0 &&
+    result.notStarted === 0;
+  const summary =
+    result.notStarted > 0
+      ? result.awaitingConfirmation > 0
+        ? t(
+            ($) => {
+              return $.chat.mail.manager.resultStoppedAwaiting;
+            },
+            {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+              remaining: result.notStarted,
+            },
+          )
+        : result.failed > 0
+          ? t(
+              ($) => {
+                return $.chat.mail.manager.resultStoppedFailed;
+              },
+              {
+                succeeded: result.succeeded,
+                failed: result.failed,
+                remaining: result.notStarted,
+              },
+            )
+          : t(
+              ($) => {
+                return $.chat.mail.manager.resultStopped;
+              },
+              {
+                succeeded: result.succeeded,
+                remaining: result.notStarted,
+              },
+            )
+      : result.awaitingConfirmation > 0
+        ? t(
+            ($) => {
+              return $.chat.mail.manager.resultAwaiting;
+            },
+            {
+              succeeded: result.succeeded,
+              failed: result.failed,
+              awaitingConfirmation: result.awaitingConfirmation,
+            },
+          )
+        : t(
+            ($) => {
+              return $.chat.mail.manager.result;
+            },
+            { succeeded: result.succeeded, failed: result.failed },
+          );
   return (
     <span
       role="status"
@@ -892,25 +947,7 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
           )}
         />
       )}
-      <span className="min-w-0 truncate">
-        {result.awaitingConfirmation > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultAwaiting;
-              },
-              {
-                succeeded: result.succeeded,
-                failed: result.failed,
-                awaitingConfirmation: result.awaitingConfirmation,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.result;
-              },
-              { succeeded: result.succeeded, failed: result.failed },
-            )}
-      </span>
+      <span className="min-w-0 truncate">{summary}</span>
     </span>
   );
 }
@@ -1045,7 +1082,6 @@ function BatchConfirmationRecipient({
  * the page. The footer's top edge fills as results arrive; nothing else moves.
  */
 function BatchFooterProgress({
-  current,
   done,
   total,
 }: ReturnType<typeof batchSendProgress>) {
@@ -1054,7 +1090,7 @@ function BatchFooterProgress({
     ($) => {
       return $.chat.mail.batch.sendProgress;
     },
-    { current, total },
+    { done, total },
   );
   return (
     <>

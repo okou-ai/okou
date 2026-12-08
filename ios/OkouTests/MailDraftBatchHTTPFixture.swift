@@ -8,7 +8,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
     "63010000-0000-4000-8000-0000000000aa", "63010000-0000-4000-8000-0000000000bb",
     "63010000-0000-4000-8000-0000000000cc", "63010000-0000-4000-8000-0000000000dd"
   ]
+  static let extraIDs = [
+    "63010000-0000-4000-8000-0000000000f1", "63010000-0000-4000-8000-0000000000f2"
+  ]
   static let outsideID = "63010000-0000-4000-8000-0000000000ee"
+  private static let allIDs = ids + extraIDs + [outsideID]
 
   struct Draft: Sendable {
     var subject: String
@@ -18,16 +22,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var provider = "gmail"
     var status = "draft"
     var readStatus = 200
+    var readErrorCode: String?
     var sendResult = "sent"
     var sendErrorOnce: Int?
+    var sendErrorCodeOnce: String?
   }
 
   struct State: Sendable {
     var drafts = Dictionary(
-      uniqueKeysWithValues: (MailDraftBatchHTTPFixture.ids + [MailDraftBatchHTTPFixture.outsideID])
-        .enumerated().map { index, id in
-          (id, Draft(subject: "Email \(index + 1)", provider: index == 3 ? "outlook" : "gmail"))
-        })
+      uniqueKeysWithValues: MailDraftBatchHTTPFixture.allIDs.enumerated().map { index, id in
+        (id, Draft(subject: "Email \(index + 1)", provider: index == 3 ? "outlook" : "gmail"))
+      })
     var requests: [URLRequest] = []
   }
 
@@ -50,19 +55,22 @@ final class MailDraftBatchHTTPFixture: Sendable {
       let response = try state.withLock { value in
         value.requests.append(request)
         guard let path = request.url?.path,
-          let id = (Self.ids + [Self.outsideID]).first(where: {
+          let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
         if request.httpMethod == "GET", path == Self.path(id) {
           return draft.readStatus == 200
-            ? Self.response(id: id, draft: draft) : Self.failure(draft.readStatus)
+            ? Self.response(id: id, draft: draft)
+            : Self.failure(draft.readStatus, code: draft.readErrorCode)
         }
         if request.httpMethod == "POST", path == Self.path(id) + "/send" {
           if let status = draft.sendErrorOnce {
+            let code = draft.sendErrorCodeOnce
             draft.sendErrorOnce = nil
+            draft.sendErrorCodeOnce = nil
             value.drafts[id] = draft
-            return Self.failure(status)
+            return Self.failure(status, code: code)
           }
           draft.status = draft.sendResult
           value.drafts[id] = draft
@@ -99,8 +107,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
     return components.string!
   }
 
-  private static func failure(_ status: Int) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Isolated mail failure\"}}")
+  private static func failure(_ status: Int, code: String? = nil) -> ChatHTTPResponse {
+    var error: [String: String] = ["message": "Isolated mail failure"]
+    if let code { error["code"] = code }
+    let data = try! JSONSerialization.data(withJSONObject: ["error": error])
+    return ChatHTTPResponse(status: status, body: String(data: data, encoding: .utf8)!)
   }
 
   private static func response(id: String, draft: Draft) -> ChatHTTPResponse {
