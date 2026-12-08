@@ -79,9 +79,14 @@ async function openProjectChat({
   return findComposerEditor();
 }
 
+function choices(panel: HTMLElement) {
+  return queryAllByRoleFast("option", panel);
+}
+
+/** Each row's own title; an artifact row also names its source chat after it. */
 function choiceTitles(panel: HTMLElement) {
-  return queryAllByRoleFast("button", panel).map((choice) => {
-    return choice.textContent?.trim();
+  return choices(panel).map((choice) => {
+    return choice.querySelector("span")?.textContent?.trim();
   });
 }
 
@@ -197,6 +202,10 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
     "Quarterly chart",
     "Quarterly chart",
   ]);
+  // Same-titled artifacts are told apart by the chat each came from.
+  const [financeChoice, salesChoice] = choices(panel);
+  expect(financeChoice).toHaveTextContent("Finance review");
+  expect(salesChoice).toHaveTextContent("Sales review");
   fireEvent.compositionStart(editor);
   fireEvent.keyDown(editor, {
     key: "Enter",

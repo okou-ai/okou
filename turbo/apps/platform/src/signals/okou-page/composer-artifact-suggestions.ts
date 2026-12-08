@@ -218,6 +218,15 @@ export function createComposerArtifactSuggestions(
       threadId,
     ),
     suggestions$: createArtifactSuggestionRows(selection$, scopeProjectId$),
+    /** The active @ query includes this Project's artifacts. */
+    active$: computed((get) => {
+      const selection = get(selection$);
+      return (
+        selection !== null &&
+        selection.entry.projectId === get(scopeProjectId$) &&
+        selection.account === get(authenticatedSessionKey$)
+      );
+    }),
     scopeKey$,
   };
 }
