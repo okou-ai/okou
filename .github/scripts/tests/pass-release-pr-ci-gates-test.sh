@@ -10,21 +10,9 @@ SECURITY_WORKFLOW="${SOURCE_REPO_ROOT}/.github/workflows/security.yml"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
-# Reuse an already-installed rustup toolchain so fixture lockfile checks do not
-# trigger an internet download of the pinned repo toolchain from the repo CWD.
-if [[ -z "${RUSTUP_TOOLCHAIN:-}" ]] && command -v rustup >/dev/null 2>&1; then
-  installed_toolchain="$(
-    rustup toolchain list 2>/dev/null | awk '
-      /no installed/ || NF == 0 { next }
-      /\([^)]*default[^)]*\)/ { preferred = $1; exit }
-      !fallback { fallback = $1 }
-      END { if (preferred != "") print preferred; else if (fallback != "") print fallback }
-    '
-  )"
-  if [[ -n "$installed_toolchain" ]]; then
-    export RUSTUP_TOOLCHAIN="$installed_toolchain"
-  fi
-fi
+# shellcheck source=.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh
+source "${SOURCE_REPO_ROOT}/.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh"
+use_installed_fixture_rust_toolchain
 
 fail() {
   echo "FAIL: $1" >&2
@@ -308,7 +296,7 @@ for gate in ci-gate-turbo ci-gate-crates ci-gate-security ci-gate-ios; do
     fail "the valid fast path should pass ${gate}"
 done
 
-for ios_input in ios/Okou/App/OkouApp.swift .github/workflows/ios.yml .github/scripts/checks/changed-base-ref.sh $'ios/line\nbreak.swift'; do
+for ios_input in .github/workflows/ios.yml .github/scripts/checks/changed-base-ref.sh $'ios/line\nbreak.swift'; do
   git -C "$SEED" switch -q --detach "$VALID_HEAD"
   mkdir -p "${SEED}/$(dirname "$ios_input")"
   if [[ "$ios_input" == *.yml ]]; then

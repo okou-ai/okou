@@ -65,9 +65,7 @@ class IsolatedUnit:
         self.command = command
         self.environment = environment
 
-    def provision(self, selected=None, marker="before", status=404, listen=None):
-        if selected is None:
-            selected = self.tasks
+    def provision(self, *, marker="before", status=404, listen=None):
         if listen is None:
             listen = self.port
         self.playbook.write_text(
@@ -84,7 +82,7 @@ class IsolatedUnit:
                             "fixture_status": status,
                             "fixture_port": listen,
                         },
-                        "tasks": selected,
+                        "tasks": self.tasks,
                     }
                 ]
             )
@@ -386,16 +384,12 @@ def scenario_publication_and_reload(
         assert ctx.process_state() == before and ctx.http_status() == 410
         cases.append("interrupted config publication reloads in place")
 
-        ctx.provision(marker="after", status=418)
-        assert ctx.process_state() == before and ctx.http_status() == 418
-        cases.append("ordinary config publication reloads in place")
-
         committed_state = ctx.applied.read_bytes()
         confirmed_source = ctx.config.read_bytes()
         try:
             ctx.provision(marker="combined", status=409)
         except subprocess.CalledProcessError:
-            assert ctx.process_state() == before and ctx.http_status() == 418
+            assert ctx.process_state() == before and ctx.http_status() == 410
             assert ctx.config.read_bytes() == confirmed_source
             assert ctx.applied.read_bytes() == committed_state
         else:
@@ -445,22 +439,27 @@ def scenario_failed_reload_and_restart(
                 assert ctx.process_state() == before and ctx.http_status() == 418
                 assert ctx.applied.read_bytes() == committed_state
                 run(["systemctl", "restart", ctx.unit])
-                before = ctx.process_state()
                 assert ctx.http_status() == 418
             else:
                 raise AssertionError(
                     "Caddy unexpectedly activated on an occupied port"
                 )
-        ctx.provision(marker="after", status=410)
-        assert ctx.process_state() == before and ctx.http_status() == 410
         cases.append("failed reload restores the source for a later start")
 
-        run(["systemctl", "restart", ctx.unit])
+        # Reconcile the restart that loaded the restored source.
         restarted = ctx.process_state()
-        ctx.provision(marker="after", status=410)
-        assert ctx.process_state() == restarted
-        ctx.unchanged("after", 410)
+        invocation = run(
+            ["systemctl", "show", ctx.unit, "--property=InvocationID", "--value"]
+        ).strip()
+        ctx.provision(marker="after", status=418)
+        assert ctx.process_state() == restarted and ctx.http_status() == 418
+        assert json.loads(ctx.applied.read_bytes())["invocation"] == invocation
         cases.append("new service invocation is verified without another restart")
+
+        ctx.provision(marker="after", status=410)
+        assert ctx.process_state() == restarted and ctx.http_status() == 410
+        cases.append("ordinary config publication reloads in place")
+        ctx.unchanged("after", 410)
         metadata = ctx.applied.stat()
         assert (
             stat.S_IMODE(metadata.st_mode) == 0o600
@@ -487,9 +486,8 @@ def main():
     account_lock = threading.Lock()
     used_ports = set()
 
-    # Split the 9 sequential activation playbooks into two balanced 5-playbook
-    # isolated units so Caddy halves its wall time without oversubscribing
-    # sibling tests on a 4-vCPU shard runner.
+    # The independent activation scenarios can reuse their own service and
+    # receipt across transitions while running concurrently.
     scenarios = [
         scenario_publication_and_reload,
         scenario_failed_reload_and_restart,
