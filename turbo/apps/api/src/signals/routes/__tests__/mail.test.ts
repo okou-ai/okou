@@ -754,14 +754,80 @@ describe("POST /api/mail/drafts/link", () => {
     },
   );
 
-  it("stops dispatching the remaining drafts after Gmail rate limits the batch", async () => {
+  it("retries a rate-limited batch draft only after Gmail Retry-After", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    const providerId = "batch-rate-limited-once";
+    const attemptTimes: number[] = [];
+    const recorder = mockGmail(
+      gmail.token,
+      { [providerId]: gmailJson(providerId) },
+      () => {
+        attemptTimes.push(performance.now());
+        if (attemptTimes.length === 1) {
+          return new HttpResponse(null, {
+            status: 429,
+            headers: { "Retry-After": "2" },
+          });
+        }
+        return HttpResponse.json({
+          id: "sent-message",
+          threadId: "sent-thread",
+        });
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, providerId);
+    const batch = await accept(
+      mail.sendThreadDrafts({
+        headers: as(actor),
+        params: { threadId: thread.id },
+        body: { draftIds: [mailDraftId] },
+      }),
+      [200],
+    );
+    expect(batch.body.results).toStrictEqual([
+      { mailDraftId, outcome: "sent" },
+    ]);
+    expect(recorder.sends).toStrictEqual([
+      { id: providerId },
+      { id: providerId },
+    ]);
+    expect(attemptTimes[1]! - attemptTimes[0]!).toBeGreaterThanOrEqual(1900);
+  });
+
+  it("leaves a rate-limited single-draft send available without retrying it", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    const providerId = "single-rate-limited";
+    const recorder = mockGmail(
+      gmail.token,
+      { [providerId]: gmailJson(providerId) },
+      () => {
+        return new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "1" },
+        });
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, providerId);
+    const response = await rawRequest(`/api/mail/drafts/${mailDraftId}/send`, {
+      method: "POST",
+      headers: as(actor),
+    });
+    expect(response.status).toBe(500);
+    expect(recorder.sends).toStrictEqual([{ id: providerId }]);
+    expect((await draftOf(actor, mailDraftId)).status).toBe("draft");
+  });
+
+  it("stops dispatching when Gmail Retry-After exceeds the batch deadline", async () => {
     mockEnv("MAIL_BATCH_SEND_CONCURRENCY", 1);
     const { actor, gmail, thread } = await gmailMember();
     const recorder = mockGmail(
       gmail.token,
       { first: gmailJson("first"), second: gmailJson("second") },
       () => {
-        return new HttpResponse(null, { status: 429 });
+        return new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "3600" },
+        });
       },
     );
     const first = (await linked(actor, thread.id, "first")).mailDraftId;

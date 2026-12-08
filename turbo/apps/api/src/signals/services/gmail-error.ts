@@ -181,7 +181,7 @@ function isDraftRejection(error: GmailError | null): boolean {
 }
 
 export class GmailRateLimitError extends Error {
-  constructor() {
+  constructor(readonly retryAfter: string | null) {
     super("Gmail rate limited this request");
     this.name = "GmailRateLimitError";
   }
@@ -218,7 +218,7 @@ export async function gmailDraftReadError(
   }
   const error = parseGmailError(body);
   return isGmailRateLimit(response.status, error)
-    ? new GmailRateLimitError()
+    ? new GmailRateLimitError(response.headers.get("Retry-After"))
     : gmailRequestError("Failed to read Gmail draft", response.status, error);
 }
 
@@ -233,7 +233,7 @@ export async function handleGmailSendError(
   }
   const error = parseGmailError(body);
   if (isGmailRateLimit(response.status, error)) {
-    throw new GmailRateLimitError();
+    throw new GmailRateLimitError(response.headers.get("Retry-After"));
   }
   if (response.status === 400 && isDraftRejection(error)) {
     return {

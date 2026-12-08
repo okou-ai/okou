@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   MailBatchSendResult,
   MailDraftStatus,
@@ -8,6 +9,8 @@ import { env } from "../../lib/env";
 import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget";
 import { logger } from "../../lib/log";
 import { mapConcurrent } from "../../lib/map-concurrent";
+import { parseRetryAfterDeadline } from "../../lib/retry-after";
+import { monotonicNow, now } from "../../lib/time";
 import { settleIncludingAbort } from "../utils";
 import { GmailRateLimitError, GmailSendRejectedError } from "./gmail-error";
 import {
@@ -29,6 +32,55 @@ const STORED_STATUS_RESULTS = {
 const SEND_BATCH_ADMISSION_MS =
   (API_INVOCATION_MAX_DURATION_SECONDS - 45) * 1000;
 
+const MAX_GMAIL_BATCH_RETRIES = 3;
+
+function createBatchDispatch(signal: AbortSignal, admissionEndsAt: number) {
+  let resumeAt = 0;
+  let rateLimitExhausted = false;
+
+  return async function dispatch<T>(send: () => Promise<T>) {
+    for (let retry = 0; ; retry += 1) {
+      // Each worker checks the shared cooldown before it starts more work.
+      while (
+        !rateLimitExhausted &&
+        !signal.aborted &&
+        resumeAt > monotonicNow()
+      ) {
+        await settleIncludingAbort(
+          delay(Math.ceil(resumeAt - monotonicNow()), undefined, { signal }),
+        );
+      }
+      if (rateLimitExhausted) {
+        return { kind: "rate_limited" as const };
+      }
+      if (signal.aborted || monotonicNow() >= admissionEndsAt) {
+        return { kind: "deadline" as const };
+      }
+
+      const result = await settleIncludingAbort(send);
+      if (result.ok || !(result.error instanceof GmailRateLimitError)) {
+        return { kind: "completed" as const, result };
+      }
+
+      const wallTime = now();
+      const providerDeadline = parseRetryAfterDeadline(
+        result.error.retryAfter,
+        wallTime,
+      );
+      const providerWaitMs = (providerDeadline ?? wallTime) - wallTime;
+      const backoffMs = 1000 * 2 ** retry + Math.floor(Math.random() * 250);
+      resumeAt = Math.max(
+        resumeAt,
+        monotonicNow() + Math.max(backoffMs, providerWaitMs),
+      );
+      rateLimitExhausted =
+        rateLimitExhausted ||
+        retry >= MAX_GMAIL_BATCH_RETRIES ||
+        resumeAt >= admissionEndsAt;
+    }
+  };
+}
+
 export const sendThreadMailDrafts$ = command(
   async (
     { set },
@@ -40,6 +92,7 @@ export const sendThreadMailDrafts$ = command(
     },
     signal: AbortSignal,
   ): Promise<MailBatchSendResult[] | null> => {
+    const admissionEndsAt = monotonicNow() + SEND_BATCH_ADMISSION_MS;
     const deadline = AbortSignal.timeout(SEND_BATCH_ADMISSION_MS);
     const workSignal = AbortSignal.any([signal, deadline]);
     const thread = await set(loadOwnedMailThreadContext$, args);
@@ -48,7 +101,7 @@ export const sendThreadMailDrafts$ = command(
       return null;
     }
 
-    let rateLimited = false;
+    const dispatch = createBatchDispatch(workSignal, admissionEndsAt);
     const draftIds = [
       ...new Set(
         args.draftIds.map((id) => {
@@ -60,22 +113,17 @@ export const sendThreadMailDrafts$ = command(
       draftIds,
       env("MAIL_BATCH_SEND_CONCURRENCY"),
       async (mailDraftId): Promise<MailBatchSendResult> => {
-        if (workSignal.aborted) {
+        const attempt = await dispatch(() => {
+          return set(sendMailDraft$, { ...args, mailDraftId }, workSignal);
+        });
+        if (attempt.kind === "deadline") {
           return { mailDraftId, outcome: "skipped", reason: "deadline" };
         }
-        if (rateLimited) {
+        if (attempt.kind === "rate_limited") {
           return { mailDraftId, outcome: "failed", reason: "rate_limited" };
         }
-        const result = await settleIncludingAbort(
-          set(sendMailDraft$, { ...args, mailDraftId }, workSignal),
-        );
+        const { result } = attempt;
         if (!result.ok) {
-          if (result.error instanceof GmailRateLimitError) {
-            // Leave queued drafts available for a later explicit send.
-            // Requests already in flight still get their own result.
-            rateLimited = true;
-            return { mailDraftId, outcome: "failed", reason: "rate_limited" };
-          }
           if (result.error instanceof GmailSendRejectedError) {
             return { mailDraftId, outcome: "failed", reason: "rejected" };
           }
