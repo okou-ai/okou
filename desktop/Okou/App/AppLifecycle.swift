@@ -310,6 +310,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let awake = item("Keep this Mac awake", action: #selector(toggleAwake))
     awake.state = model.keepAwake ? .on : .off
     menu.addItem(awake)
+    let preview = item("Show live preview window", action: #selector(toggleFloatingPreview))
+    preview.state = model.floatingPreviewEnabled ? .on : .off
+    menu.addItem(preview)
     let permissionMenu = NSMenu()
     permissionMenu.autoenablesItems = false
     permissionMenu.addItem(item("Accessibility settings", action: #selector(accessibilitySettings)))
@@ -401,6 +404,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     Task { await model.refreshPermissions() }
   }
   @objc private func toggleAwake() { model.setKeepAwake(!model.keepAwake) }
+  @objc private func toggleFloatingPreview() {
+    model.setFloatingPreviewEnabled(!model.floatingPreviewEnabled)
+  }
   @objc private func accessibilitySettings() { model.openPermissionSettings("Accessibility") }
   @objc private func screenSettings() { model.openPermissionSettings("ScreenCapture") }
   @objc private func toggleDeveloper() {

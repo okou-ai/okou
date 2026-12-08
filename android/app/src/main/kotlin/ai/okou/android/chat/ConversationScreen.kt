@@ -7,6 +7,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
+import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settings.DefaultModelOptions
@@ -132,6 +133,7 @@ internal fun ConversationRoute(
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
     queueOpen: Boolean = false,
+    queueOpenedFromKeyboard: Boolean = false,
     queuePosition: LazyListState? = null,
     dismissQueue: () -> Unit = {},
     codeReading: ConversationCodeReading? = null,
@@ -362,16 +364,15 @@ internal fun ConversationRoute(
         val timelineFocus = remember { FocusRequester() }
         val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
         val inputMode = LocalInputModeManager.current
-        var queueWasOpen by remember { mutableStateOf(false) }
+        var returnFromKeyboardQueue by remember { mutableStateOf(false) }
         LaunchedEffect(queueOpen) {
             if (
                 !queueOpen &&
-                    queueWasOpen &&
                     queue.isEmpty() &&
-                    inputMode.inputMode == InputMode.Keyboard
+                    inputMode.inputMode.isKeyboardFocus(returnFromKeyboardQueue)
             )
                 timelineFocus.requestFocus()
-            queueWasOpen = queueOpen
+            returnFromKeyboardQueue = queueOpen && queueOpenedFromKeyboard
         }
         // Defer status changes that would resize the row under an active reading gesture.
         val presentedTimeline = remember { mutableStateOf(incomingTimeline) }

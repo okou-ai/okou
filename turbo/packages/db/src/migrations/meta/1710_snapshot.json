@@ -1,5 +1,5 @@
 {
-  "id": "ef9f4b1f-10ad-4ad0-a8f5-2fd4d77c2675",
+  "id": "72a1334a-0fab-47fb-97a9-c08170618505",
   "prevId": "bcfa4d94-e704-4e41-9785-ef069aba3a6c",
   "version": "7",
   "dialect": "postgresql",
@@ -6146,6 +6146,24 @@
           "primaryKey": false,
           "notNull": true
         },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "autonomy_budget": {
+          "name": "autonomy_budget",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "run_id": {
           "name": "run_id",
           "type": "uuid",
@@ -6309,6 +6327,78 @@
           ],
           "isUnique": false,
           "where": "\"chat_events\".\"run_id\" IS NULL AND \"chat_events\".\"event_type\" IN ('input.prompt', 'input.automation', 'input.budget')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "chat_events_manual_input_owner_created_idx": {
+          "name": "chat_events_manual_input_owner_created_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"chat_events\".\"event_type\" IN ('input.prompt', 'input.budget') AND \"chat_events\".\"context_type\" IN ('web', 'slack', 'discord', 'wechat', 'feishu', 'teams', 'telegram', 'agentphone', 'email') AND \"chat_events\".\"user_id\" IS NOT NULL AND \"chat_events\".\"org_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "chat_events_v9_owner_backfill_idx": {
+          "name": "chat_events_v9_owner_backfill_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"chat_events\".\"user_id\" IS NULL OR \"chat_events\".\"org_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "chat_events_v9_followups_cleanup_idx": {
+          "name": "chat_events_v9_followups_cleanup_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"chat_events\".\"event_type\" = 'output.followups'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6486,6 +6576,10 @@
         "chat_events_input_context_type_check": {
           "name": "chat_events_input_context_type_check",
           "value": "\"chat_events\".\"event_type\" NOT IN ('input.prompt', 'input.automation', 'input.budget', 'input.rejected')\n          OR \"chat_events\".\"context_type\" IS NOT NULL"
+        },
+        "chat_events_autonomy_budget_check": {
+          "name": "chat_events_autonomy_budget_check",
+          "value": "\"chat_events\".\"autonomy_budget\" IS NULL OR (\"chat_events\".\"autonomy_budget\" >= 0 AND \"chat_events\".\"autonomy_budget\" <= 128)"
         }
       },
       "isRLSEnabled": false
@@ -20253,88 +20347,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.last_thread_run_meta": {
-      "name": "last_thread_run_meta",
-      "schema": "",
-      "columns": {
-        "chat_thread_id": {
-          "name": "chat_thread_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_run_id": {
-          "name": "last_run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "runner_group": {
-          "name": "runner_group",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runner_profile": {
-          "name": "runner_profile",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runner_id": {
-          "name": "runner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runner_heartbeat_generation": {
-          "name": "runner_heartbeat_generation",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runner_hostname": {
-          "name": "runner_hostname",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "last_thread_run_meta_chat_thread_id_chat_threads_id_fk": {
-          "name": "last_thread_run_meta_chat_thread_id_chat_threads_id_fk",
-          "tableFrom": "last_thread_run_meta",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "chat_thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

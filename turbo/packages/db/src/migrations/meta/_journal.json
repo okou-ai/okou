@@ -4422,8 +4422,15 @@
     {
       "idx": 1710,
       "version": "7",
-      "when": 1796692424627,
-      "tag": "1710_add_last_thread_run_meta",
+      "when": 1796690110236,
+      "tag": "1710_chat_event_v9_expand",
+      "breakpoints": true
+    },
+    {
+      "idx": 1711,
+      "version": "7",
+      "when": 1796696140805,
+      "tag": "1711_add_last_thread_run_meta",
       "breakpoints": true
     }
   ]

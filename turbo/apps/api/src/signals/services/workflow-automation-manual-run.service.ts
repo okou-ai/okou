@@ -1,5 +1,6 @@
 import { command } from "ccstate";
 import { nowDate } from "../../lib/time";
+import { loadRunAutonomyBudget$ } from "./autonomy-budget.service";
 import {
   loadAutomationOwnerTimezone$,
   loadAutomationWorkflowRunTarget$,
@@ -95,6 +96,12 @@ export const runOwnedWorkflowAutomationNow$ = command(
     );
     signal.throwIfAborted();
 
+    const sourceAutonomyBudget =
+      args.sourceRunId === undefined
+        ? null
+        : await set(loadRunAutonomyBudget$, args.sourceRunId, signal);
+    signal.throwIfAborted();
+
     const manualContext = manualTriggerContext({
       automation,
       workflowName: target.workflowName,
@@ -110,6 +117,7 @@ export const runOwnedWorkflowAutomationNow$ = command(
         chatThreadId,
         automationContext: manualContext,
         apiStartTime: currentTime.getTime(),
+        ...(sourceAutonomyBudget === null ? {} : { sourceAutonomyBudget }),
         triggerSource: workflowAutomationTriggerSource(automation),
         triggerBrief:
           buildWorkflowScheduleAutomationBrief({

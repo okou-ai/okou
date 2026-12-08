@@ -89,6 +89,8 @@ export function chatThreadInitializationCtes(args: {
   if (args.assistantMessage !== undefined) {
     const seed = prepareChatEvent({
       chatThreadId: args.thread.id,
+      userId: args.thread.userId,
+      orgId: args.orgId,
       eventType: "output.message",
       content: args.assistantMessage,
       createdAt: nowDate(),

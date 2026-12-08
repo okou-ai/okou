@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.1](https://github.com/okou-ai/okou/compare/ios-v0.88.0...ios-v0.88.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ios:** expand inline code chips when quoting or forking messages ([#54963](https://github.com/okou-ai/okou/issues/54963)) ([c5a8b03](https://github.com/okou-ai/okou/commit/c5a8b033c8394780b893d0736983ebe8793471ab))
+
 ## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
 
 

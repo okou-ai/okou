@@ -32,6 +32,10 @@ import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.WorkflowState
 import android.app.TimePickerDialog
+import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -300,6 +304,58 @@ class ChatListMenuStabilityTest {
 
         compose.runOnIdle { showFilter.value = true }
         compose.onNodeWithText("Mark all as read").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun systemBackDismissesOneLayerAndOutsideTouchClosesTheWorkspaceMenu() {
+        val page = mutableStateOf(2)
+        compose.setContent {
+            OkouTheme {
+                if (page.value != 0) {
+                    WorkspaceMenu(
+                        listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {}),
+                        close = { page.value = 0 },
+                        back = { page.value -= 1 },
+                    )
+                }
+            }
+        }
+        val popup = compose.onNodeWithTag("workspace_popup")
+        fun popupWindow() =
+            WindowInspector.getGlobalWindowViews().single {
+                (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+                    WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+            }
+        fun pressSystemBack() {
+            compose.runOnIdle {
+                val window = popupWindow()
+                for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
+                    assertTrue(
+                        window.dispatchKeyEvent(
+                            AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
+                        ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Filter").assertIsDisplayed()
+        pressSystemBack()
+        compose.onNodeWithText("More").assertIsDisplayed()
+        pressSystemBack()
+        popup.assertDoesNotExist()
+
+        compose.runOnIdle { page.value = 2 }
+        compose.onNodeWithText("Filter").assertIsDisplayed()
+        compose.runOnIdle {
+            val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try {
+                assertTrue(popupWindow().dispatchTouchEvent(outside))
+            } finally {
+                outside.recycle()
+            }
+        }
+        popup.assertDoesNotExist()
     }
 
     @Test

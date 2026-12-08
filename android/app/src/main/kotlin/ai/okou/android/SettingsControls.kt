@@ -789,11 +789,12 @@ internal fun SettingsSheet(
     titleFocus: FocusRequester? = null,
     confirmDismiss: (() -> Boolean)? = null,
     feedback: SettingsSheetFeedback? = null,
+    alwaysFullScreen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val compactHeight = isShortWindowHeight(window.height)
-    val fullScreen = compactHeight && fullScreenInShortWindow
+    val fullScreen = alwaysFullScreen || compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
     val headerBackAction = onBack ?: onDismiss
     val useFeedbackBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)

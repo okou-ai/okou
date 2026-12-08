@@ -57,6 +57,8 @@ export interface RunWorkflowAutomationNowArgs {
   readonly queueEventId?: string;
   readonly apiStartTime: number;
   readonly chatRunSource?: ChatRunSourceAnnotation;
+  /** Resolved source autonomy budget (0..128) for agent-delegated automation triggers. */
+  readonly sourceAutonomyBudget?: number;
   /** Exact member connector that durably delivered this provider event. */
   readonly connectorSourceId?: string;
   // Display-only trigger summary used by workflow annotations and run history.
@@ -127,6 +129,7 @@ interface WorkflowAutomationQueueEventArgs {
   readonly workflowName: string;
   readonly displayPrompt: string;
   readonly chatRunSource?: ChatRunSourceAnnotation;
+  readonly sourceAutonomyBudget?: number;
   readonly workflowAutomationEventType?: WorkflowAutomationEventType;
   readonly workflowAutomationEventPayload?: WorkflowAutomationEventPayload;
   readonly connectorSourceId?: string;
@@ -157,6 +160,11 @@ export function workflowAutomationQueueEventPlan(
   const values = {
     id: args.queueEventId ?? randomUUID(),
     chatThreadId: args.chatThreadId,
+    userId: automation.ownerUserId,
+    orgId: automation.orgId,
+    ...(args.sourceAutonomyBudget === undefined
+      ? {}
+      : { autonomyBudget: args.sourceAutonomyBudget }),
     eventType: "input.automation" as const,
     modelSelection: args.modelSelection,
     content: null,

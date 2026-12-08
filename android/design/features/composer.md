@@ -323,7 +323,11 @@ to reopen the surface.
 Align the floating panel to composer edges and leave an 8dp gap above the
 composer and below the app bar. Cap at 240dp and scroll all results
 internally. Show it if a complete candidate and applicable heading fit.
-Use the full-screen Workflow reference picker in a shorter space.
+Use the full-screen Workflow reference picker in a shorter space once
+IME composition commits.
+Start its search with the command at the caret. Selecting replaces that
+command, and dismissal keeps the draft and caret.
+Show conversation Snackbar feedback in the full-screen picker while it is open.
 Follow the IME, using `Surface`, 1dp `OutlineVariant`, 12dp corners,
 4dp padding and overlay elevation. Group headings use `labelMedium` (12/16sp,
 weight 500) supporting copy with 8dp side and 4dp vertical insets.

@@ -151,6 +151,7 @@ function replacementTarget(source: ActiveInputSourceRow) {
     contextType: source.contextType,
     contextId: source.contextId,
     modelSelection: source.modelSelection,
+    autonomyBudget: source.autonomyBudget,
   };
 }
 

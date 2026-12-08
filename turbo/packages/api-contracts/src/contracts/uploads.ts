@@ -91,6 +91,7 @@ const multipartAbortResponseSchema = object({
 const completeRequestSchema = object({
   id: uuid(),
   contentType: string().min(1).max(200).optional(),
+  /** Retained as an optional no-op for older CLI, iOS, and Android clients. */
   presentationOutput: presentationOutputSchema.optional(),
 });
 

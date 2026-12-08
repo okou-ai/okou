@@ -98,6 +98,7 @@ import { cronRenewGmailWatchesRoutes } from "./routes/cron-renew-gmail-watches";
 import { cronRenewGoogleCalendarWatchesRoutes } from "./routes/cron-renew-google-calendar-watches";
 import { cronRenewGoogleFormsWatchesRoutes } from "./routes/cron-renew-google-forms-watches";
 import { cronRenewGoogleWorkspaceEventSubscriptionsRoutes } from "./routes/cron-renew-google-workspace-event-subscriptions";
+import { cronBackfillChatEventsV9Routes } from "./routes/cron-backfill-chat-events-v9";
 import { cronRetainChatEventsRoutes } from "./routes/cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "./routes/cron-snapshot-chat-events";
 import { cronSteerRunTimeBudgetRoutes } from "./routes/cron-steer-run-time-budget";
@@ -315,6 +316,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronProjectChatEventSearchRoutes,
   ...cronSnapshotChatEventsRoutes,
   ...cronRetainChatEventsRoutes,
+  ...cronBackfillChatEventsV9Routes,
   ...cronCompactUsageEventsRoutes,
   ...cronCleanupSandboxesRoutes,
   ...cronCleanupXResourceReadsRoutes,
