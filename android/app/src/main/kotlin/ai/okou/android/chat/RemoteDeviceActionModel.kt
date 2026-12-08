@@ -10,7 +10,8 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.time.Instant
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,7 +88,7 @@ internal constructor(
             return if (entry.request == request) entry.phase else Phase.Unavailable
         }
 
-        fun phase(request: RemoteDeviceRequest, now: Instant = Instant.now()): Phase {
+        fun phase(request: RemoteDeviceRequest, now: Instant = Clock.System.now()): Phase {
             val phase = requestPhase(request)
             val device = devices[request.deviceId]
             val granted = device?.hasActiveAccess(now) == true
@@ -239,8 +240,8 @@ internal constructor(
             // Directory readback may have confirmed a grant while the receipt was in flight.
             val beforeGrant = mutable.value
             if (
-                beforeGrant.devices[request.deviceId]?.hasActiveAccess(Instant.now()) == true ||
-                    beforeGrant.directoryStatus == DirectoryStatus.Loading
+                beforeGrant.devices[request.deviceId]?.hasActiveAccess(Clock.System.now()) ==
+                    true || beforeGrant.directoryStatus == DirectoryStatus.Loading
             ) {
                 setPhase(request, Phase.Ready)
                 return@launch
@@ -333,5 +334,5 @@ internal constructor(
 private fun RemoteDeviceDirectoryDevicesItem.hasActiveAccess(now: Instant): Boolean {
     if (!accessAllowed) return false
     val expiry = accessExpiresAt ?: return true
-    return runCatching { Instant.parse(expiry).isAfter(now) }.getOrDefault(false)
+    return runCatching { Instant.parse(expiry) > now }.getOrDefault(false)
 }

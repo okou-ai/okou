@@ -10,7 +10,9 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.RemoteDeviceActionModel.Phase
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
-import java.time.Instant
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -251,7 +253,7 @@ class RemoteDeviceActionModelTest {
             runCurrent()
             assertEquals(1, fixture.directoryReads)
 
-            val expiry = Instant.now().plusSeconds(3600)
+            val expiry = Clock.System.now() + 1.hours
             fixture.readDirectory = {
                 fixture.directory("Desktop", granted = true, expiry = expiry)
             }
@@ -366,7 +368,7 @@ class RemoteDeviceActionModelTest {
                 deviceId,
                 "Desktop",
                 true,
-                Instant.now().plusSeconds(3600).toString(),
+                (Clock.System.now() + 1.hours).toString(),
             )
         }
 
