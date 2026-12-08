@@ -30,7 +30,6 @@ private enum class HistoryEventType {
     @SerialName("input.rejected") InputRejected,
     @SerialName("output.message") OutputMessage,
     @SerialName("output.error") OutputError,
-    @SerialName("output.followups") OutputFollowups,
     @SerialName("run.completed") RunCompleted,
     @SerialName("run.failed") RunFailed,
     @SerialName("run.cancelled") RunCancelled,
@@ -126,7 +125,6 @@ private constructor(
                     HistoryEventType.InputRejected,
                     HistoryEventType.OutputMessage,
                     HistoryEventType.OutputError,
-                    HistoryEventType.OutputFollowups,
                     HistoryEventType.RunCompleted ->
                         wire["payload"]?.takeUnless { it === JsonNull }?.jsonObject
                     else -> null
@@ -135,7 +133,6 @@ private constructor(
                 when (facts.eventType) {
                     HistoryEventType.OutputMessage,
                     HistoryEventType.OutputError,
-                    HistoryEventType.OutputFollowups,
                     HistoryEventType.RunCompleted ->
                         payload?.let {
                             historyJson.decodeFromJsonElement<HistoryContent>(it).content

@@ -17,10 +17,12 @@ export interface ChatEventRelationSource {
 }
 export type PreparedChatEventRow = Omit<
   typeof chatEvents.$inferInsert,
-  "seqId" | "contextType" | "id" | "createdAt"
+  "seqId" | "contextType" | "id" | "createdAt" | "userId" | "orgId"
 > & {
   readonly id: string;
   readonly createdAt: Date;
+  readonly userId?: string | null;
+  readonly orgId?: string | null;
   readonly contextType?: string | null;
 };
 

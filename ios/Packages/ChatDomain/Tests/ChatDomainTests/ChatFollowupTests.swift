@@ -4,11 +4,7 @@ import XCTest
 
 final class ChatFollowupTests: XCTestCase {
   func testFollowupKeyIsTheLatestInputOnceItsRunCompleted() throws {
-    // Old recommendation rows still arrive in history; they decode but recommend nothing.
-    let legacy = event(
-      4, .outputFollowups,
-      content: "{\"version\":1,\"followups\":[{\"prompt\":\"Continue\",\"kind\":\"talk\"}]}")
-    let history = try project(completed + [legacy, event(5, .usageRecorded)])
+    let history = try project(completed + [event(5, .usageRecorded)])
     XCTAssertEqual(history.latestCompletedUserEventID, "1")
     XCTAssertEqual(history.messages, try project(completed).messages)
     // A queued automation has not started a turn, so it does not replace the key.

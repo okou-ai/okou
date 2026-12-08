@@ -14,11 +14,23 @@ import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-s
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
 import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
 import { command, computed, type Computed } from "ccstate";
-import { and, asc, desc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  lte,
+  not,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { pgTextDecoder } from "../../lib/db-structured-result";
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
+import { PREVIOUS_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSION } from "../../lib/chat-event-snapshot-upgrade";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
 export interface CompletedRunOutput {
@@ -99,6 +111,12 @@ export const snapshotCandidateHead = alias(
   "current_chat_event_snapshot",
 );
 
+/** Chat Event V9 transition (removed in Release 3): V8 pointer beside V9. */
+export const snapshotCandidatePrevious = alias(
+  chatEventSnapshots,
+  "previous_chat_event_snapshot",
+);
+
 export function snapshotCandidateSelection() {
   return {
     chatThreadId: chatThreads.id,
@@ -111,6 +129,13 @@ export function snapshotCandidateSelection() {
     headTerminalEventId: snapshotCandidateHead.terminalEventId,
     headObjectKey: snapshotCandidateHead.objectKey,
     headArchiveSchemaVersion: snapshotCandidateHead.archiveSchemaVersion,
+    previousId: snapshotCandidatePrevious.id,
+    previousLastSeqId: snapshotCandidatePrevious.lastSeqId,
+    previousLastEventId: snapshotCandidatePrevious.lastEventId,
+    previousTerminalSeqId: snapshotCandidatePrevious.terminalSeqId,
+    previousTerminalEventId: snapshotCandidatePrevious.terminalEventId,
+    previousObjectKey: snapshotCandidatePrevious.objectKey,
+    previousArchiveSchemaVersion: snapshotCandidatePrevious.archiveSchemaVersion,
   };
 }
 
@@ -283,6 +308,42 @@ export const currentSnapshotPointer$ = command(
   },
 );
 
+/**
+ * Chat Event V9 transition: physical coverage of V8 pointers for threads whose
+ * V9 Snapshot has not been published yet. Raw Events below it may already be
+ * reclaimed, so such cursors must rebuild from a (read-time upgraded) V9
+ * Snapshot. Removed in Release 3 once every Snapshot pointer is V9 and pre-V9
+ * APIs have left the rollback window.
+ */
+export async function previousSnapshotCoverage(
+  db: ReadonlyDb,
+  threadIds: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
+  if (threadIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({
+      threadId: chatEventSnapshots.chatThreadId,
+      lastSeqId: chatEventSnapshots.lastSeqId,
+    })
+    .from(chatEventSnapshots)
+    .where(
+      and(
+        inArray(chatEventSnapshots.chatThreadId, threadIds),
+        eq(
+          chatEventSnapshots.archiveSchemaVersion,
+          PREVIOUS_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSION,
+        ),
+      ),
+    );
+  return new Map(
+    rows.map((row): readonly [string, number] => {
+      return [row.threadId, row.lastSeqId];
+    }),
+  );
+}
+
 function cursorMatches(
   cursor: { readonly lastEventId: string | null; readonly lastSeqId: number },
   args: ChatEventRowsArgs,
@@ -359,7 +420,11 @@ function cursorContinuationSeqId(
     // the client must start from that Snapshot's paired cursor.
     if (
       args.sinceSeqId === THREAD_START_SEQ_ID &&
-      currentSnapshot === undefined
+      currentSnapshot === undefined &&
+      // Chat Event V9 transition (removed in Release 3): a V8 pointer is archived.
+      !(await previousSnapshotCoverage(get(db$), [args.threadId])).has(
+        args.threadId,
+      )
     ) {
       return THREAD_START_SEQ_ID;
     }

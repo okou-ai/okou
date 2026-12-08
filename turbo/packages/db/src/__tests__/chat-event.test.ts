@@ -34,6 +34,8 @@ describe("chatEvents schema", () => {
       "seq_id",
       "created_at",
     ]);
+    expect(chatEvents.userId.notNull).toBe(true);
+    expect(chatEvents.orgId.notNull).toBe(true);
     expect(chatEvents.payload.notNull).toBeFalsy();
     expect(chatEvents.payload.hasDefault).toBeFalsy();
     expect(chatEvents.failureReason.notNull).toBeFalsy();
@@ -55,8 +57,6 @@ describe("chatEvents schema", () => {
       "chat_events_run_terminal_unique",
       "chat_events_thread_runless_input_seq_idx",
       "chat_events_thread_seq_unique",
-      "chat_events_v9_followups_cleanup_idx",
-      "chat_events_v9_owner_backfill_idx",
       "idx_chat_events_created_at_id",
       "idx_chat_events_thread_created",
       "idx_chat_events_thread_run_terminal_created",
@@ -166,7 +166,7 @@ describe("chatEventSnapshots schema", () => {
 
     expect(chatEventSnapshots.terminalEventId.notNull).toBe(false);
     expect(chatEventSnapshots.terminalSeqId.notNull).toBe(false);
-    expect(chatEventSnapshots.archiveSchemaVersion.default).toBe(8);
+    expect(chatEventSnapshots.archiveSchemaVersion.default).toBe(9);
     expect(
       config.indexes.map((index) => {
         return { name: index.config.name, unique: index.config.unique };

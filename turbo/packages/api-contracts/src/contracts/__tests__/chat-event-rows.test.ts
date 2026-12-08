@@ -135,7 +135,6 @@ function projectableRow(eventType: ChatEventType): ChatEventRow {
     "output.error": {
       payload: { content: "display error", error: "output error" },
     },
-    "output.followups": { payload: { content: "followups" } },
     "run.completed": { runId },
     "run.failed": {
       runId,
@@ -263,7 +262,7 @@ describe("Chat Event Raw Event cursor contract", () => {
 
 describe("Chat Event versioned read contract", () => {
   it("requires the Snapshot terminal event ID", () => {
-    expect(CURRENT_CHAT_EVENT_SCHEMA_VERSION).toBe(8);
+    expect(CURRENT_CHAT_EVENT_SCHEMA_VERSION).toBe(9);
     const snapshotResponse = {
       url: "https://example.com/snapshot.ndjson.gz",
       expiresInSeconds: 900,

@@ -155,21 +155,8 @@ function buildPreparationTables(
         autonomyBudget: sql`${chatEvents.autonomyBudget}`
           .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
           .as("event_autonomy_budget"),
-        sourceAutonomyBudget: sql`${agentRuns.autonomyBudget}`
-          .mapWith(nullableDriverValueDecoder(agentRuns.autonomyBudget))
-          .as("source_autonomy_budget"),
       })
       .from(chatEvents)
-      .leftJoin(
-        agentRuns,
-        and(
-          eq(chatEvents.contextType, "agent_run"),
-          eq(agentRuns.id, chatEvents.contextId),
-          requestInput?.sourceAutonomyBudget === undefined
-            ? undefined
-            : ne(chatEvents.id, requestInput.id),
-        ),
-      )
       .where(queuedThreadInputCondition(claim.chatThreadId))
       .orderBy(asc(chatEvents.seqId))
       .limit(1),
@@ -571,8 +558,6 @@ function materializePreparationSnapshot(
   const pickedEvent: PickedThreadInputEvent = {
     ...picked,
     chatThreadId: thread.id,
-    sourceAutonomyBudget:
-      owned?.sourceAutonomyBudget ?? picked.sourceAutonomyBudget,
     autonomyBudget: owned
       ? (owned.sourceAutonomyBudget ?? null)
       : picked.autonomyBudget,
@@ -754,7 +739,6 @@ export function materializeEnqueuedChatPreparation(
           id: input.id,
           eventType: "input.prompt",
           autonomyBudget: input.sourceAutonomyBudget ?? null,
-          sourceAutonomyBudget: null,
           userMessage: null,
           modelSelection: null,
           requiredOfficialWorkflowIds: null,

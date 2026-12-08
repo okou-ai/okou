@@ -2,7 +2,6 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:client
 
 import type {
-  cronBackfillChatEventsV9Contract as OriginalCronBackfillChatEventsV9Contract,
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
   cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
@@ -35,20 +34,6 @@ import type {
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
 } from "../contracts/cron";
 import type { ClientDescriptor } from "./types";
-
-export const cronBackfillChatEventsV9Contract: ClientDescriptor<
-  typeof OriginalCronBackfillChatEventsV9Contract
-> = {
-  backfill: {
-    method: "GET",
-    path: "/api/cron/backfill-chat-events-v9",
-    statuses: {
-      200: true,
-      401: true,
-      500: true,
-    },
-  },
-};
 
 export const cronBrowserReconcileContract: ClientDescriptor<
   typeof OriginalCronBrowserReconcileContract

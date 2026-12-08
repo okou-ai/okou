@@ -2177,11 +2177,6 @@ describe("chat-events-pi-lifecycle", () => {
           actor,
           run1.threadId,
         );
-        expect(
-          afterFirst.events.filter((event) => {
-            return event.eventType === "output.followups";
-          }),
-        ).toStrictEqual([]);
         const completedInputEvent = afterFirst.events.find((event) => {
           return (
             event.eventType === "input.prompt" && event.runId === run1.runId

@@ -110,17 +110,6 @@ const chatEvents = [
     createdAt: CREATED_AT,
   },
   {
-    id: "output-followups",
-    seqId: 7,
-    threadId: THREAD_ID,
-    eventType: "output.followups",
-    content: JSON.stringify({
-      version: 1,
-      followups: [{ prompt: "Continue", kind: "talk" }],
-    }),
-    createdAt: CREATED_AT,
-  },
-  {
     id: "run-completed",
     seqId: 8,
     threadId: THREAD_ID,
@@ -265,7 +254,6 @@ describe("ChatEvent catalog", () => {
       "run.failed",
       "run.cancelled",
     ]);
-    expect(isChatEventContentTextType("output.followups")).toBe(false);
   });
 
   it("emits canonical responses for every catalog leaf", () => {
@@ -281,11 +269,9 @@ describe("ChatEvent revocation rules", () => {
   const validPairs = new Set([
     "input.prompt->input.prompt",
     "input.prompt->input.automation",
-    "input.prompt->output.followups",
     "input.budget->input.budget",
     "input.rejected->input.prompt",
     "input.rejected->input.automation",
-    "input.rejected->output.followups",
     "control.revoke->input.prompt",
     "control.revoke->input.automation",
     "control.revoke->input.budget",
@@ -304,7 +290,7 @@ describe("ChatEvent revocation rules", () => {
   });
 });
 
-describe("output.followups content", () => {
+describe("chat followups content document", () => {
   const followups = [
     { prompt: "Save this process as a workflow", kind: "workflow" as const },
     { prompt: "Notify me when they reply", kind: "email" as const },
@@ -317,16 +303,6 @@ describe("output.followups content", () => {
   const content = JSON.stringify({ version: 1, followups });
 
   it("strictly parses the version-1 document without losing item fields", () => {
-    const event = chatEvents.find((candidate) => {
-      return candidate.eventType === "output.followups";
-    });
-    if (!event) {
-      throw new Error("Missing followups fixture");
-    }
-    expect(chatEventSchema.parse({ ...event, content })).toStrictEqual({
-      ...event,
-      content,
-    });
     expect(serializeChatFollowupsContent(followups)).toBe(content);
     expect(parseChatFollowupsContent(content)).toStrictEqual({
       version: 1,

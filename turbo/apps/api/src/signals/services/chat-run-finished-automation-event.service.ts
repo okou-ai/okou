@@ -23,7 +23,6 @@ import { db$, writeDb$ } from "../external/db";
 
 import { settle, settleIncludingAbort } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import { loadRunAutonomyBudget$ } from "./autonomy-budget.service";
 import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import { chatEventInsertSql } from "./chat-event.service";
@@ -445,11 +444,7 @@ const admitChatRunFinishedWithBindingRetry$ = command(
  */
 export const dispatchChatRunFinishedAutomationEvents$ = command(
   async ({ set }, event: ChatRunFinishedEvent, signal: AbortSignal) => {
-    const sourceBudget =
-      event.sourceAutonomyBudget !== undefined
-        ? event.sourceAutonomyBudget
-        : await set(loadRunAutonomyBudget$, event.runId, signal);
-    signal.throwIfAborted();
+    const sourceBudget = event.sourceAutonomyBudget;
     if (sourceBudget === null) {
       return;
     }

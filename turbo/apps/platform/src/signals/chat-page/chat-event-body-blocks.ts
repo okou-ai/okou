@@ -4,7 +4,6 @@ import {
 } from "@okouai/api-contracts/contracts/chat-events";
 import { messageDocumentToDisplayText } from "../okou-page/user-message-document-codec.ts";
 import {
-  isFollowupsEvent,
   isInterruptControlEvent,
   isRecallControlEvent,
 } from "@okouai/api-contracts/contracts/chat-event-semantics";
@@ -39,11 +38,7 @@ function chatEventBodyContent(event: ChatEvent): string {
 }
 
 function skipsEventBodyRendering(event: ChatEvent): boolean {
-  return (
-    isInterruptControlEvent(event) ||
-    isRecallControlEvent(event) ||
-    isFollowupsEvent(event)
-  );
+  return isInterruptControlEvent(event) || isRecallControlEvent(event);
 }
 
 /** A provisional message can still gain more bytes at its current URL tail. */

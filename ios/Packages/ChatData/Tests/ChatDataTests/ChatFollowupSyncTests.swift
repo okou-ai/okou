@@ -127,30 +127,23 @@ final class ChatFollowupSyncTests: XCTestCase {
     let sync = ChatSync(client: fixture.client, cache: cache)
     let first = try await sync.eventHistory(threadID: "thread")
     XCTAssertEqual(first.latestCompletedUserEventID, Self.id(1))
-    // An old recommendations row still decodes without becoming a message or a new key.
-    let content =
-      "{\"version\":1,\"followups\":[{\"prompt\":\"Make slides\",\"kind\":\"generate\",\"generationType\":\"presentation\"}]}"
-    tail.withLock { $0.append(try! row(4, type: "output.followups", content: content)) }
-    let late = try await sync.eventHistory(threadID: "thread")
-    XCTAssertEqual(late.latestCompletedUserEventID, Self.id(1))
-    XCTAssertEqual(late.messages, first.messages)
 
     await cache.close()
     let restartedCache = directory.cache(scope: scope)
     let restarted = ChatSync(client: fixture.client, cache: restartedCache)
     let cached = await restarted.cachedHistory(threadID: "thread")
-    XCTAssertEqual(cached, late)
+    XCTAssertEqual(cached, first)
     tail.withLock {
       $0 += [
-        try! row(5, type: "input.prompt", content: "Shorter", run: "next"),
-        try! row(6, type: "output.message", content: "New answer", run: "next")
+        try! row(4, type: "input.prompt", content: "Shorter", run: "next"),
+        try! row(5, type: "output.message", content: "New answer", run: "next")
       ]
     }
     let running = try await restarted.eventHistory(threadID: "thread")
     XCTAssertNil(running.latestCompletedUserEventID)
-    tail.withLock { $0.append(try! row(7, type: "run.completed", run: "next")) }
+    tail.withLock { $0.append(try! row(6, type: "run.completed", run: "next")) }
     let newer = try await restarted.eventHistory(threadID: "thread")
-    XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(5))
+    XCTAssertEqual(newer.latestCompletedUserEventID, Self.id(4))
     await restartedCache.close()
     let refreshed = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let restoredNewer = await refreshed.cachedHistory(threadID: "thread")

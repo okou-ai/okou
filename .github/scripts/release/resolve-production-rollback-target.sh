@@ -176,6 +176,7 @@ readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-cla
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
+readonly CHAT_EVENT_V9_RELEASE_1_API_PATH=.github/rollback-floors/chat-event-v9-release-1-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1126,6 +1127,23 @@ if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" origin/main; 
 fi
 if ! git merge-base --is-ancestor "$run_built_in_admissions_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Run built-in admissions retirement: ${run_built_in_admissions_floor}."
+fi
+
+# #54953 (Chat Event V9 Release 1) retired all output.followups writers and
+# populates chat_events.user_id and chat_events.org_id on every new write.
+# Migration 1711 tightens user_id/org_id to NOT NULL and removes
+# output.followups from chat_events_event_type_check, so earlier APIs fail writes.
+if ! chat_event_v9_release_1_floor=$(git show "origin/main:${CHAT_EVENT_V9_RELEASE_1_API_PATH}"); then
+  fail "Cannot read the Chat Event V9 Release 1 rollback floor from main."
+fi
+if [[ ! "$chat_event_v9_release_1_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid Chat Event V9 Release 1 rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" origin/main; then
+  fail "Chat Event V9 Release 1 rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_event_v9_release_1_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Chat Event V9 Release 1: ${chat_event_v9_release_1_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

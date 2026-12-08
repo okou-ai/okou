@@ -144,15 +144,6 @@ final class RecommendedFollowupTests: XCTestCase {
     XCTAssertEqual(
       shown?.followups,
       [.init(prompt: "Turn this into slides", kind: .generate, generationType: .presentation)])
-    // An old recommendation row still arrives in history; the same key keeps its original read.
-    fixture.append(
-      try followupRow(
-        4, type: "output.followups", run: run,
-        content: #"{"version":1,"followups":[{"prompt":"Older","kind":"talk"}]}"#))
-    await conversation.refresh()
-    XCTAssertEqual(conversation.history?.persistedEventIDs.count, 4)
-    let refreshed = try await conversation.graph.get(followup.value).value
-    XCTAssertEqual(refreshed, source)
     XCTAssertEqual(followupRequests(), 1)
 
     let host = UIHostingController(rootView: MentionComposerHarness(state: conversation.composer))

@@ -370,9 +370,12 @@ type InsertChatEventConflict = "none" | "any" | "id" | "run-lifecycle";
 
 type PersistedChatEvent = Omit<
   CanonicalChatEventInsert,
-  "seqId" | "contextType"
+  "seqId" | "contextType" | "userId" | "orgId"
 > &
-  ChatEventContextPointer;
+  ChatEventContextPointer & {
+    readonly userId?: string | null;
+    readonly orgId?: string | null;
+  };
 
 type ChatEventContextPointer = {
   readonly contextType?: string | null;

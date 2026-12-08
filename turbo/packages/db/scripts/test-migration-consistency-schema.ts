@@ -278,7 +278,6 @@ async function validateCanonicalChatEventTypes(dbUrl: string): Promise<void> {
       "input.prompt",
       "input.rejected",
       "output.error",
-      "output.followups",
       "output.message",
       "run.cancelled",
       "run.completed",
@@ -372,6 +371,8 @@ async function validateCanonicalChatMessageStorage(
     `
       INSERT INTO "chat_events" (
         "chat_thread_id",
+        "user_id",
+        "org_id",
         "context_type",
         "event_type",
         "payload",
@@ -379,6 +380,8 @@ async function validateCanonicalChatMessageStorage(
       )
       VALUES (
         $1,
+        'user_migration_test',
+        'org_migration_test',
         'web',
         'input.prompt',
         $3::jsonb,
@@ -407,12 +410,16 @@ async function validateCanonicalChatMessageStorage(
     `
       INSERT INTO "chat_events" (
         "chat_thread_id",
+        "user_id",
+        "org_id",
         "event_type",
         "payload",
         "seq_id"
       )
       VALUES (
         $1,
+        'user_migration_test',
+        'org_migration_test',
         'output.message',
         '{"content":"second typed API migration test"}'::jsonb,
         $2
@@ -684,6 +691,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -694,6 +703,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074510',
             $1,
+            'user_context_check',
+            'org_context_check',
             'output.message',
             NULL,
             NULL,
@@ -703,6 +714,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074511',
             $1,
+            'user_context_check',
+            'org_context_check',
             'output.message',
             'slack',
             '00000000-0000-4000-8000-000000074503',
@@ -712,6 +725,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074512',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'web',
             NULL,
@@ -721,6 +736,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074515',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.rejected',
             'web',
             NULL,
@@ -730,6 +747,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074517',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'discord',
             '00000000-0000-4000-8000-000000074506',
@@ -739,6 +758,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074599',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'email',
             '00000000-0000-4000-8000-000000074507',
@@ -748,6 +769,8 @@ async function validateChatEventContextPointerConstraints(
           (
             '00000000-0000-4000-8000-000000074521',
             $1,
+            'user_context_check',
+            'org_context_check',
             'input.prompt',
             'proactive',
             '00000000-0000-4000-8000-000000074521',
@@ -789,6 +812,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_id",
           "seq_id"
@@ -796,6 +821,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074513',
           $1,
+          'user_context_check',
+          'org_context_check',
           'output.message',
           '00000000-0000-4000-8000-000000074504',
           3
@@ -810,6 +837,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -818,6 +847,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074514',
           $1,
+          'user_context_check',
+          'org_context_check',
           'output.message',
           'unsupported',
           '00000000-0000-4000-8000-000000074505',
@@ -833,6 +864,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -842,6 +875,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074516',
           $1,
+          'user_context_check',
+          'org_context_check',
           'input.prompt',
           NULL,
           NULL,
@@ -858,6 +893,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "event_type",
           "context_type",
           "context_id",
@@ -867,6 +904,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074518',
           $1,
+          'user_context_check',
+          'org_context_check',
           'input.rejected',
           NULL,
           NULL,
@@ -932,6 +971,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "autonomy_budget",
           "event_type",
           "context_type",
@@ -941,6 +982,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074521',
           $1,
+          'user_context_check',
+          'org_context_check',
           -1,
           'input.prompt',
           'agent_run',
@@ -957,6 +1000,8 @@ async function validateChatEventContextPointerConstraints(
         INSERT INTO "chat_events" (
           "id",
           "chat_thread_id",
+          "user_id",
+          "org_id",
           "autonomy_budget",
           "event_type",
           "context_type",
@@ -966,6 +1011,8 @@ async function validateChatEventContextPointerConstraints(
         VALUES (
           '00000000-0000-4000-8000-000000074522',
           $1,
+          'user_context_check',
+          'org_context_check',
           129,
           'input.prompt',
           'agent_run',

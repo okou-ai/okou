@@ -96,9 +96,9 @@ export const chatEvents = pgTable(
       )
       .notNull(),
     /** Server-private owner denormalized from `chat_threads.user_id`. */
-    userId: text("user_id"),
+    userId: text("user_id").notNull(),
     /** Server-private workspace denormalized from `chat_threads.org_id`. */
-    orgId: text("org_id"),
+    orgId: text("org_id").notNull(),
     /**
      * Server-private resolved source autonomy budget (0..128) captured at
      * enqueue time for cross-thread agent delegations (`okou chat send`,
@@ -202,14 +202,6 @@ export const chatEvents = pgTable(
             table.orgId,
           ),
         ),
-      // Temporary Release 1 partial index for background owner backfill; drop in Release 2.
-      index("chat_events_v9_owner_backfill_idx")
-        .on(table.createdAt.desc(), table.id.desc())
-        .where(sql`${table.userId} IS NULL OR ${table.orgId} IS NULL`),
-      // Temporary Release 1 partial index for background output.followups cleanup; drop in Release 2.
-      index("chat_events_v9_followups_cleanup_idx")
-        .on(table.createdAt.desc(), table.id.desc())
-        .where(sql`${table.eventType} = 'output.followups'`),
       uniqueIndex("chat_events_revokes_event_id_not_null_unique")
         .on(table.revokesEventId)
         .where(sql`${table.revokesEventId} IS NOT NULL`),
@@ -243,7 +235,6 @@ export const chatEvents = pgTable(
           'input.rejected',
           'output.message',
           'output.error',
-          'output.followups',
           'run.completed',
           'run.failed',
           'run.cancelled',

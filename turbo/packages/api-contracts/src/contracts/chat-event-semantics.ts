@@ -22,12 +22,6 @@ export function isRecallControlEvent(
   return event.eventType === "control.revoke";
 }
 
-export function isFollowupsEvent(
-  event: ChatEvent,
-): event is Extract<ChatEvent, { eventType: "output.followups" }> {
-  return event.eventType === "output.followups";
-}
-
 export function isUsageEvent(
   event: ChatEvent,
 ): event is Extract<ChatEvent, { eventType: "usage.recorded" }> {

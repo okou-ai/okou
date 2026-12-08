@@ -1,4 +1,3 @@
-import type { agentRuns } from "@okouai/db/runtime/agent-run";
 import type {
   ChatEventUserMessage,
   chatEvents,
@@ -27,6 +26,5 @@ export type PickedThreadInputEvent = Readonly<
       readonly thread: PickedChatThread;
       readonly preparation: ChatRunPreparationFacts;
       userMessage: ChatEventUserMessage | null;
-      sourceAutonomyBudget: typeof agentRuns.$inferSelect.autonomyBudget | null;
     }
 >;

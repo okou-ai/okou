@@ -21,7 +21,7 @@ public actor ChatSync {
   }
 
   let client: APIClient
-  private let chatEventSchemaVersion = 8
+  private let chatEventSchemaVersion = 9
   private typealias CachedHistory = ChatHistoryIO.State
   private var historyIO: ChatHistoryIO {
     ChatHistoryIO(client: client, cache: cache, schemaVersion: chatEventSchemaVersion)

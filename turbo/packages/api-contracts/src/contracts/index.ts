@@ -84,7 +84,6 @@ export {
 } from "./chat-events";
 export {
   groupSemanticChatEvents,
-  isFollowupsEvent,
   isInterruptControlEvent,
   isInterruptedAssistantCancellation,
   isRecallControlEvent,
@@ -474,7 +473,6 @@ export {
   type ChatThreadDraft,
   type ChatEvent,
   type ChatEventSendBody,
-  type ChatFollowupsEvent,
   type ChatAutomationEvent,
   type ChatInputEvent,
   type ChatPromptEvent,

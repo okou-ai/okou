@@ -327,11 +327,6 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
                     HistoryRole.Assistant
                 }
-                // Retained history only. Recommendations come from the follow-up endpoint.
-                "output.followups" -> {
-                    if (row.content == null) return@mapNotNull null
-                    HistoryRole.System
-                }
                 else -> return@mapNotNull null
             }
         HistoryMessage(

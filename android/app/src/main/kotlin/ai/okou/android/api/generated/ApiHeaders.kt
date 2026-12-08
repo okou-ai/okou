@@ -9,5 +9,5 @@ internal object ApiHeaders {
     const val SESSION_HEADER = "X-Client-Session-Id"
     const val REQUEST_HEADER = "X-Client-Request-Id"
     const val CHAT_UPLOADED_FILE_PATH = "/api/web/file-url"
-    const val CHAT_EVENT_SCHEMA_VERSION = 8
+    const val CHAT_EVENT_SCHEMA_VERSION = 9
 }

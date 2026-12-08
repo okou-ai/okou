@@ -55,7 +55,6 @@ import type {
   CodexServiceTier,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { resolveChatEventRecommendedFollowups } from "@okouai/api-contracts/validators/chat-threads";
 import {
   linkLayoutSegment,
   type LinkLayout,
@@ -90,7 +89,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { literal, object, uuid, type infer as zInfer } from "zod";
-import { alias, PgDialect } from "drizzle-orm/pg-core";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   normalChatInputConditionalValues,
   normalChatInputUpdateSet,
@@ -2714,15 +2713,11 @@ const startNormalSendRevocation$ = command(
         args.enqueueTiming,
         "followup_validation",
         () => {
-          return set(
-            validateNormalRevocationTarget$,
-            {
-              threadId: existing.id,
-              revokesEventId: args.body.revokesEventId,
-              clientEventId: args.body.clientEventId,
-            },
-            signal,
-          );
+          return set(validateNormalRevocationTarget$, {
+            threadId: existing.id,
+            revokesEventId: args.body.revokesEventId,
+            clientEventId: args.body.clientEventId,
+          });
         },
       );
     });
@@ -3707,87 +3702,24 @@ interface NormalRevocationTarget {
   readonly replacementTarget: NormalReplacementTarget;
 }
 const validateNormalRevocationTarget$ = command(
-  async (
-    { get },
+  (
+    _ctx,
     params: {
       readonly threadId: string;
       readonly revokesEventId: string | undefined;
       readonly clientEventId: string | undefined;
     },
-    signal: AbortSignal,
-  ): Promise<
+  ):
     | NormalSendFailure
     | CreatedChatEventResponse
     | NormalRevocationTarget
-    | undefined
-  > => {
-    const db = get(db$);
+    | undefined => {
+    void params.threadId;
+    void params.clientEventId;
     if (!params.revokesEventId) {
       return undefined;
     }
-    // One statement reads the follow-up, its replacement projection and any
-    // input that already revoked it.
-    const revoker = alias(chatEvents, "followup_revoker");
-    const existingRevoker = db
-      .select({ id: revoker.id, createdAt: revoker.createdAt })
-      .from(revoker)
-      .where(
-        and(
-          eq(revoker.chatThreadId, params.threadId),
-          eq(revoker.revokesEventId, params.revokesEventId),
-        ),
-      )
-      .limit(1)
-      .as("followup_existing_revoker");
-    const [target] = await db
-      .select({
-        id: chatEvents.id,
-        chatThreadId: chatEvents.chatThreadId,
-        createdAt: chatEvents.createdAt,
-        eventType: chatEvents.eventType,
-        contextType: chatEvents.contextType,
-        contextId: chatEvents.contextId,
-        modelSelection: canonicalChatInputModelSelection(),
-        content: canonicalChatEventContent(),
-        existingRevoker: {
-          id: existingRevoker.id,
-          createdAt: existingRevoker.createdAt,
-        },
-      })
-      .from(chatEvents)
-      .leftJoinLateral(existingRevoker, sql`true`)
-      .where(
-        and(
-          eq(chatEvents.id, params.revokesEventId),
-          eq(chatEvents.chatThreadId, params.threadId),
-          chatEventTypeIn(["output.followups"]),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!target || resolveChatEventRecommendedFollowups(target).length === 0) {
-      return badRequestMessage("Recommended follow-up is no longer available");
-    }
-    if (target.existingRevoker) {
-      return followupRevokerResponse(
-        params.threadId,
-        params.clientEventId,
-        target.existingRevoker,
-      );
-    }
-    // The publication's unique revokes index still guards single use.
-    return {
-      replacementTarget: {
-        id: target.id,
-        chatThreadId: target.chatThreadId,
-        createdAt: target.createdAt,
-        eventType: target.eventType,
-        contextType: target.contextType,
-        contextId: target.contextId,
-        modelSelection: target.modelSelection,
-        autonomyBudget: null,
-      },
-    };
+    return badRequestMessage("Recommended follow-up is no longer available");
   },
 );
 export const appendInterruptUserMessage$ = command(
