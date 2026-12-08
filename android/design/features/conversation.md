@@ -8,8 +8,8 @@ conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
 subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
-More lists Find messages and Conversation resources before the divider and
-management actions.
+More lists Find messages, Chat resources, and eligible Share
+conversation before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
@@ -592,6 +592,70 @@ table rows and columns in order. Insert an image description and stable
 permitted link where the image occurred. A linked image copies the outer
 destination. Android 13 and later supply the system clipboard feedback.
 Earlier releases use `Reply copied` once in a Snackbar.
+
+## Share conversation
+
+Open selection from More in a confirmed chat with shareable content. Keep the
+chat in the same pane and start at its current reading position. Use the small
+app bar with Close, the default `titleLarge` for Share conversation, and a
+`TextButton` for Select all or Deselect all. Replace the composer with a bottom
+action row showing the number selected and a filled Preview button. Preview is
+disabled at zero.
+Preserve the composer draft and the original reading anchor on exit.
+
+Start with no selection. Users can independently select prompts and visible
+replies. Use the default Material 3 `Checkbox` and make the whole message the
+single accessible toggle target with a minimum height of 48dp. Apply
+`SecondaryContainer` and `OnSecondaryContainer` to a selected row, with the
+medium shape. Render selection content read-only so links and reply actions
+cannot take over the row gesture. Keep the native transcript width and insets.
+Select all covers the shareable history available when selection opens,
+including content outside the viewport. It never includes later arrivals.
+
+Eligible messages are persisted delivered prompts or automation inputs and
+the visible persisted output reply in a display turn. Leave draft, sending,
+queue, streaming, rejected, revoked, intermediate work and status events out.
+A legacy completion-only reply cannot be added through the current server
+contract. Preserve the remaining selection when an event becomes unavailable.
+
+Use the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+for Preview and the link result. Preview shows selected messages in their
+conversation order, with sender and readable attachment labels. Scope options
+use single-choice rows with native radios. Default to Only me and explain who
+can open each of the three scopes. Workspace members refers to the source
+workspace. Anyone with the link allows viewing without signing in. Create
+link publishes only the selected content. Future messages never join it.
+
+Show progress at Create link. If the outcome is uncertain, keep the original
+selection and audience fixed. Try again checks the original ID and reuses the
+same request if eligible under the [shared write rules](../shared/state-and-feedback.md).
+Keep the preview, selection, and audience on recoverable failures. If the
+selection is too large, let Back return to edit it. Present the confirmed link
+and its scope, with Copy link and Manage access. For a link that others can
+view, Share link opens the Android chooser with the confirmed address.
+Scope edits retain the same link and take effect in the UI after server
+confirmation. If the link becomes unavailable, clear its actions and keep the
+original chat accessible. Completed links also appear in Chat resources.
+Closing the preview before creation returns to selection. Closing an unconfirmed
+operation or the link result returns to the original chat.
+
+### Share acceptance
+
+- Open Share conversation from an existing chat while scrolled away from its
+  end. Select a prompt and reply independently and verify Select all reaches
+  older rows without including a live reply or queued content.
+- Review the actual selection, verify Only me and the audience descriptions,
+  and go Back to edit without losing the selection or draft. Cover the panel
+  in short and wide windows and at large font size.
+- Create one link, show its confirmed scope, copy it and open the native
+  chooser. Change access on the same link. Finish and recover the original
+  reading anchor and keyboard focus.
+- Open Manage access, remove the link from another client, and try to save.
+  Show that the link is unavailable and return to the original chat and draft.
+- Hold creation pending, then lose its response. Verify that the selection
+  and audience remain fixed and Try again checks the original share ID before
+  any safe resend. Verify a size rejection stays visible when changing the
+  audience, Back returns to the selection, and access loss retires the share visit.
 
 ## Links and cards
 

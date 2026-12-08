@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_share_snapshot_hint">連結只包含選取的訊息，之後的訊息不會加入。</string>
+    <string name="conversation_share_title">分享對話</string>
+    <string name="conversation_share_all">全選</string>
+    <string name="conversation_share_clear">取消全選</string>
+    <string name="conversation_share_preview">預覽</string>
+    <string name="conversation_share_selected">已選取 %1$d 則</string>
+    <string name="conversation_share_empty">沒有可分享的訊息。</string>
+    <string name="conversation_share_create">建立連結</string>
+    <string name="conversation_share_creating">正在建立連結…</string>
+    <string name="conversation_share_link_ready">連結已建立</string>
+    <string name="conversation_share_private_hint">只有你能開啟此連結。</string>
+    <string name="conversation_share_workspace_hint">原工作區的成員可以開啟此連結。</string>
+    <string name="conversation_share_selection_changed">部分訊息已無法使用，請檢查你的選擇。</string>
+    <string name="conversation_share_too_large">請減少要分享的訊息。</string>
+    <string name="conversation_share_failed">無法建立連結，請再試一次。</string>
+    <string name="conversation_share_unconfirmed">無法確認連結是否已建立。重試將檢查同一個連結。</string>
+    <string name="conversation_share_access_changed">存取範圍已變更，請確認誰能查看此連結。</string>
+</resources>

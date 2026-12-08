@@ -7,6 +7,7 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
+import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DefaultModelPreference
@@ -31,6 +32,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
@@ -50,6 +52,7 @@ import ai.okou.android.chat.ChatSnapshotUnavailable
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
+import ai.okou.android.chat.ConversationShareService
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
@@ -116,6 +119,9 @@ interface WorkspaceSession :
     WorkspaceSearchService,
     AssistantRecoveryService {
     val artifacts: ArtifactService
+    val conversationSharing: ConversationShareService?
+        get() = null
+
     val forYou: ai.okou.android.foryou.ForYouService?
         get() = null
 
@@ -182,12 +188,16 @@ class CanonicalWorkspaceSession(
     WorkflowService,
     ChatAttachmentService,
     ComposerWorkflowService,
+    ConversationShareService,
     RemoteDeviceActionService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(api)
     }
 
     override val attachmentService: ChatAttachmentService
+        get() = this
+
+    override val conversationSharing: ConversationShareService
         get() = this
 
     override val workflowService: WorkflowService
@@ -229,6 +239,19 @@ class CanonicalWorkspaceSession(
     }
 
     override suspend fun chatSnapshot() = api.chatSnapshot()
+
+    override suspend fun createConversationShare(
+        threadId: String,
+        request: CreateConversationShareRequest,
+    ) = api.createConversationShare(threadId, request)
+
+    override suspend fun conversationShareVisibility(id: String) =
+        api.conversationShareVisibility(id)
+
+    override suspend fun updateConversationShareVisibility(
+        id: String,
+        request: UpdateConversationShareVisibilityRequest,
+    ) = api.updateConversationShareVisibility(id, request)
 
     override suspend fun workflows() = api.workflows()
 

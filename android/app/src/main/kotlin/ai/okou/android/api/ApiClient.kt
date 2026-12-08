@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
@@ -51,6 +52,7 @@ import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
 import ai.okou.android.api.generated.UpdateInstructionsRequest
@@ -400,6 +402,25 @@ class ApiClient(
 
     internal suspend fun suggestFollowup(threadId: String, userEventId: String) = read {
         suggestFollowup(it, threadId, FollowupSuggestionRequest(userEventId))
+    }
+
+    internal suspend fun createConversationShare(
+        threadId: String,
+        request: CreateConversationShareRequest,
+    ) =
+        write(201) {
+            createConversationShare(it, threadId, request)
+        }
+
+    internal suspend fun conversationShareVisibility(id: String) = read {
+        conversationShareVisibility(it, id)
+    }
+
+    internal suspend fun updateConversationShareVisibility(
+        id: String,
+        request: UpdateConversationShareVisibilityRequest,
+    ) = write {
+        updateConversationShareVisibility(it, id, request)
     }
 
     internal suspend fun relatedCreatedChats(threadId: String) = read {

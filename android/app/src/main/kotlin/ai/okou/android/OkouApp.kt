@@ -44,6 +44,8 @@ import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationModelControls
 import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
+import ai.okou.android.chat.ConversationShareActions
+import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationStopButton
 import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.ConversationToolbarActions
@@ -115,6 +117,7 @@ import ai.okou.android.state.rememberConversationFindHost
 import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
+import ai.okou.android.state.rememberConversationShareFocus
 import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
@@ -2247,6 +2250,23 @@ internal fun OkouApp(
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
+    val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
+    val shareVisit = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
+    val shareCloseFocus = remember { FocusRequester() }
+    var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
+    fun finishShare() {
+        val visit = shareVisit ?: return
+        restoreConversationActionsFocus = restoreShareFocus
+        restoreShareFocus = false
+        chats.closeConversationShare(visit)
+    }
+    LaunchedEffect(openedShare, shareVisit) {
+        if (openedShare != null && shareVisit == null) {
+            restoreShareFocus = false
+            chats.closeConversationShare(openedShare)
+        }
+    }
+    BackHandler(enabled = shareVisit != null, onBack = ::finishShare)
     DisposableEffect(defaultModel, visibleConversationId != null) {
         defaultModel?.showConversation(visibleConversationId != null)
         onDispose { defaultModel?.showConversation(false) }
@@ -2529,10 +2549,14 @@ internal fun OkouApp(
             selectedDestination != null -> selectedDestination?.projectId
             else -> newChat?.projectId ?: thread?.projectId
         }
-    val projectSubtitle = projectId?.let { id ->
-        list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
-    }
-    val useConversationTitleStyle = settings == null && target != WorkspaceTarget.ForYou
+    val projectSubtitle =
+        projectId
+            ?.takeIf { settings == null && shareVisit == null }
+            ?.let { id ->
+                list.projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
+            }
+    val useConversationTitleStyle =
+        settings == null && target != WorkspaceTarget.ForYou && shareVisit == null
     val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
     val conversationTitleStyle =
         remember(baseConversationTitleStyle) {
@@ -2549,7 +2573,7 @@ internal fun OkouApp(
     val appBarHeight =
         with(LocalDensity.current) {
             val textHeight =
-                if (settings != null || projectSubtitle == null) titleLineHeight.toDp()
+                if (projectSubtitle == null) titleLineHeight.toDp()
                 else titleLineHeight.toDp() + subtitleLineHeight.toDp()
             maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + 16.dp)
         }
@@ -2746,6 +2770,20 @@ internal fun OkouApp(
                             }
                         }
                     },
+                canShare = {
+                    workspaceReady &&
+                        actionableThread?.id?.let { chats?.canShareConversation(it) } == true
+                },
+                onShare =
+                    actionableThread?.let { selected ->
+                        { restore ->
+                            cancelNotificationRouting()
+                            restoreShareFocus = restore
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            chats?.shareConversation(selected.id)
+                        }
+                    },
                 dismissToken = composerOverlayDismiss,
             )
             LaunchedEffect(Unit) {
@@ -2824,13 +2862,16 @@ internal fun OkouApp(
     val detailBar =
         @Composable {
             WorkspaceDetailTopBar(
-                title = title,
-                subtitle = projectSubtitle.takeIf { settings == null },
+                title =
+                    if (shareVisit != null) stringResource(R.string.conversation_share_title)
+                    else title,
+                subtitle = projectSubtitle,
                 titleStyle =
                     if (useConversationTitleStyle) conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
                 onBack =
-                    if (settings != null || showWorkspaceBack || findVisit?.target != null) {
+                    if (shareVisit != null) ::finishShare
+                    else if (settings != null || showWorkspaceBack || findVisit?.target != null) {
                         {
                             focus.clearFocus()
                             keyboard?.hide()
@@ -2839,7 +2880,8 @@ internal fun OkouApp(
                     } else null,
                 backLabel =
                     stringResource(
-                        if (
+                        if (shareVisit != null) R.string.updates_close
+                        else if (
                             (artifactSource != null || linkedFrom?.fromPreview == true) &&
                                 settings == null &&
                                 findVisit?.target == null
@@ -2847,12 +2889,21 @@ internal fun OkouApp(
                             R.string.artifact_return_preview
                         else R.string.back,
                     ),
+                backIcon =
+                    if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
+                backModifier =
+                    if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
                 windowInsets =
                     if (settings == null && listWidth != null) WindowInsets(0, 0, 0, 0)
                     else TopAppBarDefaults.windowInsets,
-                actions = if (settings == null) ({ detailActions() }) else null,
+                actions =
+                    if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
+                    else if (settings == null) ({ detailActions() }) else null,
             )
+            LaunchedEffect(shareVisit) {
+                if (shareVisit != null && restoreShareFocus) shareCloseFocus.requestFocus()
+            }
         }
 
     // Keep Scaffold's composite key independent of conditional effects above it so nested
@@ -3703,6 +3754,7 @@ internal fun OkouApp(
                                                             ?.options,
                                                     actionOrgId = actionOrgId,
                                                     actionUserId = actionUserId,
+                                                    shareVisit = shareVisit,
                                                     onFollowup =
                                                         if (
                                                             hasComposer && confirmedTarget != null
@@ -3875,7 +3927,9 @@ internal fun OkouApp(
                                             }
                                         }
                                     }
-                                    if (hasComposer) {
+                                    if (shareVisit != null) {
+                                        ConversationShareActions(shareVisit, onDone = ::finishShare)
+                                    } else if (hasComposer) {
                                         val composerId = chatTarget?.id ?: composerTarget.key
                                         val conversationModel =
                                             if (chats != null && actionableThread != null) {

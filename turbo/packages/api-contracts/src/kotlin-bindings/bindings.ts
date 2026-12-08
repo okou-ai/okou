@@ -65,6 +65,7 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { artifactAccessContract } from "../contracts/artifact-access";
+import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
@@ -376,6 +377,23 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     response: "ArtifactVisibility",
     request: "ArtifactVisibilityUpdate",
     route: artifactAccessContract.updateVisibility,
+  },
+  {
+    name: "createConversationShare",
+    response: "ConversationShareCreated",
+    request: "CreateConversationShareRequest",
+    route: sharedThreadVisibilityContract.create,
+  },
+  {
+    name: "conversationShareVisibility",
+    response: "ConversationShareVisibility",
+    route: sharedThreadVisibilityContract.get,
+  },
+  {
+    name: "updateConversationShareVisibility",
+    response: "ConversationShareVisibility",
+    request: "UpdateConversationShareVisibilityRequest",
+    route: sharedThreadVisibilityContract.update,
   },
   {
     name: "artifactSiteUrl",
@@ -968,6 +986,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "ArtifactVisibilityUpdate",
     schema: artifactAccessContract.updateVisibility.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareCreated",
+    schema: sharedThreadVisibilityContract.create.responses[201],
+    direction: "output",
+  },
+  {
+    name: "CreateConversationShareRequest",
+    schema: sharedThreadVisibilityContract.create.body,
+    direction: "input",
+  },
+  {
+    name: "ConversationShareVisibility",
+    schema: sharedThreadVisibilityContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateConversationShareVisibilityRequest",
+    schema: sharedThreadVisibilityContract.update.body,
     direction: "input",
   },
   {

@@ -1050,6 +1050,7 @@ class SessionModel(
                 verification == null || (verification.isCompleted && !verification.isCancelled)
             },
             initiallyInForeground = foreground.value,
+            shareService = owner.conversationSharing,
             onNotificationsMayBeRead =
                 notificationReconciler?.let { reconciler ->
                     { debounceMillis -> reconciler.requestReconcile(debounceMillis) }

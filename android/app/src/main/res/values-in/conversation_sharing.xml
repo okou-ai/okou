@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_share_snapshot_hint">Hanya pesan terpilih yang dibagikan. Pesan baru tidak akan ditambahkan.</string>
+    <string name="conversation_share_title">Bagikan percakapan</string>
+    <string name="conversation_share_all">Pilih semua</string>
+    <string name="conversation_share_clear">Hapus semua pilihan</string>
+    <string name="conversation_share_preview">Pratinjau</string>
+    <string name="conversation_share_selected">Dipilih: %1$d</string>
+    <string name="conversation_share_empty">Tidak ada pesan yang dapat dibagikan.</string>
+    <string name="conversation_share_create">Buat tautan</string>
+    <string name="conversation_share_creating">Membuat tautan…</string>
+    <string name="conversation_share_link_ready">Tautan dibuat</string>
+    <string name="conversation_share_private_hint">Hanya Anda yang dapat membuka tautan ini.</string>
+    <string name="conversation_share_workspace_hint">Anggota ruang kerja asal dapat membuka tautan ini.</string>
+    <string name="conversation_share_selection_changed">Beberapa pesan tidak lagi tersedia. Tinjau pilihan Anda.</string>
+    <string name="conversation_share_too_large">Pilih lebih sedikit pesan untuk dibagikan.</string>
+    <string name="conversation_share_failed">Tautan tidak dapat dibuat. Coba lagi.</string>
+    <string name="conversation_share_unconfirmed">Pembuatan tautan tidak dapat dikonfirmasi. Coba lagi untuk memeriksa tautan yang sama.</string>
+    <string name="conversation_share_access_changed">Akses berubah. Tinjau siapa yang dapat membuka tautan ini.</string>
+</resources>
