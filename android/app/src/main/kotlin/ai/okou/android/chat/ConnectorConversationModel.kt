@@ -51,6 +51,7 @@ internal constructor(
         Initial,
         Reading,
         Ready,
+        CheckingPolicy,
         Applying,
         Continuing,
         RetryFollowup,
@@ -79,7 +80,15 @@ internal constructor(
         val permissions: List<PermissionRow> = emptyList(),
         val selectedDuration: PermissionDuration? = null,
         val connectedAccountId: String? = null,
-    )
+    ) {
+        val needsPolicyChange: Boolean
+            get() =
+                when (val action = request.action) {
+                    is MemberApproval -> member?.enabled == false
+                    is Permissions -> permissions.any { it.allowed != action.allow }
+                    else -> false
+                }
+    }
 
     internal data class Snapshot(
         val entries: Map<String, Entry> = emptyMap(),
@@ -115,15 +124,20 @@ internal constructor(
                 val entry = mutable.value.entries[id] ?: return@collect
                 val requested = entry.request.action as? Authorize ?: return@collect
                 val verified = snapshot.action ?: return@collect
+                val connectionId = verified.target.connectionId ?: return@collect
                 if (
                     verified.result == ConnectorResult.Authorized &&
                         verified.target.slug == requested.slug &&
-                        (panel.connectionId == null ||
-                            verified.target.connectionId == panel.connectionId)
+                        (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
                     closeAuthorization()
-                    onConnectorChanged(requested.slug, verified.target.connectionId)
-                    complete(id, entry.copy(connectedAccountId = verified.target.connectionId))
+                    onConnectorChanged(requested.slug, connectionId)
+                    val confirmed = entry.copy(connectedAccountId = connectionId)
+                    if (requested.connectionId == null && entry.request.prompt != null) {
+                        continueFromConfirmedResult(id, confirmed)
+                    } else {
+                        complete(id, confirmed)
+                    }
                 }
             }
         }
@@ -163,16 +177,10 @@ internal constructor(
                                         account = account,
                                     )
                                 }
-                                is MemberApproval ->
-                                    entry.copy(
-                                        phase = Phase.Ready,
-                                        member = actions.memberApproval(action),
-                                    )
-                                is Permissions -> {
-                                    val rows = loadPermissions(action.items)
-                                    if (rows == null) entry.copy(phase = Phase.Unavailable)
-                                    else entry.copy(phase = Phase.Ready, permissions = rows)
-                                }
+                                is MemberApproval,
+                                is Permissions ->
+                                    readPolicyReview(entry)?.copy(phase = Phase.Ready)
+                                        ?: entry.copy(phase = Phase.Unavailable)
                                 ConnectorConversationAction.Browser ->
                                     entry.copy(phase = Phase.Unavailable)
                             }
@@ -220,10 +228,15 @@ internal constructor(
             if (groups.any { it == null }) null else groups.filterNotNull().flatten()
         }
 
-    internal fun openAuthorization(id: String) {
+    internal fun openAuthorization(id: String, reviewedAccount: ConnectorConnectionReview?) {
         val entry = mutable.value.entries[id] ?: return
         val action = entry.request.action as? Authorize ?: return
-        if (entry.phase != Phase.Ready || mutable.value.authorizing != null) return
+        if (
+            entry.phase != Phase.Ready ||
+                entry.account != reviewedAccount ||
+                mutable.value.authorizing != null
+        )
+            return
         put(id, entry.copy(phase = Phase.Reading))
         viewModelScope.launch {
             try {
@@ -236,6 +249,10 @@ internal constructor(
                 }
                 val account = service.connection(action.slug, action.connectionId)
                 val updated = entry.copy(account = account)
+                if (action.connectionId == null && reviewedAccount != account) {
+                    put(id, updated)
+                    return@launch
+                }
                 if (action.connectionId == null && account?.connected == true) {
                     complete(id, updated.copy(connectedAccountId = account.id))
                     return@launch
@@ -265,41 +282,57 @@ internal constructor(
         authorization.setOpen(false)
     }
 
-    internal fun confirm(id: String, duration: PermissionDuration? = null) {
-        val entry = mutable.value.entries[id] ?: return
-        if (entry.phase == Phase.RetryFollowup) {
-            retryFollowup(id, entry)
-            return
+    private suspend fun readPolicyReview(entry: Entry): Entry? =
+        when (val action = entry.request.action) {
+            is MemberApproval -> entry.copy(member = actions.memberApproval(action))
+            is Permissions -> loadPermissions(action.items)?.let { entry.copy(permissions = it) }
+            else -> null
         }
+
+    internal fun confirmPolicy(
+        id: String,
+        changesConfirmed: Boolean,
+        duration: PermissionDuration? = null,
+    ) {
+        val entry = mutable.value.entries[id] ?: return
         if (entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed) return
-        if (entry.request.action !is MemberApproval && entry.request.action !is Permissions) return
-        val selected = entry.selectedDuration ?: duration
-        put(id, entry.copy(phase = Phase.Applying, selectedDuration = selected))
+        val action = entry.request.action
+        if (action !is MemberApproval && action !is Permissions) return
+        val selected = entry.selectedDuration ?: duration.takeIf { changesConfirmed }
+        val pending =
+            entry.copy(
+                phase = if (changesConfirmed) Phase.Applying else Phase.CheckingPolicy,
+                selectedDuration = selected,
+            )
+        put(id, pending)
         viewModelScope.launch {
             try {
                 if (
                     entry.request.prompt != null &&
                         continuation.isRecorded(entry.request.threadId, id)
                 ) {
-                    put(id, entry.copy(phase = Phase.Sent))
+                    put(id, pending.copy(phase = Phase.Sent))
                     return@launch
                 }
-                when (val action = entry.request.action) {
-                    is MemberApproval -> {
-                        if (!actions.memberApproval(action).enabled) {
+                val review = readPolicyReview(pending)
+                if (review == null) {
+                    put(id, pending.copy(phase = Phase.Unavailable))
+                    return@launch
+                }
+                if (review.needsPolicyChange && !changesConfirmed) {
+                    put(id, review.copy(phase = Phase.Ready))
+                    return@launch
+                }
+                put(id, review)
+                if (review.needsPolicyChange) {
+                    when (action) {
+                        is MemberApproval -> {
                             actions.approve(action)
                             if (!action.custom)
                                 onConnectorChanged(action.connector, action.connectionId)
                         }
-                    }
-                    is Permissions -> {
-                        val rows = loadPermissions(action.items)
-                        if (rows == null) {
-                            put(id, entry.copy(phase = Phase.Unavailable))
-                            return@launch
-                        }
-                        put(id, mutable.value.entries.getValue(id).copy(permissions = rows))
-                        applyPermissions(id, action, selected ?: action.duration)
+                        is Permissions -> applyPermissions(id, action, selected ?: action.duration)
+                        else -> Unit
                     }
                 }
                 complete(id, mutable.value.entries.getValue(id))
@@ -309,7 +342,11 @@ internal constructor(
                     id,
                     current.copy(
                         phase =
-                            if (error.targetUnavailable()) Phase.Unavailable else Phase.ApplyFailed,
+                            when {
+                                error.targetUnavailable() -> Phase.Unavailable
+                                changesConfirmed -> Phase.ApplyFailed
+                                else -> Phase.ReadFailed
+                            },
                     ),
                 )
                 report(error)
@@ -345,7 +382,12 @@ internal constructor(
         }
     }
 
-    private fun retryFollowup(id: String, entry: Entry) {
+    internal fun retryFollowup(id: String) {
+        val entry = mutable.value.entries[id] ?: return
+        if (entry.phase == Phase.RetryFollowup) continueFromConfirmedResult(id, entry)
+    }
+
+    private fun continueFromConfirmedResult(id: String, entry: Entry) {
         put(id, entry.copy(phase = Phase.Continuing))
         viewModelScope.launch {
             try {
@@ -354,19 +396,28 @@ internal constructor(
                     onAccepted(entry.request.threadId)
                     return@launch
                 }
-                val valid =
-                    when (val action = entry.request.action) {
-                        is Authorize ->
-                            entry.connectedAccountId?.let {
-                                service.accountIsConnected(action.slug, it)
-                            } == true
-                        is MemberApproval -> actions.memberApproval(action).enabled
-                        is Permissions ->
-                            loadPermissions(action.items)?.all { it.allowed == action.allow } ==
-                                true
-                        ConnectorConversationAction.Browser -> false
+                val action = entry.request.action
+                if (action is Authorize) {
+                    val account = service.connection(action.slug, action.connectionId)
+                    when {
+                        account?.connected == true && account.id == entry.connectedAccountId ->
+                            complete(id, entry.copy(account = account))
+                        action.connectionId == null ->
+                            put(
+                                id,
+                                entry.copy(
+                                    phase = Phase.Ready,
+                                    account = account,
+                                    connectedAccountId = null,
+                                ),
+                            )
+                        else -> put(id, entry.copy(phase = Phase.Unavailable))
                     }
-                if (valid) complete(id, entry) else put(id, entry.copy(phase = Phase.Unavailable))
+                } else {
+                    val review = readPolicyReview(entry)
+                    if (review != null && !review.needsPolicyChange) complete(id, review)
+                    else put(id, entry.copy(phase = Phase.Unavailable))
+                }
             } catch (error: ApiFailure) {
                 put(
                     id,

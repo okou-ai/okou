@@ -140,6 +140,7 @@ internal fun ConnectorConversationCard(
                 Phase.Applied ->
                     if (action is Authorize) R.string.connector_connected
                     else R.string.chat_connector_saved
+                Phase.CheckingPolicy -> R.string.chat_remote_checking
                 Phase.Applying -> R.string.chat_connector_saving
                 Phase.Continuing -> R.string.chat_connector_sending
                 Phase.RetryFollowup -> R.string.chat_connector_followup_failed
@@ -160,8 +161,8 @@ internal fun ConnectorConversationCard(
                         is Authorize ->
                             if (reuseAccount) R.string.chat_connector_continue else title
                         is MemberApproval ->
-                            if (entry?.member?.enabled == true) R.string.chat_connector_continue
-                            else R.string.chat_remote_allow
+                            if (entry?.needsPolicyChange == true) R.string.chat_remote_allow
+                            else R.string.chat_connector_continue
                         else -> R.string.chat_connector_review
                     }
                 else -> null
@@ -171,9 +172,13 @@ internal fun ConnectorConversationCard(
                 onClick = {
                     when {
                         phase == Phase.ReadFailed -> model.prepare(id, request)
-                        phase == Phase.RetryFollowup -> model.confirm(id)
-                        action is Authorize -> model.openAuthorization(id)
-                        action is MemberApproval -> model.confirm(id)
+                        phase == Phase.RetryFollowup -> model.retryFollowup(id)
+                        action is Authorize -> model.openAuthorization(id, account)
+                        action is MemberApproval ->
+                            model.confirmPolicy(
+                                id,
+                                changesConfirmed = entry?.needsPolicyChange == true,
+                            )
                         action is Permissions -> review = true
                     }
                 },
@@ -188,13 +193,13 @@ internal fun ConnectorConversationCard(
         review &&
             action is Permissions &&
             entry != null &&
-            phase in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applying)
+            phase in setOf(Phase.Ready, Phase.ApplyFailed, Phase.CheckingPolicy, Phase.Applying)
     ) {
         PermissionReviewSheet(
             action,
             entry,
             onDismiss = { review = false },
-            onConfirm = { model.confirm(id, it) },
+            onConfirm = { confirmed, duration -> model.confirmPolicy(id, confirmed, duration) },
         )
     } else if (
         review &&
@@ -202,6 +207,7 @@ internal fun ConnectorConversationCard(
                 setOf(
                     Phase.Applied,
                     Phase.Sent,
+                    Phase.ReadFailed,
                     Phase.RetryFollowup,
                     Phase.Continuing,
                     Phase.Unavailable,
@@ -266,12 +272,12 @@ private fun PermissionReviewSheet(
     action: Permissions,
     entry: ConnectorConversationModel.Entry,
     onDismiss: () -> Unit,
-    onConfirm: (PermissionDuration) -> Unit,
+    onConfirm: (Boolean, PermissionDuration?) -> Unit,
 ) {
     var duration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     var expanded by remember { mutableStateOf(false) }
-    val busy = entry.phase == Phase.Applying
-    val needed = entry.permissions.any { it.allowed != action.allow }
+    val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
+    val needed = entry.needsPolicyChange
     SettingsSheet(
         title = stringResource(R.string.chat_connector_review_permissions),
         onDismiss = onDismiss,
@@ -283,7 +289,10 @@ private fun PermissionReviewSheet(
                 OutlinedButton(onClick = onDismiss, enabled = !busy) {
                     Text(stringResource(R.string.settings_cancel))
                 }
-                Button(onClick = { onConfirm(duration) }, enabled = !busy) {
+                Button(
+                    onClick = { onConfirm(needed, duration.takeIf { needed && action.allow }) },
+                    enabled = !busy,
+                ) {
                     Text(
                         stringResource(
                             when {
@@ -344,8 +353,11 @@ private fun PermissionReviewSheet(
                 }
             }
         }
-        if (entry.phase == Phase.ApplyFailed)
-            CardText(stringResource(R.string.chat_connector_apply_failed))
+        when (entry.phase) {
+            Phase.CheckingPolicy -> CardText(stringResource(R.string.chat_remote_checking))
+            Phase.ApplyFailed -> CardText(stringResource(R.string.chat_connector_apply_failed))
+            else -> Unit
+        }
     }
 }
 

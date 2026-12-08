@@ -681,9 +681,11 @@ original parameters. That page owns authorization and its status feedback.
 ### Connector and permission requests
 
 Show native connect and reconnect cards for builtin connectors. A connect
-card can continue with a healthy default account. When a default account
-needs attention, authorize that account in the existing connector panel.
-Use the panel's verified receipt before continuing the chat. Open custom
+card can continue with the healthy default account shown on the card.
+Refresh the card when that default or its connection status changes before
+activation. When a default account needs attention, authorize that account in
+the existing connector panel. Use its verified receipt and check that the same
+account is still the default before continuing a connect request. Open custom
 connect and reconnect in Custom Tabs with the original URL and its parameters.
 
 Show the account and workspace scope before allowing member-wide access.
@@ -696,6 +698,10 @@ Show existing explicit decisions. Let the user choose one hour, 24 hours,
 seven days or always for an allow request. Deny requests have no duration
 selector. Save only the reviewed permission rules. Use one review and
 confirmation for the batch and retain confirmed groups during retry.
+
+When the user chooses Continue on an already satisfied account or permission
+request, refresh the policy. If a write is needed, show the updated review and
+wait for explicit Allow or Deny confirmation.
 
 After a confirmed connection or policy write, reconcile the follow-up using
 the original chat input ID. Offer a follow-up retry if delivery is uncertain.

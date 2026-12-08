@@ -91,6 +91,7 @@ internal class ConnectorApiFixture(
     @Volatile var losePolicyReply = false
     val policyWriteReplyStarted = CountDownLatch(1)
     val policyWriteChoices = CopyOnWriteArrayList<Pair<String, String>>()
+    val memberApprovals = CopyOnWriteArrayList<String>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     @Volatile var accountsReplyGate: CountDownLatch? = null
@@ -212,6 +213,7 @@ internal class ConnectorApiFixture(
                     "工作日历",
                     "calendar@example.com",
                     enabled = true,
+                    isDefault = true,
                     username = "schedule-owner",
                 ),
             CONNECTOR_CALENDAR_SECONDARY to
@@ -222,7 +224,13 @@ internal class ConnectorApiFixture(
                     scopeMismatch = true,
                 ),
             CONNECTOR_SLACK_ACCOUNT to
-                FixtureAccount("slack", "示例团队", "Example workspace", expired = true),
+                FixtureAccount(
+                    "slack",
+                    "示例团队",
+                    "Example workspace",
+                    expired = true,
+                    isDefault = true,
+                ),
         )
 
     init {
@@ -390,6 +398,15 @@ internal class ConnectorApiFixture(
         synchronized(accounts) {
             accounts[CONNECTOR_CALENDAR_SECONDARY] =
                 FixtureAccount(CONNECTOR_CALENDAR, "协作日历", "team@example.com")
+        }
+    }
+
+    fun selectDefaultAccount(id: String) {
+        synchronized(accounts) {
+            val slug = accounts.getValue(id).slug
+            accounts.replaceAll { candidate, account ->
+                if (account.slug == slug) account.copy(isDefault = candidate == id) else account
+            }
         }
     }
 
@@ -605,6 +622,15 @@ internal class ConnectorApiFixture(
                         ),
                     )
             }
+            parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "approve" -> {
+                val id = parts[2]
+                val account = accounts[id] ?: return rejected(404)
+                if (request.method != "POST" || body(request)["target"] != target(account.slug))
+                    return rejected(403)
+                memberApprovals += id
+                memberPolicies[id] = true to (Clock.System.now() + 1.hours).toString()
+                json(policy(id))
+            }
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "policy" -> {
                 val id = parts[2]
                 val account = accounts[id] ?: return rejected(404)
@@ -763,6 +789,10 @@ internal class ConnectorApiFixture(
                         "Example workspace",
                         "example@sample.test",
                         authMethod = "manual",
+                        isDefault =
+                            accounts.values.none {
+                                it.slug == CONNECTOR_MANUAL_EXAMPLE && it.isDefault
+                            },
                     )
                 if (loseManualReply) rejected(503) else jsonResponse("""{"connectionId":"$id"}""")
             }
@@ -877,6 +907,7 @@ internal class ConnectorApiFixture(
         val scopeMismatch: Boolean = false,
         val expired: Boolean = false,
         val authMethod: String = "oauth",
+        val isDefault: Boolean = false,
         val username: String? = null,
     ) {
         fun row(id: String) = buildJsonObject {
@@ -884,7 +915,7 @@ internal class ConnectorApiFixture(
             put("target", target(slug))
             put("authMethod", authMethod)
             put("displayName", name)
-            put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY || id == CONNECTOR_SLACK_ACCOUNT)
+            put("isDefault", isDefault)
             put("externalId", Json.parseToJsonElement("null"))
             put("externalUsername", username)
             put("externalEmail", email)
