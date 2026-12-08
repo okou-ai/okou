@@ -135,13 +135,6 @@ export function chatEventFromRow(source: ChatEventRow): ChatEvent {
         error: requiredRowField(payload?.error ?? null, row.eventType, "error"),
       };
     },
-    "output.followups": () => {
-      return {
-        ...base,
-        eventType: "output.followups",
-        content: requiredRowField(content, row.eventType, "content"),
-      };
-    },
     "run.completed": () => {
       return {
         ...base,

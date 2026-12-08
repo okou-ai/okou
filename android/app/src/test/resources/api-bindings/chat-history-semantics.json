@@ -634,7 +634,7 @@
       ]
     },
     {
-      "name": "recalled-input-and-followups",
+      "name": "recalled-input",
       "rows": [
         {
           "id": "pending",
@@ -699,36 +699,6 @@
           "eventType": "input.prompt"
         },
         {
-          "id": "followups",
-          "chatThreadId": "11111111-1111-4111-8111-111111111111",
-          "runId": "99999999-9999-4999-8999-999999999999",
-          "revokesEventId": null,
-          "contextType": "web",
-          "contextId": null,
-          "runEventSequenceNumber": null,
-          "runEventId": null,
-          "seqId": 22,
-          "createdAt": "2026-11-13T00:00:00.000Z",
-          "payload": {
-            "content": "Next steps"
-          },
-          "eventType": "output.followups"
-        },
-        {
-          "id": "revoke-followups",
-          "chatThreadId": "11111111-1111-4111-8111-111111111111",
-          "runId": null,
-          "revokesEventId": "followups",
-          "contextType": "web",
-          "contextId": null,
-          "runEventSequenceNumber": null,
-          "runEventId": null,
-          "seqId": 29,
-          "createdAt": "2026-11-13T00:00:00.000Z",
-          "payload": null,
-          "eventType": "control.revoke"
-        },
-        {
           "id": "completed",
           "chatThreadId": "11111111-1111-4111-8111-111111111111",
           "runId": "99999999-9999-4999-8999-999999999999",
@@ -737,7 +707,7 @@
           "contextId": null,
           "runEventSequenceNumber": null,
           "runEventId": null,
-          "seqId": 36,
+          "seqId": 22,
           "createdAt": "2026-11-13T00:00:00.000Z",
           "payload": null,
           "eventType": "run.completed"
@@ -794,41 +764,6 @@
         },
         {
           "length": 4,
-          "expected": {
-            "activeRunId": "99999999-9999-4999-8999-999999999999",
-            "events": [
-              {
-                "id": "request",
-                "type": "input.prompt",
-                "queued": false
-              },
-              {
-                "id": "followups",
-                "type": "output.followups",
-                "queued": false
-              }
-            ],
-            "execution": "running",
-            "workSteps": 0
-          }
-        },
-        {
-          "length": 5,
-          "expected": {
-            "activeRunId": "99999999-9999-4999-8999-999999999999",
-            "events": [
-              {
-                "id": "request",
-                "type": "input.prompt",
-                "queued": false
-              }
-            ],
-            "execution": "running",
-            "workSteps": 0
-          }
-        },
-        {
-          "length": 6,
           "expected": {
             "activeRunId": null,
             "events": [
@@ -2323,7 +2258,7 @@
       ]
     },
     {
-      "name": "metadata-and-followups",
+      "name": "metadata-and-usage",
       "rows": [
         {
           "id": "request",
@@ -2366,22 +2301,6 @@
           "eventType": "output.message"
         },
         {
-          "id": "followups",
-          "chatThreadId": "11111111-1111-4111-8111-111111111111",
-          "runId": "99999999-9999-4999-8999-999999999999",
-          "revokesEventId": null,
-          "contextType": "web",
-          "contextId": null,
-          "runEventSequenceNumber": null,
-          "runEventId": null,
-          "seqId": 15,
-          "createdAt": "2026-11-13T00:00:00.000Z",
-          "payload": {
-            "content": "Next steps"
-          },
-          "eventType": "output.followups"
-        },
-        {
           "id": "usage",
           "chatThreadId": "11111111-1111-4111-8111-111111111111",
           "runId": "99999999-9999-4999-8999-999999999999",
@@ -2390,7 +2309,7 @@
           "contextId": null,
           "runEventSequenceNumber": null,
           "runEventId": null,
-          "seqId": 22,
+          "seqId": 15,
           "createdAt": "2026-11-13T00:00:00.000Z",
           "payload": {
             "usage": {
@@ -2408,7 +2327,7 @@
           "contextId": null,
           "runEventSequenceNumber": null,
           "runEventId": null,
-          "seqId": 29,
+          "seqId": 22,
           "createdAt": "2026-11-13T00:00:00.000Z",
           "payload": null,
           "eventType": "run.completed"
@@ -2473,11 +2392,6 @@
                 "id": "reply",
                 "type": "output.message",
                 "queued": false
-              },
-              {
-                "id": "followups",
-                "type": "output.followups",
-                "queued": false
               }
             ],
             "execution": "running",
@@ -2486,31 +2400,6 @@
         },
         {
           "length": 4,
-          "expected": {
-            "activeRunId": "99999999-9999-4999-8999-999999999999",
-            "events": [
-              {
-                "id": "request",
-                "type": "input.prompt",
-                "queued": false
-              },
-              {
-                "id": "reply",
-                "type": "output.message",
-                "queued": false
-              },
-              {
-                "id": "followups",
-                "type": "output.followups",
-                "queued": false
-              }
-            ],
-            "execution": "running",
-            "workSteps": 1
-          }
-        },
-        {
-          "length": 5,
           "expected": {
             "activeRunId": null,
             "events": [
@@ -2522,11 +2411,6 @@
               {
                 "id": "reply",
                 "type": "output.message",
-                "queued": false
-              },
-              {
-                "id": "followups",
-                "type": "output.followups",
                 "queued": false
               },
               {

@@ -72,8 +72,8 @@ export async function validateCanonicalModelSelections(databaseUrl: string) {
       /chat_thread_events_selected_model_check/,
     );
     await db.query(
-      `INSERT INTO chat_events (id,chat_thread_id,event_type,context_type,seq_id,payload) VALUES ($1,$2,'input.prompt','web',1,'{"userMessage":{"version":1,"parts":[{"type":"text","text":"uncaptured"}]}}')`,
-      [input, thread],
+      `INSERT INTO chat_events (id,chat_thread_id,user_id,org_id,event_type,context_type,seq_id,payload) VALUES ($1,$2,$3,$4,'input.prompt','web',1,'{"userMessage":{"version":1,"parts":[{"type":"text","text":"uncaptured"}]}}')`,
+      [input, thread, user, org],
     );
     assert.deepEqual(
       (

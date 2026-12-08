@@ -155,7 +155,7 @@ final class ChatSyncTests: XCTestCase {
         ChatCacheEvent(
           id: syncEventID(1), seqID: 1, data: Data(syncRow(1, text: "Old cached output").utf8))
       ],
-      cursor: ChatCacheCursor(eventID: syncEventID(1), seqID: 1), schemaVersion: 7)
+      cursor: ChatCacheCursor(eventID: syncEventID(1), seqID: 1), schemaVersion: 8)
     let service = ChatSync(
       client: fixture.client, cache: directory.cache(scope: scope))
 
@@ -177,7 +177,7 @@ final class ChatSyncTests: XCTestCase {
     XCTAssertEqual(restored?.messages.map(\.text), ["Current snapshot"])
     XCTAssertEqual(restored?.executionState, .completed)
     let durable = try await cache.loadHistory(threadID: syncThreadID)
-    XCTAssertEqual(durable?.schemaVersion, 8)
+    XCTAssertEqual(durable?.schemaVersion, 9)
   }
 
   func testUnavailableCacheRetainsDirtyRowsUntilLaterPersistenceSucceeds() async throws {

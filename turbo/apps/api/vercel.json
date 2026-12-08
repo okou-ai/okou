@@ -49,10 +49,6 @@
       "schedule": "* * * * *"
     },
     {
-      "path": "/api/cron/backfill-chat-events-v9",
-      "schedule": "* * * * *"
-    },
-    {
       "path": "/api/cron/proactive",
       "schedule": "* * * * *"
     },

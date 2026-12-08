@@ -8,6 +8,6 @@ export interface ChatRunFinishedEvent {
   readonly failureReason: RunFailureReasonToken | null;
   readonly lastResultText: string | null;
   readonly sourceThreadTitle: string | null;
-  /** Optional already-loaded autonomy budget from the source run. */
-  readonly sourceAutonomyBudget?: number | null;
+  /** Resolved autonomy budget captured from the source run at callback time. */
+  readonly sourceAutonomyBudget: number | null;
 }

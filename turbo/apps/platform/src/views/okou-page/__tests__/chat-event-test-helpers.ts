@@ -152,9 +152,6 @@ const mockChatEventOverrides = {
   "output.error": (message) => {
     return { error: message.error ?? "Mock output error" };
   },
-  "output.followups": (message) => {
-    return { content: message.content };
-  },
   "run.completed": (message, id) => {
     return {
       runId: message.runId ?? `mock-run-${id}`,
@@ -275,8 +272,7 @@ function mockChatEventRowPayload(event: ChatEvent): ChatEventRow["payload"] {
     case "input.rejected": {
       return { userMessage: event.userMessage, error: event.error };
     }
-    case "output.message":
-    case "output.followups": {
+    case "output.message": {
       return { content: event.content };
     }
     case "output.error": {

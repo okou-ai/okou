@@ -360,6 +360,7 @@
     "src/lib/run-events.ts",
     "src/signals/services/chat-event-row-read.service.ts",
     "src/signals/services/chat-event-snapshot-body.service.ts",
+    "src/lib/chat-event-snapshot-upgrade.ts",
     "src/signals/services/run-native-session.service.ts",
     "src/signals/services/usage-pack-upgrade-invoice-sql.ts",
     "src/signals/services/usage-pack-subscription-invoice-sql.ts",

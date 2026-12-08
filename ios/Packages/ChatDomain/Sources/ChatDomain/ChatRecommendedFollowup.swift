@@ -136,7 +136,7 @@ enum ChatCompletionProjection {
 
   private static func isAssistant(_ type: ChatEventType) -> Bool {
     switch type {
-    case .outputMessage, .outputError, .outputFollowups, .runCompleted, .runFailed, .runCancelled,
+    case .outputMessage, .outputError, .runCompleted, .runFailed, .runCancelled,
       .usageRecorded:
       true
     default: false

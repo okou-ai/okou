@@ -34,12 +34,14 @@ type AgentRunInsert = typeof agentRuns.$inferInsert;
 type ChatEventInsert = typeof chatEvents.$inferInsert;
 type SeedChatEventRow = Omit<
   ChatEventInsert,
-  "role" | "runLifecycleEvent" | "seqId"
+  "role" | "runLifecycleEvent" | "seqId" | "userId" | "orgId"
 > & {
   id: string;
   createdAt: Date;
   sequenceNumber?: number | null;
   seqId?: number;
+  userId?: string;
+  orgId?: string;
 };
 
 export interface BuiltProfileRows {
@@ -859,11 +861,13 @@ async function insertProfileRows(
     return store.set(insertBenchmarkRunBatch$, chunk);
   });
   const eventRows = rows.eventRows.map((row) => {
-    const seqId = row.seqId;
-    if (seqId === undefined) {
-      throw new Error(`benchmark message ${row.id} has no seq_id`);
+    const { seqId, userId, orgId } = row;
+    if (seqId === undefined || userId === undefined || orgId === undefined) {
+      throw new Error(
+        `benchmark message ${row.id} is missing seq_id or owner columns`,
+      );
     }
-    return { ...row, seqId };
+    return { ...row, seqId, userId, orgId };
   });
   await chunkedInsert(eventRows, (chunk) => {
     return database.insert(chatEvents).values(chunk);

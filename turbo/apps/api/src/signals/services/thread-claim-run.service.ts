@@ -933,6 +933,7 @@ export function createThreadClaimRunObjects(
       apiStartTime: get(pickStartedAt$),
       contextType: event.contextType,
       contextId: event.contextId,
+      autonomyBudget: event.autonomyBudget,
       userId: bootstrap.userId,
       captureNetworkBodies: event.preparation.captureNetworkBodies,
     };
@@ -993,7 +994,7 @@ export function createThreadClaimRunObjects(
         contextType: event.contextType,
         autonomyBudget: queuedUserMessageAutonomyBudget(
           event.contextType,
-          event.sourceAutonomyBudget,
+          event.autonomyBudget,
           get(maxAutonomyBudget$),
         ),
       };
@@ -1358,11 +1359,12 @@ export function createThreadClaimRunObjects(
   });
   const automationBudget$ = computed(
     async (get): Promise<AutonomyBudgetResult> => {
+      const head = await get(head$);
       const input = await get(automationSource$);
       if (input.kind === "rejected") {
         return { kind: "invalid", error: input.assembly.rejection.error };
       }
-      const { event, target, sourceRunIdType, sourceAutonomyBudget } = input;
+      const { event, target, sourceRunIdType } = input;
       if (event.eventType !== "chat-run-finished" && sourceRunIdType === null) {
         return { kind: "ok", autonomyBudget: target.automation.autonomyBudget };
       }
@@ -1379,6 +1381,7 @@ export function createThreadClaimRunObjects(
           },
         };
       }
+      const sourceAutonomyBudget = head.autonomyBudget;
       if (sourceAutonomyBudget === null) {
         return {
           kind: "invalid",

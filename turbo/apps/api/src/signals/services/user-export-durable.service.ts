@@ -36,6 +36,7 @@ import {
 import { sendEmail$ } from "./email-common.service";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import { READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS } from "../../lib/chat-event-snapshot-upgrade";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";
@@ -206,10 +207,10 @@ function collectionSnapshotPins(
           .where(
             and(
               eq(chatEventSnapshots.chatThreadId, threadId),
-              eq(
-                chatEventSnapshots.archiveSchemaVersion,
-                CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-              ),
+              // Chat Event V9 transition (removed in Release 3): V8 or V9 heads.
+              inArray(chatEventSnapshots.archiveSchemaVersion, [
+                ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+              ]),
               eq(chatEventSnapshots.objectKey, entry.sourceKey),
               exists(sql`(select 1 from ${previous})`),
             ),

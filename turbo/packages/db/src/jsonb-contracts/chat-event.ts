@@ -28,7 +28,6 @@ export interface ChatEventUsagePayload {
 export interface ChatEventPayload {
   readonly content?: string;
   readonly userMessage?: ChatEventUserMessage;
-  readonly thinking?: string;
   readonly error?: string;
   readonly usage?: ChatEventUsagePayload;
 }

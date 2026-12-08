@@ -1,9 +1,8 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { workflows } from "@okouai/db/schema/workflow";
 import { computed, type Computed } from "ccstate";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -67,7 +66,6 @@ interface ThreadAutomationSnapshot {
   >;
   readonly target: ThreadAutomationTarget | null;
   readonly sourceRunIdType: string | null;
-  readonly sourceAutonomyBudget: number | null;
 }
 
 export function createThreadAutomationSnapshot(
@@ -91,7 +89,6 @@ export function createThreadAutomationSnapshot(
     const sourceRunIdType = sql`jsonb_typeof(${sourceRun})`.mapWith(
       nullableDriverValueDecoder(pgTextDecoder),
     );
-    const sourceRunId = sql`(${sourceRun}) #>> '{}'`;
     const query = get(db$)
       .select({
         event: {
@@ -104,7 +101,6 @@ export function createThreadAutomationSnapshot(
           eventPayload: chatAutomationContext.eventPayload,
         },
         sourceRunIdType,
-        sourceAutonomyBudget: agentRuns.autonomyBudget,
         automation: launchAutomationColumns,
         packageSources: sql`CASE WHEN ${workflows.id} IS NOT NULL
           THEN ${executionPackageSourcesSql(bootstrap)}
@@ -126,19 +122,6 @@ export function createThreadAutomationSnapshot(
         eq(workflowAutomations.id, chatAutomationContext.automationId),
       )
       .leftJoin(workflows, eq(workflows.id, workflowAutomations.workflowId))
-      .leftJoin(
-        agentRuns,
-        and(
-          eq(
-            agentRuns.id,
-            sql`CASE
-            WHEN ${sourceRunIdType} = 'string' AND pg_input_is_valid(${sourceRunId}, 'uuid')
-            THEN (${sourceRunId})::uuid
-          END`,
-          ),
-          isNotNull(agentRuns.triggerSource),
-        ),
-      )
       .where(
         and(
           eq(chatAutomationContext.id, pickedEvent.contextId),
@@ -172,7 +155,6 @@ export function createThreadAutomationSnapshot(
             }
           : null,
       sourceRunIdType: row.sourceRunIdType,
-      sourceAutonomyBudget: row.sourceAutonomyBudget,
     };
   });
 }

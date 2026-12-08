@@ -5,7 +5,7 @@ import { gunzip } from "node:zlib";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
 import { command } from "ccstate";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -17,6 +17,10 @@ import {
   decodeChatEventSnapshotBody,
   validateChatEventSnapshotRows,
 } from "./chat-event-snapshot-body.service";
+import {
+  READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+  upgradeChatEventSnapshotBody,
+} from "../../lib/chat-event-snapshot-upgrade";
 import { chatEventRowFromDbRow } from "./chat-event-row-read.service";
 
 const gunzipAsync = promisify(gunzip);
@@ -47,12 +51,13 @@ export const readSharedThreadChatEventHistory$ = command(
       .where(
         and(
           eq(chatEventSnapshots.chatThreadId, thread.id),
-          eq(
-            chatEventSnapshots.archiveSchemaVersion,
-            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-          ),
+          inArray(chatEventSnapshots.archiveSchemaVersion, [
+            ...READABLE_CHAT_EVENT_SNAPSHOT_SCHEMA_VERSIONS,
+          ]),
         ),
       )
+      // Chat Event V9 transition (removed in Release 3): prefer the V9 pointer.
+      .orderBy(desc(chatEventSnapshots.archiveSchemaVersion))
       .limit(1)
       .as("shared_history_head");
     const tail = db
@@ -125,6 +130,7 @@ export const readSharedThreadChatEventHistory$ = command(
     signal.throwIfAborted();
     const snapshot = decodeSnapshotRows(
       decompressed,
+      captured.head.archiveSchemaVersion,
       chatThreadId,
       captured.head.lastSeqId,
       {
@@ -138,6 +144,7 @@ export const readSharedThreadChatEventHistory$ = command(
 
 function decodeSnapshotRows(
   body: Buffer,
+  archiveSchemaVersion: number,
   chatThreadId: string,
   lastSeqId: number,
   terminalCursor: {
@@ -145,7 +152,14 @@ function decodeSnapshotRows(
     readonly seqId: number | null;
   },
 ): readonly ChatEventRow[] {
-  const rows = decodeChatEventSnapshotBody(body);
+  // Chat Event V9 transition (removed in Release 3): until the thread's V9
+  // Snapshot is published, its V8 prefix is upgraded in memory. The stored
+  // terminal row still pairs with the V8 pointer.
+  const upgraded =
+    archiveSchemaVersion === CURRENT_CHAT_EVENT_SCHEMA_VERSION
+      ? null
+      : upgradeChatEventSnapshotBody(body, archiveSchemaVersion);
+  const rows = upgraded?.rows ?? decodeChatEventSnapshotBody(body);
   validateChatEventSnapshotRows(rows);
   let previousSeqId: number | null = null;
   for (const row of rows) {
@@ -158,7 +172,7 @@ function decodeSnapshotRows(
     }
     previousSeqId = row.seqId;
   }
-  const storedTerminal = {
+  const storedTerminal = upgraded?.sourceTerminal ?? {
     id: rows.at(-1)?.id ?? null,
     seqId: rows.at(-1)?.seqId ?? 0,
   };

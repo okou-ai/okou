@@ -158,7 +158,6 @@ class ConversationRouteTest {
         val mcpPrompt = "Please check the release date."
         val clientName = "Fixture MCP client"
         val reply = """{"status":"ready"}"""
-        val followups = """[{"prompt":"Review the checklist"}]"""
         val rows =
             listOf(
                     historyEventWire(
@@ -196,12 +195,6 @@ class ConversationRouteTest {
                         scrollEventId(23),
                         23,
                         payload = """{"content":${JsonPrimitive(reply)}}""",
-                    ),
-                    historyEventWire(
-                        scrollEventId(29),
-                        29,
-                        type = "output.followups",
-                        payload = """{"content":${JsonPrimitive(followups)}}""",
                     ),
                     historyEventWire(
                         scrollEventId(31),
@@ -261,12 +254,10 @@ class ConversationRouteTest {
                 "internal-file-id",
                 "opaqueKey",
                 "inputTokens",
-                "Review the checklist",
             )) {
             compose.onNodeWithText(internal, substring = true).assertDoesNotExist()
         }
         compose.onNodeWithTag("message_${scrollEventId(31)}").assertDoesNotExist()
-        compose.onNodeWithTag("message_${scrollEventId(29)}").assertDoesNotExist()
     }
 
     @Test

@@ -299,13 +299,6 @@ const outputErrorEventSchema = chatEventBaseSchema
   })
   .strict();
 
-const outputFollowupsEventSchema = chatEventBaseSchema
-  .extend({
-    eventType: literal("output.followups"),
-    content: string(),
-  })
-  .strict();
-
 const runCompletedEventSchema = chatEventBaseSchema
   .extend({
     eventType: literal("run.completed"),
@@ -367,7 +360,6 @@ const chatEventSchema = discriminatedUnion("eventType", [
   inputRejectedEventSchema,
   outputMessageEventSchema,
   outputErrorEventSchema,
-  outputFollowupsEventSchema,
   runCompletedEventSchema,
   runFailedEventSchema,
   runCancelledEventSchema,
@@ -1504,7 +1496,6 @@ export type ClientChatEvent = zInfer<
   | typeof inputRejectedEventSchema
   | typeof outputMessageEventSchema
   | typeof outputErrorEventSchema
-  | typeof outputFollowupsEventSchema
   | typeof runCompletedEventSchema
   | typeof clientRunFailedEventSchema
   | typeof clientRunCancelledEventSchema
@@ -1535,10 +1526,6 @@ export type ChatAutomationEvent = Extract<
   { eventType: "input.automation" }
 >;
 export type ChatPromptEvent = Extract<ChatEvent, { eventType: "input.prompt" }>;
-export type ChatFollowupsEvent = Extract<
-  ChatEvent,
-  { eventType: "output.followups" }
->;
 export type ChatUsageEvent = Extract<
   ChatEvent,
   { eventType: "usage.recorded" }
