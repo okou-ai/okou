@@ -65,10 +65,8 @@ final class ConversationHistoryFixture: Sendable {
         $0.append("\(request.httpMethod ?? "GET") \(request.url?.path ?? "")")
       }
       if let page {
-        return try await Self.eventRowsResponse(
-          request, rows: rows, after: page.after, limit: page.limit,
-          beforeEventRows: beforeEventRows,
-          eventRowsStatus: eventRowsStatus)
+        try await beforeEventRows?(request)
+        return try Self.eventRowsResponse(rows: rows, page: page, status: eventRowsStatus())
       }
       if let artifactResources, artifactRequest {
         return try await artifactResources(request)
@@ -193,23 +191,19 @@ final class ConversationHistoryFixture: Sendable {
   }
 
   private static func eventRowsResponse(
-    _ request: URLRequest, rows: HistoryRows, after: Int, limit: Int,
-    beforeEventRows: (@Sendable (URLRequest) async throws -> Void)?,
-    eventRowsStatus: @Sendable () -> Int
-  ) async throws -> ChatHTTPResponse {
-    try await beforeEventRows?(request)
-    let status = eventRowsStatus()
+    rows: HistoryRows, page: (after: Int, limit: Int), status: Int
+  ) throws -> ChatHTTPResponse {
     if status != 200 {
       return ChatHTTPResponse(
         status: status, body: #"{"error":{"message":"History unavailable"}}"#)
     }
     return try rows.values.withLock { values in
-      let last = min(values.count, after + limit)
+      let last = min(values.count, page.after + page.limit)
       let identity = try rowID(at: last, in: values)
       let cursorID = identity.map { "\"\($0)\"" } ?? "null"
       return ChatHTTPResponse(
         body: """
-          {"rows":[\(values[after..<last].joined(separator: ","))],"cursor":{"lastEventId":\(cursorID),"lastSeqId":\(last)},"hasMore":\(last < values.count)}
+          {"rows":[\(values[page.after..<last].joined(separator: ","))],"cursor":{"lastEventId":\(cursorID),"lastSeqId":\(last)},"hasMore":\(last < values.count)}
           """)
     }
   }
