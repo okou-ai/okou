@@ -270,14 +270,13 @@ async fn download_storages_with_files_inner(
                     let result = apply_storage_batch(
                         sandbox,
                         context,
-                        &input,
+                        input,
                         telemetry,
                         (0, 1),
                         mixed_started,
                         has_cleanup,
                     )
                     .await;
-                    drop(input);
                     if !matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
                         let fresh_count = pending_archives.fresh_source_count();
                         pending_archives.finish_without_staging(telemetry);
@@ -423,14 +422,13 @@ async fn apply_partitioned_with_archives<'a>(
                 let result = apply_storage_batch(
                     sandbox,
                     context,
-                    &input,
+                    input,
                     telemetry,
                     (0, 1),
                     batch_started,
                     policy.has_cleanup,
                 )
                 .await;
-                drop(input);
                 if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
                     return stage_and_replay_partitioned(
                         StorageApplyTarget {
@@ -470,14 +468,13 @@ async fn apply_partitioned_with_archives<'a>(
             let result = apply_storage_batch(
                 sandbox,
                 context,
-                &input,
+                input,
                 telemetry,
                 (0, total_batches),
                 batch_started,
                 policy.has_cleanup,
             )
             .await;
-            drop(input);
             if matches!(result, Ok(StorageApplyOutcome::StageArchives)) {
                 return stage_and_replay_partitioned(
                     StorageApplyTarget {
@@ -621,14 +618,13 @@ async fn apply_multi_batch_archives<'a>(
     let first_result = apply_storage_batch(
         target.sandbox,
         target.context,
-        &first_input,
+        first_input,
         target.telemetry,
         (0, total_batches),
         batch_started,
         has_cleanup,
     )
     .await;
-    drop(first_input);
     if matches!(first_result, Ok(StorageApplyOutcome::StageArchives)) {
         return stage_and_replay_partitioned(
             target,
@@ -685,14 +681,13 @@ async fn apply_multi_batch_archives<'a>(
             let batch_result = apply_storage_batch(
                 target.sandbox,
                 target.context,
-                &input,
+                input,
                 target.telemetry,
                 (next_index, total_batches),
                 started,
                 false,
             )
             .await;
-            drop(input);
             batch_result?;
             if let Some(encoding_duration) = ordered_encoding {
                 target.telemetry.record(
@@ -776,7 +771,7 @@ async fn apply_prepared_batches<'a>(
         apply_storage_batch(
             target.sandbox,
             target.context,
-            &input,
+            input,
             target.telemetry,
             (start_index + offset, batch_count),
             started,
@@ -799,7 +794,7 @@ fn record_storage_batch_count(telemetry: &mut JobTelemetry, count: usize) {
 async fn apply_storage_batch(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
-    input: &StorageInput,
+    input: StorageInput,
     telemetry: &mut JobTelemetry,
     (index, batch_count): (usize, usize),
     started: Instant,
@@ -810,7 +805,7 @@ async fn apply_storage_batch(
     let result = apply_storage_input(
         sandbox,
         context,
-        input,
+        &input,
         &mut guest_duration_ms,
         &mut host_timing,
         accept_inline_decline,
@@ -826,12 +821,14 @@ async fn apply_storage_batch(
             guest_duration_ms,
             &host_timing,
             StorageBatchDimensions {
-                transport_position: batch_outcome(input, index, batch_count),
+                transport_position: batch_outcome(&input, index, batch_count),
                 manifest_size_bucket: manifest_size_bucket(input.manifest_bytes()),
                 payload_size_bucket: input.payload_size_bucket(),
             },
         );
     }
+    // The caller may stage archives or build another batch as soon as this returns.
+    drop(input);
     result
 }
 
