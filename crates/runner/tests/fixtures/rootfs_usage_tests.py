@@ -1,11 +1,14 @@
 """Exercise the production diagnostic command against real filesystem fixtures."""
 
+import errno
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 SCRIPT = (
     Path(__file__).resolve().parents[3]
@@ -41,6 +44,43 @@ class RootfsUsageTests(unittest.TestCase):
         lines = [line for line in output.splitlines() if line.startswith(path + " ")]
         self.assertTrue(lines, output)
         return dict(item.split("=", 1) for item in lines[-1].split()[1:])
+
+    def test_child_descriptor_closes_after_ancestor_close_error(self):
+        open_target = runpy.run_path(str(SCRIPT))["open_target"]
+        root = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        opened = []
+        closed = []
+
+        def open_child(*args, **kwargs):
+            descriptor = os.open(*args, **kwargs)
+            opened.append(descriptor)
+            return descriptor
+
+        def close(descriptor):
+            closed.append(descriptor)
+            os.close(descriptor)
+            if len(closed) == 1:
+                raise OSError(errno.EIO, "ancestor close failed")
+
+        fixture_os = Mock(wraps=os)
+        fixture_os.open.side_effect = open_child
+        fixture_os.close.side_effect = close
+        try:
+            device = os.fstat(root).st_dev
+            with patch.dict(open_target.__globals__, os=fixture_os):
+                with self.assertRaisesRegex(OSError, "ancestor close failed"):
+                    open_target(root, "/tmp", device)
+            self.assertEqual(len(opened), 1)
+            self.assertEqual(closed[1:], opened)
+            with self.assertRaises(OSError) as error:
+                os.fstat(opened[0])
+            self.assertEqual(error.exception.errno, errno.EBADF)
+            self.assertEqual(os.fstat(root).st_dev, device)
+        finally:
+            for descriptor in opened:
+                if descriptor not in closed:
+                    os.close(descriptor)
+            os.close(root)
 
     def test_allocated_bytes_hard_links_and_metadata_privacy(self):
         directory = self.root / "tmp"
